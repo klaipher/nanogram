@@ -580,7 +580,8 @@ cmd_device() {
   # a profile without the key fails the signature or the upload, so stop before a long build.
   local ns_profile="$signing/profiles/NotificationService.mobileprovision" config_bundle
   config_bundle="$(plutil -extract bundle_id raw -o - "$config" 2>/dev/null || true)"
-  if [ -f "$ns_profile" ] && { [ "$config_bundle" = "org.klaipher.Nanogram" ] || [ "$config_bundle" = "ph.telegra.Telegraph" ]; }; then
+  if [ -f "$ns_profile" ] && [ -n "$config_bundle" ] \
+    && grep -q "^notification_service_filtering_bundle_ids = .*\"$config_bundle\"" "$ROOT/Telegram/BUILD"; then
     profile_has_notification_filtering "$ns_profile" \
       || die "the NotificationService profile does not grant notification filtering ($ns_profile). Enable Notification Filtering on the App ID $config_bundle.NotificationService in the developer portal, then regenerate: python3 tools/dev/device_signing.py profiles"
   fi
@@ -819,6 +820,10 @@ cmd_testflight() {
     case "$notes" in /*) ;; *) notes="$CALLER_PWD/$notes" ;; esac
     python3 "$ROOT/tools/dev/tf_notes.py" --check "$notes"
   fi
+
+  # The App Store profiles (appstore-signing) must grant what Telegram/BUILD signs the extension with; the export
+  # would fail after the whole build otherwise.
+  python3 "$ROOT/tools/dev/device_signing.py" check-notification-filtering || exit 1
 
   # Every upload needs a higher build number than the last one.
   export TG_BUILD_NUMBER="${TG_BUILD_NUMBER:-$(date +%Y%m%d%H%M)}"

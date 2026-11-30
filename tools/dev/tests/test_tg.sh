@@ -24,7 +24,7 @@ check() {
 # upload (device_signing.py) and notes step (tf_notes.py). Sets STATUS; output in $TMP/out, $TMP/err.
 run_testflight() {
   local upload_status="$1" notes_status="$2"
-  rm -f "$TMP/calls"
+  rm -f "$TMP/calls" "$TMP/device_args"
   printf 'Fixes.\n' > "$TMP/notes.txt"
   (
     # shellcheck source=../tg
@@ -34,6 +34,7 @@ run_testflight() {
     python3() {
       case "$*" in
         *tf_notes.py\ --check*) return 0 ;;
+        *device_signing.py\ check-notification-filtering*) echo filtering-check >> "$TMP/calls"; return "${FILTERING_CHECK_STATUS:-0}" ;;
         *device_signing.py\ testflight*) echo upload >> "$TMP/calls"; echo "$*" > "$TMP/upload_args"; return "$upload_status" ;;
         *tf_notes.py\ IOS*) echo notes >> "$TMP/calls"; return "$notes_status" ;;
         *) echo "unexpected python3 $*" >&2; return 99 ;;
@@ -62,13 +63,13 @@ test_build_rejected_after_upload() {
 test_upload_failure() {
   run_testflight 1 0
   check "a failed upload is not reported as exit 3" [ "$STATUS" -ne 0 -a "$STATUS" -ne 3 ]
-  check "a failed upload sets no notes" [ "$(cat "$TMP/calls")" = "upload" ]
+  check "a failed upload sets no notes" [ "$(tr '\n' ' ' < "$TMP/calls")" = "filtering-check upload " ]
 }
 
 test_success() {
   run_testflight 0 0
   check "upload and notes succeeding exits 0" [ "$STATUS" -eq 0 ]
-  check "upload then notes" [ "$(tr '\n' ' ' < "$TMP/calls")" = "upload notes " ]
+  check "the App Store profile check, then upload, then notes" [ "$(tr '\n' ' ' < "$TMP/calls")" = "filtering-check upload notes " ]
   check "the TestFlight build is marked for the App Store" grep -q -- "--app-store" "$TMP/device_args"
   check "the build's commit is recorded next to its dSYMs" grep -q "^commit [0-9a-f]\{40\}$" "$TMP/dsyms/202611031200/BUILD-INFO.txt"
   check "the build number is recorded" grep -q "^build 202611031200$" "$TMP/dsyms/202611031200/BUILD-INFO.txt"
@@ -301,6 +302,15 @@ test_notification_filtering_profile() {
   check "a bundle Telegram/BUILD does not sign with filtering is not checked" [ "$STATUS" -eq 0 ]
 }
 
+# The App Store profiles appstore-signing made must grant notification filtering to the extension, or the export
+# fails after the whole build: tg testflight asks device_signing.py first and builds nothing when it says no.
+test_testflight_checks_the_app_store_profile_first() {
+  FILTERING_CHECK_STATUS=1 run_testflight 0 0
+  check "a failed App Store profile check stops tg testflight" [ "$STATUS" -ne 0 ]
+  check "nothing is built" [ ! -f "$TMP/device_args" ]
+  check "nothing is uploaded" not grep -q upload "$TMP/calls"
+}
+
 # archive_dsyms names the TelegramUI UUID, the one a trace needs to match.
 test_archive_prints_telegramui_uuid() {
   local build="$TMP/build-uuid" uuid
@@ -318,6 +328,7 @@ test_success
 test_device_push_environment
 test_enhanced_security_testflight
 test_notification_filtering_profile
+test_testflight_checks_the_app_store_profile_first
 test_archive_dsyms
 test_device_archives_dsyms
 test_archive_prints_telegramui_uuid

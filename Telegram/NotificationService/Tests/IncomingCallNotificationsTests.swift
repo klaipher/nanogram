@@ -96,6 +96,13 @@ final class IncomingCallNotificationsTests: XCTestCase {
         XCTAssertFalse(IncomingCallNotifications.isCallRelated(locKey: nil))
     }
 
+    // The ringtone lasts 30 s, so watching longer than that only wastes the extension's budget.
+    func testWatchPolicy() {
+        XCTAssertEqual(IncomingCallNotifications.ringWatchWindow, 30.0)
+        XCTAssertEqual(IncomingCallNotifications.ringWatchInterval, 2.0)
+        XCTAssertLessThan(IncomingCallNotifications.ringWatchWindow, IncomingCallNotifications.ringTimeout)
+    }
+
     func testPushActions() {
         XCTAssertEqual(IncomingCallNotifications.pushAction(locKey: "PHONE_CALL_REQUEST", callId: 5, deliveredRingCallIds: []), .ring)
         XCTAssertEqual(IncomingCallNotifications.pushAction(locKey: "PHONE_CALL_REQUEST", callId: 5, deliveredRingCallIds: [4, 5]), .showQuietly)

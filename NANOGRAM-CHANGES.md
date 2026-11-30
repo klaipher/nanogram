@@ -217,20 +217,21 @@ marked (check) were not re-verified against the code; correct them on the next c
   upstream for the cases CallKit does not ring: with system integration off, or when CallKit could not take the call
   (`ringsAfterCallKitError`: unknown error or an unentitled build; block list and Do Not Disturb stand), the call rings
   as a notification with the ringtone, Time Sensitive, the caller hidden while locked or when names are hidden on the
-  lock screen, localized text, Answer/Decline, and an acknowledgement so the caller sees "Ringing"; the ring is taken
-  down by a missed-call push or the call's service message (for calls the server reports over), by the app when it
-  rings or the call ends, and after 90 s. Upstream then shows a silent banner that names the caller even while locked
+  lock screen, localized text, Answer/Decline, and an acknowledgement so the caller sees "Ringing"; after delivery the
+  extension keeps asking `phone.receivedCall` every 2 s for the ringtone's 30 s (`IncomingCallRingWatch`; a decline or
+  answer on another device sends no push) and takes the ring down when the call is over; a missed-call push or the
+  call's service message (for calls the server reports over), the app when it rings or the call ends, and the 90 s
+  sweep take it down too. A repeated push of the same call never rings twice, also after a CallKit refusal. Upstream then shows a silent banner that names the caller even while locked
   and is never taken down, and loses a call CallKit refused.
 - Removed (they only existed without the entitlement): the Info.plist switch `NanogramNotificationFiltering`, the quiet
-  placeholder for service pushes (and the app's sweep of placeholders and of the server's raw alerts), the passive copy
-  of a quieted call, the ring marker on the empty content of a call CallKit takes, and the 30 s ring watch that kept the
-  extension polling `phone.receivedCall` after delivery (a decline or answer on another device still sends no push:
-  that ring now ends with the missed-call push, the app or the 90 s sweep).
+  placeholder for service pushes (and the app's sweep of placeholders and of the server's raw alerts, as upstream), the
+  passive copy of a quieted call (now empty content), and the ring marker on the empty content of a call CallKit takes.
 - Why: Apple's documented way to silence a push and to report a call from the extension; the fallback fixes upstream's
   problems on the paths CallKit does not cover.
 - Where: `Telegram/BUILD` (`notification_service_filtering_bundle_ids`: the extension only; the main app keeps
   upstream's official-only rule because Apple did not grant Nanogram's main App ID), `tools/dev/device_signing.py`,
-  `Telegram/NotificationService/Sources/IncomingCallPushPresentation.swift`, `NotificationService.swift`,
+  `tools/dev/tg` (profile checks), `Telegram/NotificationService/Sources/IncomingCallPushPresentation.swift`,
+  `IncomingCallRingWatch.swift`, `NotificationService.swift`,
   `NotificationServiceOutcome.swift`; `submodules/NotificationsPresentationData` (`IncomingCallNotifications`,
   `IncomingCallNotificationRouting`, `IncomingCallResponse`); `submodules/TelegramCore/.../ProbeIncomingCall.swift`
   (acknowledgement and missed-push check); `AppDelegate.removeStaleCallNotifications`.
@@ -238,7 +239,8 @@ marked (check) were not re-verified against the code; correct them on the next c
   key (official bundle only). Shared with the Mac: only `ProbeIncomingCall.swift` in `TelegramCore`, unchanged here and
   unused by the Mac.
 - Sync: keep upstream's `.call`/`.groupCall` branches as they are and our fallback inside
-  `IncomingCallPushPresentation.present`; empty content must stay empty (no userInfo marker) so iOS drops it.
+  `IncomingCallPushPresentation.present`; the watch starts only on its ring branch (`startWatch`), never with CallKit;
+  empty content must stay empty (no userInfo marker) so iOS drops it.
 
 ### Notification tone "None" still vibrates (iOS)
 - What: with a chat's or category's tone set to None, a message push gets the bundled near-silent `nanogram-none-haptic.caf` as its sound, so iOS fires the Taptic Engine (per Settings, Sounds & Haptics). Upstream shows no sound and no vibration. Only when our own settings resolve to None and notifications are on; muted chats, "Send without sound", reactions, stories, calls and pushes that already carry a sound are unchanged.

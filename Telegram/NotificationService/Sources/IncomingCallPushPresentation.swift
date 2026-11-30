@@ -110,7 +110,8 @@ enum IncomingCallPushPresentation {
     /// is also acknowledged to the server (`acknowledgeRing`, started with the ring, so the caller
     /// sees "Ringing"); a call CallKit takes is acknowledged by the app CallKit starts. The
     /// acknowledgement's answer decides the ring (`ringDecision`): a call already over, or one that
-    /// already rings, shows nothing (`makeQuietContent`).
+    /// already rings, shows nothing (`makeQuietContent`); a ring starts `startWatch` (which runs after
+    /// the content is delivered, see `IncomingCallRingWatch`) and the CallKit branch never does.
     static func present<Content>(
         reportsToCallKit: Bool,
         reportToCallKit: (@escaping (Error?) -> Void) -> Void,
@@ -120,6 +121,7 @@ enum IncomingCallPushPresentation {
         isRepeatedCall: Bool = false,
         makeQuietContent: @escaping (Content) -> Content = { $0 },
         decided: @escaping (RingDecision, IncomingCallProbeResult) -> Void = { _, _ in },
+        startWatch: @escaping () -> Void = {},
         completed: @escaping () -> Void
     ) {
         let ring: () -> Void = {
@@ -138,6 +140,9 @@ enum IncomingCallPushPresentation {
                 decided(decision, result)
                 if let madeContent {
                     showRingingContent(decision == .quiet ? makeQuietContent(madeContent) : madeContent)
+                }
+                if decision == .ring {
+                    startWatch()
                 }
                 completed()
             })

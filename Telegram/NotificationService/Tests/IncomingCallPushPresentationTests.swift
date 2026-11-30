@@ -258,6 +258,9 @@ final class IncomingCallPushPresentationTests: XCTestCase {
                 decided: { decision, _ in
                     self.decisions.append(decision)
                 },
+                startWatch: {
+                    self.events.append("watch")
+                },
                 completed: {
                     self.events.append("completed")
                 }
@@ -272,7 +275,7 @@ final class IncomingCallPushPresentationTests: XCTestCase {
         flow.present(reportsToCallKit: false)
         XCTAssertEqual(flow.events, ["acknowledge", "make"])
         flow.acknowledgeCompletion?(.ringing)
-        XCTAssertEqual(flow.events, ["acknowledge", "make", "show", "completed"])
+        XCTAssertEqual(flow.events, ["acknowledge", "make", "show", "watch", "completed"])
         XCTAssertEqual(flow.shown, ["ringing"])
     }
 
@@ -308,8 +311,8 @@ final class IncomingCallPushPresentationTests: XCTestCase {
         XCTAssertEqual(flow.events, ["report", "acknowledge", "make"])
     }
 
-    // A call the server already ended is not rung: its content is the quiet (empty) one.
-    func testEndedCallIsNotRung() {
+    // A call the server already ended is not rung (its content is the quiet, empty one) and no watch starts.
+    func testEndedCallIsNotRungAndNotWatched() {
         let flow = AcknowledgedFlow()
         flow.present(reportsToCallKit: false)
         flow.acknowledgeCompletion?(.ended("rpc 400 CALL_ALREADY_DECLINED"))
@@ -325,6 +328,7 @@ final class IncomingCallPushPresentationTests: XCTestCase {
         flow.acknowledgeCompletion?(.unknown)
         XCTAssertEqual(flow.shown, ["ringing"])
         XCTAssertEqual(flow.decisions, [.ring])
+        XCTAssertTrue(flow.events.contains("watch"))
     }
 
     // A repeated push of a call that already rings must not ring twice.
@@ -335,6 +339,22 @@ final class IncomingCallPushPresentationTests: XCTestCase {
         flow.acknowledgeCompletion?(.ringing)
         XCTAssertEqual(flow.shown, ["quiet"])
         XCTAssertEqual(flow.decisions, [.quiet])
+        XCTAssertFalse(flow.events.contains("watch"))
+    }
+
+    // CallKit rings and ends the call itself: the watch belongs to the notification branch only.
+    func testCallKitBranchNeverStartsAWatch() {
+        let flow = AcknowledgedFlow()
+        flow.present(reportsToCallKit: true)
+        XCTAssertFalse(flow.events.contains("watch"))
+    }
+
+    // A call CallKit could not take rings as a notification, and that ring is watched.
+    func testRingAfterCallKitFailureIsWatched() {
+        let flow = AcknowledgedFlow()
+        flow.present(reportsToCallKit: true, reportError: NSError(domain: CXErrorDomainIncomingCall, code: CXErrorCodeIncomingCallError.Code.unknown.rawValue))
+        flow.acknowledgeCompletion?(.ringing)
+        XCTAssertEqual(flow.events, ["report", "acknowledge", "make", "show", "watch", "completed"])
     }
 
     // CallKit refused a caller the user blocked: CallKit's answer stands, nothing rings.

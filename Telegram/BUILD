@@ -636,7 +636,8 @@ notification_filtering_fragment = official_notification_filtering_fragment if te
 # CXProvider.reportNewIncomingVoIPPushPayload hands a call to CallKit, both only with this entitlement.
 # Apple granted it to Nanogram for the .NotificationService App ID only (2026-11-30), so the main app
 # keeps upstream's rule above and its profile is untouched. A bundle listed here whose extension profile
-# lacks the key fails signing; one left out still works (CallKit refuses, the call rings as a notification).
+# lacks the key fails signing. One left out builds, but iOS shows service pushes (empty content is not dropped)
+# and CallKit refuses calls from the extension, which then ring as a notification. tools/dev/tg reads this list.
 notification_service_filtering_bundle_ids = ["ph.telegra.Telegraph", "org.klaipher.Nanogram"]
 notification_service_filtering_fragment = official_notification_filtering_fragment if telegram_bundle_id in notification_service_filtering_bundle_ids else ""
 

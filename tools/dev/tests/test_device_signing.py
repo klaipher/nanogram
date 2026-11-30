@@ -183,6 +183,46 @@ class NotificationFilteringEntitlementsTests(unittest.TestCase):
                 self.assertEqual(self.KEY in f.read(), bundle_id.endswith('.NotificationService'), bundle_id)
 
 
+class NotificationFilteringAppStoreProfileTests(unittest.TestCase):
+    # tg testflight exports with the App Store profiles `appstore-signing` made. Profiles made before the capability
+    # was enabled lack the key, and the export of the extension (signed with it) fails after a full build; so tg
+    # testflight asks first (`notification_filtering_problems`).
+    KEY = 'com.apple.developer.usernotifications.filtering'
+    NSE = 'org.klaipher.Nanogram.NotificationService'
+
+    def problems(self, manual, profiles):
+        return device_signing.notification_filtering_problems(
+            'org.klaipher.Nanogram', manual_profiles=manual, profile_entitlements=lambda name: profiles.get(name))
+
+    def test_a_profile_with_the_key_passes(self):
+        name = device_signing.appstore_profile_name(self.NSE)
+        self.assertEqual(self.problems({self.NSE: name}, {name: {self.KEY: True}}), [])
+
+    def test_a_profile_without_the_key_is_named(self):
+        name = device_signing.appstore_profile_name(self.NSE)
+        problems = self.problems({self.NSE: name}, {name: {'aps-environment': 'production'}})
+        self.assertEqual(len(problems), 1)
+        self.assertIn(name, problems[0])
+        self.assertIn('appstore-signing', problems[0])
+
+    def test_a_missing_profile_file_is_a_problem(self):
+        name = device_signing.appstore_profile_name(self.NSE)
+        self.assertEqual(len(self.problems({self.NSE: name}, {})), 1)
+
+    def test_xcode_managed_export_is_not_checked(self):
+        # Without `appstore-signing` the export lets Xcode make the profiles, which follow the App ID.
+        self.assertEqual(self.problems(None, {}), [])
+
+    def test_bundles_build_does_not_sign_with_filtering_are_not_checked(self):
+        self.assertEqual(device_signing.notification_filtering_problems(
+            'org.example.Other', manual_profiles={'org.example.Other.NotificationService': 'x'},
+            profile_entitlements=lambda name: {}), [])
+
+    def test_the_bundle_list_comes_from_the_build_file(self):
+        self.assertEqual(device_signing.notification_service_filtering_bundle_ids(),
+                         ['ph.telegra.Telegraph', 'org.klaipher.Nanogram'])
+
+
 class EnhancedSecurityEntitlementsTests(unittest.TestCase):
     # Enhanced Security (soft mode) is on the App IDs of the app, NotificationService and Share since 2026-11-05;
     # Telegram/entitlements.bzl signs those three with it, so their development profiles must grant it.

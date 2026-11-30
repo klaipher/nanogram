@@ -549,6 +549,53 @@ def cmd_appstore_signing(args):
     print('TestFlight exports now sign manually with these profiles ({} bundles, team {}).'.format(len(profiles), team_id))
 
 
+NOTIFICATION_FILTERING_KEY = 'com.apple.developer.usernotifications.filtering'
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
+
+
+def notification_service_filtering_bundle_ids(build_file=os.path.join(REPO_ROOT, 'Telegram', 'BUILD')):
+    """The bundles whose NotificationService Telegram/BUILD signs with notification filtering."""
+    import ast
+    import re
+    with open(build_file) as f:
+        match = re.search(r'^notification_service_filtering_bundle_ids = (\[.*\])$', f.read(), re.MULTILINE)
+    return ast.literal_eval(match.group(1)) if match else []
+
+
+def appstore_profile_entitlements(name):
+    """The entitlements of the installed App Store profile called `name`, or None when it is not installed."""
+    for path in glob.glob(os.path.join(XCODE_PROFILES, '*.mobileprovision')):
+        profile = read_profile(path)
+        if profile.get('Name') == name:
+            return profile.get('Entitlements', {})
+    return None
+
+
+def notification_filtering_problems(bundle_id, manual_profiles=None, profile_entitlements=appstore_profile_entitlements):
+    """Why the App Store export would refuse the NotificationService extension's notification filtering
+    entitlement: the manual App Store profile (`appstore-signing`) lacks it. An Xcode-managed export follows the App ID."""
+    if bundle_id not in notification_service_filtering_bundle_ids() or not manual_profiles:
+        return []
+    extension = bundle_id + '.NotificationService'
+    name = manual_profiles.get(extension)
+    if name is None:
+        return []
+    entitlements = profile_entitlements(name)
+    if entitlements is None:
+        return ['the App Store profile "{}" is not installed: run python3 tools/dev/device_signing.py appstore-signing'.format(name)]
+    if entitlements.get(NOTIFICATION_FILTERING_KEY) is not True:
+        return ['the App Store profile "{}" does not grant notification filtering (made before the capability was '
+                'enabled on {}): run python3 tools/dev/device_signing.py appstore-signing'.format(name, extension)]
+    return []
+
+
+def cmd_check_notification_filtering(args):
+    problems = notification_filtering_problems(load_config()['bundle_id'], appstore_manual_profiles())
+    if problems:
+        sys.exit('Nothing was built: ' + '; '.join(problems))
+    print('App Store profiles: notification filtering OK', flush=True)
+
+
 def cmd_testflight(args):
     import tempfile
     import zipfile
@@ -658,6 +705,8 @@ def main():
     p = sub.add_parser('appstore-signing')
     p.add_argument('--new-certificate', action='store_true', help='create a new Apple Distribution certificate')
     p.set_defaults(func=cmd_appstore_signing)
+    p = sub.add_parser('check-notification-filtering')
+    p.set_defaults(func=cmd_check_notification_filtering)
     p = sub.add_parser('testflight')
     p.add_argument('ipa', nargs='?', default='bazel-bin/Telegram/Telegram.ipa')
     p.add_argument('--export-only', action='store_true', help='sign for the App Store but do not upload')

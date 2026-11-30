@@ -995,6 +995,18 @@ private func callPushLocKey(payloadJson: [String: Any], requestPayload: [AnyHash
     return nil
 }
 
+/// Takes down the delivered rings of one call (`callId`) and says how many went.
+private func removeIncomingCallRings(accountId: Int64, callId: Int64, completion: @escaping (Int) -> Void) {
+    UNUserNotificationCenter.current().getDeliveredNotifications(completionHandler: { notifications in
+        let delivered = notifications.map { ($0.request.identifier, $0.request.content.userInfo) }
+        let identifiers = IncomingCallNotificationRouting.identifiers(delivered: delivered, accountId: accountId, callId: callId)
+        if !identifiers.isEmpty {
+            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: identifiers)
+        }
+        completion(identifiers.count)
+    })
+}
+
 /// Takes down the delivered rings of one caller whose call the server says is over. A ring of
 /// a newer call from the same caller, or one the server does not answer for, stays.
 private func removeEndedIncomingCallRings(network: Network, accountId: Int64, peerId: Int64, completion: @escaping (Int) -> Void) {
@@ -1025,6 +1037,67 @@ private func removeEndedIncomingCallRings(network: Network, accountId: Int64, pe
             disposable.dispose()
         }))
     })
+}
+
+/// After the ring was delivered: asks the server whether the call still rings, every couple of
+/// seconds for as long as the ringtone plays, and takes the ring down once it does not. The
+/// server sends nothing when the call is declined or answered on another device, and the
+/// extension would otherwise be gone by then. Holds the connection and its own process activity
+/// until it ends.
+private func startIncomingCallRingWatch(network: Network, accountId: Int64, callId: Int64, accessHash: Int64, deliveredAt: Double) {
+    let key = "\(accountId):\(callId)"
+    if IncomingCallRingWatch.isWatching(key: key) {
+        return
+    }
+    let log: (String) -> Void = { text in
+        nseCallLog(callId, text)
+    }
+    let keepConnection = network.shouldKeepConnection
+    let probeDisposable = MetaDisposable()
+    let watchBox = Atomic<IncomingCallRingWatch?>(value: nil)
+    let expiredEarly = Atomic<Bool>(value: false)
+    let activity = ExpiringProcessActivity(
+        reason: "NotificationService call ring watch",
+        flushLogs: { Logger.shared.flushPendingLogsAndWait() },
+        perform: { block in
+            ProcessInfo.processInfo.performExpiringActivity(withReason: "NotificationService call ring watch", using: { expired in
+                if expired {
+                    let _ = expiredEarly.swap(true)
+                    watchBox.with({ $0 })?.expire()
+                }
+                block(expired)
+            })
+        }
+    )
+    keepConnection.set(.single(true))
+    let watch = IncomingCallRingWatch.begin(
+        key: key,
+        probe: { done in
+            keepConnection.set(.single(true))
+            probeDisposable.set(_internal_probeIncomingCall(network: network, id: callId, accessHash: accessHash, timeout: 3.0, queue: Queue.concurrentDefaultQueue()).start(next: { result in
+                done(result)
+            }))
+        },
+        removeRing: { done in
+            removeIncomingCallRings(accountId: accountId, callId: callId, completion: done)
+        },
+        log: log,
+        onFinished: { _ in
+            keepConnection.set(.single(false))
+            probeDisposable.dispose()
+            activity.end()
+        }
+    )
+    let _ = watchBox.swap(watch)
+    if expiredEarly.with({ $0 }) {
+        watch?.expire()
+    }
+    if watch == nil {
+        keepConnection.set(.single(false))
+        activity.end()
+    } else {
+        log("ring delivered \(secondsText(since: deliveredAt))")
+    }
 }
 
 /// A call shown as a ringing notification (see `IncomingCallPushPresentation`), drawn with the
@@ -1077,7 +1150,7 @@ private final class NotificationServiceHandler {
     // budget started ticking; the connection deadline on the poll path counts from here.
     private let startTimestamp = CFAbsoluteTimeGetCurrent()
 
-    init?(queue: Queue, episode: String, updateCurrentContent: @escaping (NotificationContent) -> Void, completed: @escaping () -> Void, requestIdentifier: String, payload: [AnyHashable: Any], initialInterruptionLevel: UNNotificationInterruptionLevel) {
+    init?(queue: Queue, episode: String, updateCurrentContent: @escaping (NotificationContent) -> Void, afterDelivery registerAfterDelivery: @escaping (@escaping () -> Void) -> Void, completed: @escaping () -> Void, requestIdentifier: String, payload: [AnyHashable: Any], initialInterruptionLevel: UNNotificationInterruptionLevel) {
         //debug_linker_fail_test()
         self.queue = queue
 
@@ -1875,20 +1948,24 @@ private final class NotificationServiceHandler {
                                                 nseCallLog(callData.id, "quiet (\(reason)) \(secondsText(since: strongSelf.startTimestamp))")
                                             }
                                         },
+                                        startWatch: {
+                                            let network = stateManager.network
+                                            let startedAt = strongSelf.startTimestamp
+                                            registerAfterDelivery {
+                                                startIncomingCallRingWatch(network: network, accountId: callData.accountId, callId: callData.id, accessHash: callData.accessHash, deliveredAt: startedAt)
+                                            }
+                                        },
                                         completed: completed
                                     )
                                     }
-                                    if reportsToCallKit {
-                                        presentCall(false)
-                                    } else {
-                                        UNUserNotificationCenter.current().getDeliveredNotifications(completionHandler: { notifications in
-                                            let ringingCallIds = IncomingCallNotificationRouting.callIds(delivered: notifications.map { ($0.request.identifier, $0.request.content.userInfo) }, accountId: callData.accountId)
-                                            let action = IncomingCallNotifications.pushAction(locKey: nil, callId: callData.id, deliveredRingCallIds: ringingCallIds)
-                                            queue.async {
-                                                presentCall(action == .showQuietly)
-                                            }
-                                        })
-                                    }
+                                    // Also before CallKit: a call CallKit could not take falls back to a ring.
+                                    UNUserNotificationCenter.current().getDeliveredNotifications(completionHandler: { notifications in
+                                        let ringingCallIds = IncomingCallNotificationRouting.callIds(delivered: notifications.map { ($0.request.identifier, $0.request.content.userInfo) }, accountId: callData.accountId)
+                                        let action = IncomingCallNotifications.pushAction(locKey: nil, callId: callData.id, deliveredRingCallIds: ringingCallIds)
+                                        queue.async {
+                                            presentCall(action == .showQuietly)
+                                        }
+                                    })
                                 })
                             }
                         case let .groupCall(groupCallData):
@@ -3290,6 +3367,7 @@ final class NotificationService: UNNotificationServiceExtension {
 
     private var initialContent: UNNotificationContent?
     private let content = Atomic<NotificationContent?>(value: nil)
+    private let afterDelivery = Atomic<(() -> Void)?>(value: nil)
     private var contentHandler: ((UNNotificationContent) -> Void)?
     private var episode: String?
     private var startTimestamp: Double = 0.0
@@ -3325,6 +3403,7 @@ final class NotificationService: UNNotificationServiceExtension {
         self.requestCompletion = requestCompletion
 
         let content = self.content
+        let afterDelivery = self.afterDelivery
 
         self.impl = QueueLocalObject(queue: queue, generate: { [weak self] in
             return BoxedNotificationServiceHandler(value: NotificationServiceHandler(
@@ -3332,6 +3411,9 @@ final class NotificationService: UNNotificationServiceExtension {
                 episode: episode,
                 updateCurrentContent: { value in
                     let _ = content.swap(value)
+                },
+                afterDelivery: { action in
+                    let _ = afterDelivery.swap(action)
                 },
                 completed: {
                     guard let strongSelf = self else {
@@ -3349,9 +3431,10 @@ final class NotificationService: UNNotificationServiceExtension {
                         let generated = source?.generate()
                         let result = strongSelf.resultContent(generated: generated)
                         NotificationService.logOutcome(episode: episode, ending: .completed, isCallPush: source?.isCallPush ?? false, generated: generated, result: result, startTimestamp: startTimestamp)
+                        let afterDeliveryAction = afterDelivery.swap(nil)
                         // Content goes back once no transaction is running (or after 1 s).
                         NotificationService.finish(requestCompletion, impl: impl, deliverTimeout: 1.0, deliver: {
-                            NotificationService.deliver(result, contentHandler: contentHandler)
+                            NotificationService.deliver(result, contentHandler: contentHandler, afterDelivery: afterDeliveryAction)
                         })
                     } else {
                         Logger.shared.log("NotificationService \(episode)", "Attempted to repeatedly complete handling notification")
@@ -3384,9 +3467,10 @@ final class NotificationService: UNNotificationServiceExtension {
             let generated = source?.generate()
             let result = self.resultContent(generated: generated)
             NotificationService.logOutcome(episode: self.episode ?? "???", ending: .timeExpired, isCallPush: source?.isCallPush ?? false, generated: generated, result: result, startTimestamp: self.startTimestamp)
+            let afterDeliveryAction = self.afterDelivery.swap(nil)
             // Delivered right away; the pause still runs under the activity.
             NotificationService.finish(self.requestCompletion, impl: impl, deliverTimeout: 0.0, deliver: {
-                NotificationService.deliver(result, contentHandler: contentHandler)
+                NotificationService.deliver(result, contentHandler: contentHandler, afterDelivery: afterDeliveryAction)
             })
         }
     }
@@ -3409,11 +3493,14 @@ final class NotificationService: UNNotificationServiceExtension {
         ))
     }
 
-    private static func deliver(_ result: UNNotificationContent?, contentHandler: (UNNotificationContent) -> Void) {
+    /// Hands the content back, then runs what waits for the ring to be on screen (the ring watch of
+    /// a call that rings as a notification).
+    private static func deliver(_ result: UNNotificationContent?, contentHandler: (UNNotificationContent) -> Void, afterDelivery: (() -> Void)? = nil) {
         guard let result else {
             return
         }
         contentHandler(result)
+        afterDelivery?()
     }
 
     private static func finish(_ requestCompletion: ExtensionRequestCompletion?, impl: QueueLocalObject<BoxedNotificationServiceHandler>?, deliverTimeout: Double, deliver: @escaping () -> Void) {
