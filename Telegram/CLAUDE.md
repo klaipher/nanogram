@@ -6,9 +6,10 @@ The app target, its extensions and the frameworks they link are declared in `Tel
 
 `TelegramUIFramework` and `TelegramCoreFramework` export only the symbols their clients use, which drops their unused
 public code along with the symbol tables (~5 MB of the `.ipa`).
-- **`TelegramUIFramework`:** clients are the app binary and the Share, Notification Content, Broadcast Upload and
-  Notification Service extensions.
-- **`TelegramCoreFramework`:** clients are TelegramUI, the app binary and all six extensions.
+- **`TelegramUIFramework`:** clients are the app binary and the Share, Broadcast Upload and Notification Service
+  extensions (the Notification Content extension was removed).
+- **`TelegramCoreFramework`:** clients are TelegramUI, the app binary and all five extensions (Share, Broadcast Upload, Widget, Siri Intents,
+  Notification Service).
 
 **Release builds only** (`select` on `:debug`): debug builds export everything, so a client symbol missing from a list
 shows up only as a *release* link error. The list is computed, never checked in: `framework_exported_symbols`
@@ -96,9 +97,10 @@ action input, so a shared cache would serve wrongly signed bundles.
 `new_applebundleinfo`; `watch_application` requires BOTH `AppleBundleInfo` (with a non-None `infoplist` File) AND
 `WatchosApplicationBundleInfo`; the embedded watch app's `CFBundleShortVersionString`/`CFBundleVersion` must exactly
 equal the host's (from `versions.json['app']` + `--define=buildNumber`); the host does NOT re-sign the embedded watch
-app, so the worker must sign it; the watch bundle id `ph.telegra.Telegraph.watchkitapp` must track the host
+app, so the worker must sign it; the watch bundle id is `{telegram_bundle_id}.watchkitapp` (`org.klaipher.Nanogram.watchkitapp`) and must track the host
 `telegram_bundle_id`.
 
-**Status:** verified only with **development** signing on `debug_arm64`. Open before App Store shipping: secure timestamp
+**Status:** shipped with distribution signing in the TestFlight builds since 202611150116 (`tg testflight` signs the
+watch pair with the `appstore-signing` profiles). Still open: secure timestamp
 (drop `codesign --timestamp=none`), distribution profile (`get-task-allow=false`), `release_arm64` +
 `altool --validate-app`, and a committed `Package.resolved` for hermetic remote-SwiftPM resolution.

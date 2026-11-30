@@ -3,14 +3,15 @@
 Upstream: https://github.com/TelegramMessenger/Telegram-iOS, imported as one snapshot commit per `release-*` tag on the
 branch `upstream` (now `release-13.2`, 5083532f). Ours: `main` (443 commits ahead at 2026-11-05, 17.8k files differ,
 mostly the history-free import layout and generated files). Format: [docs/fork-records.md](docs/fork-records.md).
-History of builds: [CHANGELOG.md](CHANGELOG.md). Last checked against `git diff upstream..main --stat`: 2026-11-05.
+History of builds: [CHANGELOG.md](CHANGELOG.md). Last checked against `git diff upstream..main --stat`: 2026-11-05; claims re-verified against the code at 84398959e by an area-by-area audit on 2026-12-01 (stale and wrong claims corrected, undocumented differences added below).
 
 This file is a first version assembled from docs/local-development.md, CHANGELOG.md and the former CLAUDE.md. Entries
 marked (check) were not re-verified against the code; correct them on the next change in that area.
 
 ### Build speed and disk use
 - What: Bazel 9.3 with APFS copy-on-write disk cache, `--watchfs`, extensions skipped by default, host tools at
-  `-O0`, parallel `make` in native library scripts, shallow submodules, history-free repository, shared bounded
+  `-O0`, parallel native builds (CMake + Ninja `--parallel`; libvpx and FFmpeg `make -jN`), CMake/Ninja/Meson as external repos,
+  generated inputs written only when changed (`FileSync.py`), Xcode/SDK identity in genrule keys (`NANOGRAM_XCODE_ID`), shallow submodules, history-free repository, shared bounded
   caches, cache cleanup after build commands. SHARED-APPLE-CPU-1 outline atomics: resolved by the iOS 26.0 floor (inline LSE atomics,
   `tools/dev/tests/test_min_os.py`); `-moutline-atomics` does not link on Darwin (helper symbol names differ), so never add it.
 - Why: local builds on one 32 GB laptop with a full disk.
@@ -28,11 +29,11 @@ marked (check) were not re-verified against the code; correct them on the next c
 ### Security hardening
 - What: minimal entitlements per extension, optional Enhanced Security entitlements (on for TestFlight builds since the three App IDs have the capability; verified before each upload), hardened C-family flags,
   Lockdown Mode policy (`submodules/HardenedMedia`), code-block highlighter recursion bound (`third-party/libprisma`),
-  external-link login-part check (`UrlWhitelist`), WebRTC CVE fixes.
+  WebRTC fork with security and crash fixes ported from tg_owt (upstream 13.2's own webrtc pin 590a8b23 already carries the CVE-2026-9119 fix; the login-part check in `UrlWhitelist` is upstream code now).
 - Why: owner's security review (2026-11-04); remote DoS and key-handling findings.
-- Where: `Telegram/entitlements.bzl`, `submodules/BuildConfig`, `submodules/HardenedMedia`, `third-party/libprisma`, `submodules/UrlWhitelist`, `.bazelrc`, `third-party/webrtc` (fork).
+- Where: `Telegram/entitlements.bzl`, `submodules/HardenedMedia`, `third-party/libprisma`, `.bazelrc`, `third-party/webrtc` (fork).
 - Upstream: partly (libprisma and WebRTC fixes yes).
-- Sync: libprisma is `desktop-app/libprisma` 94640c6 plus `TokenizeStats`/`TokenizeLimits`; re-add those hooks on refresh.
+- Sync: libprisma is klaipher/libprisma `nanogram` (pin in `shared/shared-libraries.json`), which carries `TokenizeStats`/`TokenizeLimits`.
 
 ### Message widgets (13.2) gates
 - What: upstream's message widgets (a bot's HTML/CSS/JS run in the app process) are on by default there, switched off only by the server. Here they also stop when Lockdown Mode is on (`HardenedMediaPolicy.allowsMessageWidgets`) and by a local Debug Settings switch (default off since 2026-11-11: Telegram 13.2's widget engine has a published zero-click remote code execution, tg-widget-rce; key `nanogram.messageWidgets.enabled.2`, so an earlier "on" does not carry over); the widget wallet is off behind a second Debug switch (default off) until tested on a device with a funded wallet; a crash sentinel (`MessageWidgetCrashSentinel`) makes a source that was running when the app last crashed start stopped (the static "Widget stopped" badge) for 7 days.
@@ -44,7 +45,7 @@ marked (check) were not re-verified against the code; correct them on the next c
 ### Shared core with the Mac app
 - What: this repository is the Telegram core of Nanogram for macOS; Mac-only behaviour sits behind `#if os(macOS)`;
   `native-libs.json`, module settings table, parity gate, shared cache policy.
-- Where: `docs/mac-core-paths.txt`, `tools/dev/parity/`, `native-libs.json`, `tools/dev/cachegc/`.
+- Where: `docs/mac-core-paths.txt`, `tools/dev/parity/`, `tools/dev/native/native-libs.json`, `tools/dev/cachegc/`.
 - Upstream: no.
 - Sync: a change to a shared path needs the Mac `tg core-bump`; the pre-push hook reminds.
 - - SwiftMath (W7): iOS `third-party/SwiftMath` is the single tree; the Mac's hardening (parse depth, table limits, authoring API, render size caps) was ported here first. Sync: the Mac Package.swift points at these sources and reads fonts from `submodules/TelegramUI/Resources/Fonts` (byte-identical to its old copy).
@@ -54,32 +55,45 @@ marked (check) were not re-verified against the code; correct them on the next c
 - - Shared libraries final state (W6): `shared/shared-libraries.json` has one source and one commit per library; BoringSSL is the klaipher/boringssl fork submodule. The Mac copy of `docs/mac-core-paths.txt` and `native-libs.json` must equal these files byte for byte at the core pin.
 
 ### Calls (tgcalls, WebRTC forks)
-- What: tgcalls runs from `klaipher/tgcalls` `nanogram-shared` (iOS and Mac in one implementation), WebRTC from
+- What: tgcalls runs from `klaipher/tgcalls` `nanogram` (renamed from `nanogram-shared` on 2026-11-14; iOS, Mac and Android pin the same commit), WebRTC from
   `klaipher/webrtc` `nanogram` (one pin for all three apps), runtime switches (`CallsRuntimeSwitches`), CallKit/Siri call-back fixes,
   Phone Recents switch.
 - Where: `submodules/TgVoipWebrtc/`, `third-party/webrtc/`, `.gitmodules`. Records of the forks live in the forks.
 - Third-party under WebRTC (W5.3): abseil is the official LTS 20260817.0 (Bazel module `abseil-cpp`, MODULE.bazel + .bazelignore, the checkout is the fork's `third_party/abseil-cpp`); libsrtp (v2.5.0), crc32c, pffft, rnnoise-vad and fft4g come from the fork's `third_party/` and `common_audio/third_party/`; only `third-party/webrtc/config/crc32c/crc32c_config.h` is iOS glue. Sync: bump the fork pin, nothing else to port; if Apple Clang rejects abseil's lifetimebound use the fork's `nanogram/apply_abseil_workaround.sh`.
-- Upstream: partly. Sync: `submodules/TgVoipWebrtc/CLAUDE.md` (one `nanogram-shared` branch, three pins; the iOS bridge is the fork's `ios/` directory). Both forks contain Telegram 13.2's engine changes (webrtc 590a8b23 merged; tgcalls c1de0882 ported, see the forks' NANOGRAM-CHANGES.md); the superproject BUILD carries Telegram's `content_negotiation_test`, `signaling_sctp_options_test` and `compat_signaling_framing_test`. tgcalls pin: 35642a41 (2026-11-30): `InstanceV2CompatImpl` (14.0.0) is Telegram's c1de088 file plus their e245ec7 (14.0.0 speaks 8.0.0's signaling wire, because the server pairs a 14.0.0 end with an 8.0.0 end), with only our log redaction, int64 log timestamps, bitrate history, audio-levels callback and debug-logging switch on top. Sync: keep 14.0.0's framing equal to Telegram's (`CompatSignalingFraming.h`); a 14.0.0 that frames differently from official clients fails every call the server pairs it into.
+- Upstream: partly. Sync: `submodules/TgVoipWebrtc/CLAUDE.md` (one `nanogram` branch, three pins; the iOS bridge is the fork's `ios/` directory). Both forks contain Telegram 13.2's engine changes (webrtc 590a8b23 merged; tgcalls c1de0882 ported, see the forks' NANOGRAM-CHANGES.md); the superproject BUILD carries Telegram's `content_negotiation_test`, `signaling_sctp_options_test` and `compat_signaling_framing_test`. tgcalls pin: 35642a41 (2026-11-30): `InstanceV2CompatImpl` (14.0.0) is Telegram's c1de088 file plus their e245ec7 (14.0.0 speaks 8.0.0's signaling wire, because the server pairs a 14.0.0 end with an 8.0.0 end), with only our log redaction, int64 log timestamps, bitrate history, audio-levels callback and debug-logging switch on top. Sync: keep 14.0.0's framing equal to Telegram's (`CompatSignalingFraming.h`); a 14.0.0 that frames differently from official clients fails every call the server pairs it into.
 
 ### Rust MTProto engine, network
 - First-response timeout (MtProtoKit, 2026-11-08): a fresh direct TCP connection waits max(3 s, 10 × its setup time) for its first
   byte instead of upstream's fixed 12 s (`MTTcpResponseTimeoutPolicy`, `MTTcpConnection`). Shared with the Mac. Upstream: 12 s.
   Sync: keep the `_connectStartTime` / `_connectDuration` / `_receivedAnyData` bookkeeping and the policy call when merging MTTcpConnection.
-- What: the MTProto transport runs on the Rust `mtproto-engine`; network telemetry, WEB proxy carrier, MultipartUpload
-  and FetchV2 tuning, TCP keepalive. (check)
-- Where: `third-party/mtproto-engine`, `submodules/MTProtoRustEngine` (check), docs/subsystems/mtproto-rust-engine.md, docs/subsystems/network-telemetry-and-web-proxy.md.
+- Upstream 13.2 ships the Rust engine itself (`submodules/MTProtoRustEngine`, same `third-party/mtproto-engine` pin da4b2170),
+  network telemetry and the WEB proxy carrier. Ours on top: Network.framework TCP keepalive 30 s idle / 10 s interval / 3 probes
+  (upstream 5/5/2, `configureNetworkFrameworkTcpOptions` in `NetworkFrameworkTcpConnectionInterface.swift`); FetchV2 runs fast
+  downloads on MtProtoKit too and asks for CDN only on Rust (`fetchDownloadMode`); a lost answer (`PROTOCOL_ERROR_ANSWER_LOST`)
+  is re-sent up to 3 times and then fails, and a `safeToRepeat` call is re-sent without limit with a growing delay
+  (`rustEngineLostAnswerAction`; upstream keeps such a call waiting); MtProtoKit: `MTSessionInfo` message-id sets are a sorted
+  window of 2000 ids (an older id counts as seen), container mappings pruned after 1 h, one shared availability poll on iOS and
+  `nw_path_monitor` on macOS, `MTTimer` leeway min(10%, 1 s), the transport-scheme `lastResponseTimestamp` written at most every
+  10 min; Low Data Mode Wi-Fi counts as cellular for automatic downloads (`NetworkType.swift`).
+- Where: `submodules/MtProtoKit`, `submodules/MTProtoRustEngine/Sources/MTProtoRustEngineMapping/RustEngineMapping.swift`,
+  `submodules/TelegramCore/Sources/Network/`, docs/subsystems/mtproto-rust-engine.md, docs/subsystems/network-telemetry-and-web-proxy.md.
+- Upstream: no for the items above. Sync: tests `RustEngineMappingTests` and the MtProtoKit tests for the session window, availability poll and timer leeway.
 
 ### Composer and rich text
-- What: native rich-text editor (`RichTextEditor`) and the InputDec engine as the composer backend, InstantPage V2,
-  message widgets.
-- Where: `submodules/TelegramUI/Components/RichTextEditor`, docs/richtext-composer.md, docs/subsystems/inputdec-engine.md, docs/instantpage-richtext.md.
-- Upstream: no.
+- What: the rich-text editor (`RichTextEditor`), the InputDec engine, InstantPage V2 and message widgets are Telegram's (all in
+  upstream 13.2). Ours is the composer typing path only: `ChatInputTextNode.replaceChangedRange` (attribute-safe range diff), a
+  cached first-responder search, the emoji data built after a typing pause (`InputDataStartGate.focusPrewarmWait`), and the
+  `DeleteBurstTracker` log (489139c31, 13143c8a9).
+- Where: `Chat/ChatInputTextNode`, `Chat/ChatTextInputPanelNode`, `ChatRichTextInputNode`; docs/richtext-composer.md, docs/subsystems/inputdec-engine.md, docs/instantpage-richtext.md.
+- Upstream: yes for the editor, InputDec, InstantPage V2 and widgets; no for the typing-path items.
+- Sync: re-apply `replaceChangedRange` if upstream changes how `ChatInputTextNode` updates its storage.
 
 ### Storage, media, performance
-- What: MediaBox / SQLite write accounting, HLS single write, GPU sticker paths, animation cache decoding, per-module
+- What: MediaBox / SQLite write accounting, HLS single write, GPU sticker paths (Debug Settings "Stickers: renderer": CPU / GPU for large / GPU for all, 5f0ec6522), animation cache decoding, per-module
   `-O`, timer and wake-up reductions.
   Cache walkers (time-based cleanup scan, automatic cache eviction) run at most once a day, not in the first minute
-  after launch, with the last run kept in the StorageBox metadata; cache touches `stat` before `utime`;
+  after launch, with the last run kept in the StorageBox metadata; cache touches write `utime` only for files older than the
+  shortest keep time in effect (`CacheTouchPolicy`);
   `debug_measureTimeToFirstEvent` is DEBUG-only; the media player timer has a tolerance and stops when paused;
   hardware VP9 sticker counters and session release when hidden or once the frame cache is complete;
   the MediaBox open-handle table evicts the least recently used handle (upstream: the oldest opened) and Postbox logs
@@ -88,7 +102,8 @@ marked (check) were not re-verified against the code; correct them on the next c
   `Data` copy; the universal software video source reads complete files through one handle.
   Gift grids (store, profile, options) cache their animations at the pixels the cell shows, not four pixels per displayed point,
   and start the conversion only for a cell that stays 0.35 s (`AnimationCacheWritePolicy`; upstream converts at
-  once at 2x the displayed size); Postbox stores a preference or cache entry only when its bytes changed and checkpoints
+  once at 2x the displayed size); Postbox skips byte-identical writes of preferences, item cache entries, cached peer data, peers, ordered item lists,
+  thread summaries and story states, and checkpoints
   the WAL at 3000 frames (upstream: SQLite's 1000), `journal_size_limit` 24 MB.
 - Where: docs/subsystems/media-io.md, docs/subsystems/media-decode-and-voice.md, docs/performance/.
 
@@ -97,14 +112,14 @@ marked (check) were not re-verified against the code; correct them on the next c
 - The new photo picker grid (MediaGrid, Telegram 13.2) runs with the iCloud thumbnail lane off, a background thumbnail filler that runs only while a library picker is open (foreground, not in Low Power Mode or at serious thermal state, 4 requests at a time), a 60,000 thumbnail cap on the store, requests issued off the main thread, a single image delivery for cells under 512 px, and a store that Storage Usage's "Clear cache" empties; upstream's grid runs unpaced with the iCloud lane on (`MediaGridPhotoLibraryServices.applyAppPacing`, `ThumbnailFillPacing`).
 - Request de-duplication (2026-11-08, shared core): `photos.getUserPhotos` / chat-photo `messages.search` for the avatar gallery are shared between concurrent callers, kept 60 s (dropped at once when the peer's photo changes or the account edits a profile photo) and paused after a FLOOD_WAIT; the profile photo signal no longer restarts on presence/typing peer-view updates. Upstream sends one request per peer-view emission. Generic helper: `RequestCoalescer` (TelegramCore/Sources/Utils).
 - Poll results (2026-11-08, shared core): an unchanged open poll that re-enters a chat view within 60 s of its last `getPollResults` is not fetched again at once (upstream fetches on every entry). The 30 s refresh while a poll stays visible and user actions (vote, voters list) are unchanged.
-- Wallet requests (2026-11-08, Nanogram wallet, shared core): the automatic TON Connect session refresh on foreground runs at most every 5 minutes unless a wallet screen is open; a `WALLET_UNAVAILABLE` answer is remembered across launches for 5 minutes (a visible wallet screen asks at once). Not in upstream (the wallet is a Nanogram feature).
+- Wallet requests (2026-11-08, Nanogram wallet, shared core): the automatic TON Connect session refresh on foreground runs at most every 5 minutes unless a wallet screen is open; a `WALLET_UNAVAILABLE` answer is remembered across launches for 5 minutes (a visible wallet screen asks at once). Upstream 13.2 has the wallet (`submodules/WalletContext`, `TelegramEngine/Wallet`); the throttle, the remembered `WALLET_UNAVAILABLE` (`WalletRequestMemory.swift`), the `WalletGetStateError` cases and `WalletStateRetryPolicy` are ours.
 
 ### Chat features
 - Round video transcription collapse (upstream bug fix, 2026-11-07): a collapse during the 0.2 s expand animation no longer leaves the
   round video hidden; `InstantVideoFileTransitionGate` in `ChatMessageInteractiveInstantVideoNode` drops the stale expand completion.
   Sync: keep the token in `animateTo`'s completion and the `begin()` in `animateFrom` if upstream changes these methods.
 - Gift store and gift transfer list: loading the next page from the scroll callback is dispatched to the next main-queue turn (`Queue.mainQueue().justDispatch`, upstream's own idiom in the craft and profile gift lists). Upstream calls it inline, and a scroll event during the screen's layout re-entered the update and crashed (TestFlight 202611061452). Where: `Gifts/GiftStoreScreen/Sources/GiftStoreScreen.swift`, `Gifts/GiftOptionsScreen/Sources/GiftOptionsScreen.swift`. On an upstream merge keep the dispatch.
-- What: News feed, opening a channel at a post, suspicious-peer chat gate, Postbox to TelegramEngine refactor, CoreList chat history backend. (check)
+- What: News feed, opening a channel at a post, suspicious-peer chat gate, Postbox to TelegramEngine refactor. CoreList is upstream's chat history backend (the default for the rotated chat since 13.1.1); ours: the Debug "Chat: old list (ListViewImpl)" opt-out `forceListViewImplChatBackend` (replaces upstream's force-on `coreListChatBackend`), ChatRowPrep, row retirement and the viewport invariant.
 - Also: always-on numbers-only diagnostics for an empty history viewport (`CoreListInvariant` log tag; `CoreList/CoreListDemo/ViewportInvariant.swift`, `CoreVirtualListView.checkViewportInvariant`, `docs/chat/corelist-chat-history-backend.md` "Empty-viewport diagnostics"). Logging only, no behaviour change.
 - Where: docs/subsystems/channel-post-and-news-feed.md, docs/subsystems/suspicious-peer.md, docs/chat/.
 - Context-menu reaction with the keyboard up lands through the chat's standalone animation (menu in the keyboard window cannot show the flight). Where: `ContextReactionLandingRoute.swift`, `ChatContextReactionStandaloneLanding.swift`. Upstream: no.
@@ -118,6 +133,7 @@ marked (check) were not re-verified against the code; correct them on the next c
   animations need, as on the iPhone (always; its Debug Settings switch was removed on 2026-11-08). Where:
   `TabletEnergyRules.swift` (`sharedDisplayLinkFrameRateRange`), `SharedDisplayLinkDriver` (`DisplayLinkAnimator.swift`).
 - iOS 27 glass backdrop overrides: `registerEffectViewOverrides` (`UIViewController+Navigation.m`) skips the `UISDFBackdropView` lookup on iOS 27 (upstream 13.1.2 looks it up by the iOS 26 name, misses, and pays a failed mangled-name scan of about 45 ms in +load). Still true: one lookup per OS, by the running OS's name.
+- libopus builds from the xiph/opus v1.6.1 submodule (`third-party/opus/opus`, 22244de5) with CMake + Ninja, no tarball; libwebp uses Ninja (2026-11-14). The options live in nanogram-deps (`shared/opus/opus-options.sh`, shared by iOS, Mac and later Android; OSCE speech enhancement compiled in behind the opt-in "Enhance voice messages" switch, models pinned in `MODULE.bazel`), with `OPUS_PRESUME_NEON=ON` so the Mac keeps NEON; the Mac moved from fixed point to floating point (CHANGELOG.md). Where: `third-party/opus`, `third-party/webp`. Upstream: no (upstream vendors the tarball and runs configure). Sync: keep ours.
 
 ### Branding and identity
 - What: Nanogram name, icons (Sphere default), bundle names, Siri phrases, language packs; a lint keeps Telegram's name and logo out. Own bundle identifiers and team.
@@ -128,13 +144,14 @@ marked (check) were not re-verified against the code; correct them on the next c
 
 ### Call switch defaults (iOS)
 - What: livestream hardware decoding, native camera frames, system noise suppression, the thermal video ladder and group
-  noise = RNNoise only are on by default and stay switchable in Settings > Nanogram Features; each has a new storage key so earlier saved
+  noise = RNNoise only are on by default and stay switchable (system noise suppression, group noise, the thermal ladder and
+  advanced ducking in Settings > Nanogram Features; livestream hardware decoding and native camera frames in Debug Settings >
+  Streams & Calls); each has a new storage key so earlier saved
   values do not count. Advanced ducking (other apps' audio may reach the peer; unchecked on a call), the reference engine, VoIP TCP
   and on-device translation stay off.
 - Why: owner decision, 2026-11-06 (measured wins, local only, nothing on the wire).
 - Where: `submodules/TelegramUIPreferences/Sources/ExperimentalUISettings.swift`, `docs/subsystems/tgcalls/call-switches-and-review-fixes.md`.
 - Upstream: no (the switches are ours).
-- Behaviour: no model cache (the previous renderer's cache was keyed by file name), so each load re-parses; simulator slice is aarch64 only; compile action needs rustup and network on a cache miss. Sync: none.
 
 ### Call controls (iOS)
 - What: route requests are skipped only when the session reports that route; CallKit mute uses `callUUID`, is reported back
@@ -156,7 +173,7 @@ marked (check) were not re-verified against the code; correct them on the next c
   iOS chat-scroll GPU traces of 2026-11-06 (~5 "Read Surface" passes per frame).
 - Where: `submodules/TelegramUI/Sources/{ChatHistoryNavigationButtons,ChatHistoryNavigationButtonNode,SharedAccountContext}.swift`,
   `submodules/TelegramUI/Components/GlassBackgroundComponent/Sources/{GlassBackgroundComponent,GlassEnvironment,GlassDebugGroups,GlassStackHostGeometry,GlassContainerUpdateGate,GlassMemberVisibility}.swift`,
-  `NavigationBarNode.swift` and `ChatTextInputPanelNode.swift` (one `debugGroup` line each), `DebugController.swift`, `ExperimentalUISettings.swift`.
+  `NavigationBarNode.swift` and `ChatTextInputPanelNode.swift` (`debugGroup` lines), `DebugController.swift`, `ExperimentalUISettings.swift`.
 - Upstream: `ChatHistoryNavigationButton*` and `GlassBackgroundComponent.swift` are upstream files (the container, the view init and `update` changed in a few places); the rest is new.
 - Also: a hidden floating button gives up its glass (`GlassBackgroundView.update(isVisible: false)`, state in `GlassMemberVisibility`), because the shared container draws a member that is only faded or scaled down (a visible dot that merged with the visible button).
 - Sync: re-apply the container hosting if upstream changes how `ChatHistoryNavigationButtons` adds its buttons.
@@ -192,9 +209,9 @@ marked (check) were not re-verified against the code; correct them on the next c
 - Upstream: differs (upstream adds every subnode in `init`).
 - Sync: a child added to `ChatListItemNode.init` needs a `subnodeLedger` decision (the test fails otherwise). A new `transition.update*` or `.layer` touch of a lazy node must use the lazy helpers or follow `showLazySubnode`. Any new `avatarNode` overlay needs the `showLazySubnode(.onlineDot)` gate before it. Keep every plain write on lazy nodes.
 
-- What (back swipe preparation): "Back swipe: prepare the previous screen" (on by default since 2026-11-08, under the storage key `backSwipePreparePreviousScreenDefaultOn`; the Debug Settings switch stays for one more build, id 148). While a screen is idle (0.6 s after it settled), the screen beneath it in the stack is laid out and drawn off the hierarchy, so the edge swipe's start inserts a ready node instead of laying it out and waiting for its drawing. One level only, freed on a memory warning. Why: a 3 ms-sampled trace showed ~70 ms in `interactivePopBegan` per swipe start. Where: Display `NavigationContainer.swift` (`schedulePopPreparation`, `preparePopController`, `bottomControllerLayout`), `NavigationPopPreparation.swift`; `ExperimentalUISettings.backSwipePreparePreviousScreen`, `DebugController.swift` (PERFORMANCE section), `SharedAccountContext.swift`. Not shared with the Mac build yet (Display is shared source, the Mac needs the same wiring for the switch).
+- What (back swipe preparation): "Back swipe: prepare the previous screen" (on by default since 2026-11-08, under the storage key `backSwipePreparePreviousScreenDefaultOn`; the Debug Settings switch is still present, id 148; its removal is pending). While a screen is idle (0.6 s after it settled), the screen beneath it in the stack is laid out and drawn off the hierarchy, so the edge swipe's start inserts a ready node instead of laying it out and waiting for its drawing. One level only, freed on a memory warning. Why: a 3 ms-sampled trace showed ~70 ms in `interactivePopBegan` per swipe start. Where: Display `NavigationContainer.swift` (`schedulePopPreparation`, `preparePopController`, `bottomControllerLayout`), `NavigationPopPreparation.swift`; `ExperimentalUISettings.backSwipePreparePreviousScreen`, `DebugController.swift` (PERFORMANCE section), `SharedAccountContext.swift`. iOS only (Display is not in `docs/mac-core-paths.txt`).
 
-- What (async media previews): always on (the Debug Settings switch was removed 2026-11-08). While the user scrolls the chat list, a bulk insert (more than 3 rows, e.g. paging in more chats) no longer asks its rows to decode their media previews on the main thread (`ChatListSynchronousLoadingPolicy`, `userIsScrolling`); a preview may show a placeholder for a frame. First content, folder switch and jump to top stay synchronous. Differs from upstream. Why: a 3 ms-sampled stall showed ~40 ms of `mediaGridMessagePhoto` decoding for one row on the main thread. Not shared with the Mac.
+- What (async media previews): always on (the Debug Settings switch was removed 2026-11-08). While the user scrolls the chat list, a bulk insert (more than 3 rows, e.g. paging in more chats) no longer asks its rows to decode their media previews on the main thread (`ChatListSynchronousLoadingPolicy`, `userIsScrolling`); a preview may show a placeholder for a frame. First content, folder switch and jump to top stay synchronous. Differs from upstream. Why: a 3 ms-sampled stall showed ~40 ms of `mediaGridMessagePhoto` decoding for one row on the main thread. Not shared with the Mac. Incremental chat-list updates (not the first load, a folder switch, a jump or a bulk change) also load avatars and previews asynchronously (`ChatListSynchronousLoadingPolicy`, ad25f6c86); upstream sets `PreferSynchronousResourceLoading` for every non-animated insert.
 
 - What (row reuse): always on (the Debug Settings switch, off by default, was removed 2026-11-08). Up to 8 ordinary chat rows that left a main chat list, folder or the archive list are reset and reused for the next rows of that list instead of building new nodes. Plain rows only; swiped, highlighted, typing, animating, forum, community, edit and context-menu rows are destroyed as before.
 - Why (row reuse): building a `ChatListItemNode` costs more than the 120 Hz frame budget; reuse removes that cost from the scroll path. The owner measured it on a device.
@@ -215,7 +232,7 @@ marked (check) were not re-verified against the code; correct them on the next c
   (`CXProvider.reportNewIncomingVoIPPushPayload`) when system integration is on and silences pushes with nothing to
   show (service pushes, a call CallKit took, a call already over or already ringing) with empty content. Kept on top of
   upstream for the cases CallKit does not ring: with system integration off, or when CallKit could not take the call
-  (`ringsAfterCallKitError`: unknown error or an unentitled build; block list and Do Not Disturb stand), the call rings
+  (`ringsAfterCallKitError`: unknown, unentitled, or an error outside CallKit's incoming-call domain; block list and Do Not Disturb stand), the call rings
   as a notification with the ringtone, Time Sensitive, the caller hidden while locked or when names are hidden on the
   lock screen, localized text, Answer/Decline, and an acknowledgement so the caller sees "Ringing"; after delivery the
   extension keeps asking `phone.receivedCall` every 2 s for the ringtone's 30 s (`IncomingCallRingWatch`; a decline or
@@ -231,7 +248,8 @@ marked (check) were not re-verified against the code; correct them on the next c
 - Where: `Telegram/BUILD` (`notification_service_filtering_bundle_ids`: the extension only; the main app keeps
   upstream's official-only rule because Apple did not grant Nanogram's main App ID), `tools/dev/device_signing.py`,
   `tools/dev/tg` (profile checks), `Telegram/NotificationService/Sources/IncomingCallPushPresentation.swift`,
-  `IncomingCallRingWatch.swift`, `NotificationService.swift`,
+  `IncomingCallRingWatch.swift`, `IncomingCallCommunication.swift` (the ring is drawn from an `INStartCallIntent`: caller photo,
+  and needed for `defaultRingtone`), `ExtensionRequestCompletion.swift`, `NotificationService.swift`,
   `NotificationServiceOutcome.swift`; `submodules/NotificationsPresentationData` (`IncomingCallNotifications`,
   `IncomingCallNotificationRouting`, `IncomingCallResponse`); `submodules/TelegramCore/.../ProbeIncomingCall.swift`
   (acknowledgement and missed-push check); `AppDelegate.removeStaleCallNotifications`.
@@ -257,25 +275,26 @@ marked (check) were not re-verified against the code; correct them on the next c
 ### Attach menu performance and battery (iOS)
 - What: the chat camera tile creates its camera on the first start or tap; the thumbnail filler pauses while the picker is covered (editor, camera, minimized); the editor reads a caption saved on focus loss without keyboard autocorrection (`captionWithoutAutocorrection`, optional on `TGCaptionPanelView`) and the covered picker defers its selection relayout; the shared MediaGrid store, launch images and filler index are released after the last picker; the whole-library catalog pass runs at utility QoS after the first 4,096 items; the album list is built when the albums menu opens; `TGMediaEditingContext` opens its disk cache and creates directories lazily; `[FrameHitch]` windows attachGridScroll, attachGridZoom, attachEditor, camera.
 - Where: `submodules/MediaPickerUI/Sources/` (`MediaPickerScreen.swift`, `MediaPickerMediaGridHost.swift`), `submodules/TelegramUI/Components/{ChatMediaSend,MediaGridPhotoLibrary,MediaGrid,ChatMediaEditorScreen,LegacyMessageInputPanel,CameraScreen}`, `submodules/LegacyComponents/Sources/TGMediaEditingContext.m`, `TGPhotoPaintStickersContext.h`.
+- The thumbnail fling gate and prefetch (`ThumbnailScrollGate`, aff2251e2, 2d6144ab4) apply only to the legacy grid (`mediaGridLegacy` or the server kill switch); MediaGrid V2 is the default.
 - Upstream: no. Details: CHANGELOG.md, Unreleased.
 - Sync: expect conflicts in `MediaPickerScreen.swift` (camera creation, groups, `hasGallery`) and `TGMediaEditingContext.m`; keep upstream's logic and re-apply the lazy creation.
 
 ### Shared native libraries come from one source (W1.1, iOS)
-- What: libraries that Android also builds are submodules of the same upstream or klaipher fork at the same commit instead of vendored copies (proofs: docs/shared/w1-1-identity-proofs.md). Mac gets them through the core pin.
+- What: libraries that Android also builds are submodules of the same upstream or klaipher fork at the same commit instead of vendored copies (proofs: docs/shared/w1-1-identity-proofs.md). Mac gets them through the core pin. The commits below are the ones of the move; the current pins are in `shared/shared-libraries.json` (`tools/dev/native/check_shared.py` compares them with the gitlinks).
 - Upstream: no (layout only; sources are byte-identical to the old copies except where listed).
 - FFmpeg: `submodules/ffmpeg/Sources/FFMpeg/ffmpeg-9.0.2` = klaipher/FFmpeg `nanogram` d84c50bc (also Android's). Only source differences from the old copy: Android's `libavcodec/hevc/hevcdec.c` and `libavutil/encryption_info.c` fixes.
 - boost_regex: `third-party/boost_regex/regex` = boostorg/regex boost-1.92.0 (7760ef2a); headers byte-identical to the old vendored copy.
 - WAMR: `third-party/wamr/wamr` = bytecodealliance/wasm-micro-runtime WAMR-2.4.5 (25bd7eb6). Sources byte-identical to the old vendored subset; the BUILD compiles the same files.
 - ogg: `third-party/ogg/ogg` = xiph/ogg v1.3.6 (be05b13e); the generated `config_types.h` is the only local file (`third-party/ogg/overlay/ogg/`).
-- opusfile: `third-party/opusfile/opusfile` = xiph/opusfile v0.12 (a55c164e). The old copy's only local edits were three include paths, replaced by BUILD `include_prefix` and `//third-party/opus:opus_flat_headers`. `submodules/OpusBinding/Sources/opusfile` is a separate in-tree copy (open item).
+- opusfile: `third-party/opusfile/opusfile` = xiph/opusfile v0.12 (a55c164e). The old copy's only local edits were three include paths, replaced by BUILD `include_prefix` and `//third-party/opus:opus_flat_headers`. The second in-tree copy under `submodules/OpusBinding/Sources/opusfile` was deleted in stage 2.
 - libwebp: `third-party/webp/libwebp` = webmproject/libwebp v1.6.0 (4fa21912); old vendored copy byte-identical except CRLF in `gradlew.bat`.
-- td: `TdBinding/SharedHeaders` (a copy of td headers) is gone; `TdBinding/Package.swift` reads `../td/tde2e` from the `third-party/td/td` submodule.
-- boringssl: dead `aes_ige.c` deleted (unreferenced).
+- td: `TdBinding/SharedHeaders` (a copy of td headers) is gone; `TdBinding/Package.swift` reads the `td-headers/` symlinks into the `third-party/td/td` submodule.
+- boringssl: superseded by stage 2 (the klaipher/boringssl fork submodule).
 
 ### Shared native libraries, stage 2: forks and submodule swaps (W2.I1, iOS)
-- What: libraries that carry Nanogram changes now come from ONE klaipher fork branch (or one official pin) that Mac and Android pin as well; the vendored copies are gone (proofs: docs/shared/w2-i1-identity-proofs.md). Mac gets them through the core pin.
+- What: libraries that carry Nanogram changes now come from ONE klaipher fork branch (or one official pin) that Mac and Android pin as well; the vendored copies are gone (proofs: docs/shared/w2-i1-identity-proofs.md). Mac gets them through the core pin. The commits below are the ones of the move; the current pins are in `shared/shared-libraries.json`.
 - Upstream: no (layout only; sources are byte-identical to the old copies except where listed).
-- shared/: submodule `shared/` = klaipher/nanogram-deps (private, `main`, 6a07ce57) holds the manifest `shared-libraries.json`, `check_shared.py`, `parity.py` (now knows `pin ... android=` and the `lib` directive), the cache policy, `feature-parity.md` and `development-pipeline.md`. `tools/dev/parity/parity.py` and `tools/dev/native/check_shared.py` are thin wrappers; the tglint pre-push hook runs `check_shared.py --side ios`. `tools/dev/cachegc/cache-policy.json`, `docs/feature-parity.md` and `docs/development-pipeline.md` are deleted here (read `shared/...`); the parity `mirror` line for feature-parity.md is gone.
+- shared/: submodule `shared/` = klaipher/nanogram-deps (private, `main`; pin moves with each manifest change) holds the manifest `shared-libraries.json`, `check_shared.py`, `parity.py` (now knows `pin ... android=` and the `lib` directive), the cache policy, `feature-parity.md` and `development-pipeline.md`. `tools/dev/parity/parity.py` and `tools/dev/native/check_shared.py` are thin wrappers; the tglint pre-push hook runs `check_shared.py --side ios`. `tools/dev/cachegc/cache-policy.json`, `docs/feature-parity.md` and `docs/development-pipeline.md` are deleted here (read `shared/...`); the parity `mirror` line for feature-parity.md is gone.
 - OpusBinding: its second, older in-tree copies of opusfile (an old pre-0.12 snapshot) and ogg (1.3.2 era) under `submodules/OpusBinding/Sources/{opusfile,ogg}` are deleted; the module depends on `//third-party/opusfile` (v0.12) and `//third-party/ogg` (v1.3.6), the single sources. The old copies had no Nanogram edits beyond include paths (`"opusfile/opusfile.h"`, `<opus/opus_multistream.h>`), which `include_prefix` and `opus_flat_headers` now provide. Package.swift (Mac) reads them through symlinks in `SwiftPMLinks/`. Behaviour change: current opusfile bug fixes (e.g. 32-bit read overflow checks).
 - native-libs.json: probes for ogg, opusfile, boost-regex and WAMR (version read from the submodule files or the BUILD comment), on both sides (the Mac reads them through `submodules/telegram-ios/`).
 - libprisma: BUILD compiles with `-DBOOST_REGEX_MAX_BLOCKS=1536` (the library and its host test), the value Android already uses; it bounds boost regex's recursion memory so a hostile code block cannot exhaust it.
@@ -290,7 +309,6 @@ marked (check) were not re-verified against the code; correct them on the next c
 - twidget and gumbo: `third-party/twidget/twidget` = klaipher/twidget `nanogram` a4f5391c (Android line 4769d72 + Mac cc044e7b + the iOS litehtml and Apple-layer edits; the fork's NANOGRAM-CHANGES.md says which of the 91 edits are carried, adapted or dropped). gumbo (13 limit changes) is the fork's `litehtml/src/gumbo`, byte-identical to the old `third-party/gumbo/{src,include}`. Behaviour differences from the old copy: bidi through the fork's own `reorder_bidi` (edit 47 not carried), calc through the fork's expression registry (48, 49, 56), the fork's `<use>`/var() handling (57, 58); the fork's Apple layer adds the Mac renderer's paint cache, patch and selection APIs, unused here.
 - wallet-engine: pinned to klaipher/wallet-engine `nanogram` 44ae85c7 (was i582/wallet-engine e59e0d89): adds TON Connect envelope encrypt/decrypt, NFT transfer preparation and key rotation preview with both delivery forms (from Android's fork). iOS behaviour is unchanged: the encrypted-comment recipient key is still verified by default (`trust_recipient_public_key` is an opt-in that iOS never sets). No dependency change.
 - libyuv: `third-party/libyuv/third_party/libyuv` (same path) = klaipher/libyuv `nanogram` 947f5326 = upstream 0b8dd231 (version 1977) minus `BUILD.bazel`, `WORKSPACE.bazel` and `libyuv.bzl`. Blob ids of the old copy equal upstream's (0 differing); the BUILD is unchanged. Android and Mac move to the same commit in their stages.
-- BoringSSL: `third-party/boringssl/src` = klaipher/boringssl `nanogram` 1c764cec = upstream tag 0.20261105.0 (3dc4b638, API version 45; was the vendored 2ea3200c, API 43) minus every Bazel file that makes a package or repository boundary. `third-party/boringssl/BUILD` and `BUILD.generated.bzl` are unchanged in logic (upstream's util.bzl flags did not change; the new .cc files, the removed ones and the asm lists come through `src/gen/sources.bzl`). Android takes the same commit. The Mac keeps OpenSSL. Not built.
 - Deleted vendored libraries (2026-11-14): `third-party/libjxl`, `third-party/XMLCoder` and `third-party/Swift2D` are gone (upstream still ships them; nothing links them). `upstream-sync.json` `removed_libraries` lists them and `sync.py` names any file a release changes there; delete such files again after the merge. Upstream: no. Sync: delete again if a merge re-adds them.
 - BoringSSL: `third-party/boringssl/src` = klaipher/boringssl `nanogram` 1c764cec = upstream tag 0.20261105.0 (3dc4b638, API version 45; was the vendored 2ea3200c, API 43) minus every Bazel file that makes a package or repository boundary. `third-party/boringssl/BUILD` and `BUILD.generated.bzl` are unchanged in logic (upstream's util.bzl flags did not change; the new .cc files, the removed ones and the asm lists come through `src/gen/sources.bzl`). Android takes the same commit. The Mac now builds this same source with CMake (core-xprojects/boringssl in the Mac repository); the Mac OpenSSL 3.5.9 is gone. `submodules/OpenSSLEncryptionProvider/Package.swift` defines `TELEGRAM_USE_BORINGSSL` for the Mac. Not built.
 - nanogram-rust lock (2026-11-14): `third-party/nanogram-rust/Cargo.lock` is seeded from the merged locks with no downgrades against any of the three source locks (mtproto-engine da4b2170, wallet-engine 44ae85c7, tlottie 92df98dc). Version deltas against mtproto-engine's own lock, which iOS keeps using: flate2 1.1.10 to 1.1.11 and crc32fast 1.5.2 to 1.5.5 (both newer, taken from the merged lock); bitflags 2.13.1 to 2.13.2, cc 1.4.2 to 1.4.7, cfg-if 1.0.4 to 1.0.5, find-msvc-tools 0.1.10 to 0.1.13, log 0.4.33 to 0.4.34, rustix 1.1.4 to 1.1.5 and unicode-ident 1.0.24 to 1.0.26 are raised to mtproto-engine's versions (the first draft had them lower, a downgrade for mtproto-core and mio). Checked with `cargo check --locked --release` in scratch.
@@ -303,9 +321,7 @@ marked (check) were not re-verified against the code; correct them on the next c
 - Watch app libogg and libwebp are symlinks into the phone's submodules (2026-11-14): `OpusKit`'s `COgg` links framing.c, bitwise.c, crctable.h and ogg.h of `third-party/ogg/ogg`; `WebPKit`'s `WebPCore` links 133 files into `third-party/webp/libwebp` (same commits and bytes; the hand-written config.h files stay). libopus 1.6.1 in `OpusKit/Sources/COpus` is linked the same way into `third-party/opus/opus` (312 files; config.h stays hand-written). Where: `Telegram/WatchApp/Packages/{OpusKit,WebPKit}`. Upstream: no. Sync: none.
 - Glass: matches upstream 13.2 by default (owner decision, revised). The luma clamp is installed on iOS 26 and 27 with upstream's ranges (`GlassBackgroundView.adaptiveLumaRange`: dark 0-0.874; light 0.22-1.0 on iOS 26, 0.125-1.0 on iOS 27). The Debug Settings switch for Apple's fully native glass was removed on 2026-11-07 (owner: it saves no battery; the clamp is one number per luma callback), so the clamp is always installed. Where: `GlassFixedLook`, `UIViewController+Navigation.m`. Upstream: same look; the only difference is that `registerEffectViewOverrides` does one class lookup for the running OS instead of upstream's loop over both names (keeps the launch-time gain). Sync: keep the single lookup when merging upstream's loop.
 - HLS: upstream's native player replaces the JS player we had optimised. Ours on top of it: the native part store plays a cached segment in place (`MediaBoxRanges` over the init and segment ranges, read by the FFmpeg reader with `startAt`; `HLSStreamingStorage.nativePartContent`), writing a temp file only for hardware AV1 (counted as `tempBoxHLS`); the playlist's byte ranges are overflow-checked and must all fit the file, the bandwidth estimate and dimensions are clamped (the Mac's 27ea951d); a muted inline video buffers 15 s ahead instead of 60 s (`hlsForwardBufferSeconds`, `HLSPlaybackController.setMaxBufferAhead`); hardware AV1 follows the device (`internal_isHardwareAv1Supported`) and the `ios_enable_hardware_av1` key is only a kill switch (present and false). Nothing changes what is sent to the server. Retry behaviour is upstream's (unbounded). Sync: keep `HLSNativePartStore`'s `MediaBox` parameter and the three `HLSVideoNativeContentNode` hooks when merging upstream's version. (The old open item, using our parts for cached segments, is closed.)
-- State sync: the `State/Sync/` layout is upstream's. We differ in four small places inside it: `applyUpdateChannelState` writes nothing when the pts is unchanged and `applyUpdateMessageImpressionCount` writes nothing unless the view count grows (`UnchangedStateUpdates.swift`; the equal participants-count skip sits in `AccountMutableState.mergeChats`); and the `StaleChannelDiagnostics` log hooks (`UpdateInterpreter+Channels`, `ChannelPolling.pollChannelOnce`, `DifferencePolicy.applyDifferenceAnswer`). Nothing changes what is sent to the server. Sync: expect small conflicts in those three Sync files.
 
-- HLS: upstream's native player replaces the JS player we had optimised; our zero-copy `MediaBoxRanges` parts are still read by the FFmpeg reader (with `startAt`), but the native part store writes temp files (open: use our parts for cached segments).
 - State sync: the `State/Sync/` layout is upstream's. We differ in four small places inside it: `applyUpdateChannelState` writes nothing when the pts is unchanged and `applyUpdateMessageImpressionCount` writes nothing unless the view count grows (`UnchangedStateUpdates.swift`; the equal participants-count skip sits in `AccountMutableState.mergeChats`); and the `StaleChannelDiagnostics` log hooks (`UpdateInterpreter+Channels`, `ChannelPolling.pollChannelOnce`, `DifferencePolicy.applyDifferenceAnswer`). Nothing changes what is sent to the server. Sync: expect small conflicts in those three Sync files. Added later (perf/state-sync, 2026-11-11; none changes what is sent that upstream would send, except that byte-identical repeats are not): the read-state sync sends an accepted read mark once (`ManagedSynchronizePeerReadStates` compares operations by `PeerReadStateSynchronizationOperation.syncPayload`; new `PeerReadStatePushLedger.swift`; `SynchronizePeerReadState.pushPeerReadState` skips and records; the ledger is handed through `AccountStateManager` -> `FinalStateReplayer` -> `replayFinalState` -> `ReplayContext.readStatePushLedger` and noted in `StateReplay+ReadStates` `applyResetReadState` / `applyUpdatePeerChatUnreadMark`); read-state validation skips its `getHistory(limit: 1)` probe when a cloud message is stored (`dialogReadState`); `AccountStateEventHub.dispatch` opens no Postbox transaction when there is nothing to read; Postbox slow-view diagnostics (`combinedView(keys:file:line:)`, `ViewTracker.liveViewCountsDescription`). Sync note for upstream merges: `Sync/StateReplay.swift`, `StateReplay+ReadStates.swift` and `FinalStateReplayer.swift` carry one extra optional parameter (`readStatePushLedger`); on a conflict keep upstream's body and re-add the parameter and the two `note(...)` calls, and if upstream changes `PeerReadStateSynchronizationOperation` or the push in `SynchronizePeerReadState.swift`, re-check `syncPayload` (it must cover everything the push sends) and that the ledger still records only a push whose requests all succeeded.
 - History-fill confirmation: upstream's 200-id `messages.getMessages` is unchanged, but ids left out of a short answer (fewer entries than ids asked, no `messageEmpty`) stay stored and their hole is reopened (`StoredMessageConfirmation.unconfirmed`); upstream deletes them.
 - Kept removed (ours): in-app updater, AppCenter, notification content extension, share-to-Telegram-team crash log.
@@ -314,9 +330,9 @@ marked (check) were not re-verified against the code; correct them on the next c
 
 ### Chat open: wallpaper pattern prewarm (iOS, always on)
 - What: after launch and after each chat wallpaper change, `TelegramRootController` asks `WallpaperPatternPrewarmer` (WallpaperBackgroundNode) to render the pattern of the chat wallpaper on a utility queue into `WallpaperBackgroundNodeImpl.cachedPatternImages` (shared slot) under the key the chat looks up. The first chat open then hits the cache instead of drawing the pattern (~36 ms) on the main thread. Always on (the Debug Settings switch was removed 2026-11-08).
-- Upstream: new file `WallpaperPatternPrewarmPlan.swift`; additions at the end of `WallpaperBackgroundNode.swift` (an extension of `WallpaperBackgroundNodeImpl` and `WallpaperPatternPrewarmer`); a few lines in `TelegramRootController.swift`. The pattern colour rule is duplicated from `loadPatternForSizeIfNeeded`; keep them in step on sync (a difference only makes the chat miss).
+- Where: new file `WallpaperPatternPrewarmPlan.swift`; additions at the end of `WallpaperBackgroundNode.swift` (an extension of `WallpaperBackgroundNodeImpl` and `WallpaperPatternPrewarmer`); a few lines in `TelegramRootController.swift`. The pattern colour rule is duplicated from `loadPatternForSizeIfNeeded`; keep them in step on sync (a difference only makes the chat miss).
+- Upstream: no.
 - Not done: per-chat wallpapers, iPad, landscape, plain and gradient wallpapers (nothing to render or size unknown).
-- libopus builds from the xiph/opus v1.6.1 submodule (`third-party/opus/opus`, 22244de5) with CMake + Ninja, no tarball; libwebp uses Ninja (2026-11-14). The options live in nanogram-deps (`shared/opus/opus-options.sh`, shared by iOS, Mac and later Android; OSCE speech enhancement compiled in behind the opt-in "Enhance voice messages" switch, models pinned in `MODULE.bazel`), with `OPUS_PRESUME_NEON=ON` so the Mac keeps NEON; the Mac moved from fixed point to floating point (CHANGELOG.md). Where: `third-party/opus`, `third-party/webp`. Upstream: no (upstream vendors the tarball and runs configure). Sync: keep ours.
 
 ### Media UI performance experiments
 - What: debug switches "Stickers: parallel queues" (animated sticker nodes over 3 serial queues) and "GIF grid: parallel decode" (per-tile decode passes), both off by default; shared `CIContext` for sticker cutouts, one Metal render command queue per device, memory-mapped reads of complete photo files, status publishing only with a subscriber.
@@ -324,9 +340,9 @@ marked (check) were not re-verified against the code; correct them on the next c
 - Upstream: no.
 - Sync: expect conflicts in `AnimatedStickerNode.swift` (queue, status, background gate) and `BatchVideoRenderingContext.swift`.
 
-### Voice transcription: on-device by default (SpeechAnalyzer)
-- What: tapping the transcribe button on a voice message transcribes it on the device with `SpeechTranscriber`/`SpeechAnalyzer` (iOS 26), for every account: no Premium, no trial or cooldown, no server. The file is read in place (no tmp copy). The locale's model is downloaded ahead (`prepareOnDeviceTranscription`, once per launch, when a voice message with the button is laid out; Apple's `AssetInventory`) and a tap while that download runs awaits the same download (one in-flight task per locale in `SpeechAssetInstalls`). A voice file that is not downloaded is fetched before transcribing; the trial cooldown lock is not shown when on-device transcription is on. SFSpeechRecognizer (on-device only) is the fallback for a locale the analyzer does not support. Telegram's server transcription is used only when the device produced no text and the account is Premium or the group is boosted (`shouldRetryTranscriptionOnServer`). Secret chats, view-once and previews have no button, as before.
-- Switches: Settings > Nanogram Features "On-Device Voice Transcription" (the Debug Settings row was removed 2026-11-15) (default on; stored under the new key `localTranscriptionOnDevice`, so the old default-off value saved by testers is dropped on purpose); `-NanogramSpeechAnalyzer NO` forces the SFSpeechRecognizer engine.
+### Voice transcription on the device (SpeechAnalyzer, opt-in)
+- What: tapping the transcribe button on a voice message transcribes it on the device with `SpeechTranscriber`/`SpeechAnalyzer` (iOS 26) when Settings > Nanogram Features > On-Device Voice Transcription is on, for every account: no Premium, no trial or cooldown, no server. The file is read in place (no tmp copy). The locale's model is downloaded ahead (`prepareOnDeviceTranscription`, once per launch, when a voice message with the button is laid out; Apple's `AssetInventory`) and a tap while that download runs awaits the same download (one in-flight task per locale in `SpeechAssetInstalls`). A voice file that is not downloaded is fetched before transcribing; the trial cooldown lock is not shown when on-device transcription is on. SFSpeechRecognizer (on-device only) is the fallback for a locale the analyzer does not support. There is no server fallback on this path: if the device produces no text, the transcript collapses (the server retry was removed in 888e8468). Secret chats, view-once and previews have no button, as before.
+- Switches: Settings > Nanogram Features "On-Device Voice Transcription" (the Debug Settings row was removed 2026-11-15) (default off since 2026-11-14; key `nanogramOnDeviceTranscription`, see "On-device voice transcription and translation switches"); off means upstream behaviour (server transcription, Premium rules); `-NanogramSpeechAnalyzer NO` forces the SFSpeechRecognizer engine.
 - Privacy: audio and text never leave the device on this path; no new entitlement (the speech-recognition usage description exists). Apple docs: Speech framework (`AssetInventory`, `AssetInstallationRequest.downloadAndInstall`, iOS 26).
 - Why: more accurate model, runs out of process, removes the Premium dependency.
 - Where: `submodules/Media/LocalAudioTranscription`, `ChatMessageInteractiveFileNode.transcribe`, `ExperimentalUISettings.localTranscription`.
@@ -334,22 +350,22 @@ marked (check) were not re-verified against the code; correct them on the next c
 - Sync: take upstream's file, re-apply the in-place path and the confidence guard.
 
 ### Live location: stationary-aware updates (experiment)
-- What: iOS 17+ `CLLocationUpdate.liveUpdates` backend for live location alone, behind the default `NanogramStationaryLocation` (off).
+- What: `CLLocationUpdate.liveUpdates` backend for live location alone, behind the default `NanogramStationaryLocation` (off; set only by `defaults write` or a launch argument, there is no UI row).
 - Why: GNSS stayed powered for up to 8 h while the user was stationary.
 - Where: `submodules/DeviceLocationManager` (`LiveLocationUpdates.swift`).
 - Upstream: no.
 - Sync: additive; re-apply the backend switch in `updateTopMode`.
 
-### Watch app modernization (2026-11-14, branch mod/watch; every behaviour change behind a default-off switch)
-- What: twelve specs from the modernization audit, for `Telegram/WatchApp`. A switch is a `UserDefaults` bool `nanogram.watch.<name>` (`WatchFeature`, `WatchFeatureFlags.swift`), so a device scheme or test run flips it with a launch argument (`-nanogram.watch.longFormAudio YES`). All off by default; the owner turns them on after a device check, then changes `WatchFeature.defaultValue`.
-  - `longFormAudio` (IOS-WATCH-AUDIO-1, WATCH-AUDIO-1): music files get the long-form route policy (Bluetooth headphones through the system route picker), async activation, Now Playing and remote commands (play, pause, skip 15 s). `WKBackgroundModes: audio` is static in Info.plist (via project.yml) and therefore ships in the default build even though the flag is off: an intentional default-on declaration, App Review may ask about it. Mode is `.default` (music), not `.spokenAudio`. Voice notes, recording and video sessions are unchanged.
+### Watch app modernization (2026-11-14, branch mod/watch; behaviour changes behind switches, off by default except `widgetSnapshot` and `backgroundRefresh`)
+- What: twelve specs from the modernization audit, for `Telegram/WatchApp`. A switch is a `UserDefaults` bool `nanogram.watch.<name>` (`WatchFeature`, `WatchFeatureFlags.swift`), so a device scheme or test run flips it with a launch argument (`-nanogram.watch.longFormAudio YES`). Off by default except those in `WatchFeature.shippedOn` (`widgetSnapshot`, `backgroundRefresh`); the owner turns the others on after a device check by adding them to `shippedOn`.
+  - `longFormAudio` (IOS-WATCH-AUDIO-1, WATCH-AUDIO-1): music files get the long-form route policy (Bluetooth headphones through the system route picker), async activation, Now Playing and remote commands (play, pause, skip 15 s). `UIBackgroundModes: audio` (the App Store rejects `WKBackgroundModes` audio, ITMS-90362; 593cbbfb0) is static in Info.plist (via project.yml) and therefore ships in the default build even though the flag is off: an intentional default-on declaration, App Review may ask about it. Mode is `.default` (music), not `.spokenAudio`. Voice notes, recording and video sessions are unchanged.
   - `chunkedVoiceDecode` (WATCH-MEM-1): `OpusKit.OpusChunkedDecoder` and streamed playback; first sound after about 100 ms of audio is decoded, 3 one-second buffers in flight, instead of the whole note first.
   - `offMainStickerRender` (WATCH-GPU-1): `LottieFrameRenderer` actor rasterises tlottie frames off the main actor, late frames are dropped, 24 Hz in Low Power Mode.
   - `messageWindowTrim`, `fileProgressThrottle` (WATCH-LIST-1): the open chat keeps about 120 messages; progress-only `updateFile` events reproject once per 5%. The cached sort per window revision has no switch (pure).
   - `localizedTdlibParameters` (WATCH-I18N-1): real language code, app version and OS version in `setTdlibParameters`. Server-visible; the owner decides.
   - `widgetSnapshot` (IOS-WATCH-WIDGET-1): the app writes counts and chat titles (never message text) to the App Group `group.org.klaipher.Nanogram.watch`; the widget reads them.
   - `backgroundRefresh`, `pushRegistration` (WATCH-INT-1): see below.
-  - No switch: IOS-WATCH-ATS-1 (the ATS exemption is gone; nothing in the app uses URLSession), WATCH-SIMD-1 (vDSP RMS, allocation-free tap, 20 Hz meter updates), WATCH-API-1 (Double Tap on record start/stop/send and both Replay buttons; start/stop/success haptics).
+  - ATS: `NSAllowsArbitraryLoads` stays (TDLib's watchOS transport is plain HTTP to data-centre IPs over NSURLSession; IOS-WATCH-ATS-1 was reverted by 122d30a37). No switch: WATCH-SIMD-1 (vDSP RMS, allocation-free tap, 20 Hz meter updates), WATCH-API-1 (Double Tap on record start/stop/send and both Replay buttons; start/stop/success haptics).
 - Widget (IOS-WATCH-WIDGET-1, shipped in the iOS build; remaining checks in `Telegram/WatchApp/WatchWidget/OWNER-STEPS.md`): `WatchWidgetExtension` is a target of `project.yml` and the committed `tgwatch.xcodeproj`, embedded in the watch app (`PlugIns/WatchWidgetExtension.appex`, bundle id `<watch app id>.widget`, so `org.klaipher.Nanogram.watchkitapp.widget`). The Bazel rule's bundle id now reaches xcodebuild as `TG_WATCH_BUNDLE_ID` (a `PRODUCT_BUNDLE_IDENTIFIER` override would rename the widget too). Both targets carry the App Group `group.org.klaipher.Nanogram.watch` (`WatchWidget/*.entitlements`). `prebuilt_watchos_patch.sh` signs the extension with its own profile (`--watchWidgetProvisioningProfile`, `tg` passes `WatchWidget.mobileprovision`) and the app with the group in its profile; without profiles both are signed ad hoc with the group so a TestFlight export keeps it. A signed app with no widget profile, or a profile without the group, stops with the fix. `tools/dev/device_signing.py profiles` now creates the `WatchApp` and `WatchWidget` profiles; Xcode registers the group from their entitlements. `widgetSnapshot` and `backgroundRefresh` default to on (`WatchFeature.shippedOn`; a launch argument or defaults value of NO turns one off). `backgroundRefresh` needs no portal capability and keeps the summary fresh while the app is closed (about every 30 minutes within the system budget); the cost is a short TDLib catch-up per wake. `project-widget.yml` is now only an Xcode automatic-signing overlay. Remote (Tart/darwin-containers) builds do not forward `--watchWidgetProvisioningProfile`; they resolve `WatchWidget.mobileprovision` from the codesigning material.
 - Push (owner steps): `pushRegistration` registers the watch's APNs token with TDLib (`registerDevice`, a new device on the account: server-visible). It needs Push Notifications on the watch App ID, an `aps-environment` entitlement in the Bazel signing, and, to be useful, a notification service extension that decrypts Telegram payloads (shared logic with the iOS NotificationService); that extension and the foreground-presentation delegate are not written. Without them pushes arrive as encrypted placeholders.
 - Why: the audit (`wt/forks/modernization/watchos.md`) found these gaps and costs; each fix is small and isolated, none was built or run here.
@@ -357,7 +373,7 @@ marked (check) were not re-verified against the code; correct them on the next c
 - Upstream: no (Telegram has no Apple Watch client in this form). Sync: none.
 
 ### Modernization: shared core performance items (iOS and Mac, 2026-11-14)
-- What: MtProtoKit AES-IGE decrypt is one fused ARMv8 AESD/AESIMC loop on arm64 (the CommonCrypto per-block code stays as `MyAesIgeDecryptReference`); first-frame cache representations complete when the decoded frame is nil or the JPEG encode fails; GraphCore `DisplayLinkService` uses a `CADisplayLink` on iOS; a failed audio-session `setActive(false)` retries through `queue.after` with a generation guard instead of `Thread.sleep(2.0)`. Dark by default (UserDefaults `nanogram.experiment.<name>`, `ExperimentalPerformanceFlags` in SwiftSignalKit): iOS ThreadPool QoS (`threadPoolQualityOfService`), iOS multi-threaded software AV1 (`softwareDecodeThreads`), VideoToolbox scrub previews (`previewHardwareDecode`). Later changes: AES key schedule cleared after use; GraphCore2 iOS branch removed (only GraphCore uses CADisplayLink); iOS AV1 threads capped by performance cores; flags mirrored into SwiftSignalKit2; first-frame JPEG classification is iOS-only (not in the Mac build); toggled by launch arguments plus relaunch, and since 2026-11-14 by the Debug Settings section PERFORMANCE EXPERIMENTS (relaunch applies) with `PerformanceExperimentStats` numbers added to Send Logs (`DebugController.swift` ids 160 to 164, `FFMpegMediaVideoFrameDecoder`, `MediaPlayerFramePreview`, `ThreadPool.swift`; tester guide `docs/testing/a15-a16-performance-experiments.md`).
+- What: MtProtoKit AES-IGE decrypt is one fused ARMv8 AESD/AESIMC loop on arm64 (the CommonCrypto per-block code stays as `MyAesIgeDecryptReference`); first-frame cache representations complete when the decoded frame is nil or the JPEG encode fails; GraphCore `DisplayLinkService` uses a `CADisplayLink` on iOS; a failed audio-session `setActive(false)` retries through `queue.after` with a generation guard instead of `Thread.sleep(2.0)`. Dark by default (UserDefaults `nanogram.experiment.<name>`, `ExperimentalPerformanceFlags` in SwiftSignalKit): iOS ThreadPool QoS (`threadPoolQualityOfService`), iOS multi-threaded software AV1 (`softwareDecodeThreads`), VideoToolbox scrub previews (`previewHardwareDecode`). Later changes: AES key schedule cleared after use; GraphCore2 iOS branch removed (only GraphCore uses CADisplayLink); iOS AV1 threads capped by performance cores; flags mirrored into SwiftSignalKit2; first-frame JPEG classification is iOS-only (not in the Mac build); toggled by launch arguments plus relaunch, and since 2026-11-14 by the Debug Settings section PERFORMANCE EXPERIMENTS (relaunch applies) with `PerformanceExperimentStats` numbers added to Send Logs (`DebugController.swift` ids 160 to 164, `FFMpegMediaVideoFrameDecoder`, `MediaPlayerFramePreview`, `ThreadPool.swift`; tester guide `docs/testing/a15-a16-performance-experiments.md`). MTProto AES-CTR runs through CommonCrypto's CTR mode (a566a4706).
 - Where: `submodules/MtProtoKit/Sources/MTAes.{m,h}`, `submodules/SSignalKit/SwiftSignalKit/Source/{ExperimentalPerformanceFlags,ThreadPool}.swift`, `submodules/MediaPlayer/Sources/{FFMpegSoftwareDecodeThreads,UniversalSoftwareVideoSource,MediaPlayerFramePreview,FFMpegMediaVideoFrameDecoder}.swift`, `submodules/TelegramUI/Sources/FetchCachedRepresentations.swift`, `submodules/GraphCore/{Sources,GraphCore2/Sources}/Helpers/DisplayLinkService.swift`, `submodules/TelegramAudio/Sources/ManagedAudioSession.swift`.
 - Upstream: no. Sync: expect conflicts in `MTAes.m` (keep upstream's body as the reference function), `FetchCachedRepresentations.swift` (two first-frame blocks) and `ManagedAudioSession.swift` (`applyNone`).
 
@@ -367,7 +383,7 @@ marked (check) were not re-verified against the code; correct them on the next c
 - Why: owner decision 2026-11-14, to use the whole baseline (A13/A12 and newer, current OS features, hardware codecs) without fallback paths.
 - Upstream: no. Upstream files keep their `#available` checks; do not mass-edit them. On sync, keep this value in `Telegram/BUILD` and new upstream gates stay as they come. The Mac app is separate (macOS 15, Apple Silicon): shared code keeps its macOS paths.
 - Build baseline (stream 1): `tools/dev/set-min-os.py` makes every BUILD file follow `Telegram/BUILD` (upstream test targets carry 15.0); native-library scripts (`submodules/ffmpeg/.../build-ffmpeg-bazel.sh`, `third-party/{opus,webp,libjpeg-turbo,td,dav1d,libvpx}`) use 26.0 on their iOS arms and keep macOS arms at 14.0; `.bazelrc` adds `extra_rustc_flags=-Ctarget-cpu=apple-a12` and the deprecation downgrade (`-Wno-error=deprecated-declarations`, `--@build_bazel_rules_swift//swift:copt=-Wwarning` and `...copt=DeprecatedDeclaration` (the native `--swiftcopt` was removed in Bazel 8)). The CPU is the compiler default for the 26.0 floor (apple-a12); no `-mcpu`. Do not use apple-a13 (A12 iPads lack dotprod/sha3). Watch app stays 26.0.
-- Sync: after each release merge run `python3 tools/dev/set-min-os.py` and `tools/dev/tests/test_min_os.py`; expect conflicts at `Telegram/BUILD` (`minimum_os_version`), `.bazelrc` and `third-party/*/build-*-bazel.sh`. Known risk: the Swift `-Wwarning` ordering relative to `-warnings-as-errors` is unverified until the first build (rules_swift 4.2.2 appends the global copt after the target's, which is the working order); swift_strict.bzl would only cover strict modules, not the upstream ones.
+- Sync: after each release merge run `python3 tools/dev/set-min-os.py` and `tools/dev/tests/test_min_os.py`; expect conflicts at `Telegram/BUILD` (`minimum_os_version`), `.bazelrc` and `third-party/*/build-*-bazel.sh`. The Swift `-Wwarning` downgrades (`DeprecatedDeclaration`, `UselessAvailabilityCheck`) are verified by every TestFlight build since 202611152047.
 
 ### Send failures: fewer red marks, reasons in the log and the Retry menu (iOS and Mac, shared core, 2026-11-22)
 
@@ -382,7 +398,7 @@ marked (check) were not re-verified against the code; correct them on the next c
   encryption transform). (4) saveFilePart requests of the multiplexed upload no longer arm the 5 s no-incoming-bytes guard
   (`pendingUploadPartsNeedTimeoutTimer`); a stall fix, it never set the failed mark itself. (5) Rust bridge: a call marked
   `NetworkEngineRequestOptions.safeToRepeat` (file parts and random-id sends) is sent again for every `PROTOCOL_ERROR_ANSWER_LOST`
-  with a growing delay instead of failing after 3 (a delivered message was shown as failed and Retry posted it twice). (6) The
+  with a growing delay, and any other call up to 3 times and then fails (upstream 13.2 keeps such a call waiting; our earlier rule failed every call after 3, so a delivered message was shown as failed and Retry posted it twice). (6) The
   Postbox launch expiry (unsent for 10 minutes becomes failed) runs only in the app's own process, not in the notification
   service, share or Siri extensions that open the same database. (7) Every failure line names the real reason, the engine kind
   and the network type, the Postbox expiry is logged, and the waiting-upload path now alerts like the direct one. (8) The Retry
@@ -433,20 +449,20 @@ marked (check) were not re-verified against the code; correct them on the next c
   assignments go through `updatePartSize`. Mac: shared core, the Mac app picks this up through its core pin
   (`submodules/telegram-ios`), so bump the pin there (gitlink commit without a pathspec) and run the same tests.
 - Not done: dedicated upload connection pool, resume of partial uploads, part-size adaptation, `networkDuration` samples.
-- Not built; tests written, not run. The simulator scenarios use the worst case (any attempt of 12 s or more resets the connection).
+- Shipped in the TestFlight builds since 202611232311; the hard deadline stays off (`MultipartUploadManager.hardDeadlineEnabled`). The simulator scenarios use the worst case (any attempt of 12 s or more resets the connection).
 
 ### Hardware codec capability probe (iOS, 2026-11-14)
 
 - What: `submodules/MediaCapabilities` (new, Nanogram-only) caches hardware decode and encode answers; `internal_isHardwareAv1Supported` delegates to it. `VideoDecodePolicy.usesPassthrough` / `usesHardwareAcceleration` keep AV1 off the passthrough and VideoToolbox hwaccel paths unless hardware AV1 exists (A17 Pro, M3 and newer), in `FFMpegFileReader` and `SoftwareVideoSource`. `DecodePathLog` logs codec and hardware or software once per launch. Send Logs adds a "Media capabilities" block.
 - Why: the iOS 26 floor does not make AV1 hardware universal (A12 to A16 have none); the opens must be capability gated.
 - Upstream: upstream has `internal_isHardwareAv1Supported` and the unconditional open paths; the edits there are small, in `MediaPlayer` only.
-- Sync: re-apply the `VideoDecodePolicy` calls at the four open sites if upstream rewrites them. `MediaPlayer/Package.swift` (Mac) must list `MediaCapabilities`.
+- Sync: re-apply the `VideoDecodePolicy` calls at the five call sites (`FFMpegFileReader` ×2, `SoftwareVideoSource` ×3) if upstream rewrites them. `MediaPlayer/Package.swift` (Mac) must list `MediaCapabilities`.
 
 ### Glanceables: chats widget, App Intents, Live Activities (iOS, Settings > Nanogram Features, default off)
-- What: a second widget kind (`Nanogram_GlanceChats`, small and Lock Screen families, iOS 17+), App Intents with App Shortcuts and a Control Center button, and Live Activities for live location and for calls without CallKit. Names appear only while the app is unlocked and, on Lock Screen surfaces, only if "name on lock screen" allows it; counts always show.
+- What: a second widget kind (`Nanogram_GlanceChats`, small and Lock Screen families), App Intents with App Shortcuts and a Control Center button, and Live Activities for live location and for calls without CallKit. Names appear only while the app is unlocked and, on Lock Screen surfaces, only if "name on lock screen" allows it; counts always show.
 - Where: `submodules/NanogramGlance` (pure model, policy, app-group store, intent bridge; host tests), `submodules/NanogramAppIntents`, `Telegram/WidgetKitWidget/{GlanceWidgets,GlanceControls,GlanceActivityWidget}.swift`, `submodules/TelegramUI/Sources/GlanceCoordinator.swift`, `Telegram/BUILD`.
 - Upstream: no (upstream has no AppIntents or accessory families). Shared edits to keep in step on sync: `TodayViewController.swift` (`getCommonTimeline` split into `loadWidgetPeers`, `WidgetExtensionEnvironment` and `buildConfig` no longer private, three entries in `AllWidgets`), `ExperimentalUISettings` (`nanogramGlanceables`), `NanogramFeaturesController` (`.glanceables` row), `SharedAccountContext` (coordinator creation), `Telegram/BUILD` (deps, `app_intents`, `NSSupportsLiveActivities`).
-- Sync: if upstream converts the widgets to AppIntents, drop our `SelectChatsIntent` in favour of theirs and keep `GlanceVisibility`.
+- Sync: if upstream converts the widgets to AppIntents, drop our `SelectChatsIntent` in favour of theirs and keep `GlanceVisibility`; also keep `WidgetDataContext.swift` in step (`import NanogramAppIntents`, snapshot-triggered reloads).
 
 ### A/B report labels (iOS, 2026-11-14)
 - What: the "Performance experiments" block in Send Logs labels each switch with its state at launch, not the stored value at send time.
@@ -458,7 +474,7 @@ marked (check) were not re-verified against the code; correct them on the next c
 - What: opt-in Settings > Nanogram Features > "Enhance voice messages" (default off). When on, voice-message PLAYBACK opens the Opus decoder at complexity 7 (NoLACE; LACE at 6) with bandwidth extension. Transcription (`convertOpusToAAC`), the Notification Service extension, calls and the Watch app never use it. libopus carries the OSCE code and models for everyone (about +2.35 MB, +104 KB per decoder, about +5 us per SILK frame even with the switch off; see CHANGELOG.md).
 - Where: `third-party/opus/BUILD` and `build-opus-bazel.sh` (options from `shared/opus/opus-options.sh`, models pinned in `MODULE.bazel` as `opus_models_tar_gz`, fetched by `shared/opus/fetch-models.sh --archive`); `submodules/FFMpegBinding` (`FFMpegAVCodecContext.setOpusDecoderComplexity:bandwidthExtension:`); `submodules/MediaPlayer/Sources/OpusSpeechEnhancement.swift` (switch mirror, option choice) with hooks in `FFMpegMediaFrameSourceContext.swift`, `FFMpegFileReader.swift`, `SoftwareVideoSource.swift` (`SoftwareAudioSource`, only when `isPlayback`); `NanogramFeaturesSettings.voiceEnhancement`, `NanogramFeaturesController.swift` (VOICE MESSAGES section), `SharedAccountContext.swift` (mirrors the setting into `OpusSpeechEnhancement.isEnabled`); fork klaipher/FFmpeg branch `osce` (`libopusdec.c`: `osce_complexity`, `osce_bwe`, flush re-creates the decoder when BWE is on because libopus keeps the BWE history across `OPUS_RESET_STATE`).
 - Upstream: no (upstream has no such setting). The hooks sit in upstream files, so an upstream sync can drop them silently: after a sync check that the three playback hooks, the `FFMpegAVCodecContext` setter and its `AVDictionary` passing in `-open`, and the `SharedAccountContext` mirror are still there (`tools/dev/tests/test_opus_osce_guards.py` checks the wiring and the Watch guards).
-- Sync: keep ours. The Watch app has its own vendored COpus without `dnn/` and must not change. A new libopus release needs the models hash bumped in `MODULE.bazel`, `opus-options.sh` and `shared-libraries.json` together (it lives in opus `autogen.sh`).
+- Sync: keep ours. The Watch app's COpus symlinks libopus from `third-party/opus/opus` but links no `dnn/` and defines no OSCE or DEEP_PLC in its hand-written config.h (`test_opus_osce_guards.py`); keep it that way. A new libopus release needs the models hash bumped in `MODULE.bazel`, `opus-options.sh` and `shared-libraries.json` together (it lives in opus `autogen.sh`).
 
 ## Settings > Nanogram Features (iOS, 2026-11-14)
 - What: a user-facing ItemList screen (Settings, after Power Saving) for Nanogram's own tweaks: in-chat search operators (`from:`, `before:`, `after:`, `date:`, `type:`; default on), a Voice messages section ("Enhance voice messages", default off, see the section above), link hygiene (strip tracking parameters when opening and copying a link, confirm t.me and tg:// links; both default off) and the user-facing switches moved out of Debug Settings (system noise suppression, advanced ducking, group noise suppression, thermal video limits, glanceables). Message text is never rewritten.
@@ -558,8 +574,99 @@ Patches to upstream bugs and one fix of our own code, found by the server-switch
   - TelegramCore: greeting/premium/all-premium `messages.getStickers` lists send the server's stored hash (item-cache collection 30; upstream 0).
   - Postbox: `StoryGeneralStatesTable.set` skips identical bytes like `PreferencesTable.set` (upstream rewrites every time).
   - Background tasks (fork code): drain until 2 s before expiration, expiration ends a drain, no write window without a granted task.
-  - tgcalls (fork): video start bitrate floor when outgoing video turns on; call logs redact addresses, ICE passwords and fingerprints.
+  - tgcalls (fork): video start bitrate floor when outgoing video turns on, in 1:1 calls on protocols 7-13 (`InstanceV2Impl`; 14.0.0's `InstanceV2CompatImpl` is upstream's file and has none); call logs redact addresses, ICE passwords and fingerprints.
 - Why: tester report 2026-11-25 (0xdead10cc, log volume, redundant requests and writes, privacy of logs).
 - Where: CHANGELOG.md Unreleased entry "Tester log report 2026-11-25" lists every file and commit.
 - Upstream: candidates for PRs (sticker sync double entry, chat-open double fetch, backup getConfig, derived-data no-op writes).
 - Sync: expect conflicts in AccountViewTracker.swift, ChatController.swift (~8209), TelegramEngineMessages.swift, UniversalVideoGalleryItem.swift, CachedStickerPack.swift/LoadedStickerPack.swift, Synchronize*Operation(s).swift, ManagedSynchronizePeerReadStates.swift, MTRequestMessageService.m, Log.swift, EmojiPagerContentSignals.swift, ManagedAudioSession.swift, PeerInputActivityManager.swift, ManagedRecentStickers.swift, StoryStatesTable.swift.
+
+## Differences recorded by the 2026-12-01 audit
+Entries below were in the code and CHANGELOG.md but not here; each was checked against the code at 84398959e.
+
+### Release code generation (iOS)
+- What: release Swift builds with `-O` (upstream's `swift.opt_uses_osize` is off); C, C++ and Objective-C use ThinLTO
+  (`--copt=-flto=thin`) with an incremental LTO cache in `~/.cache/telegram-ios/lto-cache`; launch order files for MtProtoKit,
+  SwiftSignalKit, Postbox, TelegramCore and TelegramUI (release only).
+- Why: launch and runtime speed.
+- Where: `build-system/Make/Make.py` (release arguments), `Telegram/OrderFiles` (README), `Telegram/BUILD`, `tools/dev/orderfile.py`.
+- Upstream: no. Sync: keep these when merging `Make.py`; regenerate the order files after large launch-path merges (last 2026-11-08).
+
+### Toolchain, rules and library versions (iOS)
+- What: Apple rules from the Bazel registry instead of upstream's submodules (rules_apple 5.4.0 with
+  `build-system/patches/rules_apple-accept-any-certificate.patch`, rules_swift 4.2.2, apple_support, rules_xcodeproj); abseil as a
+  module; CMake, Ninja and Meson as external repos; libjpeg-turbo instead of mozjpeg (`third-party/libjpeg-turbo`); dav1d, libvpx and
+  td at our own pins; one test simulator (`build-system/bazel-utils/test_simulator.bzl`).
+- Where: `MODULE.bazel`, `.gitmodules`, `build-system/patches/`, docs/local-development.md.
+- Upstream: no. Sync: `tools/dev/native/check_shared.py --side ios`; re-check the rules patches on a bump.
+
+### App Info.plist and entitlements (iOS)
+- What (`TelegramInfoPlist` in `Telegram/BUILD`): no `fetch` background mode and no `RemindAboutChatIntent` (both in upstream);
+  added `PrivacyInfo.xcprivacy`, `NSSupportsLiveActivities` and the `INStartCallIntent` family; Nanogram alternate icons replace
+  Telegram's; communication notifications for `org.klaipher.Nanogram`; the extension entitlements are in "Security hardening" and
+  "Notification filtering entitlement".
+- Upstream: no. Sync: keep these in the template; test `tools/dev/tests/test_background_task_identifiers.py`.
+
+### CI
+- What: upstream's `.github/workflows/build.yml` runs only by hand (`workflow_dispatch`); our `sanity.yml` (Ubuntu) runs the
+  quick checks. Upstream: no.
+
+### VoIP push and CallKit robustness (iOS)
+- What: every VoIP push reports a call to CallKit, a placeholder ended at once when the push carries no usable call
+  (`VoIPPushCallReport`, including iOS 26.4's `mustReport` metadata delegate); CallKit answer/end that arrives before the call
+  exists is kept and applied (`CallKitPendingActions`); a CallKit refusal for unknown or unentitled reasons rings without CallKit
+  (`CallKitReportFailure`); CallKit end reasons follow the termination; per-account call-back handles (`CallKitHandle`).
+- Where: `submodules/TelegramCallsUI/Sources/{VoIPPushCallReport,CallKitPendingActions,CallKitReportFailure,CallKitHandle}.swift`,
+  `AppDelegate.pushRegistryImpl`. Upstream: no. Sync: `AppDelegate.pushRegistryImpl` and `PresentationCallManager` CallKit actions.
+
+### Call media gates (iOS)
+- What: incoming 1:1 video is dropped in the background without Picture in Picture (`CallBackgroundVideoGate`, always on); a
+  thermal governor for call video (`CallThermalGovernor`); group tile video requests (`VideoRequestPolicy`); GPU frame lease and
+  a screen-share frame header.
+- Where: `submodules/TelegramCallsUI/Sources/`. Upstream: no.
+
+### Call diagnostics (shared core)
+- What: short-log lines for each call: versions offered and selected, the engine with the server's custom parameters, the first
+  signaling packets of each direction (length, first 12 bytes, route) and drop reasons (`CallDiagnostics`). Logging only.
+- Where: `submodules/TelegramCore/Sources/State/CallDiagnostics.swift`, `CallSessionManager`, `TelegramVoip/OngoingCallContext.swift`.
+- Upstream: no. Shared with the Mac through the core pin.
+
+### Notification Service request completion and suggestions (iOS)
+- What: the extension holds a process activity and pauses its databases before handing content back (`ExtensionRequestCompletion`,
+  against 0xdead10cc); it donates Siri and share-sheet suggestions only as the app would (`SendMessageSuggestions`); the app always
+  completes foreground presentation (`ForegroundNotificationPresentation`).
+- Where: `Telegram/NotificationService/Sources/`, `AppDelegate.swift`. Upstream: no.
+
+### Video decode and playback policies (iOS, Mac through the core where shared)
+- What: H.264/HEVC renditions are preferred over AV1 without a hardware decoder (`VideoRenditionCodecPreference`), a hardware
+  decoder budget (`HardwareDecoderBudget`), software decode thread caps, video pipeline recovery and read cancellation in
+  `submodules/MediaPlayer`.
+- Upstream: no. Sync: conflicts in `FFMpegFileReader.swift`, `SoftwareVideoSource.swift`, `ChunkMediaPlayerV2.swift`.
+
+### Mac-only broadcast playback in TelegramVoip
+- What: `GroupCallBroadcast*` sources in `submodules/TelegramVoip` are compiled only for macOS (`#if os(macOS)`). Upstream: no.
+
+### Postbox and SQLite resilience and write volume (shared core)
+- What: a disposable SqliteValueBox never traps; FTS5 rebuilds itself on SQLITE_CORRUPT_VTAB; VACUUM can be interrupted;
+  extensions do not trap on the open lock; the unread-counter reindex runs at most every 6 h (upstream: every launch); StorageBox
+  size updates are batched (10 s / 256 items) and its database opens lazily in extensions; the MediaBox partial-file map is
+  written every 16 writes with live maps for readers in the same process.
+- Where: `submodules/Postbox/Sources/SqliteValueBox.swift`, `Postbox.swift`, `StorageBox`, `MediaBox`.
+- Upstream: partly (the crash fixes could go upstream). Sync: `SqliteValueBox.swift` and `StorageBox.swift` conflict heavily.
+
+### App extensions (iOS)
+- What: the Siri extension sets up once per process (`SiriExtensionEnvironment`) and opens a failable account manager, so with
+  no databases it answers instead of crashing, and replies and donated suggestions work without Contacts access (268c99ed9);
+  widgets hide text and counts while passcode-locked and batch foreground reloads; Broadcast Upload uses pooled IOSurface frames
+  copied per plane with no per-frame wait (5c5e96a2a); the Share extension holds a process activity until its request ends.
+- Where: `Telegram/SiriIntents/IntentHandler.swift`, `Telegram/WidgetKitWidget/TodayViewController.swift`,
+  `WidgetDataContext.swift`, `Telegram/BroadcastUpload/`, `Telegram/Share/`.
+- Upstream: partly. Sync: conflicts in those files; test `IntentsExtensionTests`.
+
+### Delete dust effect (iOS)
+- What: the delete animation's simulation is precomputed, follows a thermal policy and has no first-use stall
+  (`DustEffect/{DustEffectSimulation,DustEffectPolicy,DustEffectLayer}.swift`, 04fb61553).
+- Upstream: differs. Sync: conflicts in `DustEffectLayer.swift`.
+
+### Chat stickers follow Power Saving (iOS)
+- What: visible chat stickers re-read the loop setting live and on foreground (`Chat/StickerPlaybackPolicy`, 1db5dcc6d).
+- Upstream: no.

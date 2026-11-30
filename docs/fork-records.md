@@ -6,7 +6,7 @@ Every repository we maintain keeps two files at its root. Identical text in both
 |---|---|---|---|---|
 | klaipher/nanogram (iOS + shared core) | Telegram-iOS `release-*` tags | `main` (imports on `upstream`) | exists, private | new |
 | klaipher/nanogram-macos | telegram-macos (released code only) | `nanogram/integration` | exists, private | `NANOGRAM.md` stays the overview, new `NANOGRAM-CHANGES.md` has the detail |
-| klaipher/tgcalls | TelegramMessenger/tgcalls (`development`) | `nanogram-shared` (iOS + Mac + Android) | new | new |
+| klaipher/tgcalls | TelegramMessenger/tgcalls (`development`) | `nanogram` (iOS + Mac + Android; renamed from `nanogram-shared` on 2026-11-14) | new | new |
 | klaipher/webrtc | ali-fareed/webrtc `M123` (the WebRTC tree Telegram-iOS builds) | `nanogram` (iOS + Mac + Android) | new | new |
 | klaipher/nanogram-releases | none (downloads and Sparkle feed) | `main` | public notes only | not needed |
 

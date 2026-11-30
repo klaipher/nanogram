@@ -2,7 +2,7 @@
 
 ## Local call-video switches (Batch A, 2026-11)
 
-Three Debug Settings switches reach tgcalls through `tgcalls::CallsRuntimeSwitches` (process-wide atomics,
+Three switches reach tgcalls through `tgcalls::CallsRuntimeSwitches` (process-wide atomics,
 `tgcalls/CallsRuntimeSwitches.h`), set from `PresentationCallManagerImpl` via
 `OngoingCallContext.applyVideoExperiments` whenever the setting changes. Defaults: see "Defaults since 2026-11-06"
 below (the engine's own atomics start OFF; the app sets them from the settings, which default ON). None touches the
@@ -31,11 +31,11 @@ wire (no SDP, signalling, negotiation or codec-list change), and each falls back
 Host tests for the pure policies are header-only `cc_test`s declared with `policy_cc_test` (`policy_test.bzl`, builds in
 seconds, no tgcalls_core): `livestream_decode_policy_test`, `capture_frame_policy_test`, `encoder_mode_policy_test`,
 `video_plane_layout_test`. Their `.cpp` files have a `main()`, so they are in `tgcalls/Package.swift`'s exclude list.
-**Shared tgcalls code: one branch (`nanogram-shared`) serves iOS, Mac and Android; a fix is one fork commit and the three pins move to it (see `docs/subsystems/tgcalls.md`, "Shared tgcalls code").**
+**Shared tgcalls code: one branch (`nanogram`, renamed from `nanogram-shared` on 2026-11-14) serves iOS, Mac and Android; a fix is one fork commit and the three pins move to it (see `docs/subsystems/tgcalls.md`, "Shared tgcalls code").**
 
 ## Local call-audio switches (Batch B, 2026-11)
 
-Four more Debug Settings switches, same path (`CallsRuntimeSwitches`, `OngoingCallContext.applyAudioExperiments`), same
+Four more switches, same path (`CallsRuntimeSwitches`, `OngoingCallContext.applyAudioExperiments`), same
 rules: local only, nothing on the wire. Decisions are in `tgcalls/AudioCallPolicy.h` (host test `audio_call_policy_test`).
 
 - **`callsSystemNoiseSuppression`** (ON since 2026-11-06): on iOS the call microphone runs on VoiceProcessingIO, which already does AEC,
@@ -96,7 +96,9 @@ comes from a peak detector and RNNoise does not run; `tests/group_audio/run.sh` 
 
 ## Defaults since 2026-11-06 (owner decision)
 
-On iOS these start ON, and stay switchable in Debug Settings ▸ Streams & Calls: `callsLivestreamHardwareDecoding`,
+On iOS these start ON and stay switchable (`callsSystemNoiseSuppression`, `callsGroupNoiseMode`, `callsThermalVideoLadder` and
+`callsAdvancedDucking` in Settings ▸ Nanogram Features; `callsLivestreamHardwareDecoding` and `callsNativeCapturePath` in Debug
+Settings ▸ Streams & Calls): `callsLivestreamHardwareDecoding`,
 `callsNativeCapturePath`, `callsSystemNoiseSuppression`, `callsThermalVideoLadder`, and `callsGroupNoiseMode` = 2
 (RNNoise only; narrowband processing is always on, so a Bluetooth HFP microphone is still suppressed). Not turned on:
 `callsAdvancedDucking` (other apps' audio may reach the peer), the group reference engine, VoIP TCP, on-device translation.
