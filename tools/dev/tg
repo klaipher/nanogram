@@ -510,6 +510,12 @@ profile_has_enhanced_security() {
   [ "$(security cms -D -i "$1" 2>/dev/null | plutil -extract Entitlements.com\\.apple\\.security\\.hardened-process raw -o - - 2>/dev/null)" = "true" ]
 }
 
+# profile_has_notification_filtering <profile> — the profile grants com.apple.developer.usernotifications.filtering,
+# which Telegram/BUILD signs the NotificationService extension with (notification_service_filtering_bundle_ids).
+profile_has_notification_filtering() {
+  [ "$(security cms -D -i "$1" 2>/dev/null | plutil -extract Entitlements.com\\.apple\\.developer\\.usernotifications\\.filtering raw -o - - 2>/dev/null)" = "true" ]
+}
+
 warn_device_push_environment() {
   local aps
   aps="$(profile_aps_environment "$1")"
@@ -569,6 +575,14 @@ cmd_device() {
     die "TestFlight builds ship with Enhanced Security, but the profiles of$es_missing do not grant it. Enable the capability on the App IDs, regenerate (python3 tools/dev/device_signing.py profiles), or TG_TF_ENHANCED_SECURITY=0 to ship without."
   else
     warn "Enhanced Security stays off: the profiles of$es_missing do not grant it"
+  fi
+  # Telegram/BUILD signs Nanogram's NotificationService with notification filtering (Apple granted that App ID only);
+  # a profile without the key fails the signature or the upload, so stop before a long build.
+  local ns_profile="$signing/profiles/NotificationService.mobileprovision" config_bundle
+  config_bundle="$(plutil -extract bundle_id raw -o - "$config" 2>/dev/null || true)"
+  if [ -f "$ns_profile" ] && { [ "$config_bundle" = "org.klaipher.Nanogram" ] || [ "$config_bundle" = "ph.telegra.Telegraph" ]; }; then
+    profile_has_notification_filtering "$ns_profile" \
+      || die "the NotificationService profile does not grant notification filtering ($ns_profile). Enable Notification Filtering on the App ID $config_bundle.NotificationService in the developer portal, then regenerate: python3 tools/dev/device_signing.py profiles"
   fi
   local make_args=("--bazelArguments=${bazel_args[*]}")
   local watch_args=()

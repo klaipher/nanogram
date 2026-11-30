@@ -83,7 +83,9 @@ run_device() {
   local profile_aps="$1"; shift
   mkdir -p "$TMP/signing/profiles"
   : > "$TMP/signing/profiles/Telegram.mobileprovision"
-  echo '{}' > "$TMP/device-configuration.json"
+  rm -f "$TMP/signing/profiles/NotificationService.mobileprovision"
+  [ -z "${NS_PROFILE:-}" ] || : > "$TMP/signing/profiles/NotificationService.mobileprovision"
+  printf '%s\n' "${DEVICE_CONFIG_JSON:-"{}"}" > "$TMP/device-configuration.json"
   (
     export TG_DEVICE_CONFIG="$TMP/device-configuration.json" TG_DEVICE_CODESIGNING="$TMP/signing"
     # shellcheck source=../tg
@@ -92,6 +94,7 @@ run_device() {
     archive_dsyms() { echo "$1" >> "$TMP/archived_ipa"; return "${ARCHIVE_STATUS:-0}"; }
     profile_aps_environment() { echo "$profile_aps"; }
     profile_has_enhanced_security() { [ "${ES_PROFILES:-all}" = "all" ] || [ "$(basename "$1")" != "${ES_PROFILES}.mobileprovision" ]; }
+    profile_has_notification_filtering() { [ "${NS_PROFILE:-}" = "filtering" ]; }
     cmd_device --no-install ${@+"$@"}
   ) > "$TMP/out" 2> "$TMP/err"
   STATUS=$?
@@ -286,6 +289,18 @@ test_enhanced_security_testflight() {
   check "it says it stays off" grep -q "Enhanced Security stays off" "$TMP/err"
 }
 
+# Telegram/BUILD signs Nanogram's NotificationService with notification filtering; a profile without the key
+# would fail signing or the upload, so tg device stops before building and says what to do.
+test_notification_filtering_profile() {
+  DEVICE_CONFIG_JSON='{"bundle_id": "org.klaipher.Nanogram"}' NS_PROFILE=plain run_device production --app-store
+  check "a NotificationService profile without filtering stops the build" [ "$STATUS" -ne 0 ]
+  check "it says what to enable" grep -q "NotificationService profile does not grant notification filtering" "$TMP/err"
+  DEVICE_CONFIG_JSON='{"bundle_id": "org.klaipher.Nanogram"}' NS_PROFILE=filtering run_device production --app-store
+  check "a profile with filtering builds" [ "$STATUS" -eq 0 ]
+  DEVICE_CONFIG_JSON='{"bundle_id": "org.example.Other"}' NS_PROFILE=plain run_device production
+  check "a bundle Telegram/BUILD does not sign with filtering is not checked" [ "$STATUS" -eq 0 ]
+}
+
 # archive_dsyms names the TelegramUI UUID, the one a trace needs to match.
 test_archive_prints_telegramui_uuid() {
   local build="$TMP/build-uuid" uuid
@@ -302,6 +317,7 @@ test_upload_failure
 test_success
 test_device_push_environment
 test_enhanced_security_testflight
+test_notification_filtering_profile
 test_archive_dsyms
 test_device_archives_dsyms
 test_archive_prints_telegramui_uuid
