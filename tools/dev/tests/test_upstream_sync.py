@@ -96,7 +96,7 @@ class RemovedLibraries(unittest.TestCase):
 
     def test_shipped_config_lists_the_deleted_libraries(self):
         names = {lib["name"] for lib in sync.load_config()["removed_libraries"]}
-        self.assertEqual(names, {"libjxl", "XMLCoder", "Swift2D"})
+        self.assertEqual(names, {"libjxl", "XMLCoder", "Swift2D", "mozjpeg", "bazel-rules submodules"})
 
     def test_report_names_the_deleted_library(self):
         config = {"areas": AREAS, "removed_libraries": self.LIBS, "base_commit": "x"}

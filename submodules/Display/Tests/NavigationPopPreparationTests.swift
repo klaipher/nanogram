@@ -4,17 +4,12 @@ import XCTest
 final class NavigationPopPreparationTests: XCTestCase {
     private typealias Preparation = NavigationPopPreparation<Int>
 
-    private func canPrepare(isEnabled: Bool = true, isInFocus: Bool = true, hasTransition: Bool = false, hasInteractivePop: Bool = false, hasPendingChild: Bool = false, controllerCount: Int = 2) -> Bool {
-        return Preparation.canPrepare(isEnabled: isEnabled, isInFocus: isInFocus, hasTransition: hasTransition, hasInteractivePop: hasInteractivePop, hasPendingChild: hasPendingChild, controllerCount: controllerCount)
-    }
-
-    func testSwitchIsOffByDefault() {
-        XCTAssertFalse(NavigationPopPreparationSettings.isEnabled)
+    private func canPrepare(isInFocus: Bool = true, hasTransition: Bool = false, hasInteractivePop: Bool = false, hasPendingChild: Bool = false, controllerCount: Int = 2) -> Bool {
+        return Preparation.canPrepare(isInFocus: isInFocus, hasTransition: hasTransition, hasInteractivePop: hasInteractivePop, hasPendingChild: hasPendingChild, controllerCount: controllerCount)
     }
 
     func testPreparesOnlyAnIdleTopScreenWithAScreenBeneath() {
         XCTAssertTrue(self.canPrepare())
-        XCTAssertFalse(self.canPrepare(isEnabled: false))
         XCTAssertFalse(self.canPrepare(isInFocus: false))
         XCTAssertFalse(self.canPrepare(hasTransition: true))
         XCTAssertFalse(self.canPrepare(hasInteractivePop: true))

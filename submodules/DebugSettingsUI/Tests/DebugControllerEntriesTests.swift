@@ -19,7 +19,6 @@ final class DebugControllerEntriesTests: XCTestCase {
         settings.compressedEmojiCache = on
         settings.frameHitchLog = on
         settings.nanogramGlanceables = on
-        settings.backSwipePreparePreviousScreen = on
         settings.localTranscription = on
         settings.disableQuickReaction = on
         settings.disableLanguageRecognition = on
@@ -158,13 +157,14 @@ final class DebugControllerEntriesTests: XCTestCase {
 
     /// The PERFORMANCE section keeps the ids it had (ids of retired switches are not reused) and sits in the main app
     /// only. The glanceables switch (145) moved to Settings > Nanogram Features (2026-11-14), so it is not here.
-    func testPerformanceSectionHoldsTheHitchLogAndTheBackSwipeSwitch() {
+    /// The back-swipe preparation switch (148) was retired on 2026-12-01: the preparation always runs.
+    func testPerformanceSectionHoldsTheHitchLog() {
         let header = DebugControllerEntry.performanceHeader(defaultPresentationTheme)
         let all = self.entries(isMainApp: true, isDevAccount: false, engineKind: nil, settings: .defaultSettings)
-        XCTAssertEqual(all.filter { $0.section == header.section }.map(\.stableId), [137, 143, 148])
-        XCTAssertEqual(all.filter { $0.section == header.section }.map(\.stableId), [header.stableId, DebugControllerEntry.frameHitchLog(false).stableId, DebugControllerEntry.backSwipePreparePreviousScreen(true).stableId])
+        XCTAssertEqual(all.filter { $0.section == header.section }.map(\.stableId), [137, 143])
+        XCTAssertEqual(all.filter { $0.section == header.section }.map(\.stableId), [header.stableId, DebugControllerEntry.frameHitchLog(false).stableId])
+        XCTAssertFalse(all.contains(where: { $0.stableId == 148 }), "the retired back-swipe switch's id is not reused")
         XCTAssertFalse(all.contains(where: { $0.stableId == 145 }), "glanceables (145) is in Nanogram Features, not Debug Settings")
-        XCTAssertTrue(all.contains(DebugControllerEntry.backSwipePreparePreviousScreen(true)), "on by default")
         XCTAssertFalse(self.entries(isMainApp: false, isDevAccount: false, engineKind: nil, settings: .defaultSettings).contains(where: { $0.section == header.section }))
     }
 

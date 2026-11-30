@@ -75,7 +75,7 @@
    "path": "submodules/TgVoipWebrtc/tgcalls",
    "upstream_url": "https://github.com/TelegramMessenger/tgcalls.git",
    "fork_url": "https://github.com/klaipher/tgcalls.git",
-   "fork_branch": "nanogram-shared"
+   "fork_branch": "nanogram"
   },
   {
    "name": "webrtc",
@@ -276,6 +276,20 @@
     "third-party/Swift2D/"
    ],
    "note": "deleted 2026-11-14: no BUILD file or Swift import used it"
+  },
+  {
+   "name": "mozjpeg",
+   "paths": [
+    "third-party/mozjpeg/"
+   ],
+   "note": "replaced by libjpeg-turbo 3.2.1 (third-party/libjpeg-turbo, 0e715cdaf); an upstream change here belongs in libjpeg-turbo or nowhere"
+  },
+  {
+   "name": "bazel-rules submodules",
+   "paths": [
+    "build-system/bazel-rules/"
+   ],
+   "note": "rules_apple, rules_swift, apple_support and rules_xcodeproj come from the Bazel registry (MODULE.bazel, rules_apple-accept-any-certificate.patch); an upstream bump here means checking the module versions and the patch"
   }
  ],
  "description_removed_libraries": "Vendored libraries we deleted because nothing builds them. When a release changes a file under these prefixes, sync.py names the library so the merge does not bring it back silently.",

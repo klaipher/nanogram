@@ -603,9 +603,6 @@ public final class SharedAccountContextImpl: SharedAccountContext {
         GlassBackgroundView.useCustomGlassImpl = immediateExperimentalUISettingsValue.with({ $0.fakeGlass })
         GlassDebugGroups.setDisabledMask(immediateExperimentalUISettingsValue.with({ $0.glassDebugDisabledGroups }))
         ManagedAudioSessionImpl.respectsSystemRecordingInput = immediateExperimentalUISettingsValue.with({ $0.respectSystemMicrophone })
-        let frameRateContext: () -> String = {
-            return immediateExperimentalUISettingsValue.with { $0.backSwipePreparePreviousScreen ? "backPrep=on" : "backPrep=off" }
-        }
         // Debug Settings "Frame hitches": frame timing per scroll and keyboard animation, with main-thread stacks of the longest stalls.
         // One line per run of deletes in the chat composer: did the keyboard repeat, and did we touch the text meanwhile.
         ChatInputTextView.deleteBurstLog = { line in
@@ -625,7 +622,6 @@ public final class SharedAccountContextImpl: SharedAccountContext {
                 Logger.shared.shortLog("Navigation", "[Navigation] " + DiagnosticShortLogBudget.trimmed(line, maxBytes: 1024))
             }
         }
-        FrameHitchMonitor.context = frameRateContext
         FrameHitchMonitor.autoDisabled = { [weak self] reason in
             Logger.shared.log("FrameHitch", "Frame hitches switched off automatically (\(reason.rawValue)); it stays off until it is turned on again in Debug Settings")
             guard let self else {
@@ -657,7 +653,6 @@ public final class SharedAccountContextImpl: SharedAccountContext {
             return describeKeyboardHosting()
         }
         FrameHitchMonitor.isEnabled = immediateExperimentalUISettingsValue.with({ $0.frameHitchLog })
-        NavigationPopPreparationSettings.isEnabled = immediateExperimentalUISettingsValue.with({ $0.backSwipePreparePreviousScreen })
         MediaEditorVideoExport.forceLegacyStoryWriter = immediateExperimentalUISettingsValue.with({ $0.storyLegacyVideoWriter })
         MediaEditorVideoExport.forceLegacyChatWriter = immediateExperimentalUISettingsValue.with({ $0.chatLegacyVideoWriter })
         
@@ -671,7 +666,6 @@ public final class SharedAccountContextImpl: SharedAccountContext {
                 GlassDebugGroups.setDisabledMask(settings.glassDebugDisabledGroups)
                 ManagedAudioSessionImpl.respectsSystemRecordingInput = settings.respectSystemMicrophone
                 FrameHitchMonitor.isEnabled = settings.frameHitchLog
-                NavigationPopPreparationSettings.isEnabled = settings.backSwipePreparePreviousScreen
                 MediaEditorVideoExport.forceLegacyStoryWriter = settings.storyLegacyVideoWriter
                 MediaEditorVideoExport.forceLegacyChatWriter = settings.chatLegacyVideoWriter
             }

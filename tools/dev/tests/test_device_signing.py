@@ -353,4 +353,4 @@ class ExportOptionsTests(unittest.TestCase):
         self.assertEqual(options['signingStyle'], 'manual')
         self.assertEqual(options['signingCertificate'], 'Apple Distribution')
         self.assertEqual(options['provisioningProfiles']['org.example.App.watchkitapp'], 'Nanogram App Store org.example.App.watchkitapp')
-        self.assertEqual(len(options['provisioningProfiles']), 9)
+        self.assertEqual(len(options['provisioningProfiles']), 8)  # app, 5 extensions, watch app and widget

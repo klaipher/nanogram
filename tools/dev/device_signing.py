@@ -41,7 +41,8 @@ APPSTORE_STATE = os.path.join(APPSTORE_DIR, 'appstore-signing.json')
 APPSTORE_PROFILE_PREFIX = 'Nanogram App Store '
 
 # Suffixes match build-system/Make/BuildConfiguration.py (profile_name_mapping).
-EXTENSIONS = ['.Share', '.NotificationService', '.NotificationContent', '.Widget', '.SiriIntents', '.BroadcastUpload']
+# The app extensions Telegram/BUILD embeds (the Notification Content extension was removed; it gets no profile).
+EXTENSIONS = ['.Share', '.NotificationService', '.Widget', '.SiriIntents', '.BroadcastUpload']
 
 # The embedded Apple Watch app and its unread-widget extension (Telegram/WatchApp). They share the App Group
 # group.<bundle id>.watch (Shared/WatchUnreadSnapshot.swift), not the phone's group. Names match build-system/Make/BuildConfiguration.py.

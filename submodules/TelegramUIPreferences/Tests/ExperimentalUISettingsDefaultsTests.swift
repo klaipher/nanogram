@@ -72,29 +72,9 @@ final class ExperimentalUISettingsDefaultsTests: XCTestCase {
         XCTAssertTrue(settings.compressedEmojiCache)
     }
 
-    func testBackSwipePreparePreviousScreenIsOnByDefaultAndTheChoiceIsKept() throws {
-        for settings in [ExperimentalUISettings.defaultSettings, try self.decode("{}"), try self.decode(#"{"glassDebugDisabledGroups": 2}"#)] {
-            XCTAssertTrue(settings.backSwipePreparePreviousScreen)
-        }
-        XCTAssertTrue(try self.decode(#"{"backSwipePreparePreviousScreen": 0}"#).backSwipePreparePreviousScreen, "the off-by-default key is not read")
-        var settings = ExperimentalUISettings.defaultSettings
-        settings.backSwipePreparePreviousScreen = false
-        XCTAssertFalse(try self.roundTrip(settings).backSwipePreparePreviousScreen)
-        XCTAssertTrue(try self.roundTrip(try self.roundTrip(settings).withBackSwipePrepare(true)).backSwipePreparePreviousScreen)
-    }
-
     /// Blobs saved by builds that still had the removed performance switches carry extra keys; they are ignored.
     func testBlobsWithRemovedSwitchKeysStillDecode() throws {
-        let settings = try self.decode(#"{"displayLinkUpstreamRate": 1, "listAccessibilityImmediate": 1, "listScrollPacingLog": 1, "chatListRowReuse": 0, "chatScrollExperimentsDefaultOn": 0, "emojiPanelDefersHeavyWorkDefaultOn": 0, "fakeGlass": 1}"#)
+        let settings = try self.decode(#"{"displayLinkUpstreamRate": 1, "listAccessibilityImmediate": 1, "listScrollPacingLog": 1, "chatListRowReuse": 0, "chatScrollExperimentsDefaultOn": 0, "emojiPanelDefersHeavyWorkDefaultOn": 0, "backSwipePreparePreviousScreenDefaultOn": 0, "fakeGlass": 1}"#)
         XCTAssertTrue(settings.fakeGlass)
-        XCTAssertTrue(settings.backSwipePreparePreviousScreen)
-    }
-}
-
-private extension ExperimentalUISettings {
-    func withBackSwipePrepare(_ value: Bool) -> ExperimentalUISettings {
-        var settings = self
-        settings.backSwipePreparePreviousScreen = value
-        return settings
     }
 }

@@ -76,9 +76,6 @@ public struct ExperimentalUISettings: Codable, Equatable {
     public var videoMessageCameraMatrix: RoundVideoCameraMatrix
     /// Debug Settings ▸ Performance ▸ Frame hitches: log with main-thread stacks. Off by default.
     public var frameHitchLog: Bool
-    /// Debug Settings ▸ Performance ▸ Back swipe: prepare the previous screen. On by default (since 2026-11-08). While the top screen is idle the
-    /// screen beneath it is laid out and drawn off the hierarchy, so the swipe's start only inserts it.
-    public var backSwipePreparePreviousScreen: Bool
     /// Debug Settings ▸ "Calls: livestream hardware decoding". On by default (owner decision, 2026-11). Live stream video is decoded
     /// with VideoToolbox instead of FFmpeg's software decoders (at most 2 sessions, per-stream fallback to
     /// software on any error). Local only: nothing is negotiated or sent. Read when a call starts.
@@ -189,7 +186,6 @@ public struct ExperimentalUISettings: Codable, Equatable {
         videoMessageCloseFocus: Bool = true,
         videoMessageCameraMatrix: RoundVideoCameraMatrix = .bt709,
         frameHitchLog: Bool = false,
-        backSwipePreparePreviousScreen: Bool = true,
         callsLivestreamHardwareDecoding: Bool = true,
         callsNativeCapturePath: Bool = true,
         callsSystemNoiseSuppression: Bool = true,
@@ -236,7 +232,6 @@ public struct ExperimentalUISettings: Codable, Equatable {
         self.videoMessageCameraMatrix = videoMessageCameraMatrix
         self.stickerRendererMode = stickerRendererMode
         self.frameHitchLog = frameHitchLog
-        self.backSwipePreparePreviousScreen = backSwipePreparePreviousScreen
         self.callsLivestreamHardwareDecoding = callsLivestreamHardwareDecoding
         self.callsNativeCapturePath = callsNativeCapturePath
         self.callsSystemNoiseSuppression = callsSystemNoiseSuppression
@@ -298,8 +293,6 @@ public struct ExperimentalUISettings: Codable, Equatable {
         // A new key: blobs saved before it existed (and unknown values) get the BT.709 default.
         self.videoMessageCameraMatrix = (try container.decodeIfPresent(String.self, forKey: "videoMessageCameraMatrix")).flatMap(RoundVideoCameraMatrix.init(rawValue:)) ?? .bt709
         self.frameHitchLog = try container.decodeIfPresent(Bool.self, forKey: "frameHitchLog") ?? false
-        // On by default since 2026-11-08 under a new key: blobs saved before hold `false` under the old one unchosen.
-        self.backSwipePreparePreviousScreen = try container.decodeIfPresent(Bool.self, forKey: "backSwipePreparePreviousScreenDefaultOn") ?? true
         // These four defaulted to off and became on (owner decision, 2026-11). The whole struct is saved on every change, so
         // an install that ever opened Debug Settings holds an explicit `false` under the old keys that the user never
         // chose. They are read from new keys (as with advanced ducking): only a choice made after the change counts.
@@ -366,7 +359,6 @@ public struct ExperimentalUISettings: Codable, Equatable {
         try container.encode(self.videoMessageCloseFocus, forKey: "videoMessageCloseFocusOn")
         try container.encode(self.videoMessageCameraMatrix.rawValue, forKey: "videoMessageCameraMatrix")
         try container.encode(self.frameHitchLog, forKey: "frameHitchLog")
-        try container.encode(self.backSwipePreparePreviousScreen, forKey: "backSwipePreparePreviousScreenDefaultOn")
         try container.encode(self.callsLivestreamHardwareDecoding, forKey: "callsLivestreamHardwareDecodingDefaultOn")
         try container.encode(self.callsNativeCapturePath, forKey: "callsNativeCapturePathDefaultOn")
         try container.encode(self.callsSystemNoiseSuppression, forKey: "callsSystemNoiseSuppressionDefaultOn")

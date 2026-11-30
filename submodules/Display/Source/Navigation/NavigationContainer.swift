@@ -409,16 +409,12 @@ public final class NavigationContainer: ASDisplayNode, ASGestureRecognizerDelega
     private var contentChangeObserver: NSObjectProtocol?
 
     private func canPreparePop() -> Bool {
-        return NavigationPopPreparation<ContainerViewLayout>.canPrepare(isEnabled: NavigationPopPreparationSettings.isEnabled, isInFocus: self.isInFocus, hasTransition: self.state.transition != nil, hasInteractivePop: self.interactivePop != nil, hasPendingChild: self.state.pending != nil, controllerCount: self.controllers.count)
+        return NavigationPopPreparation<ContainerViewLayout>.canPrepare(isInFocus: self.isInFocus, hasTransition: self.state.transition != nil, hasInteractivePop: self.interactivePop != nil, hasPendingChild: self.state.pending != nil, controllerCount: self.controllers.count)
     }
 
     /// Arms the preparation of the screen beneath the top one after the top screen has been idle for a moment. Cheap to
     /// call on every update: it does nothing while one is armed or the screen is already prepared.
     private func schedulePopPreparation() {
-        guard NavigationPopPreparationSettings.isEnabled else {
-            self.releasePreparedPopController()
-            return
-        }
         if self.controllers.count <= 1 {
             self.releasePreparedPopController()
             return

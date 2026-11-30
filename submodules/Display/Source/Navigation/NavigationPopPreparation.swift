@@ -1,10 +1,5 @@
 import Foundation
 
-/// Debug Settings > Performance > "Back swipe: prepare the previous screen". Written by `SharedAccountContext`.
-public enum NavigationPopPreparationSettings {
-    public static var isEnabled: Bool = false
-}
-
 /// What the navigation container has already done for the swipe back that may begin: the screen beneath the top one,
 /// laid out for a layout, and its display started, while the top screen is idle. `interactivePopBegan` then only
 /// inserts a prepared node (a node that left the hierarchy has its contents cleared, so without this the swipe's start
@@ -26,8 +21,8 @@ struct NavigationPopPreparation<Layout: Equatable> {
     static var contentDidChangeNotification: Notification.Name { return Notification.Name("NanogramCoveredContentDidChange") }
 
     /// Whether a preparation is worth scheduling now.
-    static func canPrepare(isEnabled: Bool, isInFocus: Bool, hasTransition: Bool, hasInteractivePop: Bool, hasPendingChild: Bool, controllerCount: Int) -> Bool {
-        return isEnabled && isInFocus && !hasTransition && !hasInteractivePop && !hasPendingChild && controllerCount > 1
+    static func canPrepare(isInFocus: Bool, hasTransition: Bool, hasInteractivePop: Bool, hasPendingChild: Bool, controllerCount: Int) -> Bool {
+        return isInFocus && !hasTransition && !hasInteractivePop && !hasPendingChild && controllerCount > 1
     }
 
     /// The prepared screen is this one, laid out for this layout: nothing is left to do for it.

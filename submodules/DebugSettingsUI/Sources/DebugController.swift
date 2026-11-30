@@ -357,7 +357,6 @@ enum DebugControllerEntry: ItemListNodeEntry {
     case glassGroupFloatingButtons(Bool)
     case performanceHeader(PresentationTheme)
     case frameHitchLog(Bool)
-    case backSwipePreparePreviousScreen(Bool)
     case performanceExperimentsHeader(PresentationTheme)
     case performanceExperiment(PerformanceExperiment, Bool)
     case performanceExperimentsInfo(String)
@@ -390,7 +389,7 @@ enum DebugControllerEntry: ItemListNodeEntry {
             return DebugControllerSection.streamsAndCalls.rawValue
         case .glassGroupsHeader, .glassGroupNavigationBar, .glassGroupInputPanel, .glassGroupFloatingButtons:
             return DebugControllerSection.glassGroups.rawValue
-        case .performanceHeader, .frameHitchLog, .backSwipePreparePreviousScreen:
+        case .performanceHeader, .frameHitchLog:
             return DebugControllerSection.performance.rawValue
         case .performanceExperimentsHeader, .performanceExperiment, .performanceExperimentsInfo:
             return DebugControllerSection.performanceExperiments.rawValue
@@ -546,9 +545,6 @@ enum DebugControllerEntry: ItemListNodeEntry {
         case .frameHitchLog:
             // Kept its id when the switches between it and the header were retired; see the ordering note at `springSendAnimation`.
             return 143
-        case .backSwipePreparePreviousScreen:
-            // Kept its id when the switches before it were retired; see the ordering note at `springSendAnimation`.
-            return 148
         case .performanceExperimentsHeader:
             // Its own section, appended right after PERFORMANCE.
             return 160
@@ -646,14 +642,6 @@ enum DebugControllerEntry: ItemListNodeEntry {
                 let _ = updateExperimentalUISettingsInteractively(accountManager: arguments.sharedContext.accountManager, { settings in
                     var settings = settings
                     settings.frameHitchLog = value
-                    return settings
-                }).start()
-            })
-        case let .backSwipePreparePreviousScreen(value):
-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "Back swipe: prepare the previous screen", text: "On (default): while a screen sits idle, the screen beneath it is laid out and drawn out of sight, so the swipe starts faster. Off: the swipe back lays out and draws the screen beneath when your finger goes down, as Telegram does. Costs the memory of one extra drawn screen (freed on a memory warning) and a short main-thread job about half a second after a screen settles.", value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { value in
-                let _ = updateExperimentalUISettingsInteractively(accountManager: arguments.sharedContext.accountManager, { settings in
-                    var settings = settings
-                    settings.backSwipePreparePreviousScreen = value
                     return settings
                 }).start()
             })
@@ -1464,10 +1452,9 @@ func debugControllerEntries(environment: DebugControllerEntriesEnvironment, them
         entries.append(.glassGroupInputPanel(experimentalSettings.glassDebugDisabledGroups & ExperimentalUISettings.glassDebugInputPanel != 0))
         entries.append(.glassGroupFloatingButtons(experimentalSettings.glassDebugDisabledGroups & ExperimentalUISettings.glassDebugFloatingButtons != 0))
         
-        // Performance: the frame-hitch log and the back-swipe preparation (the other performance switches are always on now).
+        // Performance: the frame-hitch log (the other performance switches are always on now, back-swipe preparation since 2026-12-01).
         entries.append(.performanceHeader(theme))
         entries.append(.frameHitchLog(experimentalSettings.frameHitchLog))
-        entries.append(.backSwipePreparePreviousScreen(experimentalSettings.backSwipePreparePreviousScreen))
 
         // Dark performance experiments for A/B tests on iPhone 14 and 14 Pro: stored in UserDefaults, read at launch.
         entries.append(.performanceExperimentsHeader(theme))
