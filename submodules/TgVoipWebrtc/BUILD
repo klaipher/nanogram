@@ -400,6 +400,19 @@ cc_test(
     deps = [":tgcalls_core"],
 )
 
+# Header only: the version-to-framing map of InstanceV2CompatImpl (14.0.0 speaks 8.0.0's wire, upstream e245ec7).
+cc_test(
+    name = "compat_signaling_framing_test",
+    srcs = [
+        "tgcalls/tgcalls/v2/CompatSignalingFramingTest.cpp",
+        "tgcalls/tgcalls/v2/CompatSignalingFraming.h",
+    ],
+    copts = [
+        "-I{}/tgcalls/tgcalls".format("submodules/TgVoipWebrtc"),
+        "-std=c++17",
+    ],
+)
+
 cc_test(
     name = "streaming_audio_renderer_test",
     srcs = ["tgcalls/tgcalls/group/StreamingAudioRendererTest.cpp"],

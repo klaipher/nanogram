@@ -1090,6 +1090,7 @@ public final class OngoingCallContext {
                                 guard let strongSelf = self else {
                                     return
                                 }
+                                strongSelf.noteSignalingPacket(data, isOutgoing: false, route: "reflector")
                                 strongSelf.withContext { context in
                                     if let context = context as? OngoingCallThreadLocalContextWebrtc {
                                         context.addSignaling(data)
@@ -1160,7 +1161,7 @@ public final class OngoingCallContext {
                             guard let strongSelf = self else {
                                 return
                             }
-                            strongSelf.noteSignalingPacket(data, isOutgoing: true)
+                            strongSelf.noteSignalingPacket(data, isOutgoing: true, route: "both")
                             if let signalingConnectionManager = strongSelf.signalingConnectionManager {
                                 signalingConnectionManager.with { impl in
                                     impl.send(payloadData: data)
@@ -1268,7 +1269,7 @@ public final class OngoingCallContext {
                         
                         self.signalingDataPipe.putNext(dataList)
                         for data in dataList {
-                            self.noteSignalingPacket(data, isOutgoing: false)
+                            self.noteSignalingPacket(data, isOutgoing: false, route: "mtproto")
                         }
                         
                         self.withContext { context in
@@ -1450,7 +1451,9 @@ public final class OngoingCallContext {
         }
     }
     
-    private func noteSignalingPacket(_ data: Data, isOutgoing: Bool) {
+    /// `route`: "mtproto" (phone signaling updates), "reflector" (the TCP signaling reflector) or "both" (an
+    /// outgoing packet goes out on each). A received packet can arrive once per route.
+    private func noteSignalingPacket(_ data: Data, isOutgoing: Bool, route: String) {
         let index: Int
         if isOutgoing {
             self.sentSignalingPacketCount += 1
@@ -1460,7 +1463,7 @@ public final class OngoingCallContext {
             index = self.receivedSignalingPacketCount
         }
         if CallDiagnostics.logsSignalingPacket(index: index) {
-            CallDiagnostics.log(CallDiagnostics.signalingPacketLine(callId: self.callId.id, isOutgoing: isOutgoing, index: index, data: data))
+            CallDiagnostics.log(CallDiagnostics.signalingPacketLine(callId: self.callId.id, isOutgoing: isOutgoing, index: index, data: data) + " via \(route)")
         }
     }
 

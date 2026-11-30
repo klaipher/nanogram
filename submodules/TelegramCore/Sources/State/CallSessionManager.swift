@@ -568,10 +568,7 @@ private final class CallSessionManagerContext {
     private let disposables = DisposableSet()
     private let rejectConferenceInvitationDisposables = DisposableSet()
 
-    private let makeRingTimer: CallRingTimerFactory
-
-    init(queue: Queue, postbox: Postbox, network: Network, accountPeerId: PeerId, maxLayer: Int32, versions: [CallSessionManagerImplementationVersion], addUpdates: @escaping (Api.Updates) -> Void, makeRingTimer: @escaping CallRingTimerFactory = CallRingTimeout.systemTimer) {
-        self.makeRingTimer = makeRingTimer
+    init(queue: Queue, postbox: Postbox, network: Network, accountPeerId: PeerId, maxLayer: Int32, versions: [CallSessionManagerImplementationVersion], addUpdates: @escaping (Api.Updates) -> Void) {
         self.queue = queue
         self.postbox = postbox
         self.network = network
@@ -808,7 +805,6 @@ private final class CallSessionManagerContext {
     
     private func armRingTimeout(internalId: CallSessionInternalId, stableId: CallSessionStableId, context: CallSessionContext) {
         let queue = self.queue
-        let makeRingTimer = self.makeRingTimer
         context.ringTimeoutDisposable.set((self.postbox.transaction { transaction -> Int32? in
             return CallRingTimeout.validatedServerTimeoutMs(CallRingTimeout.current(transaction: transaction).serverTimeoutMs)
         }
@@ -817,7 +813,7 @@ private final class CallSessionManagerContext {
                 return
             }
             let delay = CallRingTimeout.delay(serverTimeoutMs: serverTimeoutMs)
-            context.ringTimeoutDisposable.set(CallRingTimeout.arm(delay: delay, queue: queue, makeTimer: makeRingTimer, isRinging: { [weak self, weak context] in
+            context.ringTimeoutDisposable.set(CallRingTimeout.arm(delay: delay, queue: queue, makeTimer: CallRingTimeout.systemTimer, isRinging: { [weak self, weak context] in
                 guard let self, let context, self.contexts[internalId] === context else {
                     return false
                 }
