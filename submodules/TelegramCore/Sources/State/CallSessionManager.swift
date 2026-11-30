@@ -1143,7 +1143,9 @@ private final class CallSessionManagerContext {
                 remoteVersions = versions
             }
             if let internalId = self.contextIdByStableId[id] {
-                if let selectedVersions = selectVersionOnAccept(localVersions: self.versions, remoteVersions: remoteVersions) {
+                let selectedVersionsForLog = selectVersionOnAccept(localVersions: self.versions, remoteVersions: remoteVersions)
+                CallDiagnostics.log(CallDiagnostics.versionsLine(callId: id, remote: remoteVersions, selected: selectedVersionsForLog?.first))
+                if let selectedVersions = selectedVersionsForLog {
                     if let context = self.contexts[internalId] {
                         switch context.state {
                             case let .requested(_, accessHash, a, gA, config, _):

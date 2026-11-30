@@ -945,6 +945,10 @@ public final class OngoingCallContext {
     private var didReportCallAsVideo: Bool = false
     
     private var signalingDataDisposable: Disposable?
+    /// Signaling packets sent and received so far, on `queue`: the first of each direction go to the short log
+    /// (`CallDiagnostics.signalingPacketLine`).
+    private var sentSignalingPacketCount = 0
+    private var receivedSignalingPacketCount = 0
     
     private let receptionPromise = Promise<Int32?>(nil)
     public var reception: Signal<Int32?, NoError> {
@@ -1133,6 +1137,7 @@ public final class OngoingCallContext {
                 }
                 #endif*/
                 
+                CallDiagnostics.log(CallDiagnostics.engineLine(callId: callId.id, version: version, isOutgoing: isOutgoing, allowsP2P: allowP2P, customParameters: customParameters))
                 let context = OngoingCallThreadLocalContextWebrtc(
                     version: version,
                     customParameters: customParameters,
@@ -1155,6 +1160,7 @@ public final class OngoingCallContext {
                             guard let strongSelf = self else {
                                 return
                             }
+                            strongSelf.noteSignalingPacket(data, isOutgoing: true)
                             if let signalingConnectionManager = strongSelf.signalingConnectionManager {
                                 signalingConnectionManager.with { impl in
                                     impl.send(payloadData: data)
@@ -1261,6 +1267,9 @@ public final class OngoingCallContext {
                         }
                         
                         self.signalingDataPipe.putNext(dataList)
+                        for data in dataList {
+                            self.noteSignalingPacket(data, isOutgoing: false)
+                        }
                         
                         self.withContext { context in
                             if let context = context as? OngoingCallThreadLocalContextWebrtc {
@@ -1441,6 +1450,20 @@ public final class OngoingCallContext {
         }
     }
     
+    private func noteSignalingPacket(_ data: Data, isOutgoing: Bool) {
+        let index: Int
+        if isOutgoing {
+            self.sentSignalingPacketCount += 1
+            index = self.sentSignalingPacketCount
+        } else {
+            self.receivedSignalingPacketCount += 1
+            index = self.receivedSignalingPacketCount
+        }
+        if CallDiagnostics.logsSignalingPacket(index: index) {
+            CallDiagnostics.log(CallDiagnostics.signalingPacketLine(callId: self.callId.id, isOutgoing: isOutgoing, index: index, data: data))
+        }
+    }
+
     public func sendSignalingData(data: Data) {
         self.queue.async { [weak self] in
             guard let strongSelf = self else {
