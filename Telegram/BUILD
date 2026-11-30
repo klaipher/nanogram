@@ -631,12 +631,14 @@ official_notification_filtering_fragment = """
 <key>com.apple.developer.usernotifications.filtering</key>
 <true/>
 """
-# The NotificationService extension reads this decision from its Info.plist
-# (NanogramNotificationFiltering, see ServicePushPresentation.swift): without the entitlement it
-# shows incoming calls as notifications instead of handing them to CallKit, and keeps service pushes
-# quiet. Change who gets the entitlement here only, so the two cannot drift apart.
-notification_filtering_enabled = telegram_bundle_id == "ph.telegra.Telegraph"
-notification_filtering_fragment = official_notification_filtering_fragment if notification_filtering_enabled else ""
+notification_filtering_fragment = official_notification_filtering_fragment if telegram_bundle_id == "ph.telegra.Telegraph" else ""
+# The NotificationService extension is what filters: empty content silences a push and
+# CXProvider.reportNewIncomingVoIPPushPayload hands a call to CallKit, both only with this entitlement.
+# Apple granted it to Nanogram for the .NotificationService App ID only (2026-11-30), so the main app
+# keeps upstream's rule above and its profile is untouched. A bundle listed here whose extension profile
+# lacks the key fails signing; one left out still works (CallKit refuses, the call rings as a notification).
+notification_service_filtering_bundle_ids = ["ph.telegra.Telegraph", "org.klaipher.Nanogram"]
+notification_service_filtering_fragment = official_notification_filtering_fragment if telegram_bundle_id in notification_service_filtering_bundle_ids else ""
 
 official_time_sensitive_notifications_fragment = """
 <key>com.apple.developer.usernotifications.time-sensitive</key>
@@ -1693,11 +1695,8 @@ plist_fragment(
             </array>
         </dict>
     </dict>
-    <key>NanogramNotificationFiltering</key>
-    <{notification_filtering}/>
     """.format(
-        telegram_bundle_id = telegram_bundle_id,
-        notification_filtering = "true" if notification_filtering_enabled else "false",
+        telegram_bundle_id = telegram_bundle_id
     )
 )
 
@@ -1708,7 +1707,7 @@ plist_fragment(
         telegram_team_id,
         telegram_bundle_id,
         "NotificationService",
-        extras = [notification_filtering_fragment, time_sensitive_notifications_fragment],
+        extras = [notification_service_filtering_fragment, time_sensitive_notifications_fragment],
     ) + enhanced_security_select,
 )
 

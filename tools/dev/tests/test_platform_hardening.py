@@ -102,13 +102,43 @@ class ExtensionEntitlementTests(unittest.TestCase):
             self.assertEqual(extras, suffix == 'NotificationService', name)
 
     def test_notification_service_asks_only_for_what_its_profile_grants(self):
-        # The extension's profile carries filtering (official Telegram's does) and Time Sensitive Notifications (ticked
-        # on the .NotificationService App ID) but not communication notifications, which only the main app's App ID
-        # has; asking for it would make the signed extension fail to install or upload. The sender avatars come from
-        # the main app's entitlement.
+        # The extension's profile carries notification filtering (granted by Apple for the .NotificationService App ID
+        # on 2026-11-30; official Telegram's has it too) and Time Sensitive Notifications (ticked on the
+        # .NotificationService App ID) but not communication notifications, which only the main app's App ID has;
+        # asking for it would make the signed extension fail to install or upload. The sender avatars come from the
+        # main app's entitlement.
         fragment = re.sub(r'\s+', ' ', blocks(read(BUILD), 'plist_fragment')['NotificationServiceEntitlements'])
         extras = re.search(r'extras = \[([^\]]*)\]', fragment).group(1)
-        self.assertEqual([item.strip() for item in extras.split(',') if item.strip()], ['notification_filtering_fragment', 'time_sensitive_notifications_fragment'])
+        self.assertEqual([item.strip() for item in extras.split(',') if item.strip()], ['notification_service_filtering_fragment', 'time_sensitive_notifications_fragment'])
+
+
+class NotificationFilteringTests(unittest.TestCase):
+    # Apple granted com.apple.developer.usernotifications.filtering to the .NotificationService App ID only. The
+    # extension is what filters; the main app keeps upstream's rule (official Telegram only), so its profile is untouched.
+    def assignment(self, name):
+        match = re.search(r'^' + name + r' = (.+)$', read(BUILD), re.MULTILINE)
+        self.assertIsNotNone(match, name)
+        return match.group(1).strip()
+
+    def test_the_notification_service_is_signed_with_filtering_for_nanogram(self):
+        bundle_ids = ast.literal_eval(self.assignment('notification_service_filtering_bundle_ids'))
+        self.assertIn('org.klaipher.Nanogram', bundle_ids)
+        self.assertIn('ph.telegra.Telegraph', bundle_ids)
+        self.assertEqual(self.assignment('notification_service_filtering_fragment'),
+                         'official_notification_filtering_fragment if telegram_bundle_id in notification_service_filtering_bundle_ids else ""')
+
+    def test_the_main_app_keeps_upstreams_rule(self):
+        self.assertEqual(self.assignment('notification_filtering_fragment'),
+                         'official_notification_filtering_fragment if telegram_bundle_id == "ph.telegra.Telegraph" else ""')
+        main_app = re.sub(r'\s+', ' ', blocks(read(BUILD), 'plist_fragment')['TelegramEntitlements'])
+        self.assertIn('notification_filtering_fragment,', main_app)
+        self.assertNotIn('notification_service_filtering_fragment', main_app)
+
+    def test_no_info_plist_switch_is_left(self):
+        # The extension used to read NanogramNotificationFiltering to choose between CallKit and a ringing notification.
+        # Like upstream it now always hands calls to CallKit (when system integration is on); a refusal still rings.
+        self.assertNotIn('NanogramNotificationFiltering', read(BUILD))
+        self.assertNotIn('notification_filtering_enabled', read(BUILD))
 
 
 class CallDonationWiringTests(unittest.TestCase):

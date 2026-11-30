@@ -42,7 +42,7 @@ public enum IncomingCallNotifications {
 
     /// Pushes that say a call stopped ringing before anyone answered it on this device: the caller
     /// hung up or the call timed out. The server sends nothing when the call is declined or
-    /// answered on another device, so the extension asks (`IncomingCallRingWatch`).
+    /// answered on another device.
     public static let ringEndingLocKeys: Set<String> = ["PHONE_CALL_MISSED", "VIDEO_CALL_MISSED", "CONF_CALL_MISSED"]
 
     public static func endsRing(locKey: String?) -> Bool {
@@ -59,11 +59,6 @@ public enum IncomingCallNotifications {
         }
         return endsRing(locKey: locKey) || locKey == "PHONE_CALL_REQUEST" || locKey == "VIDEO_CALL_REQUEST" || locKey.hasPrefix("CONF_")
     }
-
-    /// iOS plays the ringtone for 30 s (`UNNotificationSound.defaultRingtone`), so the extension
-    /// watches the call for as long as the ring can sound, asking every `ringWatchInterval`.
-    public static let ringWatchWindow: TimeInterval = 30.0
-    public static let ringWatchInterval: TimeInterval = 2.0
 
     /// What a call-related push means for the rings on screen.
     public enum PushAction: Equatable, Sendable {

@@ -159,6 +159,30 @@ class TimeSensitiveEntitlementsTests(unittest.TestCase):
         self.assertNotIn(self.KEY, device_signing.entitlements_plist(['group.org.klaipher.Nanogram'], push=False))
 
 
+class NotificationFilteringEntitlementsTests(unittest.TestCase):
+    # Apple granted notification filtering to the .NotificationService App ID only (2026-11-30); Telegram/BUILD signs
+    # only the extension with it, so only the extension's development profile must grant it.
+    KEY = 'com.apple.developer.usernotifications.filtering'
+
+    def test_only_the_notification_service_asks_for_filtering(self):
+        self.assertTrue(device_signing.wants_notification_filtering('org.klaipher.Nanogram.NotificationService', 'org.klaipher.Nanogram'))
+        for suffix in ['', '.Share', '.Widget', '.SiriIntents', '.BroadcastUpload', '.NotificationContent', '.watchkitapp']:
+            self.assertFalse(device_signing.wants_notification_filtering('org.klaipher.Nanogram' + suffix, 'org.klaipher.Nanogram'))
+
+    def test_the_plist_carries_the_key_only_when_asked(self):
+        self.assertIn(self.KEY, device_signing.entitlements_plist(['group.org.klaipher.Nanogram'], push=True, notification_filtering=True))
+        self.assertNotIn(self.KEY, device_signing.entitlements_plist(['group.org.klaipher.Nanogram'], push=True))
+
+    def test_the_generated_project_asks_for_it_on_the_notification_service(self):
+        directory = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, directory, True)
+        targets = device_signing.profile_targets('org.klaipher.Nanogram')
+        device_signing.write_project(directory, 'TEAM', targets)
+        for name, bundle_id, _ in targets:
+            with open(os.path.join(directory, name + '.entitlements')) as f:
+                self.assertEqual(self.KEY in f.read(), bundle_id.endswith('.NotificationService'), bundle_id)
+
+
 class EnhancedSecurityEntitlementsTests(unittest.TestCase):
     # Enhanced Security (soft mode) is on the App IDs of the app, NotificationService and Share since 2026-11-05;
     # Telegram/entitlements.bzl signs those three with it, so their development profiles must grant it.

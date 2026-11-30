@@ -209,12 +209,36 @@ marked (check) were not re-verified against the code; correct them on the next c
 - Upstream: differs. Shared with the Mac (`docs/mac-core-paths.txt`): `MtProtoKit` (`MTLogging`, `MTContext.m` guards; `MTLogEnabledValue` now starts false), `TelegramCore` (`Log.swift` `logNetworkDumps`, `LoggingSettings`, `ChatThemes.swift` request gate). Everything else is iOS only.
 - Sync: a new MtProtoKit dump belongs behind `MTLogEnabled()`, or `MTLogContextDumpEnabled()` when an extension loads it; a new MT line that must stay with the switch off uses `MTShortLog`.
 
-### Incoming call ring stops when the call ends elsewhere (iOS, notification fallback)
-- What: without the notification filtering entitlement an incoming call rings as the extension's notification. After delivery the extension keeps asking `phone.receivedCall` every 2 s for 30 s (the ringtone's length) and removes the ring (found by `call_id` in its userInfo) when the server says the call is over; a missed-call push or the call's service message removes only the rings of calls the server reports over (matched by call id, so a newer call from the same caller keeps ringing); a call already over is not rung; a repeated push of the same call is shown quietly; call events go to the always-on short log (`nse call ...`), which "Send Critical Logs" now includes. Upstream shows a one-shot notification with no sound and no cleanup.
-- Why: declining or answering on another device sends this phone no push, so the ring lasted until the app was opened.
-- Where: `Telegram/NotificationService/Sources/IncomingCallRingWatch.swift`, `IncomingCallPushPresentation.swift`, `NotificationService.swift`; `submodules/NotificationsPresentationData` (`IncomingCallNotifications`, `IncomingCallNotificationRouting`); `submodules/TelegramCore/Sources/TelegramEngine/Calls/ProbeIncomingCall.swift`; `DebugController`.
-- Upstream: differs. Shared with the Mac (`docs/mac-core-paths.txt`): only the new `ProbeIncomingCall.swift` in `TelegramCore`, which the Mac does not use.
-- Sync: the watch lives on the notification branch of `IncomingCallPushPresentation.present`; with CallKit (filtering entitlement) it is never started and CallKit ends the call from the app's connection. Keep it that way when merging upstream changes to the extension's call branch.
+### Notification filtering entitlement and the incoming call fallback (iOS)
+- What: the Notification Service extension is signed with `com.apple.developer.usernotifications.filtering` (Apple
+  granted it for the `.NotificationService` App ID on 2026-11-30). As upstream, it hands a call push to CallKit
+  (`CXProvider.reportNewIncomingVoIPPushPayload`) when system integration is on and silences pushes with nothing to
+  show (service pushes, a call CallKit took, a call already over or already ringing) with empty content. Kept on top of
+  upstream for the cases CallKit does not ring: with system integration off, or when CallKit could not take the call
+  (`ringsAfterCallKitError`: unknown error or an unentitled build; block list and Do Not Disturb stand), the call rings
+  as a notification with the ringtone, Time Sensitive, the caller hidden while locked or when names are hidden on the
+  lock screen, localized text, Answer/Decline, and an acknowledgement so the caller sees "Ringing"; the ring is taken
+  down by a missed-call push or the call's service message (for calls the server reports over), by the app when it
+  rings or the call ends, and after 90 s. Upstream then shows a silent banner that names the caller even while locked
+  and is never taken down, and loses a call CallKit refused.
+- Removed (they only existed without the entitlement): the Info.plist switch `NanogramNotificationFiltering`, the quiet
+  placeholder for service pushes (and the app's sweep of placeholders and of the server's raw alerts), the passive copy
+  of a quieted call, the ring marker on the empty content of a call CallKit takes, and the 30 s ring watch that kept the
+  extension polling `phone.receivedCall` after delivery (a decline or answer on another device still sends no push:
+  that ring now ends with the missed-call push, the app or the 90 s sweep).
+- Why: Apple's documented way to silence a push and to report a call from the extension; the fallback fixes upstream's
+  problems on the paths CallKit does not cover.
+- Where: `Telegram/BUILD` (`notification_service_filtering_bundle_ids`: the extension only; the main app keeps
+  upstream's official-only rule because Apple did not grant Nanogram's main App ID), `tools/dev/device_signing.py`,
+  `Telegram/NotificationService/Sources/IncomingCallPushPresentation.swift`, `NotificationService.swift`,
+  `NotificationServiceOutcome.swift`; `submodules/NotificationsPresentationData` (`IncomingCallNotifications`,
+  `IncomingCallNotificationRouting`, `IncomingCallResponse`); `submodules/TelegramCore/.../ProbeIncomingCall.swift`
+  (acknowledgement and missed-push check); `AppDelegate.removeStaleCallNotifications`.
+- Upstream: same for CallKit and empty content; differs in the fallback ring above and in signing the main app with the
+  key (official bundle only). Shared with the Mac: only `ProbeIncomingCall.swift` in `TelegramCore`, unchanged here and
+  unused by the Mac.
+- Sync: keep upstream's `.call`/`.groupCall` branches as they are and our fallback inside
+  `IncomingCallPushPresentation.present`; empty content must stay empty (no userInfo marker) so iOS drops it.
 
 ### Notification tone "None" still vibrates (iOS)
 - What: with a chat's or category's tone set to None, a message push gets the bundled near-silent `nanogram-none-haptic.caf` as its sound, so iOS fires the Taptic Engine (per Settings, Sounds & Haptics). Upstream shows no sound and no vibration. Only when our own settings resolve to None and notifications are on; muted chats, "Send without sound", reactions, stories, calls and pushes that already carry a sound are unchanged.

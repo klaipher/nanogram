@@ -7,13 +7,11 @@ import NotificationsPresentationData
 @testable import NotificationServiceExtensionLib
 
 final class IncomingCallPushPresentationTests: XCTestCase {
-    // CXProvider.reportNewIncomingVoIPPushPayload needs the notification filtering entitlement:
-    // without it the call must become a notification, whatever the CallKit setting says.
-    func testCallKitOnlyWithSystemIntegrationAndFiltering() {
-        XCTAssertTrue(IncomingCallPushPresentation.reportsToCallKit(systemIntegrationEnabled: true, canFilterNotifications: true))
-        XCTAssertFalse(IncomingCallPushPresentation.reportsToCallKit(systemIntegrationEnabled: true, canFilterNotifications: false))
-        XCTAssertFalse(IncomingCallPushPresentation.reportsToCallKit(systemIntegrationEnabled: false, canFilterNotifications: true))
-        XCTAssertFalse(IncomingCallPushPresentation.reportsToCallKit(systemIntegrationEnabled: false, canFilterNotifications: false))
+    // As upstream: the extension holds the notification filtering entitlement, so the user's
+    // system integration switch alone decides whether CallKit takes the call.
+    func testCallKitFollowsSystemIntegration() {
+        XCTAssertTrue(IncomingCallPushPresentation.reportsToCallKit(systemIntegrationEnabled: true))
+        XCTAssertFalse(IncomingCallPushPresentation.reportsToCallKit(systemIntegrationEnabled: false))
     }
 
     func testAlertNamesTheCaller() {
@@ -37,7 +35,6 @@ final class IncomingCallPushPresentationTests: XCTestCase {
         XCTAssertEqual(userInfo["peerId"] as? String, "1234")
         XCTAssertEqual(userInfo["from_id"] as? String, "1234")
         XCTAssertTrue(IncomingCallPushPresentation.isIncomingCall(userInfo: userInfo))
-        XCTAssertFalse(ServicePushPresentation.isQuietPlaceholder(userInfo: userInfo))
     }
 
     func testMarker() {
@@ -261,9 +258,6 @@ final class IncomingCallPushPresentationTests: XCTestCase {
                 decided: { decision, _ in
                     self.decisions.append(decision)
                 },
-                startWatch: {
-                    self.events.append("watch")
-                },
                 completed: {
                     self.events.append("completed")
                 }
@@ -278,7 +272,7 @@ final class IncomingCallPushPresentationTests: XCTestCase {
         flow.present(reportsToCallKit: false)
         XCTAssertEqual(flow.events, ["acknowledge", "make"])
         flow.acknowledgeCompletion?(.ringing)
-        XCTAssertEqual(flow.events, ["acknowledge", "make", "show", "watch", "completed"])
+        XCTAssertEqual(flow.events, ["acknowledge", "make", "show", "completed"])
         XCTAssertEqual(flow.shown, ["ringing"])
     }
 
@@ -314,8 +308,8 @@ final class IncomingCallPushPresentationTests: XCTestCase {
         XCTAssertEqual(flow.events, ["report", "acknowledge", "make"])
     }
 
-    // A call the server already ended is not rung and no watch starts.
-    func testEndedCallIsShownQuietlyWithoutAWatch() {
+    // A call the server already ended is not rung: its content is the quiet (empty) one.
+    func testEndedCallIsNotRung() {
         let flow = AcknowledgedFlow()
         flow.present(reportsToCallKit: false)
         flow.acknowledgeCompletion?(.ended("rpc 400 CALL_ALREADY_DECLINED"))
@@ -325,65 +319,42 @@ final class IncomingCallPushPresentationTests: XCTestCase {
     }
 
     // A slow or failed acknowledgement still rings: a missed call costs more than a ghost ring.
-    func testUnknownAcknowledgementRingsAndWatches() {
+    func testUnknownAcknowledgementRings() {
         let flow = AcknowledgedFlow()
         flow.present(reportsToCallKit: false)
         flow.acknowledgeCompletion?(.unknown)
         XCTAssertEqual(flow.shown, ["ringing"])
         XCTAssertEqual(flow.decisions, [.ring])
-        XCTAssertTrue(flow.events.contains("watch"))
     }
 
     // A repeated push of a call that already rings must not ring twice.
-    func testRepeatedCallIsShownQuietly() {
+    func testRepeatedCallIsNotRungAgain() {
         let flow = AcknowledgedFlow()
         flow.isRepeated = true
         flow.present(reportsToCallKit: false)
         flow.acknowledgeCompletion?(.ringing)
         XCTAssertEqual(flow.shown, ["quiet"])
-        XCTAssertFalse(flow.events.contains("watch"))
+        XCTAssertEqual(flow.decisions, [.quiet])
     }
 
-    // CallKit rings and ends the call itself: the watch belongs to the notification branch only.
-    func testCallKitBranchNeverStartsAWatch() {
+    // CallKit refused a caller the user blocked: CallKit's answer stands, nothing rings.
+    func testCallKitBlockListRefusalDoesNotRing() {
         let flow = AcknowledgedFlow()
-        flow.present(reportsToCallKit: true)
-        XCTAssertFalse(flow.events.contains("watch"))
+        flow.present(reportsToCallKit: true, reportError: NSError(domain: CXErrorDomainIncomingCall, code: CXErrorCodeIncomingCallError.Code.filteredByBlockList.rawValue))
+        XCTAssertEqual(flow.events, ["report", "completed"])
+        XCTAssertTrue(flow.shown.isEmpty)
+    }
+
+    func testAcknowledgementDescription() {
+        XCTAssertEqual(IncomingCallPushPresentation.describe(.ringing), "ringing")
+        XCTAssertEqual(IncomingCallPushPresentation.describe(.unknown), "unknown")
+        XCTAssertEqual(IncomingCallPushPresentation.describe(.ended("rpc 400 CALL_ALREADY_DECLINED")), "ended(rpc 400 CALL_ALREADY_DECLINED)")
     }
 
     func testRingDecision() {
         XCTAssertEqual(IncomingCallPushPresentation.ringDecision(acknowledgement: .ringing), .ring)
         XCTAssertEqual(IncomingCallPushPresentation.ringDecision(acknowledgement: .unknown), .ring)
         XCTAssertEqual(IncomingCallPushPresentation.ringDecision(acknowledgement: .ended("x")), .quiet)
-    }
-
-    func testQuietedContentHasNoSoundOrButtons() {
-        let content = UNMutableNotificationContent()
-        content.title = "Alice"
-        content.sound = .defaultRingtone
-        content.categoryIdentifier = IncomingCallNotificationRouting.categoryIdentifier
-        content.interruptionLevel = .timeSensitive
-        content.userInfo = IncomingCallPushPresentation.userInfo(accountId: 1, peerId: 2, fromUserId: 2)
-        let quiet = IncomingCallPushPresentation.quieted(content)
-        XCTAssertNil(quiet.sound)
-        XCTAssertEqual(quiet.categoryIdentifier, "")
-        XCTAssertEqual(quiet.interruptionLevel, .passive)
-        XCTAssertEqual(quiet.title, "Alice")
-        XCTAssertTrue(IncomingCallPushPresentation.isQuietCall(userInfo: quiet.userInfo))
-        XCTAssertTrue(ServicePushPresentation.isQuietPlaceholder(userInfo: quiet.userInfo))
-        XCTAssertFalse(IncomingCallPushPresentation.isIncomingCall(userInfo: quiet.userInfo))
-    }
-
-    func testQuietCallIsTakenDownAfterDelivery() {
-        let content = UNMutableNotificationContent()
-        content.title = "Alice"
-        content.sound = .defaultRingtone
-        content.userInfo = IncomingCallPushPresentation.quietUserInfo
-        for canFilter in [false, true] {
-            let result = ServicePushPresentation.presentation(generated: content, initialContent: nil, canFilter: canFilter)
-            XCTAssertTrue(result.isQuietPlaceholder)
-            XCTAssertNil(result.content.sound)
-        }
     }
 
     func testCallKitResultDescription() {

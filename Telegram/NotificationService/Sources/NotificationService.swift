@@ -564,6 +564,9 @@ private struct NotificationContent: CustomStringConvertible {
     /// The account this notification was delivered to, set only while more than one is signed
     /// in (see `notificationRecipientAccountName`).
     var recipientAccountName: String?
+    /// The request was a call push (never drawn; only the outcome log line reads it). Kept out of
+    /// `userInfo` so the empty content of a call CallKit takes stays as empty as upstream's.
+    var isCallPush = false
 
     struct Sender {
         var peerId: PeerId
@@ -722,17 +725,11 @@ private struct NotificationContent: CustomStringConvertible {
         return IncomingCallCommunication.withFallbackSound(original: content, updated: updated)
     }
 
-    /// The same alert without the ring: no sound, no call intent, no Answer or Decline. It is shown
-    /// for a call that is already over or already rings, and taken down after delivery.
-    func quietedCall() -> NotificationContent {
-        var content = self
-        content.systemSound = nil
-        content.sound = nil
-        content.call = nil
-        content.sender = nil
-        content.senderImage = nil
-        content.category = nil
-        content.userInfo = IncomingCallPushPresentation.quietUserInfo
+    /// Nothing to show, for a call that is already over or already rings: iOS drops empty content
+    /// (notification filtering entitlement), as it does for a call handed to CallKit.
+    static func emptyCall() -> NotificationContent {
+        var content = NotificationContent(isLockedMessage: nil)
+        content.isCallPush = true
         return content
     }
 
@@ -998,18 +995,6 @@ private func callPushLocKey(payloadJson: [String: Any], requestPayload: [AnyHash
     return nil
 }
 
-/// Takes down the delivered rings of one call (`callId`) and says how many went.
-private func removeIncomingCallRings(accountId: Int64, callId: Int64, completion: @escaping (Int) -> Void) {
-    UNUserNotificationCenter.current().getDeliveredNotifications(completionHandler: { notifications in
-        let delivered = notifications.map { ($0.request.identifier, $0.request.content.userInfo) }
-        let identifiers = IncomingCallNotificationRouting.identifiers(delivered: delivered, accountId: accountId, callId: callId)
-        if !identifiers.isEmpty {
-            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: identifiers)
-        }
-        completion(identifiers.count)
-    })
-}
-
 /// Takes down the delivered rings of one caller whose call the server says is over. A ring of
 /// a newer call from the same caller, or one the server does not answer for, stays.
 private func removeEndedIncomingCallRings(network: Network, accountId: Int64, peerId: Int64, completion: @escaping (Int) -> Void) {
@@ -1040,67 +1025,6 @@ private func removeEndedIncomingCallRings(network: Network, accountId: Int64, pe
             disposable.dispose()
         }))
     })
-}
-
-/// After the ring was delivered: asks the server whether the call still rings, every couple of
-/// seconds for as long as the ringtone plays, and takes the ring down once it does not. The
-/// server sends nothing when the call is declined or answered on another device, and the
-/// extension would otherwise be gone by then. Holds the connection and its own process activity
-/// until it ends.
-private func startIncomingCallRingWatch(network: Network, accountId: Int64, callId: Int64, accessHash: Int64, deliveredAt: Double) {
-    let key = "\(accountId):\(callId)"
-    if IncomingCallRingWatch.isWatching(key: key) {
-        return
-    }
-    let log: (String) -> Void = { text in
-        nseCallLog(callId, text)
-    }
-    let keepConnection = network.shouldKeepConnection
-    let probeDisposable = MetaDisposable()
-    let watchBox = Atomic<IncomingCallRingWatch?>(value: nil)
-    let expiredEarly = Atomic<Bool>(value: false)
-    let activity = ExpiringProcessActivity(
-        reason: "NotificationService call ring watch",
-        flushLogs: { Logger.shared.flushPendingLogsAndWait() },
-        perform: { block in
-            ProcessInfo.processInfo.performExpiringActivity(withReason: "NotificationService call ring watch", using: { expired in
-                if expired {
-                    let _ = expiredEarly.swap(true)
-                    watchBox.with({ $0 })?.expire()
-                }
-                block(expired)
-            })
-        }
-    )
-    keepConnection.set(.single(true))
-    let watch = IncomingCallRingWatch.begin(
-        key: key,
-        probe: { done in
-            keepConnection.set(.single(true))
-            probeDisposable.set(_internal_probeIncomingCall(network: network, id: callId, accessHash: accessHash, timeout: 3.0, queue: Queue.concurrentDefaultQueue()).start(next: { result in
-                done(result)
-            }))
-        },
-        removeRing: { done in
-            removeIncomingCallRings(accountId: accountId, callId: callId, completion: done)
-        },
-        log: log,
-        onFinished: { _ in
-            keepConnection.set(.single(false))
-            probeDisposable.dispose()
-            activity.end()
-        }
-    )
-    let _ = watchBox.swap(watch)
-    if expiredEarly.with({ $0 }) {
-        watch?.expire()
-    }
-    if watch == nil {
-        keepConnection.set(.single(false))
-        activity.end()
-    } else {
-        log("ring delivered \(secondsText(since: deliveredAt))")
-    }
 }
 
 /// A call shown as a ringing notification (see `IncomingCallPushPresentation`), drawn with the
@@ -1153,7 +1077,7 @@ private final class NotificationServiceHandler {
     // budget started ticking; the connection deadline on the poll path counts from here.
     private let startTimestamp = CFAbsoluteTimeGetCurrent()
 
-    init?(queue: Queue, episode: String, updateCurrentContent: @escaping (NotificationContent) -> Void, afterDelivery registerAfterDelivery: @escaping (@escaping () -> Void) -> Void, completed: @escaping () -> Void, requestIdentifier: String, payload: [AnyHashable: Any], initialInterruptionLevel: UNNotificationInterruptionLevel) {
+    init?(queue: Queue, episode: String, updateCurrentContent: @escaping (NotificationContent) -> Void, completed: @escaping () -> Void, requestIdentifier: String, payload: [AnyHashable: Any], initialInterruptionLevel: UNNotificationInterruptionLevel) {
         //debug_linker_fail_test()
         self.queue = queue
 
@@ -1267,7 +1191,6 @@ private final class NotificationServiceHandler {
             incomingCallMessage = "is calling you"
             incomingCallTitle = "Incoming Call"
         }
-        let canFilterNotifications = ServicePushPresentation.appCanFilterNotifications(infoDictionary: Bundle.main.infoDictionary)
 
         Logger.shared.log("NotificationService \(episode)", "Begin processing payload")
         Logger.shared.log("NotificationService \(episode)", "Push received, server interruption level: \(IncomingCallPushPresentation.interruptionLevelName(initialInterruptionLevel))")
@@ -1858,9 +1781,9 @@ private final class NotificationServiceHandler {
                         case let .call(callData):
                             if let stateManager = strongSelf.stateManager {
                                 var content = NotificationContent(isLockedMessage: nil)
-                                content.userInfo = IncomingCallPushPresentation.markerUserInfo
+                                content.isCallPush = true
                                 updateCurrentContent(content)
-                                Logger.shared.log("NotificationService \(episode)", "Call push: handler running for \(String(format: "%.2f", CFAbsoluteTimeGetCurrent() - strongSelf.startTimestamp)) s, server interruption level: \(IncomingCallPushPresentation.interruptionLevelName(initialInterruptionLevel)), low power: \(ProcessInfo.processInfo.isLowPowerModeEnabled), thermal state: \(ProcessInfo.processInfo.thermalState.rawValue), app locked: \(isLockedMessage != nil), names on lock screen: \(inAppNotificationSettings.displayNameOnLockscreen), system integration: \(voiceCallSettings.enableSystemIntegration), can filter: \(canFilterNotifications)")
+                                Logger.shared.log("NotificationService \(episode)", "Call push: handler running for \(String(format: "%.2f", CFAbsoluteTimeGetCurrent() - strongSelf.startTimestamp)) s, server interruption level: \(IncomingCallPushPresentation.interruptionLevelName(initialInterruptionLevel)), low power: \(ProcessInfo.processInfo.isLowPowerModeEnabled), thermal state: \(ProcessInfo.processInfo.thermalState.rawValue), app locked: \(isLockedMessage != nil), names on lock screen: \(inAppNotificationSettings.displayNameOnLockscreen), system integration: \(voiceCallSettings.enableSystemIntegration)")
                                 let callRoute = IncomingCallNotificationRouting.Call(accountId: callData.accountId, peerId: callData.fromId.toInt64(), fromId: callData.fromId.id._internalGetInt64Value(), callId: callData.id, accessHash: callData.accessHash, updates: callData.updates, isVideo: callData.isVideo)
                                 
                                 let _ = (stateManager.postbox.transaction { transaction -> Peer? in
@@ -1879,7 +1802,7 @@ private final class NotificationServiceHandler {
 
                                     var reportsToCallKit = false
                                     if #available(iOS 14.5, *) {
-                                        reportsToCallKit = IncomingCallPushPresentation.reportsToCallKit(systemIntegrationEnabled: voiceCallSettings.enableSystemIntegration, canFilterNotifications: canFilterNotifications)
+                                        reportsToCallKit = IncomingCallPushPresentation.reportsToCallKit(systemIntegrationEnabled: voiceCallSettings.enableSystemIntegration)
                                     }
                                     nseCallLog(callData.id, "push \(secondsText(since: strongSelf.startTimestamp)) callkit=\(reportsToCallKit) video=\(callData.isVideo)")
                                     // Rings already on screen: a repeated push of the same call must not ring twice.
@@ -1893,7 +1816,7 @@ private final class NotificationServiceHandler {
                                             }
                                             Logger.shared.log("NotificationService \(episode)", "Will report voip notification")
                                             var content = NotificationContent(isLockedMessage: nil)
-                                            content.userInfo = IncomingCallPushPresentation.markerUserInfo
+                                            content.isCallPush = true
                                             updateCurrentContent(content)
 
                                             CXProvider.reportNewIncomingVoIPPushPayload(voipPayload, completion: { error in
@@ -1924,7 +1847,7 @@ private final class NotificationServiceHandler {
                                             )
                                         },
                                         showRingingContent: { content in
-                                            Logger.shared.log("NotificationService \(episode)", "Showing the call as a notification after \(String(format: "%.2f", CFAbsoluteTimeGetCurrent() - strongSelf.startTimestamp)) s, drawn as the caller: \(content.call?.drawsCaller ?? false), time sensitive requested")
+                                            Logger.shared.log("NotificationService \(episode)", "Handing back the call content after \(String(format: "%.2f", CFAbsoluteTimeGetCurrent() - strongSelf.startTimestamp)) s, rings: \(content.call != nil), drawn as the caller: \(content.call?.drawsCaller ?? false)")
                                             updateCurrentContent(content)
                                         },
                                         acknowledgeRing: { done in
@@ -1933,15 +1856,15 @@ private final class NotificationServiceHandler {
                                             let keepConnection = stateManager.network.shouldKeepConnection
                                             keepConnection.set(.single(true))
                                             strongSelf.acknowledgeCallDisposable.set(_internal_probeIncomingCall(network: stateManager.network, id: callData.id, accessHash: callData.accessHash, timeout: IncomingCallPushPresentation.acknowledgementTimeout, queue: strongSelf.queue).start(next: { result in
-                                                Logger.shared.log("NotificationService \(episode)", "Call acknowledged: \(IncomingCallRingWatch.describe(result)) after \(String(format: "%.2f", CFAbsoluteTimeGetCurrent() - startedAt)) s")
-                                                nseCallLog(callData.id, "ack \(IncomingCallRingWatch.describe(result)) \(secondsText(since: startedAt))")
+                                                Logger.shared.log("NotificationService \(episode)", "Call acknowledged: \(IncomingCallPushPresentation.describe(result)) after \(String(format: "%.2f", CFAbsoluteTimeGetCurrent() - startedAt)) s")
+                                                nseCallLog(callData.id, "ack \(IncomingCallPushPresentation.describe(result)) \(secondsText(since: startedAt))")
                                                 keepConnection.set(.single(false))
                                                 done(result)
                                             }))
                                         },
                                         isRepeatedCall: isRepeatedCall,
-                                        makeQuietContent: { content in
-                                            return content.quietedCall()
+                                        makeQuietContent: { _ in
+                                            return NotificationContent.emptyCall()
                                         },
                                         decided: { decision, acknowledgement in
                                             if decision == .quiet {
@@ -1950,13 +1873,6 @@ private final class NotificationServiceHandler {
                                                     reason = "ended"
                                                 }
                                                 nseCallLog(callData.id, "quiet (\(reason)) \(secondsText(since: strongSelf.startTimestamp))")
-                                            }
-                                        },
-                                        startWatch: {
-                                            let network = stateManager.network
-                                            let startedAt = strongSelf.startTimestamp
-                                            registerAfterDelivery {
-                                                startIncomingCallRingWatch(network: network, accountId: callData.accountId, callId: callData.id, accessHash: callData.accessHash, deliveredAt: startedAt)
                                             }
                                         },
                                         completed: completed
@@ -1978,7 +1894,7 @@ private final class NotificationServiceHandler {
                         case let .groupCall(groupCallData):
                             if let stateManager = strongSelf.stateManager {
                                 var content = NotificationContent(isLockedMessage: nil)
-                                content.userInfo = IncomingCallPushPresentation.markerUserInfo
+                                content.isCallPush = true
                                 updateCurrentContent(content)
                                 
                                 let _ = (stateManager.postbox.transaction { transaction -> Peer? in
@@ -2000,7 +1916,7 @@ private final class NotificationServiceHandler {
 
                                     var reportsToCallKit = false
                                     if #available(iOS 14.5, *) {
-                                        reportsToCallKit = IncomingCallPushPresentation.reportsToCallKit(systemIntegrationEnabled: voiceCallSettings.enableSystemIntegration, canFilterNotifications: canFilterNotifications)
+                                        reportsToCallKit = IncomingCallPushPresentation.reportsToCallKit(systemIntegrationEnabled: voiceCallSettings.enableSystemIntegration)
                                     }
                                     IncomingCallPushPresentation.present(
                                         reportsToCallKit: reportsToCallKit,
@@ -2011,7 +1927,7 @@ private final class NotificationServiceHandler {
                                             }
                                             Logger.shared.log("NotificationService \(episode)", "Will report voip notification")
                                             var content = NotificationContent(isLockedMessage: nil)
-                                            content.userInfo = IncomingCallPushPresentation.markerUserInfo
+                                            content.isCallPush = true
                                             updateCurrentContent(content)
 
                                             CXProvider.reportNewIncomingVoIPPushPayload(voipPayload, completion: { error in
@@ -3374,13 +3290,10 @@ final class NotificationService: UNNotificationServiceExtension {
 
     private var initialContent: UNNotificationContent?
     private let content = Atomic<NotificationContent?>(value: nil)
-    private let afterDelivery = Atomic<(() -> Void)?>(value: nil)
     private var contentHandler: ((UNNotificationContent) -> Void)?
     private var episode: String?
     private var startTimestamp: Double = 0.0
     private var requestCompletion: ExtensionRequestCompletion?
-    private var requestIdentifier: String?
-    private let canFilterNotifications: Bool = ServicePushPresentation.appCanFilterNotifications(infoDictionary: Bundle.main.infoDictionary)
     
     override init() {
         super.init()
@@ -3395,13 +3308,9 @@ final class NotificationService: UNNotificationServiceExtension {
         
         self.initialContent = request.content
         self.contentHandler = contentHandler
-        self.requestIdentifier = request.identifier
 
         self.impl = nil
 
-        if !self.canFilterNotifications {
-            ServicePushPresentation.removeDeliveredPlaceholders()
-        }
         IncomingCallPushPresentation.removeStaleRings()
         let initialInterruptionLevel = request.content.interruptionLevel
 
@@ -3416,7 +3325,6 @@ final class NotificationService: UNNotificationServiceExtension {
         self.requestCompletion = requestCompletion
 
         let content = self.content
-        let afterDelivery = self.afterDelivery
 
         self.impl = QueueLocalObject(queue: queue, generate: { [weak self] in
             return BoxedNotificationServiceHandler(value: NotificationServiceHandler(
@@ -3424,9 +3332,6 @@ final class NotificationService: UNNotificationServiceExtension {
                 episode: episode,
                 updateCurrentContent: { value in
                     let _ = content.swap(value)
-                },
-                afterDelivery: { action in
-                    let _ = afterDelivery.swap(action)
                 },
                 completed: {
                     guard let strongSelf = self else {
@@ -3440,14 +3345,13 @@ final class NotificationService: UNNotificationServiceExtension {
                         
                         strongSelf.contentHandler = nil
                         
-                        let generated = content.with({ $0 })?.generate()
+                        let source = content.with({ $0 })
+                        let generated = source?.generate()
                         let result = strongSelf.resultContent(generated: generated)
-                        NotificationService.logOutcome(episode: episode, ending: .completed, generated: generated, result: result, startTimestamp: startTimestamp)
-                        let requestIdentifier = strongSelf.requestIdentifier
-                        let afterDeliveryAction = afterDelivery.swap(nil)
+                        NotificationService.logOutcome(episode: episode, ending: .completed, isCallPush: source?.isCallPush ?? false, generated: generated, result: result, startTimestamp: startTimestamp)
                         // Content goes back once no transaction is running (or after 1 s).
                         NotificationService.finish(requestCompletion, impl: impl, deliverTimeout: 1.0, deliver: {
-                            NotificationService.deliver(result, requestIdentifier: requestIdentifier, contentHandler: contentHandler, afterDelivery: afterDeliveryAction)
+                            NotificationService.deliver(result, contentHandler: contentHandler)
                         })
                     } else {
                         Logger.shared.log("NotificationService \(episode)", "Attempted to repeatedly complete handling notification")
@@ -3476,31 +3380,26 @@ final class NotificationService: UNNotificationServiceExtension {
             
             Logger.shared.log("NotificationService \(self.episode ?? "???")", "Completing due to serviceExtensionTimeWillExpire")
             
-            let generated = self.content.with({ $0 })?.generate()
+            let source = self.content.with({ $0 })
+            let generated = source?.generate()
             let result = self.resultContent(generated: generated)
-            NotificationService.logOutcome(episode: self.episode ?? "???", ending: .timeExpired, generated: generated, result: result, startTimestamp: self.startTimestamp)
-            let requestIdentifier = self.requestIdentifier
-            let afterDeliveryAction = self.afterDelivery.swap(nil)
+            NotificationService.logOutcome(episode: self.episode ?? "???", ending: .timeExpired, isCallPush: source?.isCallPush ?? false, generated: generated, result: result, startTimestamp: self.startTimestamp)
             // Delivered right away; the pause still runs under the activity.
             NotificationService.finish(self.requestCompletion, impl: impl, deliverTimeout: 0.0, deliver: {
-                NotificationService.deliver(result, requestIdentifier: requestIdentifier, contentHandler: contentHandler, afterDelivery: afterDeliveryAction)
+                NotificationService.deliver(result, contentHandler: contentHandler)
             })
         }
     }
 
-    /// The content to hand back: the generated content, or the server's own alert when the
-    /// extension produced nothing (it never finished processing, so a message may be behind it).
-    /// Generated content with nothing to show is a service push (see `ServicePushPresentation`).
-    private func resultContent(generated: UNNotificationContent?) -> (content: UNNotificationContent, isQuietPlaceholder: Bool)? {
-        guard let generated else {
-            return self.initialContent.flatMap { ($0, false) }
-        }
-        return ServicePushPresentation.presentation(generated: generated, initialContent: self.initialContent, canFilter: self.canFilterNotifications)
+    /// The content to hand back: the generated content (empty for a push with nothing to show,
+    /// which iOS then drops), or the server's own alert when the extension produced nothing (it
+    /// never finished processing, so a message may be behind it). As upstream.
+    private func resultContent(generated: UNNotificationContent?) -> UNNotificationContent? {
+        return generated ?? self.initialContent
     }
 
-    private static func logOutcome(episode: String, ending: NotificationServiceOutcome.Ending, generated: UNNotificationContent?, result: (content: UNNotificationContent, isQuietPlaceholder: Bool)?, startTimestamp: Double) {
-        // From the generated content too: a quieted call and an empty call alert hand back content without the marker.
-        let isCall = NotificationServiceOutcome.isCall(generatedUserInfo: generated?.userInfo, deliveredUserInfo: result?.content.userInfo)
+    private static func logOutcome(episode: String, ending: NotificationServiceOutcome.Ending, isCallPush: Bool, generated: UNNotificationContent?, result: UNNotificationContent?, startTimestamp: Double) {
+        let isCall = isCallPush || NotificationServiceOutcome.isCall(deliveredUserInfo: result?.userInfo)
         Logger.shared.shortLog("NotificationService", NotificationServiceOutcome.line(
             episode: episode,
             ending: ending,
@@ -3510,32 +3409,11 @@ final class NotificationService: UNNotificationServiceExtension {
         ))
     }
 
-    private static func deliver(_ result: (content: UNNotificationContent, isQuietPlaceholder: Bool)?, requestIdentifier: String?, contentHandler: (UNNotificationContent) -> Void, afterDelivery: (() -> Void)? = nil) {
+    private static func deliver(_ result: UNNotificationContent?, contentHandler: (UNNotificationContent) -> Void) {
         guard let result else {
             return
         }
-        contentHandler(result.content)
-        // The ring watch starts only once the ring is on screen; a quiet copy never has one.
-        if !result.isQuietPlaceholder {
-            afterDelivery?()
-        }
-        guard result.isQuietPlaceholder, let requestIdentifier else {
-            return
-        }
-        Logger.shared.log("NotificationService", "placeholder delivered \(requestIdentifier)")
-        // Kept alive long enough to take the placeholder down; the next request or the app
-        // clears it otherwise. The activity ends after the last attempt.
-        let activity = ExpiringProcessActivity(reason: "NotificationService placeholder removal", flushLogs: { Logger.shared.flushPendingLogsAndWait() })
-        let delays = ServicePushPresentation.removalDelays
-        for (index, delay) in delays.enumerated() {
-            DispatchQueue.global().asyncAfter(deadline: .now() + delay) {
-                UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [requestIdentifier])
-                Logger.shared.log("NotificationService", "placeholder removed \(requestIdentifier)")
-                if index == delays.count - 1 {
-                    activity.end()
-                }
-            }
-        }
+        contentHandler(result)
     }
 
     private static func finish(_ requestCompletion: ExtensionRequestCompletion?, impl: QueueLocalObject<BoxedNotificationServiceHandler>?, deliverTimeout: Double, deliver: @escaping () -> Void) {

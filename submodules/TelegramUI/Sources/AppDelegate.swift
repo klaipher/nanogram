@@ -504,7 +504,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         let clearNotificationsManager = ClearNotificationsManager(getNotificationIds: { [weak self] completion in
             if #available(iOS 10.0, *) {
                 UNUserNotificationCenter.current().getDeliveredNotifications(completionHandler: { notifications in
-                    self?.removeStaleServicePushNotifications(notifications)
+                    self?.removeStaleCallNotifications(notifications)
 
                     var result: [(String, NotificationManagedNotificationRequestId)] = []
                     for notification in notifications {
@@ -2539,7 +2539,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         self.resetBadge()
 
         UNUserNotificationCenter.current().getDeliveredNotifications(completionHandler: { [weak self] notifications in
-            self?.removeStaleServicePushNotifications(notifications)
+            self?.removeStaleCallNotifications(notifications)
         })
         
         SharedDisplayLinkDriver.shared.updateForegroundState(self.isActiveValue)
@@ -2561,14 +2561,10 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         //cancelWindowPanGestures(view: self.mainWindow.hostView.containerView)
     }
     
-    /// Service pushes the notification service extension could not take down (see
-    /// `ServicePushNotifications`): its quiet placeholders, and, once the app is active and shows
-    /// the chats, the server's own alerts. Neither carries a message id the read-state clearing
-    /// could match.
-    private func removeStaleServicePushNotifications(_ notifications: [UNNotification]) {
-        let delivered = notifications.map { notification -> (identifier: String, userInfo: [AnyHashable: Any]) in
-            return (notification.request.identifier, notification.request.content.userInfo)
-        }
+    /// Call rings past the ring timeout (`IncomingCallNotifications.staleIdentifiers`): a ring the
+    /// notification service extension showed (system integration off, or CallKit refused the call)
+    /// whose call ended while nothing was left to take it down.
+    private func removeStaleCallNotifications(_ notifications: [UNNotification]) {
         let datedDelivered = notifications.map { notification -> (identifier: String, userInfo: [AnyHashable: Any], date: Date) in
             return (notification.request.identifier, notification.request.content.userInfo, notification.date)
         }
@@ -2576,10 +2572,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             guard let self else {
                 return
             }
-            var identifiers = ServicePushNotifications.staleIdentifiers(delivered: delivered, includeServerFallbacks: self.isActiveValue)
-            identifiers.append(contentsOf: IncomingCallNotifications.staleIdentifiers(delivered: datedDelivered, now: Date()))
+            let identifiers = IncomingCallNotifications.staleIdentifiers(delivered: datedDelivered, now: Date())
             if !identifiers.isEmpty {
-                Logger.shared.log("App \(self.episodeId)", "Removing \(identifiers.count) service push and stale call notifications")
+                Logger.shared.log("App \(self.episodeId)", "Removing \(identifiers.count) stale call notifications")
                 UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: identifiers)
             }
         }

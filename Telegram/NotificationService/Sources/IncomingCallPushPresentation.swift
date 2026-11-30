@@ -4,14 +4,15 @@ import CallKit
 import TelegramCore
 import NotificationsPresentationData
 
-/// Telegram can deliver an incoming call as an encrypted regular push. The official app hands it to
-/// CallKit from this extension (`CXProvider.reportNewIncomingVoIPPushPayload`), which iOS allows only
-/// with the notification filtering entitlement. Without it iOS refuses the call, so the extension
-/// shows the call as a ringing notification instead, as the official app does with CallKit off.
+/// Telegram can deliver an incoming call as an encrypted regular push. As upstream, the extension
+/// hands it to CallKit (`CXProvider.reportNewIncomingVoIPPushPayload`, which needs the notification
+/// filtering entitlement) when system integration is on, and hands back empty content, which iOS
+/// drops. With system integration off, or when CallKit could not take the call, it rings as a
+/// notification instead: upstream then shows a silent banner that names the caller even while
+/// locked and is never taken down.
 enum IncomingCallPushPresentation {
-    /// Marks content generated for a call push, so an empty answer is never turned into a quiet
-    /// placeholder (`ServicePushPresentation`), and so the app can take the ringing notification
-    /// down (`IncomingCallNotifications`).
+    /// Marks a ringing notification, so the app and later requests can take it down
+    /// (`IncomingCallNotifications`).
     static let userInfoKey = IncomingCallNotifications.userInfoKey
 
     static var markerUserInfo: [AnyHashable: Any] {
@@ -22,12 +23,14 @@ enum IncomingCallPushPresentation {
         return IncomingCallNotifications.isIncomingCall(userInfo: userInfo)
     }
 
-    static func reportsToCallKit(systemIntegrationEnabled: Bool, canFilterNotifications: Bool) -> Bool {
-        return systemIntegrationEnabled && canFilterNotifications
+    /// As upstream: CallKit takes the call when the user left system integration on.
+    static func reportsToCallKit(systemIntegrationEnabled: Bool) -> Bool {
+        return systemIntegrationEnabled
     }
 
-    /// Whether a call CallKit refused from the extension still rings as a notification. Only when
-    /// CallKit could not take it at all (no entitlement, unknown failure): a caller the user blocked,
+    /// Whether a call CallKit refused from the extension still rings as a notification (upstream
+    /// loses it). Only when CallKit could not take it at all (an unknown failure, or a build whose
+    /// extension is signed without the filtering entitlement): a caller the user blocked,
     /// Do Not Disturb, the restricted and protected modes, or a call CallKit already shows (the app's
     /// VoIP push came first) are CallKit's answer, and ringing anyway would override it or ring twice.
     static func ringsAfterCallKitError(_ error: Error) -> Bool {
@@ -76,7 +79,7 @@ enum IncomingCallPushPresentation {
     /// What to do with a call the server may already have ended when its push arrived.
     enum RingDecision: Equatable {
         case ring
-        /// Shown without sound and taken down at once: the call is over, or already rings.
+        /// Nothing is shown (empty content, which iOS drops): the call is over, or already rings.
         case quiet
     }
 
@@ -89,29 +92,16 @@ enum IncomingCallPushPresentation {
         return .ring
     }
 
-    /// Marks content shown without a ring (`quieted`): it is taken down after delivery like a quiet
-    /// placeholder.
-    static let quietUserInfoKey = "nanogram.quietCall"
-
-    static var quietUserInfo: [AnyHashable: Any] {
-        return [quietUserInfoKey: true, ServicePushNotifications.placeholderUserInfoKey: true]
-    }
-
-    static func isQuietCall(userInfo: [AnyHashable: Any]) -> Bool {
-        return (userInfo[quietUserInfoKey] as? Bool) == true
-    }
-
-    /// The call content as a passive notification with no sound and no Answer or Decline.
-    static func quieted(_ content: UNNotificationContent) -> UNNotificationContent {
-        guard let quiet = content.mutableCopy() as? UNMutableNotificationContent else {
-            return content
+    /// The acknowledgement's answer as the logs name it.
+    static func describe(_ result: IncomingCallProbeResult) -> String {
+        switch result {
+        case .ringing:
+            return "ringing"
+        case let .ended(name):
+            return "ended(\(name))"
+        case .unknown:
+            return "unknown"
         }
-        quiet.sound = nil
-        quiet.categoryIdentifier = ""
-        quiet.interruptionLevel = .passive
-        quiet.relevanceScore = 0.0
-        quiet.userInfo = quietUserInfo
-        return quiet
     }
 
     /// Hands the call to CallKit, or rings it as a notification. The ringing content is made only
@@ -119,9 +109,8 @@ enum IncomingCallPushPresentation {
     /// for the caller never delays handing the call to CallKit. A call that rings as a notification
     /// is also acknowledged to the server (`acknowledgeRing`, started with the ring, so the caller
     /// sees "Ringing"); a call CallKit takes is acknowledged by the app CallKit starts. The
-    /// acknowledgement's answer decides the ring (`ringDecision`): a call already over is shown
-    /// quietly (`makeQuietContent`), a ring starts `startWatch` (which runs after the content is
-    /// delivered) and the CallKit branch never does.
+    /// acknowledgement's answer decides the ring (`ringDecision`): a call already over, or one that
+    /// already rings, shows nothing (`makeQuietContent`).
     static func present<Content>(
         reportsToCallKit: Bool,
         reportToCallKit: (@escaping (Error?) -> Void) -> Void,
@@ -131,7 +120,6 @@ enum IncomingCallPushPresentation {
         isRepeatedCall: Bool = false,
         makeQuietContent: @escaping (Content) -> Content = { $0 },
         decided: @escaping (RingDecision, IncomingCallProbeResult) -> Void = { _, _ in },
-        startWatch: @escaping () -> Void = {},
         completed: @escaping () -> Void
     ) {
         let ring: () -> Void = {
@@ -150,9 +138,6 @@ enum IncomingCallPushPresentation {
                 decided(decision, result)
                 if let madeContent {
                     showRingingContent(decision == .quiet ? makeQuietContent(madeContent) : madeContent)
-                }
-                if decision == .ring {
-                    startWatch()
                 }
                 completed()
             })
@@ -264,8 +249,8 @@ enum IncomingCallPushPresentation {
         return (isAppLocked || !displayNameOnLockscreen) ? nil : callerName
     }
 
-    /// Time Sensitive, so a Focus or the scheduled summary does not hold the ring back. Without the
-    /// entitlement iOS treats it as an ordinary (active) notification, so it is always set.
+    /// Time Sensitive, so a Focus or the scheduled summary does not hold the ring back (Time Sensitive
+    /// Notifications entitlement on the app and the extension).
     static func applyDelivery(to content: UNMutableNotificationContent) {
         content.interruptionLevel = .timeSensitive
         content.relevanceScore = 1.0

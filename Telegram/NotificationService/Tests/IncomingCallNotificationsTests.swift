@@ -20,7 +20,7 @@ final class IncomingCallNotificationsTests: XCTestCase {
             callNotification("a", peerId: 100),
             callNotification("b", peerId: 200),
             (identifier: "message", userInfo: ["peerId": "100", "accountId": "7"] as [AnyHashable: Any], date: Date(timeIntervalSince1970: 1000)),
-            (identifier: "service", userInfo: [ServicePushNotifications.placeholderUserInfoKey: true] as [AnyHashable: Any], date: Date(timeIntervalSince1970: 1000))
+            (identifier: "other", userInfo: ["aps": [:] as [String: Any]] as [AnyHashable: Any], date: Date(timeIntervalSince1970: 1000))
         ]
         let identifiers = IncomingCallNotifications.identifiers(delivered: delivered.map { ($0.identifier, $0.userInfo) }, peerId: 100)
         XCTAssertEqual(identifiers, ["a"])
@@ -94,13 +94,6 @@ final class IncomingCallNotificationsTests: XCTestCase {
         XCTAssertTrue(IncomingCallNotifications.isCallRelated(locKey: "CONF_VIDEOCALL_REQUEST"))
         XCTAssertFalse(IncomingCallNotifications.isCallRelated(locKey: "MESSAGE_TEXT"))
         XCTAssertFalse(IncomingCallNotifications.isCallRelated(locKey: nil))
-    }
-
-    // The ringtone lasts 30 s, so watching longer than that only wastes the extension's budget.
-    func testWatchPolicy() {
-        XCTAssertEqual(IncomingCallNotifications.ringWatchWindow, 30.0)
-        XCTAssertEqual(IncomingCallNotifications.ringWatchInterval, 2.0)
-        XCTAssertLessThan(IncomingCallNotifications.ringWatchWindow, IncomingCallNotifications.ringTimeout)
     }
 
     func testPushActions() {

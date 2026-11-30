@@ -16,43 +16,37 @@ enum NotificationServiceOutcome {
         case nothing
         /// The extension produced nothing; the server's own alert went out.
         case serverAlert = "server alert"
-        /// A quiet copy of the server's alert, removed again (`ServicePushPresentation`).
-        case quietPlaceholder = "quiet placeholder"
-        /// Empty content: a service push the app may drop.
+        /// Empty content, which iOS drops (notification filtering entitlement): a service push, or a
+        /// call handed to CallKit or not rung.
         case silent
         /// Content the extension made.
         case alert
     }
 
-    static func delivered(generated: Bool, result: (content: UNNotificationContent, isQuietPlaceholder: Bool)?) -> Delivered {
+    static func delivered(generated: Bool, result: UNNotificationContent?) -> Delivered {
         guard let result else {
             return .nothing
         }
         if !generated {
             return .serverAlert
         }
-        if result.isQuietPlaceholder {
-            return .quietPlaceholder
-        }
-        if ServicePushPresentation.isEmpty(result.content) {
+        if isEmpty(result) {
             return .silent
         }
         return .alert
     }
 
-    /// Whether the request was a call: the extension's own content or what was handed back carries the ring marker
-    /// or the quiet-call marker. The handed-back content alone misses two calls: a quieted call's content has only the
-    /// quiet marker, and for an empty call alert the server's own payload goes back, which has neither.
-    static func isCall(generatedUserInfo: [AnyHashable: Any]?, deliveredUserInfo: [AnyHashable: Any]?) -> Bool {
-        for userInfo in [generatedUserInfo, deliveredUserInfo] {
-            guard let userInfo else {
-                continue
-            }
-            if IncomingCallPushPresentation.isIncomingCall(userInfo: userInfo) || IncomingCallPushPresentation.isQuietCall(userInfo: userInfo) {
-                return true
-            }
+    static func isEmpty(_ content: UNNotificationContent) -> Bool {
+        return content.title.isEmpty && content.subtitle.isEmpty && content.body.isEmpty
+    }
+
+    /// Whether what was handed back is a ringing call. A call handed to CallKit or not rung hands back empty
+    /// content without the marker; the handler reports those itself (`NotificationContent.isCallPush`).
+    static func isCall(deliveredUserInfo: [AnyHashable: Any]?) -> Bool {
+        guard let deliveredUserInfo else {
+            return false
         }
-        return false
+        return IncomingCallPushPresentation.isIncomingCall(userInfo: deliveredUserInfo)
     }
 
     static func line(episode: String, ending: Ending, delivered: Delivered, isCall: Bool, duration: Double) -> String {
