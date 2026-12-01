@@ -57,6 +57,15 @@ it still explains a decision.
 | Watch app | [subsystems/watch-app.md](subsystems/watch-app.md) |
 | Passcode | [passcode.md](passcode.md) |
 | Context menu morph | [context-menu-liquid-morph.md](context-menu-liquid-morph.md) |
+| Lean sync core (Lean 4 compiled to C in TelegramCore: proofs, bindings, vendored runtime; every app build checks its proofs and size budget, the first one downloads the pinned Lean release) | `submodules/TelegramCore/SyncCore/CLAUDE.md`, [superpowers/specs/2026-10-26-lean-sync-core-design.md](superpowers/specs/2026-10-26-lean-sync-core-design.md); tests: `Make.py test --suite sync` ([build-and-test.md](build-and-test.md)) |
+| Audio session (upstream's concurrent `ManagedAudioSession`, the default, and the stack it replaced) | `submodules/TelegramAudio/CLAUDE.md` |
+| Broadcast playback (group-call broadcast played by the app), its audio core and decoders, the testbench runner | `submodules/BroadcastPlayback/CLAUDE.md`, `submodules/TelegramVoip/CLAUDE.md`, `submodules/TgVoipWebrtc/BroadcastAudio/CLAUDE.md`, `submodules/TgVoipWebrtc/BroadcastMedia/CLAUDE.md`, `Tests/BroadcastRunner/CLAUDE.md` |
+| Screen sharing in calls (ScreenCaptureKit on iOS 27, ReplayKit before), group call captions (`TG_GROUP_CALL_CAPTIONS_SCRIPTED=1` in a debug build) | `submodules/TelegramCallsUI/CLAUDE.md` |
+| Chat list v2 (the default since 13.5; killswitch, Debug Settings opt-out, launch latch) | `submodules/TelegramUI/Components/ChatList/ChatListV2Screen/CLAUDE.md` |
+| Profile v2's page scroll, Settings v2 (both off by default) | `submodules/TelegramUI/Components/PeerInfo/ProfileScreen/CLAUDE.md` |
+| On-device speech (dictation and transcription: tinyasr, tinylid) | `submodules/TelegramUI/Components/Chat/ChatInputDictationEngine/CLAUDE.md`, `third-party/tinyasr/CLAUDE.md`, `third-party/tinylid/CLAUDE.md`, [superpowers/specs/2026-11-24-speech-guide-v2-alignment-design.md](superpowers/specs/2026-11-24-speech-guide-v2-alignment-design.md) |
+| Chat companion (off, resources not shipped), story captions | `submodules/TelegramUI/Components/Chat/ChatCompanion/CLAUDE.md`, `submodules/TelegramUI/Components/MediaEditor/CLAUDE.md` |
+| Message widgets; QuickJS stays in the widget runtime's backend (`build-system/Make/QuickJSImportCheck.py`, every `Make.py build`/`test`) | `submodules/TelegramUI/Components/MessageWidget/CLAUDE.md`, `Tests/WidgetHarness/CLAUDE.md` |
 
 ## Research and records
 
