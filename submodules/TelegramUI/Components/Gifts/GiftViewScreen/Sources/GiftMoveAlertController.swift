@@ -382,7 +382,7 @@ public func giftMoveToWalletAlertController(
 }
 
 public func giftDepositNetworkFee(context: AccountContext, gift: StarGift.UniqueGift) -> Signal<Int64?, NoError> {
-    guard let walletContext = context.walletContext,
+    guard let walletContext = giftWalletContext(context),
           let address = walletContext.stateValue.collectibles.items.first(where: { $0.giftSlug == gift.slug })?.address else {
         return .single(nil)
     }
@@ -544,7 +544,7 @@ public func requestGiftMoveToWallet(
 
 public func depositStarGiftFromWallet(context: AccountContext, gift: StarGift.UniqueGift, peerId: EnginePeer.Id, submitted: (() -> Void)? = nil) -> Signal<Never, TransferStarGiftError> {
     nonisolated(unsafe) let submitted = submitted
-    guard let walletContext = context.walletContext else {
+    guard let walletContext = giftWalletContext(context) else {
         return .fail(.generic)
     }
     return context.engine.payments.depositStarGift(peerId: peerId, slug: gift.slug, hideSender: false)
@@ -624,7 +624,7 @@ public func presentGiftMoveFromWalletToProfile(context: AccountContext, slug: St
 public func presentGiftMovedToast(context: AccountContext, navigationController: NavigationController, gift: StarGift.UniqueGift, toWallet: Bool) {
     if toWallet {
         // The gift shows in the wallet only once it is minted there: refetch until Collectibles has it.
-        context.walletContext?.pollCollectibles(untilGiftSlug: gift.slug)
+        giftWalletContext(context)?.pollCollectibles(untilGiftSlug: gift.slug)
     }
     let presentationData = context.sharedContext.currentPresentationData.with { $0 }
     var animationFile: TelegramMediaFile?
@@ -645,7 +645,8 @@ public func presentGiftMovedToast(context: AccountContext, navigationController:
             loop: false,
             title: nil,
             text: toWallet ? presentationData.strings.Gift_MoveToWallet_Success : presentationData.strings.Gift_MoveToGifts_Success,
-            undoText: presentationData.strings.Gift_Displayed_View,
+            // Nanogram: no "View" into the wallet where this build does not offer it (`giftWalletContext`).
+            undoText: (toWallet && giftWalletContext(context) == nil) ? nil : presentationData.strings.Gift_Displayed_View,
             customAction: nil
         ),
         elevatedLayout: false,
@@ -654,6 +655,9 @@ public func presentGiftMovedToast(context: AccountContext, navigationController:
                 return true
             }
             if toWallet {
+                guard giftWalletContext(context) != nil else {
+                    return true
+                }
                 navigationController.pushViewController(context.sharedContext.makeWalletScreen(context: context, opensCollectibles: true), animated: true)
             } else {
                 let _ = (context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId))

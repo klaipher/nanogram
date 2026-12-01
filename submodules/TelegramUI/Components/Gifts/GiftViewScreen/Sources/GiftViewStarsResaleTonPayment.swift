@@ -25,7 +25,7 @@ func canPayStarsResaleWithWalletGrams(context: AccountContext, gift: StarGift.Un
     guard recipientPeerId.namespace == Namespaces.Peer.CloudUser else {
         return false
     }
-    guard let walletContext = context.walletContext, case .wallet = walletContext.stateValue.phase else {
+    guard let walletContext = giftWalletContext(context), case .wallet = walletContext.stateValue.phase else {
         return false
     }
     return true
@@ -131,7 +131,7 @@ func offerStarsResaleWalletGramsPayment(
     let _ = (context.engine.payments.requestStarGiftOnchainSalePayload(slug: uniqueGift.slug, action: action(0))
     |> mapToSignal { quote -> Signal<(StarGiftOnchainSalePayload, Bool), StarGiftOnchainSaleError> in
         // Whether the wallet, with the Gram earnings it can be topped up from, covers the quote.
-        guard case let .telemint(telemint) = quote, let balance = context.walletContext?.stateValue.balance.currentValue, balance < telemint.amount else {
+        guard case let .telemint(telemint) = quote, let balance = giftWalletContext(context)?.stateValue.balance.currentValue, balance < telemint.amount else {
             return .single((quote, true))
         }
         return availableGramEarnings(context: context)
@@ -202,7 +202,7 @@ private func payStarsResaleWithWalletGrams(
     requote: @escaping () -> Void,
     completion: @escaping () -> Void
 ) {
-    guard let walletContext = context.walletContext else {
+    guard let walletContext = giftWalletContext(context) else {
         presentError(.walletUnavailable)
         return
     }

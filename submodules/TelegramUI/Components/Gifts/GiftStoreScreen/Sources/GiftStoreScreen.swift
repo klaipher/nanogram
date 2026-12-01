@@ -1423,8 +1423,10 @@ final class GiftStoreScreenComponent: Component {
                             return
                         }
                         Queue.mainQueue().after(0.3) {
-                            let controller = component.context.sharedContext.makeWalletScreen(context: component.context, opensCollectibles: false)
-                            environment.controller()?.push(controller)
+                            // Nanogram: the wallet only where this build offers it (`makeGiftGramsBalanceScreen`).
+                            if let controller = makeGiftGramsBalanceScreen(context: component.context) {
+                                environment.controller()?.push(controller)
+                            }
                         }
                     }
                 )))

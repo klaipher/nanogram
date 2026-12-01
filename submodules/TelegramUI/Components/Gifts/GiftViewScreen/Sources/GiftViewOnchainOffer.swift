@@ -39,7 +39,7 @@ func starGiftOnchainOfferWithdrawalFine(amount: Int64) -> Int64 {
 
 /// Prepares the server's operation for the wallet: the message is signed with the fields as the server gave them.
 private func prepareStarGiftOnchainOfferTransfer(context: AccountContext, transaction: StarGiftOnchainOfferTransaction) -> Signal<WalletContext.PreparedTransfer, GiftOnchainOfferFlowError> {
-    guard let walletContext = context.walletContext, let walletAddress = walletContext.stateValue.walletAddress else {
+    guard let walletContext = giftWalletContext(context), let walletAddress = walletContext.stateValue.walletAddress else {
         return .fail(.walletUnavailable)
     }
     return walletContext.whenIdle {
@@ -49,7 +49,7 @@ private func prepareStarGiftOnchainOfferTransfer(context: AccountContext, transa
 }
 
 private func submitStarGiftOnchainOfferTransfer(context: AccountContext, prepared: WalletContext.PreparedTransfer) -> Signal<Never, GiftOnchainOfferFlowError> {
-    guard let walletContext = context.walletContext else {
+    guard let walletContext = giftWalletContext(context) else {
         return .fail(.walletUnavailable)
     }
     return walletContext.submitTransfer(prepared)
@@ -59,7 +59,7 @@ private func submitStarGiftOnchainOfferTransfer(context: AccountContext, prepare
 }
 
 private func discardStarGiftOnchainOfferTransfer(context: AccountContext, prepared: WalletContext.PreparedTransfer) {
-    let _ = context.walletContext?.discardPreparedTransfer(prepared).startStandalone()
+    let _ = giftWalletContext(context)?.discardPreparedTransfer(prepared).startStandalone()
 }
 
 private func giftOnchainOfferErrorAlert(context: AccountContext, error: GiftOnchainOfferFlowError) -> (title: String?, text: String, opensWallet: Bool)? {
@@ -100,7 +100,8 @@ private func presentGiftOnchainOfferError(context: AccountContext, error: GiftOn
     HapticFeedback().error()
     let strings = context.sharedContext.currentPresentationData.with { $0 }.strings
     var actions: [TextAlertAction] = []
-    if alert.opensWallet {
+    // Nanogram: "Open Wallet" only where this build offers the wallet (`giftWalletContext`).
+    if alert.opensWallet, giftWalletContext(context) != nil {
         actions.append(TextAlertAction(type: .defaultAction, title: strings.Gift_Onchain_OpenWallet, action: { [weak controller] in
             (controller?.navigationController as? NavigationController)?.pushViewController(context.sharedContext.makeWalletScreen(context: context, opensCollectibles: false), animated: true)
         }))
@@ -169,7 +170,7 @@ private func giftOnchainOfferUsdSuffix(context: AccountContext, amount: Int64, p
 /// Whether the user can offer to buy `gift` directly: it is held in a wallet other than the user's own, is not listed
 /// for sale, and the user has the built-in wallet.
 public func canMakeStarGiftOnchainOffer(context: AccountContext, gift: StarGift.UniqueGift) -> Bool {
-    guard case .address = gift.owner, context.walletContext != nil else {
+    guard case .address = gift.owner, giftWalletContext(context) != nil else {
         return false
     }
     if isUniqueGiftOwnedByMyWallet(context: context, gift: gift) {
@@ -193,7 +194,7 @@ public func openStarGiftOnchainOfferScreen(context: AccountContext, gift: StarGi
     guard let controller = getController() else {
         return
     }
-    guard context.walletContext != nil else {
+    guard giftWalletContext(context) != nil else {
         presentGiftOnchainOfferError(context: context, error: .walletUnavailable, controller: controller)
         return
     }
@@ -473,7 +474,7 @@ public func presentStarGiftOnchainOfferSale(context: AccountContext, messageId: 
     guard let controller = getController(), case let .unique(gift) = offer.gift else {
         return
     }
-    guard context.walletContext != nil else {
+    guard giftWalletContext(context) != nil else {
         presentGiftOnchainOfferError(context: context, error: .walletUnavailable, controller: controller)
         return
     }
@@ -577,14 +578,14 @@ public func presentStarGiftOnchainOfferSale(context: AccountContext, messageId: 
     // With a gasless variant the relayer pays the gas whenever the wallet has gasless quota left (the server picks the
     // route), so the fee is shown only once the quota is known to be out, as on the send screen.
     let gaslessInfoSignal: Signal<WalletContext.Resource<WalletGaslessInfo>, NoError>
-    if let walletContext = context.walletContext {
+    if let walletContext = giftWalletContext(context) {
         walletContext.ensureGaslessInfo()
         gaslessInfoSignal = walletContext.state
         |> map { $0.gaslessInfo }
     } else {
         gaslessInfoSignal = .single(.idle)
     }
-    let gaslessInfoDisposable = context.walletContext?.beginGaslessInfoUpdates()
+    let gaslessInfoDisposable = giftWalletContext(context)?.beginGaslessInfoUpdates()
     let saleTableItems: [TableComponent.Item] = tableItems
     let mapSaleContent: (WalletContext.PreparedTransfer?, WalletContext.Resource<WalletGaslessInfo>) -> GiftOnchainOfferConfirmScreen.Content = { prepared, gaslessInfo in
         let hasGaslessVariant: Bool = transactionValue.with({ $0 })?.gaslessMessage != nil
@@ -732,7 +733,7 @@ public func presentStarGiftOnchainOfferWithdraw(context: AccountContext, message
     guard let controller = getController() else {
         return
     }
-    guard context.walletContext != nil else {
+    guard giftWalletContext(context) != nil else {
         presentGiftOnchainOfferError(context: context, error: .walletUnavailable, controller: controller)
         return
     }

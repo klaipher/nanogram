@@ -1842,7 +1842,7 @@ private final class GiftViewSheetContent: CombinedComponent {
         /// A gift held in the user's wallet is transferred on the blockchain, as from the wallet itself: the wallet's
         /// recipient screen (a contact, an address, a scanned code, "Move to Gifts"), then the transfer's confirmation.
         private func transferWalletGift(_ gift: StarGift.UniqueGift) {
-            guard let walletContext = self.context.walletContext else {
+            guard let walletContext = giftWalletContext(self.context) else {
                 self.depositGift(gift)
                 return
             }
@@ -2217,7 +2217,7 @@ private final class GiftViewSheetContent: CombinedComponent {
             var updatedGift = gift.withResellAmounts(price.flatMap { [$0] }).withResellForTonOnly(price != nil)
             // A cancelled fixed sale returns the NFT from the sale contract to the wallet; without this the gift would
             // be neither a listed lot of the user's nor in their wallet, and its actions would stay locked.
-            if price == nil, gift.flags.contains(.isOnchainSale), let walletAddress = self.context.walletContext?.stateValue.walletAddress {
+            if price == nil, gift.flags.contains(.isOnchainSale), let walletAddress = giftWalletContext(self.context)?.stateValue.walletAddress {
                 updatedGift = updatedGift.withOwner(.address(walletAddress))
             }
             if gift.flags.contains(.isOnchainSale) || self.isMyWalletGift(gift) {
@@ -7774,8 +7774,10 @@ public class GiftViewScreen: ViewControllerComponentContainer {
                             guard let self, let starsContext = context.starsContext, let navigationController = self.navigationController as? NavigationController else {
                                 return
                             }
-                            if isOnchainSale {
-                                navigationController.pushViewController(context.sharedContext.makeWalletScreen(context: context, opensCollectibles: false))
+                            // Nanogram: the Grams balance opens the wallet only where this build offers it
+                            // (`makeGiftGramsBalanceScreen`); otherwise the account's TON balance.
+                            if isOnchainSale, let balanceController = makeGiftGramsBalanceScreen(context: context) {
+                                navigationController.pushViewController(balanceController)
                                 self.dismissAnimated()
                                 return
                             }
@@ -8222,7 +8224,7 @@ private extension StarGiftReference {
 /// is an on-chain gift (`onchain_sale`) shown on the user's own profile. The flag covers an owner the server gives as
 /// a TON DNS name (`name.ton`), which cannot be compared with the wallet's address.
 public func isUniqueGiftOwnedByMyWallet(context: AccountContext, gift: StarGift.UniqueGift) -> Bool {
-    guard case let .address(address) = gift.owner, let walletAddress = context.walletContext?.stateValue.walletAddress else {
+    guard case let .address(address) = gift.owner, let walletAddress = giftWalletContext(context)?.stateValue.walletAddress else {
         return false
     }
     if WalletContext.isSelfTransfer(recipient: address, walletAddress: walletAddress) {

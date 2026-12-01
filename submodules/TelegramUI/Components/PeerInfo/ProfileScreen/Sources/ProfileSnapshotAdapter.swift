@@ -234,7 +234,8 @@ extension ProfileSnapshot {
         }
         self.hasVerification = cachedUserData?.verification != nil
         self.isHiddenStatus = data.status?.isHiddenStatus ?? false
-        self.walletBalanceNano = cachedUserData?.walletCard?.balance
+        // Nanogram: the wallet-balance chip only where this build offers the wallet, as in `PeerInfoHeaderNode`.
+        self.walletBalanceNano = WalletConfiguration.buildOffersWallet ? cachedUserData?.walletCard?.balance : nil
         self.isSuspiciousPeer = cachedUserData?.isSuspiciousPeer ?? false
         self.hasHiddenCommunityPrefix = hasHiddenCommunityPrefix
         self.emojiStatusFileId = badges.emojiStatusFileId

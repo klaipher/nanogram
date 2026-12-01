@@ -26,13 +26,36 @@ public indirect enum GiftOnchainSaleFlowError {
 
 private let giftWalletSigningAccessDisposable = MetaDisposable()
 
+/// Nanogram: the built-in wallet as the gift screens see it. nil where this build does not offer the wallet (the iOS
+/// store build, App Review 3.1.5 / 5.6: `WalletConfiguration.buildOffersWallet`), even though the account context runs
+/// one, so every gift flow there takes upstream's no-wallet path: no on-chain buying, listing, offers or moves, no wallet
+/// balance in the Grams total, and no "Open Wallet" or "Top Up" that would open the wallet's screens.
+public func giftWalletContext(_ context: AccountContext) -> WalletContext? {
+    guard WalletConfiguration.buildOffersWallet else {
+        return nil
+    }
+    return context.walletContext
+}
+
+/// Nanogram: what the Grams balance opens. The wallet where this build offers it; otherwise the account's TON
+/// balance and history (`tonContext`, as before upstream 13.5 sent it to the wallet), or nothing without one.
+public func makeGiftGramsBalanceScreen(context: AccountContext) -> ViewController? {
+    if WalletConfiguration.buildOffersWallet, context.walletContext != nil {
+        return context.sharedContext.makeWalletScreen(context: context, opensCollectibles: false)
+    }
+    guard let tonContext = context.tonContext else {
+        return nil
+    }
+    return context.sharedContext.makeStarsTransactionsScreen(context: context, starsContext: tonContext)
+}
+
 /// Makes the wallet's key usable on this device before a gift action that signs a wallet transaction (listing,
 /// unlisting, buying, offering, accepting or withdrawing an offer, moving a gift out of the wallet): a wallet whose
 /// phrase is in the server backup asks for the 2FA password, any other one opens recovery-phrase entry. `action` runs
 /// once the key is usable (at once when it already is, or when there is no wallet to restore), and never when the user
 /// cancels. A newer request replaces a pending one.
 public func requestGiftWalletSigningAccess(context: AccountContext, getController: @escaping () -> ViewController?, action: @escaping () -> Void) {
-    guard let walletContext = context.walletContext else {
+    guard let walletContext = giftWalletContext(context) else {
         action()
         return
     }
@@ -63,7 +86,7 @@ public func starGiftUnlistedLocally(context: AccountContext, gift: StarGift.Uniq
     var flags = gift.flags
     flags.remove(.isMySale)
     var updatedGift = gift.withResellAmounts(nil).withResellForTonOnly(false).withFlags(flags)
-    if let walletAddress = context.walletContext?.stateValue.walletAddress {
+    if let walletAddress = giftWalletContext(context)?.stateValue.walletAddress {
         updatedGift = updatedGift.withOwner(.address(walletAddress))
     }
     return updatedGift
@@ -153,7 +176,7 @@ public func giftGramsBalance(context: AccountContext) -> Signal<Int64, NoError> 
             }
             return 0
         }
-        let wallet: Signal<Int64, NoError> = context.walletContext.flatMap { walletContext in
+        let wallet: Signal<Int64, NoError> = giftWalletContext(context).flatMap { walletContext in
             walletContext.state
             |> map { $0.balance.currentValue ?? 0 }
         } ?? .single(0)
@@ -205,7 +228,7 @@ private func performStarGiftOnchainSaleStep(
     gift: StarGift.UniqueGift,
     step: StarGiftOnchainSaleStep
 ) -> Signal<WalletContext.PendingTransfer, GiftOnchainSaleFlowError> {
-    guard let walletContext = context.walletContext else {
+    guard let walletContext = giftWalletContext(context) else {
         return .fail(.server(.walletUnavailable))
     }
     let action: StarGiftOnchainSaleAction
@@ -383,7 +406,8 @@ public func giftOnchainSaleErrorAlert(context: AccountContext, error: GiftOnchai
         case .saleInactive:
             return (nil, strings.Gift_Onchain_Error_SaleInactive, false)
         case .walletUnavailable:
-            return (nil, strings.Gift_Onchain_WalletRequired_Text, false)
+            // Nanogram: a build without the wallet does not tell the user to get one.
+            return (nil, WalletConfiguration.buildOffersWallet ? strings.Gift_Onchain_WalletRequired_Text : strings.Gift_Onchain_Error_SaleDisabled, false)
         case .walletCreating:
             return (nil, strings.Gift_Onchain_WalletCreating_Text, true)
         case let .serverProvided(text):
@@ -396,7 +420,7 @@ public func giftOnchainSaleErrorAlert(context: AccountContext, error: GiftOnchai
         case .authorizationCancelled:
             return nil
         case .unavailable, .noWallet:
-            if case let .wallet(info)? = context.walletContext?.stateValue.phase, !info.canSign {
+            if case let .wallet(info)? = giftWalletContext(context)?.stateValue.phase, !info.canSign {
                 // The wallet exists but cannot sign on this device.
                 return (nil, strings.Gift_Onchain_WalletCannotSign_Text, true)
             }
@@ -424,7 +448,7 @@ public func presentGiftOnchainSaleError(context: AccountContext, error: GiftOnch
     let strings = context.sharedContext.currentPresentationData.with { $0 }.strings
     var actions: [TextAlertAction] = []
     var title = alert.title
-    if case .wallet(.insufficientBalance) = error, let address = context.walletContext?.stateValue.walletAddress {
+    if case .wallet(.insufficientBalance) = error, let address = giftWalletContext(context)?.stateValue.walletAddress {
         // Not enough Grams: Top Up opens the wallet's address to receive them.
         title = title ?? strings.Wallet_Backup_InsufficientFundsTitle
         actions.append(TextAlertAction(type: .genericAction, title: strings.Common_Cancel, action: {}))
@@ -434,7 +458,8 @@ public func presentGiftOnchainSaleError(context: AccountContext, error: GiftOnch
         controller.present(textAlertController(context: context, title: title, text: alert.text, actions: actions, parseMarkdown: true), in: .window(.root))
         return
     }
-    if alert.opensWallet {
+    // Nanogram: "Open Wallet" only where this build offers the wallet (the Top Up above needs `giftWalletContext` too).
+    if alert.opensWallet, giftWalletContext(context) != nil {
         actions.append(TextAlertAction(type: .defaultAction, title: strings.Gift_Onchain_OpenWallet, action: { [weak controller] in
             (controller?.navigationController as? NavigationController)?.pushViewController(context.sharedContext.makeWalletScreen(context: context, opensCollectibles: false), animated: true)
         }))
@@ -522,7 +547,7 @@ private func buyStarGiftOnchainWithSigningAccess(
         }
         return
     }
-    guard let walletContext = context.walletContext else {
+    guard let walletContext = giftWalletContext(context) else {
         if let controller = getController() {
             presentGiftOnchainSaleError(context: context, error: .server(.walletUnavailable), controller: controller)
         }
