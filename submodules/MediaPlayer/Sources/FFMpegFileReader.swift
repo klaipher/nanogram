@@ -32,25 +32,26 @@ private func FFMpegFileReader_readPacketCallback(userData: UnsafeMutableRawPoint
         let doRead: (Range<Int64>) -> Void = { range in
             // Opening the file for every 64 KB read cost a system call pair per read for the whole
             // playback (several per second for each looping GIF); once complete, read from one handle.
-            if resource.completeFile == nil, let path = resource.mediaBox.completedResourcePath(id: resource.resource.id), let file = ManagedFile(queue: nil, path: path, mode: .read), let fileSize = file.getSize() {
-                resource.completeFile = file
-                resource.completeFileSize = fileSize
+            if resource.completeFile == nil, let path = resource.mediaBox.completedResourceStoragePath(id: resource.resource.id), case let .reader(reader) = resource.mediaBox.contentReader(path: path) {
+                resource.completeFile = reader
+                resource.completeFileSize = reader.contentSize
             }
             if let file = resource.completeFile {
                 let lowerBound = min(resource.completeFileSize, max(0, range.lowerBound))
                 let upperBound = min(resource.completeFileSize, max(0, range.upperBound))
-                if lowerBound < upperBound, file.seek(position: lowerBound) {
+                if lowerBound < upperBound {
                     let effectiveReadSize = max(0, min(Int(readCount) - bufferOffset, Int(upperBound - lowerBound)))
-                    let count = file.read(buffer.advanced(by: bufferOffset), effectiveReadSize)
-                    bufferOffset += count
-                    resource.readingPosition += Int64(count)
+                    let count = file.read(buffer.advanced(by: bufferOffset), count: effectiveReadSize, at: lowerBound)
+                    if count > 0 {
+                        bufferOffset += count
+                        resource.readingPosition += Int64(count)
+                    }
                 }
                 return
             }
-            //TODO:improve thread safe read if incomplete
-            if let (file, readSize) = resource.mediaBox.internal_resourceData(id: resource.resource.id, size: resource.resourceSize, in: range) {
-                let effectiveReadSize = max(0, min(Int(readCount) - bufferOffset, readSize))
-                let count = file.read(buffer.advanced(by: bufferOffset), effectiveReadSize)
+            // Still downloading: upstream 13.5's thread-safe partial read.
+            let maxCount = max(0, Int(readCount) - bufferOffset)
+            if maxCount > 0, let count = resource.mediaBox.internal_readResourceData(id: resource.resource.id, size: resource.resourceSize, in: range, into: buffer.advanced(by: bufferOffset), maxCount: maxCount) {
                 bufferOffset += count
                 resource.readingPosition += Int64(count)
             }
@@ -94,14 +95,19 @@ private func FFMpegFileReader_seekCallback(userData: UnsafeMutableRawPointer?, o
         case let .resource(resource):
             return resource.size
         }
-    } else {
-        switch context.source {
-        case let .file(file):
-            let _ = file.seek(position: offset)
-        case let .resource(resource):
-            resource.readingPosition = offset
+    }
+    switch context.source {
+    case let .file(file):
+        guard let size = file.getSize(), let target = ffmpegIOSeekTarget(offset: offset, whence: whence, position: file.position(), size: size), file.seek(position: target) else {
+            return -Int64(EINVAL)
         }
-        return offset
+        return target
+    case let .resource(resource):
+        guard let target = ffmpegIOSeekTarget(offset: offset, whence: whence, position: resource.readingPosition, size: resource.size) else {
+            return -Int64(EINVAL)
+        }
+        resource.readingPosition = target
+        return target
     }
 }
 
@@ -164,8 +170,9 @@ public final class FFMpegFileReader {
             let mappedRanges: [Range<Int64>]
             let size: Int64
             var readingPosition: Int64 = 0
-            // A completed resource file never changes; it stays open for the reader's lifetime.
-            var completeFile: ManagedFile?
+            // A completed resource file never changes; it stays open for the reader's lifetime. Read through
+            // MediaBox's content reader, which decrypts a file MediaBox stores encrypted (upstream 13.5).
+            var completeFile: MediaBoxFileReader?
             var completeFileSize: Int64 = 0
 
             init(mediaBox: MediaBox, resource: MediaResource, resourceSize: Int64, mappedRanges: [Range<Int64>]) {
@@ -544,14 +551,8 @@ public final class FFMpegFileReader {
                     let pts = CMTimeMake(value: packetPts, timescale: stream.info.timeScale)
                     let dts = CMTimeMake(value: packet.dts, timescale: stream.info.timeScale)
                     
-                    let duration: CMTime
-                    
-                    let frameDuration = packet.duration
-                    if frameDuration != 0 {
-                        duration = CMTimeMake(value: frameDuration * stream.info.timeBase, timescale: stream.info.timeScale)
-                    } else {
-                        duration = CMTimeConvertScale(CMTimeMakeWithSeconds(1.0 / stream.info.fps.seconds, preferredTimescale: stream.info.timeScale), timescale: stream.info.timeScale, method: .quickTime)
-                    }
+                    let duration = ffmpegPacketDuration(packet.duration, timebase: CMTimeMake(value: stream.info.timeBase, timescale: stream.info.timeScale))
+                        ?? CMTimeConvertScale(CMTimeMakeWithSeconds(1.0 / stream.info.fps.seconds, preferredTimescale: stream.info.timeScale), timescale: stream.info.timeScale, method: .quickTime)
                     
                     let frame = MediaTrackDecodableFrame(type: .video, packet: packet, pts: pts, dts: dts, duration: duration)
                     return frame

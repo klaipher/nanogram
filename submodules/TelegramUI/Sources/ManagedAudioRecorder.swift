@@ -84,6 +84,7 @@ final class ManagedAudioRecorderContext {
     private var toneRendererAudioSessionActivated = false
     
     private var processSamples = false
+    private let sampleTaps = Bag<(UnsafeBufferPointer<Int16>, Double) -> Void>()
     
     private var toneTimer: SwiftSignalKit.Timer?
     private var idleTimerExtensionDisposable: Disposable?
@@ -352,7 +353,8 @@ final class ManagedAudioRecorderContext {
     
         if self.audioSessionDisposable == nil {
             let queue = self.queue
-            self.audioSessionDisposable = self.mediaManager.audioSession.push(audioSessionType: .voiceMessageRecording(beginWithTone: self.beginWithTone, pauseMusicOnRecording: self.pauseMusicOnRecording), activate: { [weak self] state in
+            // A voice message may record during a call (concurrent session only; the call mutes itself meanwhile).
+            self.audioSessionDisposable = self.mediaManager.audioSession.push(audioSessionType: .voiceMessageRecording(beginWithTone: self.beginWithTone, pauseMusicOnRecording: self.pauseMusicOnRecording), recordsDuringCalls: true, activate: { [weak self] state in
                 queue.async {
                     if let strongSelf = self, !strongSelf.paused {
                         strongSelf.hasAudioSession = true
@@ -524,6 +526,16 @@ final class ManagedAudioRecorderContext {
         self.trimRange = start..<end
     }
     
+    func addSampleTap(_ tap: @escaping (UnsafeBufferPointer<Int16>, Double) -> Void) -> Int {
+        assert(self.queue.isCurrent())
+        return self.sampleTaps.add(tap)
+    }
+    
+    func removeSampleTap(_ index: Int) {
+        assert(self.queue.isCurrent())
+        self.sampleTaps.remove(index)
+    }
+    
     // Takes whole encoder packets from the input ring; a partial packet waits there for more
     // samples (also across a pause), as the previous per-buffer packetizer kept it.
     private func drainInput() {
@@ -552,6 +564,14 @@ final class ManagedAudioRecorderContext {
         let packetSize = ManagedAudioRecorderContext.encoderPacketSize
         var encodedPacket = false
         while VoiceRecorderInputReadExactly(self.input, self.encoderPacket, UInt32(packetSize)) {
+            if !self.sampleTaps.isEmpty {
+                // The unit delivers the stream format set in setupAudioUnit: 16-bit mono at 48 kHz.
+                let samples = UnsafeBufferPointer(start: UnsafePointer(self.encoderPacket.assumingMemoryBound(to: Int16.self)), count: packetSize / 2)
+                for tap in self.sampleTaps.copyItems() {
+                    tap(samples, 48000.0)
+                }
+            }
+            
             self.processWaveformPreview(samples: self.encoderPacket.assumingMemoryBound(to: Int16.self), count: packetSize / 2)
             
             self.oggWriter.writeFrame(self.encoderPacket.assumingMemoryBound(to: UInt8.self), frameByteCount: UInt(packetSize))
@@ -815,5 +835,22 @@ final class ManagedAudioRecorderImpl: ManagedAudioRecorder {
                 context.updateTrimRange(start: start, end: end, updatedEnd: updatedEnd, apply: apply)
             }
         }
+    }
+    
+    func addSampleTap(_ tap: @escaping (UnsafeBufferPointer<Int16>, Double) -> Void) -> Disposable {
+        let queue = self.queue
+        let disposable = MetaDisposable()
+        queue.async { [weak self] in
+            guard let context = self?.contextRef?.takeUnretainedValue() else {
+                return
+            }
+            let index = context.addSampleTap(tap)
+            disposable.set(ActionDisposable { [weak self] in
+                queue.async {
+                    self?.contextRef?.takeUnretainedValue().removeSampleTap(index)
+                }
+            })
+        }
+        return disposable
     }
 }

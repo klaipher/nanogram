@@ -2,17 +2,6 @@ import Foundation
 import Postbox
 import SwiftSignalKit
 
-/// How long a peer's read-state operation waits before it runs again after its `attempt`-th failure in a row: 1 s, 2 s,
-/// 4 s, ... up to 30 s. Upstream starts it again at once, which spins one `messages.getPeerDialogs` per round trip while
-/// the server's read mark stays behind the local one (`localReadMarkIsAheadOfServer`).
-func peerReadStateSyncRetryDelay(attempt: Int) -> Double {
-    if attempt <= 1 {
-        return 1.0
-    }
-    let exponent = min(attempt - 1, 5)
-    return min(30.0, Double(1 << exponent))
-}
-
 private final class SynchronizePeerReadStatesContextImpl {
     private final class Operation {
         let operation: PeerReadStateSynchronizationOperation
@@ -31,42 +20,24 @@ private final class SynchronizePeerReadStatesContextImpl {
         }
     }
     
-    /// A peer whose operation failed and waits for `peerReadStateSyncRetryDelay` before it runs again. Only an operation
-    /// with the same payload waits: a new read mark or a different operation starts at once.
-    private final class RetryWait {
-        let payload: PeerReadStateSyncPayload
-        let timer: Disposable
-        
-        init(payload: PeerReadStateSyncPayload, timer: Disposable) {
-            self.payload = payload
-            self.timer = timer
-        }
-        
-        deinit {
-            self.timer.dispose()
-        }
-    }
-    
     private let queue: Queue
     private let network: Network
     private let postbox: Postbox
     private let stateManager: AccountStateManager
-    private let retryDelay: (Int) -> Double
     
     private var disposable: Disposable?
     
     private var currentState: [PeerId : PeerReadStateSynchronizationOperation] = [:]
     private var activeOperations: [PeerId: Operation] = [:]
     private var pendingOperations: [PeerId: PeerReadStateSynchronizationOperation] = [:]
-    private var failureCounts: [PeerId: Int] = [:]
-    private var retryWaits: [PeerId: RetryWait] = [:]
+    /// Each chat's failures in a row, for the backoff before its operation runs again (R-4).
+    private var failures: [PeerId: Int] = [:]
     
-    init(queue: Queue, network: Network, postbox: Postbox, stateManager: AccountStateManager, retryDelay: @escaping (Int) -> Double) {
+    init(queue: Queue, network: Network, postbox: Postbox, stateManager: AccountStateManager) {
         self.queue = queue
         self.network = network
         self.postbox = postbox
         self.stateManager = stateManager
-        self.retryDelay = retryDelay
         
         self.disposable = (postbox.synchronizePeerReadStatesView()
         |> deliverOn(self.queue)).start(next: { [weak self] view in
@@ -100,13 +71,6 @@ private final class SynchronizePeerReadStatesContextImpl {
             }
             
             if let operation = maybeOperation {
-                if self.activeOperations[peerId] == nil, let retryWait = self.retryWaits[peerId], retryWait.payload == operation.syncPayload {
-                    if self.currentState[peerId] == nil {
-                        // Taken from pendingOperations above: keep it for when the wait ends.
-                        self.pendingOperations[peerId] = operation
-                    }
-                    continue
-                }
                 if let current = self.activeOperations[peerId] {
                     // Compared by what is sent: a Push carries the whole read state, and a change in the top known id, the
                     // outgoing read id or the unread count is not a different push.
@@ -117,10 +81,6 @@ private final class SynchronizePeerReadStatesContextImpl {
                         Logger.shared.log("SynchronizePeerReadStates", "\(peerId): do nothing, no change in \(operation)")
                     }
                 } else {
-                    if self.retryWaits.removeValue(forKey: peerId) != nil {
-                        Logger.shared.log("SynchronizePeerReadStates", "\(peerId): operation changed, retry wait cancelled")
-                        self.failureCounts.removeValue(forKey: peerId)
-                    }
                     Logger.shared.log("SynchronizePeerReadStates", "\(peerId): begin operation \(operation)")
                     let operationDisposable = MetaDisposable()
                     let activeOperation = Operation(
@@ -137,16 +97,30 @@ private final class SynchronizePeerReadStatesContextImpl {
                         signal = synchronizePeerReadState(network: self.network, postbox: self.postbox, stateManager: stateManager, peerId: peerId, push: true, validate: thenSync, ledger: self.stateManager.readStatePushLedger)
                         |> ignoreValues
                     }
+                    let queue = self.queue
                     operationDisposable.set((signal
-                    |> deliverOn(self.queue)).start(error: { [weak self, weak activeOperation] _ in
+                    |> deliverOn(self.queue)).start(error: { [weak self, weak activeOperation, weak operationDisposable] _ in
                         guard let strongSelf = self else {
                             return
                         }
                         if let activeOperation = activeOperation {
                             if let current = strongSelf.activeOperations[peerId], current === activeOperation {
-                                strongSelf.activeOperations.removeValue(forKey: peerId)
-                                strongSelf.scheduleRetry(peerId: peerId, operation: operation)
-                                strongSelf.update()
+                                // Run again after the account's backoff, not at once (R-4): the chat stays busy
+                                // meanwhile, and a newer operation waits as pending.
+                                let failures = (strongSelf.failures[peerId] ?? 0) + 1
+                                strongSelf.failures[peerId] = failures
+                                let retryDelay = readStateRetryDelay(failures: failures)
+                                Logger.shared.log("SynchronizePeerReadStates", "\(peerId): operation retry \(operation) in \(retryDelay) s (failure \(failures))")
+                                operationDisposable?.set((Signal<Void, NoError>.single(Void())
+                                |> delay(retryDelay, queue: queue)).start(completed: { [weak self, weak activeOperation] in
+                                    guard let strongSelf = self, let activeOperation = activeOperation else {
+                                        return
+                                    }
+                                    if let current = strongSelf.activeOperations[peerId], current === activeOperation {
+                                        strongSelf.activeOperations.removeValue(forKey: peerId)
+                                        strongSelf.update()
+                                    }
+                                }))
                             }
                         }
                     }, completed: { [weak self, weak activeOperation] in
@@ -156,8 +130,8 @@ private final class SynchronizePeerReadStatesContextImpl {
                         if let activeOperation = activeOperation {
                             if let current = strongSelf.activeOperations[peerId], current === activeOperation {
                                 Logger.shared.log("SynchronizePeerReadStates", "\(peerId): operation completed \(operation)")
+                                strongSelf.failures.removeValue(forKey: peerId)
                                 strongSelf.activeOperations.removeValue(forKey: peerId)
-                                strongSelf.failureCounts.removeValue(forKey: peerId)
                                 strongSelf.update()
                             }
                         }
@@ -166,44 +140,17 @@ private final class SynchronizePeerReadStatesContextImpl {
             }
         }
     }
-    
-    /// A failed operation runs again after a growing delay instead of at once; `update()` holds the peer back until the
-    /// wait ends, unless an operation with another payload comes in meanwhile.
-    private func scheduleRetry(peerId: PeerId, operation: PeerReadStateSynchronizationOperation) {
-        let attempt = (self.failureCounts[peerId] ?? 0) + 1
-        self.failureCounts[peerId] = attempt
-        let retryAfter = self.retryDelay(attempt)
-        Logger.shared.log("SynchronizePeerReadStates", "\(peerId): operation retry \(operation) in \(retryAfter) s (attempt \(attempt))")
-        
-        let timer = MetaDisposable()
-        let retryWait = RetryWait(payload: operation.syncPayload, timer: timer)
-        self.retryWaits[peerId] = retryWait
-        timer.set((Signal<Never, NoError>.complete()
-        |> delay(retryAfter, queue: self.queue)).start(completed: { [weak self, weak retryWait] in
-            guard let strongSelf = self, let retryWait = retryWait else {
-                return
-            }
-            if let current = strongSelf.retryWaits[peerId], current === retryWait {
-                strongSelf.retryWaits.removeValue(forKey: peerId)
-                if strongSelf.currentState[peerId] == nil && strongSelf.pendingOperations[peerId] == nil && strongSelf.activeOperations[peerId] == nil {
-                    // Confirmed meanwhile by another path: nothing left to retry.
-                    strongSelf.failureCounts.removeValue(forKey: peerId)
-                }
-                strongSelf.update()
-            }
-        }))
-    }
 }
 
 private final class SynchronizePeerReadStatesStatesContext {
     private let queue: Queue
     private let impl: QueueLocalObject<SynchronizePeerReadStatesContextImpl>
     
-    init(network: Network, postbox: Postbox, stateManager: AccountStateManager, retryDelay: @escaping (Int) -> Double) {
+    init(network: Network, postbox: Postbox, stateManager: AccountStateManager) {
         self.queue = Queue()
         let queue = self.queue
         self.impl = QueueLocalObject(queue: queue, generate: {
-            return SynchronizePeerReadStatesContextImpl(queue: queue, network: network, postbox: postbox, stateManager: stateManager, retryDelay: retryDelay)
+            return SynchronizePeerReadStatesContextImpl(queue: queue, network: network, postbox: postbox, stateManager: stateManager)
         })
     }
     
@@ -214,13 +161,40 @@ private final class SynchronizePeerReadStatesStatesContext {
     }
 }
 
-/// `retryDelay` is how long a failed operation waits before it runs again, by its failures in a row; tests shorten it.
-func managedSynchronizePeerReadStates(network: Network, postbox: Postbox, stateManager: AccountStateManager, retryDelay: @escaping (Int) -> Double = peerReadStateSyncRetryDelay(attempt:)) -> Signal<Void, NoError> {
+/// On the core path (the Lean sync core on) the stored operations go to the read state's machine, which runs them (M6a,
+/// `syncCoreReadStateOperations`); otherwise each runs here.
+func managedSynchronizePeerReadStates(network: Network, postbox: Postbox, stateManager: AccountStateManager) -> Signal<Void, NoError> {
+    if stateManager.usesLeanSyncCore {
+        return syncCoreReadStateOperations(postbox: postbox, stateManager: stateManager)
+    }
     return Signal { _ in
-        let context = SynchronizePeerReadStatesStatesContext(network: network, postbox: postbox, stateManager: stateManager, retryDelay: retryDelay)
+        let context = SynchronizePeerReadStatesStatesContext(network: network, postbox: postbox, stateManager: stateManager)
         
         return ActionDisposable {
             context.dispose()
+        }
+    }
+}
+
+/// The core path's feed: each state of the synchronize-read-state table, every operation with the chat's local mark,
+/// handed to the read state's machine (`AccountStateManager.showReadStates`).
+private func syncCoreReadStateOperations(postbox: Postbox, stateManager: AccountStateManager) -> Signal<Void, NoError> {
+    return Signal { _ in
+        let disposable = (postbox.synchronizePeerReadStatesView()
+        |> mapToSignal { view -> Signal<[SyncCoreReadStateSlot: SyncCoreReadStateStored], NoError> in
+            let operations = view.operations
+            return postbox.transaction { transaction -> [SyncCoreReadStateSlot: SyncCoreReadStateStored] in
+                var stored: [SyncCoreReadStateSlot: SyncCoreReadStateStored] = [:]
+                for (peerId, operation) in operations {
+                    stored[SyncCoreReadStateSlot(peerId: peerId, threadId: nil)] = syncCoreStoredReadState(transaction: transaction, peerId: peerId, operation: operation)
+                }
+                return stored
+            }
+        }).start(next: { stored in
+            stateManager.showReadStates(stored, threads: false)
+        })
+        return ActionDisposable {
+            disposable.dispose()
         }
     }
 }

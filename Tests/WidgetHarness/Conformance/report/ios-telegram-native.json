@@ -4,20 +4,20 @@
  "client": {
   "platform": "ios",
   "renderer": "telegram-native",
-  "engine": "iOS 27.2, iPhone18,3 simulator",
-  "framework": "v0.5.0",
+  "engine": "iOS 26.5, iPhone18,3 simulator",
+  "framework": "v0.6.5",
   "policy": "strict",
   "features": [
    "webAnimations"
   ],
-  "date": "2026-11-15T11:58:28Z",
-  "commit": "3a7acf1"
+  "date": "2026-11-12T11:06:34Z",
+  "commit": "1cde006"
  },
  "summary": {
   "in": {
-   "pass": 178,
-   "partial": 3,
-   "fail": 3,
+   "pass": 182,
+   "partial": 2,
+   "fail": 0,
    "xfail": 0,
    "xpass": 0,
    "skip": 1,
@@ -2781,9 +2781,10 @@
   },
   "css.background.basic": {
    "status": "in",
-   "verdict": "pass",
+   "verdict": "partial",
    "counts": {
-    "pass": 5
+    "pass": 4,
+    "fail": 1
    },
    "evidence": [
     {
@@ -2826,8 +2827,8 @@
      "test": "auto/05-colour-backgrounds-b",
      "kind": "stage",
      "name": "background",
-     "status": "pass",
-     "detail": "diff 3.4 % of ink (max 5 %)",
+     "status": "fail",
+     "detail": "diff 71.7 % of ink (max 5 %)",
      "theme": "light",
      "width": 390
     }
@@ -2899,7 +2900,7 @@
      "kind": "stage",
      "name": "conic",
      "status": "pass",
-     "detail": "diff 1.0 % of ink (max 5 %)",
+     "detail": "diff 0.5 % of ink (max 5 %)",
      "theme": "light",
      "width": 390
     }
@@ -5708,7 +5709,7 @@
      "kind": "check",
      "name": "document.timeline.currentTime is a number",
      "status": "pass",
-     "detail": "80.22295833338285",
+     "detail": "92.49779164791107",
      "theme": "light",
      "width": 390
     },
@@ -6752,7 +6753,7 @@
      "kind": "check",
      "name": "requestAnimationFrame: three frames with increasing timestamps",
      "status": "pass",
-     "detail": "41,58,74",
+     "detail": "29,45,62",
      "theme": "light",
      "width": 390
     }
@@ -8633,17 +8634,17 @@
   },
   "limit.nodes": {
    "status": "in",
-   "verdict": "fail",
+   "verdict": "pass",
    "counts": {
-    "fail": 1
+    "pass": 1
    },
    "evidence": [
     {
      "test": "auto/44-stop-nodes",
      "kind": "stop",
      "name": "stopped with \"Node limit exceeded…\"",
-     "status": "fail",
-     "detail": "not stopped",
+     "status": "pass",
+     "detail": "Node limit exceeded: 2136 nodes in the document (max 2000)",
      "theme": "light",
      "width": 390
     }
@@ -8750,17 +8751,17 @@
   },
   "limit.batch": {
    "status": "in",
-   "verdict": "fail",
+   "verdict": "pass",
    "counts": {
-    "fail": 1
+    "pass": 1
    },
    "evidence": [
     {
      "test": "auto/33-stop-batch",
      "kind": "stop",
      "name": "stopped with \"Ops limit exceeded…\"",
-     "status": "fail",
-     "detail": "not stopped",
+     "status": "pass",
+     "detail": "Ops limit exceeded: 10001 operations in one batch (max 10000)",
      "theme": "light",
      "width": 390
     }
@@ -8786,17 +8787,17 @@
   },
   "limit.canvas-commands": {
    "status": "in",
-   "verdict": "fail",
+   "verdict": "pass",
    "counts": {
-    "fail": 1
+    "pass": 1
    },
    "evidence": [
     {
      "test": "auto/19-limits",
      "kind": "check",
      "name": "the 4001st command for one canvas in one task throws RangeError",
-     "status": "fail",
-     "detail": "4001 drawn, null",
+     "status": "pass",
+     "detail": "4000 drawn, RangeError",
      "theme": "light",
      "width": 390
     }
@@ -8834,10 +8835,9 @@
   },
   "limit.paint-heavy": {
    "status": "in",
-   "verdict": "partial",
+   "verdict": "pass",
    "counts": {
-    "pass": 3,
-    "fail": 5
+    "pass": 8
    },
    "evidence": [
     {
@@ -8871,8 +8871,8 @@
      "test": "auto/38-stop-paint-load",
      "kind": "stop",
      "name": "stopped with \"Paint limit exceeded: 17 boxes with shadows, filters or transparency…\"",
-     "status": "fail",
-     "detail": "not stopped",
+     "status": "pass",
+     "detail": "Paint limit exceeded: 17 boxes with shadows, filters or transparency (max 16)",
      "theme": "light",
      "width": 390
     },
@@ -8880,8 +8880,8 @@
      "test": "auto/39-stop-paint-class",
      "kind": "stop",
      "name": "stopped with \"Paint limit exceeded: 17 boxes with shadows, filters or transparency…\"",
-     "status": "fail",
-     "detail": "not stopped",
+     "status": "pass",
+     "detail": "Paint limit exceeded: 17 boxes with shadows, filters or transparency (max 16)",
      "theme": "light",
      "width": 390
     },
@@ -8889,8 +8889,8 @@
      "test": "auto/40-stop-paint-animation",
      "kind": "stop",
      "name": "stopped with \"Paint limit exceeded: 17 boxes with shadows, filters or transparency…\"",
-     "status": "fail",
-     "detail": "not stopped",
+     "status": "pass",
+     "detail": "Paint limit exceeded: 17 boxes with shadows, filters or transparency (max 16)",
      "theme": "light",
      "width": 390
     },
@@ -8898,8 +8898,8 @@
      "test": "auto/41-stop-paint-web-animation",
      "kind": "stop",
      "name": "stopped with \"Paint limit exceeded: 17 boxes with shadows, filters or transparency…\"",
-     "status": "fail",
-     "detail": "not stopped",
+     "status": "pass",
+     "detail": "Paint limit exceeded: 17 boxes with shadows, filters or transparency (max 16)",
      "theme": "light",
      "width": 390
     },
@@ -8907,8 +8907,8 @@
      "test": "auto/42-stop-paint-before",
      "kind": "stop",
      "name": "stopped with \"Paint limit exceeded: 17 boxes with shadows, filters or transparency…\"",
-     "status": "fail",
-     "detail": "not stopped",
+     "status": "pass",
+     "detail": "Paint limit exceeded: 17 boxes with shadows, filters or transparency (max 16)",
      "theme": "light",
      "width": 390
     }
@@ -8916,10 +8916,9 @@
   },
   "limit.paint-backdrop": {
    "status": "in",
-   "verdict": "partial",
+   "verdict": "pass",
    "counts": {
-    "pass": 1,
-    "fail": 1
+    "pass": 2
    },
    "evidence": [
     {
@@ -8935,8 +8934,8 @@
      "test": "auto/43-stop-paint-backdrop",
      "kind": "stop",
      "name": "stopped with \"Paint limit exceeded: 3 boxes with backdrop-filter…\"",
-     "status": "fail",
-     "detail": "not stopped",
+     "status": "pass",
+     "detail": "Paint limit exceeded: 3 boxes with backdrop-filter (max 2)",
      "theme": "light",
      "width": 390
     }
@@ -9570,8 +9569,8 @@
    "stages": [
     {
      "name": "background",
-     "diff": 0.0339,
-     "status": "pass"
+     "diff": 0.7171,
+     "status": "fail"
     },
     {
      "name": "clip-text",
@@ -9590,7 +9589,7 @@
     },
     {
      "name": "conic",
-     "diff": 0.0096,
+     "diff": 0.0046,
      "status": "pass"
     },
     {
@@ -10356,8 +10355,7 @@
    "harnessErrors": [],
    "skippedActions": [],
    "counts": {
-    "pass": 9,
-    "fail": 1
+    "pass": 10
    },
    "stages": [],
    "host": []
@@ -10763,18 +10761,15 @@
    "theme": "light",
    "width": 390,
    "loaded": true,
-   "dead": null,
-   "status": "done",
+   "dead": "Ops limit exceeded: 10001 operations in one batch (max 10000)",
+   "status": "running",
    "stops": "Ops limit exceeded",
-   "stopped": false,
+   "stopped": true,
    "errors": [],
-   "harnessErrors": [
-    "step: TypeError: not a function"
-   ],
+   "harnessErrors": [],
    "skippedActions": [],
    "counts": {
-    "pass": 1,
-    "fail": 1
+    "pass": 1
    },
    "stages": [],
    "host": []
@@ -10857,16 +10852,14 @@
    "theme": "light",
    "width": 390,
    "loaded": true,
-   "dead": null,
-   "status": "done",
+   "dead": "Paint limit exceeded: 17 boxes with shadows, filters or transparency (max 16)",
+   "status": null,
    "stops": "Paint limit exceeded: 17 boxes with shadows, filters or transparency",
-   "stopped": false,
+   "stopped": true,
    "errors": [],
    "harnessErrors": [],
    "skippedActions": [],
-   "counts": {
-    "pass": 1
-   },
+   "counts": {},
    "stages": [],
    "host": []
   },
@@ -10876,10 +10869,10 @@
    "theme": "light",
    "width": 390,
    "loaded": true,
-   "dead": null,
-   "status": "done",
+   "dead": "Paint limit exceeded: 17 boxes with shadows, filters or transparency (max 16)",
+   "status": "running",
    "stops": "Paint limit exceeded: 17 boxes with shadows, filters or transparency",
-   "stopped": false,
+   "stopped": true,
    "errors": [],
    "harnessErrors": [],
    "skippedActions": [],
@@ -10895,10 +10888,10 @@
    "theme": "light",
    "width": 390,
    "loaded": true,
-   "dead": null,
-   "status": "done",
+   "dead": "Paint limit exceeded: 17 boxes with shadows, filters or transparency (max 16)",
+   "status": "running",
    "stops": "Paint limit exceeded: 17 boxes with shadows, filters or transparency",
-   "stopped": false,
+   "stopped": true,
    "errors": [],
    "harnessErrors": [],
    "skippedActions": [],
@@ -10914,10 +10907,10 @@
    "theme": "light",
    "width": 390,
    "loaded": true,
-   "dead": null,
-   "status": "done",
+   "dead": "Paint limit exceeded: 17 boxes with shadows, filters or transparency (max 16)",
+   "status": "running",
    "stops": "Paint limit exceeded: 17 boxes with shadows, filters or transparency",
-   "stopped": false,
+   "stopped": true,
    "errors": [],
    "harnessErrors": [],
    "skippedActions": [],
@@ -10933,10 +10926,10 @@
    "theme": "light",
    "width": 390,
    "loaded": true,
-   "dead": null,
-   "status": "done",
+   "dead": "Paint limit exceeded: 17 boxes with shadows, filters or transparency (max 16)",
+   "status": "running",
    "stops": "Paint limit exceeded: 17 boxes with shadows, filters or transparency",
-   "stopped": false,
+   "stopped": true,
    "errors": [],
    "harnessErrors": [],
    "skippedActions": [],
@@ -10952,10 +10945,10 @@
    "theme": "light",
    "width": 390,
    "loaded": true,
-   "dead": null,
-   "status": "done",
+   "dead": "Paint limit exceeded: 3 boxes with backdrop-filter (max 2)",
+   "status": "running",
    "stops": "Paint limit exceeded: 3 boxes with backdrop-filter",
-   "stopped": false,
+   "stopped": true,
    "errors": [],
    "harnessErrors": [],
    "skippedActions": [],
@@ -10971,10 +10964,10 @@
    "theme": "light",
    "width": 390,
    "loaded": true,
-   "dead": null,
-   "status": "done",
+   "dead": "Node limit exceeded: 2136 nodes in the document (max 2000)",
+   "status": "running",
    "stops": "Node limit exceeded",
-   "stopped": false,
+   "stopped": true,
    "errors": [],
    "harnessErrors": [],
    "skippedActions": [],

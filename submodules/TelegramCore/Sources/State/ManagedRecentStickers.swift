@@ -4,7 +4,8 @@ internal import TelegramApi
 import SwiftSignalKit
 import MtProtoKit
 
-private func hashForIds(_ ids: [Int64]) -> Int64 {
+/// The hash of an ordered list's item ids, as the server computes a list's hash (`combineInt64Hash`).
+func hashForIds(_ ids: [Int64]) -> Int64 {
     var acc: UInt64 = 0
     
     for id in ids {
@@ -13,8 +14,8 @@ private func hashForIds(_ ids: [Int64]) -> Int64 {
     return finalizeInt64Hash(acc)
 }
 
-/// The items in order, each id once (the first occurrence kept); a list is never stored with an id twice.
-private func uniqueOrderedItemListEntries(_ sourceItems: [OrderedItemListEntry]) -> [OrderedItemListEntry] {
+/// `items` without a repeated id, the first kept.
+private func uniqueOrderedListItems(_ sourceItems: [OrderedItemListEntry]) -> [OrderedItemListEntry] {
     var items: [OrderedItemListEntry] = []
     var existingIds = Set<Data>()
     for item in sourceItems {
@@ -36,7 +37,7 @@ private func managedRecentMedia(postbox: Postbox, network: Network, collectionId
         return fetch(forceFetch ? 0 : hashForIds(itemIds))
             |> mapToSignal { sourceItems in
                 if let sourceItems = sourceItems {
-                    let items = uniqueOrderedItemListEntries(sourceItems)
+                    let items = uniqueOrderedListItems(sourceItems)
                     return postbox.transaction { transaction -> Void in
                         transaction.replaceOrderedItemListItems(collectionId: collectionId, items: items)
                     }
@@ -47,10 +48,10 @@ private func managedRecentMedia(postbox: Postbox, network: Network, collectionId
     } |> switchToLatest
 }
 
-func managedRecentStickers(postbox: Postbox, network: Network, forceFetch: Bool = false) -> Signal<Void, NoError> {
+/// `once`: the outbox's `.sync` on the core path (M6b, A3), the request sent once (a definite answer ends it).
+func managedRecentStickers(postbox: Postbox, network: Network, forceFetch: Bool = false, once: SyncCoreOutboxAttempt? = nil) -> Signal<Void, NoError> {
     return managedRecentMedia(postbox: postbox, network: network, collectionId: Namespaces.OrderedItemList.CloudRecentStickers, extractItemId: { RecentMediaItemId($0).mediaId.id }, reverseHashOrder: false, forceFetch: forceFetch, fetch: { hash in
-        return network.request(Api.functions.messages.getRecentStickers(flags: 0, hash: hash))
-        |> retryRequestIfNotFrozen
+        return syncCoreRetryRequestIfNotFrozen(network.request(Api.functions.messages.getRecentStickers(flags: 0, hash: hash)), once: once, logTag: "ManagedRecentStickers", describe: { "messages.getRecentStickers" })
         |> mapToSignal { result -> Signal<[OrderedItemListEntry]?, NoError> in
             guard let result else {
                 return .single(nil)
@@ -74,10 +75,10 @@ func managedRecentStickers(postbox: Postbox, network: Network, forceFetch: Bool 
     })
 }
 
-func managedRecentGifs(postbox: Postbox, network: Network, forceFetch: Bool = false) -> Signal<Void, NoError> {
+/// `once`: the outbox's `.sync` on the core path (M6b, A3), the request sent once (a definite answer ends it).
+func managedRecentGifs(postbox: Postbox, network: Network, forceFetch: Bool = false, once: SyncCoreOutboxAttempt? = nil) -> Signal<Void, NoError> {
     return managedRecentMedia(postbox: postbox, network: network, collectionId: Namespaces.OrderedItemList.CloudRecentGifs, extractItemId: { RecentMediaItemId($0).mediaId.id }, reverseHashOrder: false, forceFetch: forceFetch, fetch: { hash in
-        return network.request(Api.functions.messages.getSavedGifs(hash: hash))
-            |> retryRequestIfNotFrozen
+        return syncCoreRetryRequestIfNotFrozen(network.request(Api.functions.messages.getSavedGifs(hash: hash)), once: once, logTag: "ManagedRecentStickers", describe: { "messages.getSavedGifs" })
             |> mapToSignal { result -> Signal<[OrderedItemListEntry]?, NoError> in
                 guard let result else {
                     return .single(nil)
@@ -101,10 +102,10 @@ func managedRecentGifs(postbox: Postbox, network: Network, forceFetch: Bool = fa
     })
 }
 
-func managedSavedStickers(postbox: Postbox, network: Network, forceFetch: Bool = false) -> Signal<Void, NoError> {
+/// `once`: the outbox's `.sync` on the core path (M6b, A3), the request sent once (a definite answer ends it).
+func managedSavedStickers(postbox: Postbox, network: Network, forceFetch: Bool = false, once: SyncCoreOutboxAttempt? = nil) -> Signal<Void, NoError> {
     return managedRecentMedia(postbox: postbox, network: network, collectionId: Namespaces.OrderedItemList.CloudSavedStickers, extractItemId: { RecentMediaItemId($0).mediaId.id }, reverseHashOrder: true, forceFetch: forceFetch, fetch: { hash in
-        return network.request(Api.functions.messages.getFavedStickers(hash: hash))
-            |> retryRequestIfNotFrozen
+        return syncCoreRetryRequestIfNotFrozen(network.request(Api.functions.messages.getFavedStickers(hash: hash)), once: once, logTag: "ManagedRecentStickers", describe: { "messages.getFavedStickers" })
             |> mapToSignal { result -> Signal<[OrderedItemListEntry]?, NoError> in
                 guard let result else {
                     return .single(nil)
@@ -148,6 +149,19 @@ func managedSavedStickers(postbox: Postbox, network: Network, forceFetch: Bool =
     })
 }
 
+
+private func emoticonStickerListEntries(_ stickers: [Api.Document]) -> [OrderedItemListEntry] {
+    var items: [OrderedItemListEntry] = []
+    for sticker in stickers {
+        if let file = telegramMediaFileFromApiDocument(sticker, altDocuments: []), let id = file.id {
+            if let entry = CodableEntry(RecentMediaItem(file)) {
+                items.append(OrderedItemListEntry(id: RecentMediaItemId(id).rawValue, contents: entry))
+            }
+        }
+    }
+    return items
+}
+
 /// `messages.getStickers(emoticon:)` answers with a hash of its own (`messages.stickers.hash`, which the sticker
 /// search also sends back), so the standard hash of the stored ids is no use for these lists. The server's hash is
 /// kept per list together with the hash of the ids stored with it, written in the transaction that stores the list.
@@ -179,7 +193,7 @@ private func emoticonStickerListRequestHash(transaction: Transaction, collection
 }
 
 private func storeEmoticonStickerList(transaction: Transaction, collectionId: Int32, items sourceItems: [OrderedItemListEntry], serverHash: Int64) {
-    let items = uniqueOrderedItemListEntries(sourceItems)
+    let items = uniqueOrderedListItems(sourceItems)
     transaction.replaceOrderedItemListItems(collectionId: collectionId, items: items)
     let entryId = emoticonStickerListHashEntryId(collectionId: collectionId)
     let storedIds = items.map { RecentMediaItemId($0.id).mediaId.id }
@@ -208,15 +222,8 @@ func managedEmoticonStickerListPoll(postbox: Postbox, network: Network, collecti
                 case .stickersNotModified:
                     return .complete()
                 case let .stickers(stickersData):
-                    let (serverHash, stickers) = (stickersData.hash, stickersData.stickers)
-                    var items: [OrderedItemListEntry] = []
-                    for sticker in stickers {
-                        if let file = telegramMediaFileFromApiDocument(sticker, altDocuments: []), let id = file.id {
-                            if let entry = CodableEntry(RecentMediaItem(file)) {
-                                items.append(OrderedItemListEntry(id: RecentMediaItemId(id).rawValue, contents: entry))
-                            }
-                        }
-                    }
+                    let serverHash = stickersData.hash
+                    let items = emoticonStickerListEntries(stickersData.stickers)
                     return postbox.transaction { transaction -> Void in
                         storeEmoticonStickerList(transaction: transaction, collectionId: collectionId, items: items, serverHash: serverHash)
                     }
@@ -229,6 +236,370 @@ private func managedEmoticonStickerList(postbox: Postbox, network: Network, coll
     let poll = managedEmoticonStickerListPoll(postbox: postbox, network: network, collectionId: collectionId, emoticon: emoticon)
     return (poll |> then(.complete() |> suspendAwareDelay(3.0 * 60.0 * 60.0, queue: Queue.concurrentDefaultQueue()))) |> restart
 }
+
+/// One refresh of a `messages.getStickers(emoticon:)` list on the refresh machine (the core path): the request once,
+/// with the kept server hash when `sendsHash` (else 0), as the old path's poll does. Upstream 13.5 sends the hash of the
+/// stored ids here, which the server never answers as "not modified" for these lists.
+private func synchronizeEmoticonStickerListOnce(postbox: Postbox, network: Network, collectionId: Int32, emoticon: String, sendsHash: Bool) -> Signal<RefreshOutcome, NoError> {
+    return postbox.transaction { transaction -> Int64 in
+        return sendsHash ? emoticonStickerListRequestHash(transaction: transaction, collectionId: collectionId) : 0
+    }
+    |> mapToSignal { hash -> Signal<RefreshAnswer<Api.messages.Stickers>, NoError> in
+        return refreshAnswer(network.request(Api.functions.messages.getStickers(emoticon: emoticon, hash: hash)))
+    }
+    |> mapToSignal { answer -> Signal<RefreshOutcome, NoError> in
+        switch answer {
+        case let .error(error):
+            return .single(refreshOutcome(failure: error))
+        case let .value(result):
+            switch result {
+            case .stickersNotModified:
+                return .single(.answered(nextMillis: nil))
+            case let .stickers(stickersData):
+                let serverHash = stickersData.hash
+                let items = emoticonStickerListEntries(stickersData.stickers)
+                return postbox.transaction { transaction -> RefreshOutcome in
+                    storeEmoticonStickerList(transaction: transaction, collectionId: collectionId, items: items, serverHash: serverHash)
+                    return .answered(nextMillis: nil)
+                }
+            }
+        }
+    }
+}
+
+// MARK: - The pull syncs' ordered lists (launch sync time, Part 4b)
+
+/// A pull sync's ordered list: its collection, how an item's id enters the list's hash, the request for a hash and the
+/// answer's items (nil: not modified). The old path's loop (`managedOrderedList`) and the refresh machine's single pass
+/// (`synchronizeOrderedListOnce`) share it.
+private struct OrderedListSource<T> {
+    let collectionId: Int32
+    let extractItemId: (MemoryBuffer) -> Int64?
+    let request: (Int64) -> Signal<T, MTRpcError>
+    let items: (T) -> Signal<[OrderedItemListEntry]?, NoError>
+}
+
+private let recentMediaItemHashId: (MemoryBuffer) -> Int64? = { rawId in
+    return RecentMediaItemId(rawId).mediaId.id
+}
+
+/// A built-in and the star reaction enter a reaction list's hash as 0.
+private let reactionItemHashId: (MemoryBuffer) -> Int64? = { rawId in
+    switch RecentReactionItemId(rawId).id {
+    case .builtin:
+        return 0
+    case let .custom(fileId):
+        return fileId.id
+    case .stars:
+        return 0
+    }
+}
+
+/// The old path's loop over a source, as each list's loop was: one pass of `managedRecentMedia` (the request retried by
+/// `retryRequestIfNotFrozen`; the ids hash, or 0 where the list always asked with 0), then `period` seconds.
+private func managedOrderedList<T>(postbox: Postbox, network: Network, source: OrderedListSource<T>, asksWithHashZero: Bool, period: Double) -> Signal<Void, NoError> {
+    let poll = managedRecentMedia(postbox: postbox, network: network, collectionId: source.collectionId, extractItemId: source.extractItemId, reverseHashOrder: false, forceFetch: false, fetch: { hash in
+        return source.request(asksWithHashZero ? 0 : hash)
+        |> retryRequestIfNotFrozen
+        |> mapToSignal { result -> Signal<[OrderedItemListEntry]?, NoError> in
+            guard let result else {
+                return .single(nil)
+            }
+            return source.items(result)
+        }
+    })
+    return (poll |> then(.complete() |> suspendAwareDelay(period, queue: Queue.concurrentDefaultQueue()))) |> restart
+}
+
+/// One refresh of a source: the request once (the ids hash when `sendsHash`, else 0), the answer's items stored as the
+/// old loop stores them, then the outcome; an error stores nothing.
+private func synchronizeOrderedListSourceOnce<T>(postbox: Postbox, source: OrderedListSource<T>, sendsHash: Bool) -> Signal<RefreshOutcome, NoError> {
+    return postbox.transaction { transaction -> Int64 in
+        return sendsHash ? hashForIds(transaction.getOrderedListItemIds(collectionId: source.collectionId).compactMap(source.extractItemId)) : 0
+    }
+    |> mapToSignal { hash -> Signal<RefreshAnswer<T>, NoError> in
+        return refreshAnswer(source.request(hash))
+    }
+    |> mapToSignal { answer -> Signal<RefreshOutcome, NoError> in
+        switch answer {
+        case let .error(error):
+            return .single(refreshOutcome(failure: error))
+        case let .value(value):
+            return source.items(value)
+            |> mapToSignal { items -> Signal<RefreshOutcome, NoError> in
+                guard let items else {
+                    return .single(.answered(nextMillis: nil))
+                }
+                return postbox.transaction { transaction -> RefreshOutcome in
+                    transaction.replaceOrderedItemListItems(collectionId: source.collectionId, items: uniqueOrderedListItems(items))
+                    return .answered(nextMillis: nil)
+                }
+            }
+        }
+    }
+}
+
+private func emojiStatusListSource(postbox: Postbox, network: Network, collectionId: Int32, request: @escaping (Int64) -> Signal<Api.account.EmojiStatuses, MTRpcError>) -> OrderedListSource<Api.account.EmojiStatuses> {
+    return OrderedListSource(collectionId: collectionId, extractItemId: recentMediaItemHashId, request: request, items: { result in
+        switch result {
+        case .emojiStatusesNotModified:
+            return .single(nil)
+        case let .emojiStatuses(emojiStatusesData):
+            let parsedStatuses = emojiStatusesData.statuses.compactMap(PeerEmojiStatus.init(apiStatus:))
+            return _internal_resolveInlineStickers(postbox: postbox, network: network, fileIds: parsedStatuses.compactMap(\.emojiFileId))
+            |> map { files -> [OrderedItemListEntry]? in
+                var items: [OrderedItemListEntry] = []
+                for status in parsedStatuses {
+                    guard let fileId = status.emojiFileId, let file = files[fileId] else {
+                        continue
+                    }
+                    if let entry = CodableEntry(RecentMediaItem(file)) {
+                        items.append(OrderedItemListEntry(id: RecentMediaItemId(file.fileId).rawValue, contents: entry))
+                    }
+                }
+                return items
+            }
+        }
+    })
+}
+
+private func uniqueStarGiftListSource(accountPeerId: PeerId, postbox: Postbox, network: Network) -> OrderedListSource<Api.account.EmojiStatuses> {
+    return OrderedListSource(collectionId: Namespaces.OrderedItemList.CloudUniqueStarGifts, extractItemId: { RecentStarGiftItemId($0).id }, request: { hash in
+        return network.request(Api.functions.account.getCollectibleEmojiStatuses(hash: hash))
+    }, items: { result in
+        switch result {
+        case .emojiStatusesNotModified:
+            return .single(nil)
+        case let .emojiStatuses(emojiStatusesData):
+            let parsedStatuses = emojiStatusesData.statuses.compactMap(PeerEmojiStatus.init(apiStatus:))
+            return _internal_resolveInlineStickers(postbox: postbox, network: network, fileIds: parsedStatuses.flatMap(\.associatedFileIds))
+            |> map { files -> [OrderedItemListEntry]? in
+                var items: [OrderedItemListEntry] = []
+                for status in parsedStatuses {
+                    switch status.content {
+                    case let .starGift(id, fileId, title, slug, patternFileId, innerColor, outerColor, patternColor, textColor):
+                        let slugComponents = slug.components(separatedBy: "-")
+                        if let file = files[fileId], let patternFile = files[patternFileId], let numberString = slugComponents.last, let number = Int32(numberString) {
+                            let gift = StarGift.UniqueGift(
+                                id: id,
+                                giftId: 0,
+                                title: title,
+                                number: number,
+                                slug: slug,
+                                owner: .peerId(accountPeerId),
+                                attributes: [
+                                    .model(name: "", file: file, rarity: .rare, crafted: true),
+                                    .pattern(name: "", file: patternFile, rarity: .rare),
+                                    .backdrop(name: "", id: 0, innerColor: innerColor, outerColor: outerColor, patternColor: patternColor, textColor: textColor, rarity: .rare)
+                                ],
+                                availability: StarGift.UniqueGift.Availability(issued: 0, total: 0),
+                                giftAddress: nil,
+                                resellAmounts: nil,
+                                resellForTonOnly: false,
+                                releasedBy: nil,
+                                valueAmount: nil,
+                                valueCurrency: nil,
+                                valueUsdAmount: nil,
+                                flags: [],
+                                themePeerId: nil,
+                                peerColor: nil,
+                                hostPeerId: nil,
+                                minOfferStars: nil,
+                                craftChancePermille: nil
+                            )
+                            if let entry = CodableEntry(RecentStarGiftItem(gift)) {
+                                items.append(OrderedItemListEntry(id: RecentStarGiftItemId(id).rawValue, contents: entry))
+                            }
+                        }
+                    default:
+                        break
+                    }
+                }
+                return items
+            }
+        }
+    })
+}
+
+private func emojiListSource(postbox: Postbox, network: Network, collectionId: Int32, request: @escaping (Int64) -> Signal<Api.EmojiList, MTRpcError>) -> OrderedListSource<Api.EmojiList> {
+    return OrderedListSource(collectionId: collectionId, extractItemId: recentMediaItemHashId, request: request, items: { result in
+        switch result {
+        case .emojiListNotModified:
+            return .single(nil)
+        case let .emojiList(emojiListData):
+            let documentIds = emojiListData.documentId
+            return _internal_resolveInlineStickers(postbox: postbox, network: network, fileIds: documentIds)
+            |> map { files -> [OrderedItemListEntry]? in
+                var items: [OrderedItemListEntry] = []
+                for fileId in documentIds {
+                    guard let file = files[fileId] else {
+                        continue
+                    }
+                    if let entry = CodableEntry(RecentMediaItem(file)) {
+                        items.append(OrderedItemListEntry(id: RecentMediaItemId(file.fileId).rawValue, contents: entry))
+                    }
+                }
+                return items
+            }
+        }
+    })
+}
+
+private func reactionListSource(postbox: Postbox, network: Network, collectionId: Int32, request: @escaping (Int64) -> Signal<Api.messages.Reactions, MTRpcError>) -> OrderedListSource<Api.messages.Reactions> {
+    return OrderedListSource(collectionId: collectionId, extractItemId: reactionItemHashId, request: request, items: { result in
+        switch result {
+        case .reactionsNotModified:
+            return .single(nil)
+        case let .reactions(reactionsData):
+            let parsedReactions = reactionsData.reactions.compactMap(MessageReaction.Reaction.init(apiReaction:))
+            return _internal_resolveInlineStickers(postbox: postbox, network: network, fileIds: parsedReactions.compactMap { reaction -> Int64? in
+                switch reaction {
+                case .builtin:
+                    return nil
+                case let .custom(fileId):
+                    return fileId
+                case .stars:
+                    return nil
+                }
+            })
+            |> map { files -> [OrderedItemListEntry]? in
+                var items: [OrderedItemListEntry] = []
+                for reaction in parsedReactions {
+                    let item: RecentReactionItem
+                    switch reaction {
+                    case let .builtin(value):
+                        item = RecentReactionItem(.builtin(value))
+                    case let .custom(fileId):
+                        guard let file = files[fileId] else {
+                            continue
+                        }
+                        item = RecentReactionItem(.custom(TelegramMediaFile.Accessor(file)))
+                    case .stars:
+                        item = RecentReactionItem(.stars)
+                    }
+                    if let entry = CodableEntry(item) {
+                        items.append(OrderedItemListEntry(id: item.id.rawValue, contents: entry))
+                    }
+                }
+                return items
+            }
+        }
+    })
+}
+
+/// The ordered lists the refresh machine refreshes on the core path (launch sync time, Part 4b).
+enum RefreshOrderedList: CaseIterable {
+    case greetingStickers
+    case premiumStickers
+    case allPremiumStickers
+    case recentStatusEmoji
+    case featuredStatusEmoji
+    case featuredChannelStatusEmoji
+    case uniqueStarGifts
+    case profilePhotoEmoji
+    case groupPhotoEmoji
+    case backgroundIconEmoji
+    case disabledChannelStatusEmoji
+    case recentReactions
+    case topReactions
+    case defaultTagReactions
+}
+
+/// One refresh of an ordered list on the refresh machine: one request (the ids hash when `sendsHash`), no retry.
+func synchronizeOrderedListOnce(postbox: Postbox, network: Network, accountPeerId: PeerId, list: RefreshOrderedList, sendsHash: Bool) -> Signal<RefreshOutcome, NoError> {
+    switch list {
+    case .greetingStickers:
+        return synchronizeEmoticonStickerListOnce(postbox: postbox, network: network, collectionId: Namespaces.OrderedItemList.CloudGreetingStickers, emoticon: "👋⭐️", sendsHash: sendsHash)
+    case .premiumStickers:
+        return synchronizeEmoticonStickerListOnce(postbox: postbox, network: network, collectionId: Namespaces.OrderedItemList.CloudPremiumStickers, emoticon: "⭐️⭐️", sendsHash: sendsHash)
+    case .allPremiumStickers:
+        return synchronizeEmoticonStickerListOnce(postbox: postbox, network: network, collectionId: Namespaces.OrderedItemList.CloudAllPremiumStickers, emoticon: "📂⭐️", sendsHash: sendsHash)
+    case .recentStatusEmoji:
+        return synchronizeOrderedListSourceOnce(postbox: postbox, source: recentStatusEmojiSource(postbox: postbox, network: network), sendsHash: sendsHash)
+    case .featuredStatusEmoji:
+        return synchronizeOrderedListSourceOnce(postbox: postbox, source: featuredStatusEmojiSource(postbox: postbox, network: network), sendsHash: sendsHash)
+    case .featuredChannelStatusEmoji:
+        return synchronizeOrderedListSourceOnce(postbox: postbox, source: featuredChannelStatusEmojiSource(postbox: postbox, network: network), sendsHash: sendsHash)
+    case .uniqueStarGifts:
+        return synchronizeOrderedListSourceOnce(postbox: postbox, source: uniqueStarGiftListSource(accountPeerId: accountPeerId, postbox: postbox, network: network), sendsHash: sendsHash)
+    case .profilePhotoEmoji:
+        return synchronizeOrderedListSourceOnce(postbox: postbox, source: profilePhotoEmojiSource(postbox: postbox, network: network), sendsHash: sendsHash)
+    case .groupPhotoEmoji:
+        return synchronizeOrderedListSourceOnce(postbox: postbox, source: groupPhotoEmojiSource(postbox: postbox, network: network), sendsHash: sendsHash)
+    case .backgroundIconEmoji:
+        return synchronizeOrderedListSourceOnce(postbox: postbox, source: backgroundIconEmojiSource(postbox: postbox, network: network), sendsHash: sendsHash)
+    case .disabledChannelStatusEmoji:
+        return synchronizeOrderedListSourceOnce(postbox: postbox, source: disabledChannelStatusEmojiSource(postbox: postbox, network: network), sendsHash: sendsHash)
+    case .recentReactions:
+        return synchronizeOrderedListSourceOnce(postbox: postbox, source: recentReactionsSource(postbox: postbox, network: network), sendsHash: sendsHash)
+    case .topReactions:
+        return synchronizeOrderedListSourceOnce(postbox: postbox, source: topReactionsSource(postbox: postbox, network: network), sendsHash: sendsHash)
+    case .defaultTagReactions:
+        return synchronizeOrderedListSourceOnce(postbox: postbox, source: defaultTagReactionsSource(postbox: postbox, network: network), sendsHash: sendsHash)
+    }
+}
+
+private func recentStatusEmojiSource(postbox: Postbox, network: Network) -> OrderedListSource<Api.account.EmojiStatuses> {
+    return emojiStatusListSource(postbox: postbox, network: network, collectionId: Namespaces.OrderedItemList.CloudRecentStatusEmoji, request: { hash in
+        return network.request(Api.functions.account.getRecentEmojiStatuses(hash: hash))
+    })
+}
+
+private func featuredStatusEmojiSource(postbox: Postbox, network: Network) -> OrderedListSource<Api.account.EmojiStatuses> {
+    return emojiStatusListSource(postbox: postbox, network: network, collectionId: Namespaces.OrderedItemList.CloudFeaturedStatusEmoji, request: { hash in
+        return network.request(Api.functions.account.getDefaultEmojiStatuses(hash: hash))
+    })
+}
+
+private func featuredChannelStatusEmojiSource(postbox: Postbox, network: Network) -> OrderedListSource<Api.account.EmojiStatuses> {
+    return emojiStatusListSource(postbox: postbox, network: network, collectionId: Namespaces.OrderedItemList.CloudFeaturedChannelStatusEmoji, request: { hash in
+        return network.request(Api.functions.account.getChannelDefaultEmojiStatuses(hash: hash))
+    })
+}
+
+private func profilePhotoEmojiSource(postbox: Postbox, network: Network) -> OrderedListSource<Api.EmojiList> {
+    return emojiListSource(postbox: postbox, network: network, collectionId: Namespaces.OrderedItemList.CloudFeaturedProfilePhotoEmoji, request: { hash in
+        return network.request(Api.functions.account.getDefaultProfilePhotoEmojis(hash: hash))
+    })
+}
+
+private func groupPhotoEmojiSource(postbox: Postbox, network: Network) -> OrderedListSource<Api.EmojiList> {
+    return emojiListSource(postbox: postbox, network: network, collectionId: Namespaces.OrderedItemList.CloudFeaturedGroupPhotoEmoji, request: { hash in
+        return network.request(Api.functions.account.getDefaultGroupPhotoEmojis(hash: hash))
+    })
+}
+
+private func backgroundIconEmojiSource(postbox: Postbox, network: Network) -> OrderedListSource<Api.EmojiList> {
+    return emojiListSource(postbox: postbox, network: network, collectionId: Namespaces.OrderedItemList.CloudFeaturedBackgroundIconEmoji, request: { hash in
+        return network.request(Api.functions.account.getDefaultBackgroundEmojis(hash: hash))
+    })
+}
+
+private func disabledChannelStatusEmojiSource(postbox: Postbox, network: Network) -> OrderedListSource<Api.EmojiList> {
+    return emojiListSource(postbox: postbox, network: network, collectionId: Namespaces.OrderedItemList.CloudDisabledChannelStatusEmoji, request: { hash in
+        return network.request(Api.functions.account.getChannelRestrictedStatusEmojis(hash: hash))
+    })
+}
+
+private func recentReactionsSource(postbox: Postbox, network: Network) -> OrderedListSource<Api.messages.Reactions> {
+    return reactionListSource(postbox: postbox, network: network, collectionId: Namespaces.OrderedItemList.CloudRecentReactions, request: { hash in
+        return network.request(Api.functions.messages.getRecentReactions(limit: 100, hash: hash))
+    })
+}
+
+private func topReactionsSource(postbox: Postbox, network: Network) -> OrderedListSource<Api.messages.Reactions> {
+    return reactionListSource(postbox: postbox, network: network, collectionId: Namespaces.OrderedItemList.CloudTopReactions, request: { hash in
+        return network.request(Api.functions.messages.getTopReactions(limit: 32, hash: hash))
+    })
+}
+
+private func defaultTagReactionsSource(postbox: Postbox, network: Network) -> OrderedListSource<Api.messages.Reactions> {
+    return reactionListSource(postbox: postbox, network: network, collectionId: Namespaces.OrderedItemList.CloudDefaultTagReactions, request: { hash in
+        return network.request(Api.functions.messages.getDefaultTagReactions(hash: hash))
+    })
+}
+
+// The old path's loops: today's requests, hashes, retries and periods.
 
 func managedGreetingStickers(postbox: Postbox, network: Network) -> Signal<Void, NoError> {
     return managedEmoticonStickerList(postbox: postbox, network: network, collectionId: Namespaces.OrderedItemList.CloudGreetingStickers, emoticon: "👋⭐️")
@@ -243,481 +614,45 @@ func managedAllPremiumStickers(postbox: Postbox, network: Network) -> Signal<Voi
 }
 
 func managedRecentStatusEmoji(postbox: Postbox, network: Network) -> Signal<Void, NoError> {
-    let poll = managedRecentMedia(postbox: postbox, network: network, collectionId: Namespaces.OrderedItemList.CloudRecentStatusEmoji, extractItemId: { RecentMediaItemId($0).mediaId.id }, reverseHashOrder: false, forceFetch: false, fetch: { hash in
-        return network.request(Api.functions.account.getRecentEmojiStatuses(hash: hash))
-        |> retryRequestIfNotFrozen
-        |> mapToSignal { result -> Signal<[OrderedItemListEntry]?, NoError> in
-            guard let result else {
-                return .single(nil)
-            }
-            switch result {
-            case .emojiStatusesNotModified:
-                return .single(nil)
-            case let .emojiStatuses(emojiStatusesData):
-                let statuses = emojiStatusesData.statuses
-                let parsedStatuses = statuses.compactMap(PeerEmojiStatus.init(apiStatus:))
-
-                return _internal_resolveInlineStickers(postbox: postbox, network: network, fileIds: parsedStatuses.compactMap(\.emojiFileId))
-                |> map { files -> [OrderedItemListEntry] in
-                    var items: [OrderedItemListEntry] = []
-                    for status in parsedStatuses {
-                        guard let fileId = status.emojiFileId, let file = files[fileId] else {
-                            continue
-                        }
-                        if let entry = CodableEntry(RecentMediaItem(file)) {
-                            items.append(OrderedItemListEntry(id: RecentMediaItemId(file.fileId).rawValue, contents: entry))
-                        }
-                    }
-                    return items
-                }
-            }
-        }
-    })
-    return (poll |> then(.complete() |> suspendAwareDelay(3.0 * 60.0 * 60.0, queue: Queue.concurrentDefaultQueue()))) |> restart
+    return managedOrderedList(postbox: postbox, network: network, source: recentStatusEmojiSource(postbox: postbox, network: network), asksWithHashZero: false, period: 3.0 * 60.0 * 60.0)
 }
 
 func managedFeaturedStatusEmoji(postbox: Postbox, network: Network) -> Signal<Void, NoError> {
-    let poll = managedRecentMedia(postbox: postbox, network: network, collectionId: Namespaces.OrderedItemList.CloudFeaturedStatusEmoji, extractItemId: { RecentMediaItemId($0).mediaId.id }, reverseHashOrder: false, forceFetch: false, fetch: { hash in
-        return network.request(Api.functions.account.getDefaultEmojiStatuses(hash: hash))
-        |> retryRequestIfNotFrozen
-        |> mapToSignal { result -> Signal<[OrderedItemListEntry]?, NoError> in
-            guard let result else {
-                return .single(nil)
-            }
-            switch result {
-            case .emojiStatusesNotModified:
-                return .single(nil)
-            case let .emojiStatuses(emojiStatusesData):
-                let statuses = emojiStatusesData.statuses
-                let parsedStatuses = statuses.compactMap(PeerEmojiStatus.init(apiStatus:))
-
-                return _internal_resolveInlineStickers(postbox: postbox, network: network, fileIds: parsedStatuses.compactMap(\.emojiFileId))
-                |> map { files -> [OrderedItemListEntry] in
-                    var items: [OrderedItemListEntry] = []
-                    for status in parsedStatuses {
-                        guard let fileId = status.emojiFileId, let file = files[fileId] else {
-                            continue
-                        }
-                        if let entry = CodableEntry(RecentMediaItem(file)) {
-                            items.append(OrderedItemListEntry(id: RecentMediaItemId(file.fileId).rawValue, contents: entry))
-                        }
-                    }
-                    return items
-                }
-            }
-        }
-    })
-    return (poll |> then(.complete() |> suspendAwareDelay(3.0 * 60.0 * 60.0, queue: Queue.concurrentDefaultQueue()))) |> restart
+    return managedOrderedList(postbox: postbox, network: network, source: featuredStatusEmojiSource(postbox: postbox, network: network), asksWithHashZero: false, period: 3.0 * 60.0 * 60.0)
 }
 
 func managedFeaturedChannelStatusEmoji(postbox: Postbox, network: Network) -> Signal<Void, NoError> {
-    let poll = managedRecentMedia(postbox: postbox, network: network, collectionId: Namespaces.OrderedItemList.CloudFeaturedChannelStatusEmoji, extractItemId: { RecentMediaItemId($0).mediaId.id }, reverseHashOrder: false, forceFetch: false, fetch: { hash in
-        return network.request(Api.functions.account.getChannelDefaultEmojiStatuses(hash: hash))
-        |> retryRequestIfNotFrozen
-        |> mapToSignal { result -> Signal<[OrderedItemListEntry]?, NoError> in
-            guard let result else {
-                return .single(nil)
-            }
-            switch result {
-            case .emojiStatusesNotModified:
-                return .single(nil)
-            case let .emojiStatuses(emojiStatusesData):
-                let statuses = emojiStatusesData.statuses
-                let parsedStatuses = statuses.compactMap(PeerEmojiStatus.init(apiStatus:))
-
-                return _internal_resolveInlineStickers(postbox: postbox, network: network, fileIds: parsedStatuses.compactMap(\.emojiFileId))
-                |> map { files -> [OrderedItemListEntry] in
-                    var items: [OrderedItemListEntry] = []
-                    for status in parsedStatuses {
-                        guard let fileId = status.emojiFileId, let file = files[fileId] else {
-                            continue
-                        }
-                        if let entry = CodableEntry(RecentMediaItem(file)) {
-                            items.append(OrderedItemListEntry(id: RecentMediaItemId(file.fileId).rawValue, contents: entry))
-                        }
-                    }
-                    return items
-                }
-            }
-        }
-    })
-    return (poll |> then(.complete() |> suspendAwareDelay(3.0 * 60.0 * 60.0, queue: Queue.concurrentDefaultQueue()))) |> restart
+    return managedOrderedList(postbox: postbox, network: network, source: featuredChannelStatusEmojiSource(postbox: postbox, network: network), asksWithHashZero: false, period: 3.0 * 60.0 * 60.0)
 }
 
 func managedUniqueStarGifts(accountPeerId: PeerId, postbox: Postbox, network: Network) -> Signal<Void, NoError> {
-    let poll = managedRecentMedia(postbox: postbox, network: network, collectionId: Namespaces.OrderedItemList.CloudUniqueStarGifts, extractItemId: { RecentStarGiftItemId($0).id }, reverseHashOrder: false, forceFetch: false, fetch: { hash in
-        return network.request(Api.functions.account.getCollectibleEmojiStatuses(hash: hash))
-        |> retryRequestIfNotFrozen
-        |> mapToSignal { result -> Signal<[OrderedItemListEntry]?, NoError> in
-            guard let result else {
-                return .single(nil)
-            }
-            switch result {
-            case .emojiStatusesNotModified:
-                return .single(nil)
-            case let .emojiStatuses(emojiStatusesData):
-                let statuses = emojiStatusesData.statuses
-                let parsedStatuses = statuses.compactMap(PeerEmojiStatus.init(apiStatus:))
-
-                return _internal_resolveInlineStickers(postbox: postbox, network: network, fileIds: parsedStatuses.flatMap(\.associatedFileIds))
-                |> map { files -> [OrderedItemListEntry] in
-                    var items: [OrderedItemListEntry] = []
-                    for status in parsedStatuses {
-                        switch status.content {
-                        case let .starGift(id, fileId, title, slug, patternFileId, innerColor, outerColor, patternColor, textColor):
-                            let slugComponents = slug.components(separatedBy: "-")
-                            if let file = files[fileId], let patternFile = files[patternFileId], let numberString = slugComponents.last, let number = Int32(numberString) {
-                                let gift = StarGift.UniqueGift(
-                                    id: id,
-                                    giftId: 0,
-                                    title: title,
-                                    number: number,
-                                    slug: slug,
-                                    owner: .peerId(accountPeerId),
-                                    attributes: [
-                                        .model(name: "", file: file, rarity: .rare, crafted: true),
-                                        .pattern(name: "", file: patternFile, rarity: .rare),
-                                        .backdrop(name: "", id: 0, innerColor: innerColor, outerColor: outerColor, patternColor: patternColor, textColor: textColor, rarity: .rare)
-                                    ],
-                                    availability: StarGift.UniqueGift.Availability(issued: 0, total: 0),
-                                    giftAddress: nil,
-                                    resellAmounts: nil,
-                                    resellForTonOnly: false,
-                                    releasedBy: nil,
-                                    valueAmount: nil,
-                                    valueCurrency: nil,
-                                    valueUsdAmount: nil,
-                                    flags: [],
-                                    themePeerId: nil,
-                                    peerColor: nil,
-                                    hostPeerId: nil,
-                                    minOfferStars: nil,
-                                    craftChancePermille: nil
-                                )
-                                if let entry = CodableEntry(RecentStarGiftItem(gift)) {
-                                    items.append(OrderedItemListEntry(id: RecentStarGiftItemId(id).rawValue, contents: entry))
-                                }
-                            }
-                        default:
-                            break
-                        }
-                    }
-                    return items
-                }
-            }
-        }
-    })
-    return (poll |> then(.complete() |> suspendAwareDelay(1.0 * 60.0 * 60.0, queue: Queue.concurrentDefaultQueue()))) |> restart
+    return managedOrderedList(postbox: postbox, network: network, source: uniqueStarGiftListSource(accountPeerId: accountPeerId, postbox: postbox, network: network), asksWithHashZero: false, period: 1.0 * 60.0 * 60.0)
 }
 
-
 func managedProfilePhotoEmoji(postbox: Postbox, network: Network) -> Signal<Void, NoError> {
-    let poll = managedRecentMedia(postbox: postbox, network: network, collectionId: Namespaces.OrderedItemList.CloudFeaturedProfilePhotoEmoji, extractItemId: { RecentMediaItemId($0).mediaId.id }, reverseHashOrder: false, forceFetch: false, fetch: { hash in
-        return network.request(Api.functions.account.getDefaultProfilePhotoEmojis(hash: hash))
-        |> retryRequestIfNotFrozen
-        |> mapToSignal { result -> Signal<[OrderedItemListEntry]?, NoError> in
-            guard let result else {
-                return .single(nil)
-            }
-            switch result {
-            case .emojiListNotModified:
-                return .single(nil)
-            case let .emojiList(emojiListData):
-                let documentIds = emojiListData.documentId
-                return _internal_resolveInlineStickers(postbox: postbox, network: network, fileIds: documentIds)
-                |> map { files -> [OrderedItemListEntry] in
-                    var items: [OrderedItemListEntry] = []
-                    for fileId in documentIds {
-                        guard let file = files[fileId] else {
-                            continue
-                        }
-                        if let entry = CodableEntry(RecentMediaItem(file)) {
-                            items.append(OrderedItemListEntry(id: RecentMediaItemId(file.fileId).rawValue, contents: entry))
-                        }
-                    }
-                    return items
-                }
-            }
-        }
-    })
-    return (poll |> then(.complete() |> suspendAwareDelay(3.0 * 60.0 * 60.0, queue: Queue.concurrentDefaultQueue()))) |> restart
+    return managedOrderedList(postbox: postbox, network: network, source: profilePhotoEmojiSource(postbox: postbox, network: network), asksWithHashZero: false, period: 3.0 * 60.0 * 60.0)
 }
 
 func managedGroupPhotoEmoji(postbox: Postbox, network: Network) -> Signal<Void, NoError> {
-    let poll = managedRecentMedia(postbox: postbox, network: network, collectionId: Namespaces.OrderedItemList.CloudFeaturedGroupPhotoEmoji, extractItemId: { RecentMediaItemId($0).mediaId.id }, reverseHashOrder: false, forceFetch: false, fetch: { hash in
-        return network.request(Api.functions.account.getDefaultGroupPhotoEmojis(hash: hash))
-        |> retryRequestIfNotFrozen
-        |> mapToSignal { result -> Signal<[OrderedItemListEntry]?, NoError> in
-            guard let result else {
-                return .single(nil)
-            }
-            switch result {
-            case .emojiListNotModified:
-                return .single(nil)
-            case let .emojiList(emojiListData):
-                let documentIds = emojiListData.documentId
-                return _internal_resolveInlineStickers(postbox: postbox, network: network, fileIds: documentIds)
-                |> map { files -> [OrderedItemListEntry] in
-                    var items: [OrderedItemListEntry] = []
-                    for fileId in documentIds {
-                        guard let file = files[fileId] else {
-                            continue
-                        }
-                        if let entry = CodableEntry(RecentMediaItem(file)) {
-                            items.append(OrderedItemListEntry(id: RecentMediaItemId(file.fileId).rawValue, contents: entry))
-                        }
-                    }
-                    return items
-                }
-            }
-        }
-    })
-    return (poll |> then(.complete() |> suspendAwareDelay(3.0 * 60.0 * 60.0, queue: Queue.concurrentDefaultQueue()))) |> restart
+    return managedOrderedList(postbox: postbox, network: network, source: groupPhotoEmojiSource(postbox: postbox, network: network), asksWithHashZero: false, period: 3.0 * 60.0 * 60.0)
 }
 
 func managedBackgroundIconEmoji(postbox: Postbox, network: Network) -> Signal<Void, NoError> {
-    let poll = managedRecentMedia(postbox: postbox, network: network, collectionId: Namespaces.OrderedItemList.CloudFeaturedBackgroundIconEmoji, extractItemId: { RecentMediaItemId($0).mediaId.id }, reverseHashOrder: false, forceFetch: false, fetch: { hash in
-        return network.request(Api.functions.account.getDefaultBackgroundEmojis(hash: hash))
-        |> retryRequestIfNotFrozen
-        |> mapToSignal { result -> Signal<[OrderedItemListEntry]?, NoError> in
-            guard let result else {
-                return .single(nil)
-            }
-            switch result {
-            case .emojiListNotModified:
-                return .single(nil)
-            case let .emojiList(emojiListData):
-                let documentIds = emojiListData.documentId
-                return _internal_resolveInlineStickers(postbox: postbox, network: network, fileIds: documentIds)
-                |> map { files -> [OrderedItemListEntry] in
-                    var items: [OrderedItemListEntry] = []
-                    for fileId in documentIds {
-                        guard let file = files[fileId] else {
-                            continue
-                        }
-                        if let entry = CodableEntry(RecentMediaItem(file)) {
-                            items.append(OrderedItemListEntry(id: RecentMediaItemId(file.fileId).rawValue, contents: entry))
-                        }
-                    }
-                    return items
-                }
-            }
-        }
-    })
-    return (poll |> then(.complete() |> suspendAwareDelay(3.0 * 60.0 * 60.0, queue: Queue.concurrentDefaultQueue()))) |> restart
+    return managedOrderedList(postbox: postbox, network: network, source: backgroundIconEmojiSource(postbox: postbox, network: network), asksWithHashZero: false, period: 3.0 * 60.0 * 60.0)
 }
 
 func managedDisabledChannelStatusIconEmoji(postbox: Postbox, network: Network) -> Signal<Void, NoError> {
-    let poll = managedRecentMedia(postbox: postbox, network: network, collectionId: Namespaces.OrderedItemList.CloudDisabledChannelStatusEmoji, extractItemId: { RecentMediaItemId($0).mediaId.id }, reverseHashOrder: false, forceFetch: false, fetch: { hash in
-        return network.request(Api.functions.account.getChannelRestrictedStatusEmojis(hash: hash))
-        |> retryRequestIfNotFrozen
-        |> mapToSignal { result -> Signal<[OrderedItemListEntry]?, NoError> in
-            guard let result else {
-                return .single(nil)
-            }
-            switch result {
-            case .emojiListNotModified:
-                return .single(nil)
-            case let .emojiList(emojiListData):
-                let documentIds = emojiListData.documentId
-                return _internal_resolveInlineStickers(postbox: postbox, network: network, fileIds: documentIds)
-                |> map { files -> [OrderedItemListEntry] in
-                    var items: [OrderedItemListEntry] = []
-                    for fileId in documentIds {
-                        guard let file = files[fileId] else {
-                            continue
-                        }
-                        if let entry = CodableEntry(RecentMediaItem(file)) {
-                            items.append(OrderedItemListEntry(id: RecentMediaItemId(file.fileId).rawValue, contents: entry))
-                        }
-                    }
-                    return items
-                }
-            }
-        }
-    })
-    return (poll |> then(.complete() |> suspendAwareDelay(3.0 * 60.0 * 60.0, queue: Queue.concurrentDefaultQueue()))) |> restart
+    return managedOrderedList(postbox: postbox, network: network, source: disabledChannelStatusEmojiSource(postbox: postbox, network: network), asksWithHashZero: false, period: 3.0 * 60.0 * 60.0)
 }
 
 func managedRecentReactions(postbox: Postbox, network: Network) -> Signal<Void, NoError> {
-    let poll = managedRecentMedia(postbox: postbox, network: network, collectionId: Namespaces.OrderedItemList.CloudRecentReactions, extractItemId: { rawId in
-        switch RecentReactionItemId(rawId).id {
-        case .builtin:
-            return 0
-        case let .custom(fileId):
-            return fileId.id
-        case .stars:
-            return 0
-        }
-    }, reverseHashOrder: false, forceFetch: false, fetch: { hash in
-        return network.request(Api.functions.messages.getRecentReactions(limit: 100, hash: hash))
-        |> retryRequestIfNotFrozen
-        |> mapToSignal { result -> Signal<[OrderedItemListEntry]?, NoError> in
-            guard let result else {
-                return .single(nil)
-            }
-            switch result {
-            case .reactionsNotModified:
-                return .single(nil)
-            case let .reactions(reactionsData):
-                let reactions = reactionsData.reactions
-                let parsedReactions = reactions.compactMap(MessageReaction.Reaction.init(apiReaction:))
-
-                return _internal_resolveInlineStickers(postbox: postbox, network: network, fileIds: parsedReactions.compactMap { reaction -> Int64? in
-                    switch reaction {
-                    case .builtin:
-                        return nil
-                    case let .custom(fileId):
-                        return fileId
-                    case .stars:
-                        return nil
-                    }
-                })
-                |> map { files -> [OrderedItemListEntry] in
-                    var items: [OrderedItemListEntry] = []
-                    for reaction in parsedReactions {
-                        let item: RecentReactionItem
-                        switch reaction {
-                        case let .builtin(value):
-                            item = RecentReactionItem(.builtin(value))
-                        case let .custom(fileId):
-                            guard let file = files[fileId] else {
-                                continue
-                            }
-                            item = RecentReactionItem(.custom(TelegramMediaFile.Accessor(file)))
-                        case .stars:
-                            item = RecentReactionItem(.stars)
-                        }
-                        if let entry = CodableEntry(item) {
-                            items.append(OrderedItemListEntry(id: item.id.rawValue, contents: entry))
-                        }
-                    }
-                    return items
-                }
-            }
-        }
-    })
-    return (poll |> then(.complete() |> suspendAwareDelay(3.0 * 60.0 * 60.0, queue: Queue.concurrentDefaultQueue()))) |> restart
+    return managedOrderedList(postbox: postbox, network: network, source: recentReactionsSource(postbox: postbox, network: network), asksWithHashZero: false, period: 3.0 * 60.0 * 60.0)
 }
 
 func managedTopReactions(postbox: Postbox, network: Network) -> Signal<Void, NoError> {
-    let poll = managedRecentMedia(postbox: postbox, network: network, collectionId: Namespaces.OrderedItemList.CloudTopReactions, extractItemId: { rawId in
-        switch RecentReactionItemId(rawId).id {
-        case .builtin:
-            return 0
-        case let .custom(fileId):
-            return fileId.id
-        case .stars:
-            return 0
-        }
-    }, reverseHashOrder: false, forceFetch: false, fetch: { hash in
-        return network.request(Api.functions.messages.getTopReactions(limit: 32, hash: hash))
-        |> retryRequestIfNotFrozen
-        |> mapToSignal { result -> Signal<[OrderedItemListEntry]?, NoError> in
-            guard let result else {
-                return .single(nil)
-            }
-            switch result {
-            case .reactionsNotModified:
-                return .single(nil)
-            case let .reactions(reactionsData):
-                let reactions = reactionsData.reactions
-                let parsedReactions = reactions.compactMap(MessageReaction.Reaction.init(apiReaction:))
-
-                return _internal_resolveInlineStickers(postbox: postbox, network: network, fileIds: parsedReactions.compactMap { reaction -> Int64? in
-                    switch reaction {
-                    case .builtin:
-                        return nil
-                    case let .custom(fileId):
-                        return fileId
-                    case .stars:
-                        return nil
-                    }
-                })
-                |> map { files -> [OrderedItemListEntry] in
-                    var items: [OrderedItemListEntry] = []
-                    for reaction in parsedReactions {
-                        let item: RecentReactionItem
-                        switch reaction {
-                        case let .builtin(value):
-                            item = RecentReactionItem(.builtin(value))
-                        case let .custom(fileId):
-                            guard let file = files[fileId] else {
-                                continue
-                            }
-                            item = RecentReactionItem(.custom(TelegramMediaFile.Accessor(file)))
-                        case .stars:
-                            item = RecentReactionItem(.stars)
-                        }
-                        if let entry = CodableEntry(item) {
-                            items.append(OrderedItemListEntry(id: item.id.rawValue, contents: entry))
-                        }
-                    }
-                    return items
-                }
-            }
-        }
-    })
-    return (poll |> then(.complete() |> suspendAwareDelay(3.0 * 60.0 * 60.0, queue: Queue.concurrentDefaultQueue()))) |> restart
+    return managedOrderedList(postbox: postbox, network: network, source: topReactionsSource(postbox: postbox, network: network), asksWithHashZero: false, period: 3.0 * 60.0 * 60.0)
 }
 
 func managedDefaultTagReactions(postbox: Postbox, network: Network) -> Signal<Void, NoError> {
-    let poll = managedRecentMedia(postbox: postbox, network: network, collectionId: Namespaces.OrderedItemList.CloudDefaultTagReactions, extractItemId: { rawId in
-        switch RecentReactionItemId(rawId).id {
-        case .builtin:
-            return 0
-        case let .custom(fileId):
-            return fileId.id
-        case .stars:
-            return 0
-        }
-    }, reverseHashOrder: false, forceFetch: false, fetch: { hash in
-        return network.request(Api.functions.messages.getDefaultTagReactions(hash: hash))
-        |> retryRequestIfNotFrozen
-        |> mapToSignal { result -> Signal<[OrderedItemListEntry]?, NoError> in
-            guard let result else {
-                return .single(nil)
-            }
-            switch result {
-            case .reactionsNotModified:
-                return .single(nil)
-            case let .reactions(reactionsData):
-                let reactions = reactionsData.reactions
-                let parsedReactions = reactions.compactMap(MessageReaction.Reaction.init(apiReaction:))
-
-                return _internal_resolveInlineStickers(postbox: postbox, network: network, fileIds: parsedReactions.compactMap { reaction -> Int64? in
-                    switch reaction {
-                    case .builtin:
-                        return nil
-                    case let .custom(fileId):
-                        return fileId
-                    case .stars:
-                        return nil
-                    }
-                })
-                |> map { files -> [OrderedItemListEntry] in
-                    var items: [OrderedItemListEntry] = []
-                    for reaction in parsedReactions {
-                        let item: RecentReactionItem
-                        switch reaction {
-                        case let .builtin(value):
-                            item = RecentReactionItem(.builtin(value))
-                        case let .custom(fileId):
-                            guard let file = files[fileId] else {
-                                continue
-                            }
-                            item = RecentReactionItem(.custom(TelegramMediaFile.Accessor(file)))
-                        case .stars:
-                            item = RecentReactionItem(.stars)
-                        }
-                        if let entry = CodableEntry(item) {
-                            items.append(OrderedItemListEntry(id: item.id.rawValue, contents: entry))
-                        }
-                    }
-                    return items
-                }
-            }
-        }
-    })
-    return (poll |> then(.complete() |> suspendAwareDelay(3.0 * 60.0 * 60.0, queue: Queue.concurrentDefaultQueue()))) |> restart
+    return managedOrderedList(postbox: postbox, network: network, source: defaultTagReactionsSource(postbox: postbox, network: network), asksWithHashZero: false, period: 3.0 * 60.0 * 60.0)
 }

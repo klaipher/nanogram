@@ -25,6 +25,7 @@ import WalletContext
 import CpuProfiler
 import CrashReporting
 import ContextUI
+import ChatMessageLocalTranscription
 
 private final class DebugControllerArguments {
     let sharedContext: SharedAccountContext
@@ -268,6 +269,7 @@ private enum DebugLogAction {
 private enum DebugControllerSection: Int32 {
     case appInfo
     case logs
+    case simBinding
     case accounts
     case resetApp
     case sticker
@@ -329,8 +331,22 @@ enum DebugControllerEntry: ItemListNodeEntry {
     case compressedEmojiCache(Bool)
     case checkSerializedData(Bool)
     case enableQuickReactionSwitch(Bool)
-    case liveStreamV2(Bool)
-    case groupCallReferenceEngine(Bool)
+    case groupCallCustomEngine(Bool)
+    case chatListLegacy(Bool)
+    case settingsV2(Bool)
+    case profileV2(Bool)
+    case speechModels
+    case concurrentAudioSession(Bool)
+    case deleteLocalTranscriptions
+    case callVideoDebugControls(Bool)
+    case groupCallScreenShareAsCamera(Bool)
+    case groupCallAv1ScreenSharing(Bool)
+    case groupCallDredLoss(Int32?)
+    case callDred(Bool?)
+    case simBindingHeader
+    case simPlanStatusCheck
+    case simPlanStatusInfo
+    case useLeanSyncCore(Bool?)
     case callsHeader(PresentationTheme)
     case callsLivestreamHardwareDecoding(Bool)
     case callsNativeCapturePath(Bool)
@@ -359,15 +375,19 @@ enum DebugControllerEntry: ItemListNodeEntry {
             return DebugControllerSection.web.rawValue
         case .experimentsHeader, .experimentsInfo, .keepChatNavigationStack, .skipReadHistory, .alwaysDisplayTyping, .crashOnSlowQueries, .crashOnMemoryPressure:
             return DebugControllerSection.experiments.rawValue
-        case .compressedEmojiCache, .checkSerializedData, .enableQuickReactionSwitch, .fakeGlass, .inputDecEngineEditor, .forceListViewImplChatBackend, .coreListScrollTrace, .respectSystemMicrophone, .videoMessageCameraMode, .videoMessageCloseFocus, .videoMessageCameraMatrix, .liveStreamV2, .groupCallReferenceEngine:
+        case .compressedEmojiCache, .checkSerializedData, .enableQuickReactionSwitch, .fakeGlass, .inputDecEngineEditor, .forceListViewImplChatBackend, .coreListScrollTrace, .respectSystemMicrophone, .videoMessageCameraMode, .videoMessageCloseFocus, .videoMessageCameraMatrix, .groupCallCustomEngine:
             return DebugControllerSection.experiments.rawValue
+        case .chatListLegacy, .settingsV2, .profileV2, .speechModels, .concurrentAudioSession, .deleteLocalTranscriptions, .callVideoDebugControls, .groupCallScreenShareAsCamera, .groupCallAv1ScreenSharing, .groupCallDredLoss, .callDred:
+            return DebugControllerSection.experiments.rawValue
+        case .simBindingHeader, .simPlanStatusCheck, .simPlanStatusInfo:
+            return DebugControllerSection.simBinding.rawValue
         case .callsHeader, .callsLivestreamHardwareDecoding, .callsNativeCapturePath:
             return DebugControllerSection.streamsAndCalls.rawValue
         case .performanceHeader, .frameHitchLog:
             return DebugControllerSection.performance.rawValue
         case .springSendAnimation, .fakeWalletTransfers, .stickerRendererMode, .disableImageContentAnalysis, .disableLanguageRecognition, .enableVoipTcp, .chatMediaEditorLegacy, .mediaGridLegacy, .sharedMediaGridLegacy, .storyLegacyVideoWriter, .chatLegacyVideoWriter, .chatSideListLegacy:
             return DebugControllerSection.experiments.rawValue
-        case .enableNetworkFramework, .enableNetworkExperiments, .rustMTProtoEngine, .networkEngineInfo:
+        case .enableNetworkFramework, .enableNetworkExperiments, .rustMTProtoEngine, .networkEngineInfo, .useLeanSyncCore:
             return DebugControllerSection.videoExperiments2.rawValue
         case .versionInfo:
             return DebugControllerSection.appInfo.rawValue
@@ -481,16 +501,50 @@ enum DebugControllerEntry: ItemListNodeEntry {
         // build, App Review 5.6) followed `chatSideListLegacy`, then 150 and 151 (retired 2026-12-01, were "Stickers:
         // parallel queues" and "GIF grid: parallel decode").
         case .experimentsInfo:
-            // The experiments section's footer, after its last row (`chatSideListLegacy`, 87).
+            // The experiments section's footer, after its last row (`callDred`, 123).
             return 166
         case .checkSerializedData:
             return 58
         case .enableQuickReactionSwitch:
             return 59
-        case .liveStreamV2:
-            return 60
-        case .groupCallReferenceEngine:
+        // 60 (retired with upstream 13.5, was "Live Stream V2": upstream removed the setting).
+        case .groupCallCustomEngine:
+            // Upstream 13.5's rename of "Group calls: reference engine", same id.
             return 62
+        case .chatListLegacy:
+            // Upstream 13.5's rows from here to `callDred`, appended after `chatSideListLegacy` (87) in this order, with
+            // upstream's ids where they are free here (91 is `callsLivestreamHardwareDecoding`, so `profileV2` is 95).
+            return 93
+        case .settingsV2:
+            return 94
+        case .profileV2:
+            return 95
+        case .speechModels:
+            return 96
+        case .concurrentAudioSession:
+            return 97
+        case .deleteLocalTranscriptions:
+            return 98
+        case .callVideoDebugControls:
+            return 114
+        case .groupCallScreenShareAsCamera:
+            return 115
+        case .groupCallAv1ScreenSharing:
+            return 121
+        case .groupCallDredLoss:
+            return 122
+        case .callDred:
+            return 123
+        case .simBindingHeader:
+            // Its own section (upstream 13.5), so these ids only order it inside itself.
+            return 118
+        case .simPlanStatusCheck:
+            return 119
+        case .simPlanStatusInfo:
+            return 120
+        case .useLeanSyncCore:
+            // Appended right after `networkEngineInfo` (108), in the same section (upstream 13.5's id).
+            return 116
         case .callsHeader:
             // The "Streams & Calls" section is its own section, so these ids only order it inside itself.
             return 90
@@ -566,6 +620,19 @@ enum DebugControllerEntry: ItemListNodeEntry {
             return ItemListSectionHeaderItem(presentationData: presentationData, text: "LOGS", sectionId: self.section)
         case .logsInfo:
             return ItemListTextItem(presentationData: presentationData, text: .plain("When enabled, your message text and other sensitive information are excluded from logs."), sectionId: self.section)
+        case .simBindingHeader:
+            return ItemListSectionHeaderItem(presentationData: presentationData, text: "SIM BINDING", sectionId: self.section)
+        case .simPlanStatusCheck:
+            return ItemListActionItem(presentationData: presentationData, systemStyle: .glass, title: "SIM Plan Check", kind: .generic, alignment: .natural, sectionId: self.section, style: .blocks, action: {
+                guard let context = arguments.context else {
+                    return
+                }
+                presentSimPlanStatusCheck(context: context, present: { controller in
+                    arguments.presentController(controller, nil)
+                })
+            })
+        case .simPlanStatusInfo:
+            return ItemListTextItem(presentationData: presentationData, text: .plain("Asks iOS whether this iPhone has an active mobile plan for your number, as India's SIM binding requires. iOS 27 or later."), sectionId: self.section)
         case .resetAppHeader:
             return ItemListSectionHeaderItem(presentationData: presentationData, text: "RESET APP", sectionId: self.section)
         case .experimentsHeader:
@@ -801,6 +868,8 @@ enum DebugControllerEntry: ItemListNodeEntry {
             // Every Debug switch back to its default, Nanogram Features kept (`resettingDebugSwitches`). They live outside
             // the account database, so Reset Database keeps them and only a reinstall cleared them (tester report 2026-11-20: chats stopped opening, a reinstall fixed it).
             return ItemListActionItem(presentationData: presentationData, systemStyle: .glass, title: "Reset Debug Settings", kind: .destructive, alignment: .natural, sectionId: self.section, style: .blocks, action: {
+                // Upstream 13.5's concurrent audio session switch is read at launch from its UserDefaults mirror.
+                UserDefaults.standard.set(ExperimentalUISettings.defaultSettings.concurrentAudioSession, forKey: ExperimentalUISettings.concurrentAudioSessionDefaultsKey)
                 let _ = (updateExperimentalUISettingsInteractively(accountManager: arguments.sharedContext.accountManager, { settings in
                     return settings.resettingDebugSwitches()
                 })
@@ -1073,25 +1142,210 @@ enum DebugControllerEntry: ItemListNodeEntry {
                     })
                 }).start()
             })
-        case let .liveStreamV2(value):
-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "Live Stream V2", value: value, sectionId: self.section, style: .blocks, updated: { value in
+        case let .groupCallCustomEngine(value):
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "Group calls: custom engine", value: value, sectionId: self.section, style: .blocks, updated: { value in
                 let _ = arguments.sharedContext.accountManager.transaction ({ transaction in
                     transaction.updateSharedData(ApplicationSpecificSharedDataKeys.experimentalUISettings, { settings in
                         var settings = settings?.get(ExperimentalUISettings.self) ?? ExperimentalUISettings.defaultSettings
-                        settings.liveStreamV2 = value
+                        settings.groupCallCustomEngine = value
                         return EnginePreferencesEntry(settings)
                     })
                 }).start()
             })
-        case let .groupCallReferenceEngine(value):
-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "Group calls: reference engine", value: value, sectionId: self.section, style: .blocks, updated: { value in
+        case let .chatListLegacy(value):
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "Chat list: legacy screen [Restart App]", value: value, sectionId: self.section, style: .blocks, updated: { value in
                 let _ = arguments.sharedContext.accountManager.transaction ({ transaction in
                     transaction.updateSharedData(ApplicationSpecificSharedDataKeys.experimentalUISettings, { settings in
                         var settings = settings?.get(ExperimentalUISettings.self) ?? ExperimentalUISettings.defaultSettings
-                        settings.groupCallReferenceEngine = value
+                        settings.chatListLegacy = value
                         return EnginePreferencesEntry(settings)
                     })
                 }).start()
+            })
+        case let .settingsV2(value):
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "Settings v2 [Restart App]", value: value, sectionId: self.section, style: .blocks, updated: { value in
+                let _ = arguments.sharedContext.accountManager.transaction ({ transaction in
+                    transaction.updateSharedData(ApplicationSpecificSharedDataKeys.experimentalUISettings, { settings in
+                        var settings = settings?.get(ExperimentalUISettings.self) ?? ExperimentalUISettings.defaultSettings
+                        settings.settingsV2 = value
+                        return EnginePreferencesEntry(settings)
+                    })
+                }).start()
+            })
+        case let .profileV2(value):
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "Profile v2", value: value, sectionId: self.section, style: .blocks, updated: { value in
+                let _ = arguments.sharedContext.accountManager.transaction ({ transaction in
+                    transaction.updateSharedData(ApplicationSpecificSharedDataKeys.experimentalUISettings, { settings in
+                        var settings = settings?.get(ExperimentalUISettings.self) ?? ExperimentalUISettings.defaultSettings
+                        settings.profileV2 = value
+                        return EnginePreferencesEntry(settings)
+                    })
+                }).start()
+            })
+        case .speechModels:
+            // The speech models from messages.getTranscriptionModels: what the server lists, what is downloaded.
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: "Speech Models", label: "", sectionId: self.section, style: .blocks, action: {
+                guard let context = arguments.context else {
+                    return
+                }
+                arguments.pushController(speechModelsDebugController(context: context))
+            })
+        case let .concurrentAudioSession(value):
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "Concurrent Audio Session [Restart App]", value: value, sectionId: self.section, style: .blocks, updated: { value in
+                UserDefaults.standard.set(value, forKey: ExperimentalUISettings.concurrentAudioSessionDefaultsKey)
+                let _ = arguments.sharedContext.accountManager.transaction ({ transaction in
+                    transaction.updateSharedData(ApplicationSpecificSharedDataKeys.experimentalUISettings, { settings in
+                        var settings = settings?.get(ExperimentalUISettings.self) ?? ExperimentalUISettings.defaultSettings
+                        settings.concurrentAudioSession = value
+                        return EnginePreferencesEntry(settings)
+                    })
+                }).start()
+            })
+        case .deleteLocalTranscriptions:
+            // The transcriptions this phone made of voice and video messages (the guide's beta-only tool; the user,
+            // 2026-11-25: in Debug Settings, not Dictation's screen).
+            return ItemListActionItem(presentationData: presentationData, systemStyle: .glass, title: "Delete Local Transcriptions", kind: .destructive, alignment: .natural, sectionId: self.section, style: .blocks, action: {
+                guard let context = arguments.context else {
+                    return
+                }
+                let _ = (LocalMessageTranscription.deleteAllMadeOnDevice(context: context)
+                |> deliverOnMainQueue).startStandalone(next: { count in
+                    arguments.presentController(textAlertController(sharedContext: arguments.sharedContext, title: nil, text: "Deleted the transcriptions of \(count) messages made on this phone.", actions: [
+                        TextAlertAction(type: .defaultAction, title: "OK", action: {})
+                    ]), nil)
+                })
+            })
+        case let .callVideoDebugControls(value):
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "Call video debug controls", value: value, sectionId: self.section, style: .blocks, updated: { value in
+                let _ = arguments.sharedContext.accountManager.transaction ({ transaction in
+                    transaction.updateSharedData(ApplicationSpecificSharedDataKeys.experimentalUISettings, { settings in
+                        var settings = settings?.get(ExperimentalUISettings.self) ?? ExperimentalUISettings.defaultSettings
+                        settings.callVideoDebugControls = value
+                        return EnginePreferencesEntry(settings)
+                    })
+                }).start()
+            })
+        case let .groupCallScreenShareAsCamera(value):
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "Group calls: screen share as camera", value: value, sectionId: self.section, style: .blocks, updated: { value in
+                let _ = arguments.sharedContext.accountManager.transaction ({ transaction in
+                    transaction.updateSharedData(ApplicationSpecificSharedDataKeys.experimentalUISettings, { settings in
+                        var settings = settings?.get(ExperimentalUISettings.self) ?? ExperimentalUISettings.defaultSettings
+                        settings.groupCallScreenShareAsCamera = value
+                        return EnginePreferencesEntry(settings)
+                    })
+                }).start()
+            })
+        case let .groupCallAv1ScreenSharing(value):
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "Group calls: AV1 screen sharing", value: value, sectionId: self.section, style: .blocks, updated: { value in
+                let _ = arguments.sharedContext.accountManager.transaction ({ transaction in
+                    transaction.updateSharedData(ApplicationSpecificSharedDataKeys.experimentalUISettings, { settings in
+                        var settings = settings?.get(ExperimentalUISettings.self) ?? ExperimentalUISettings.defaultSettings
+                        settings.groupCallAv1ScreenSharing = value
+                        return EnginePreferencesEntry(settings)
+                    })
+                }).start()
+            })
+        case let .groupCallDredLoss(value):
+            // Like TG_GROUP_CALL_DRED_LOSS (TelegramCallsUI GroupCallDredSettings): the loss figure group calls send
+            // Opus DRED with, in place of the server's group_call_dred_loss.
+            func title(_ value: Int32?) -> String {
+                guard let value else {
+                    return "Server"
+                }
+                return value == 0 ? "Off" : "\(value)%"
+            }
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: "Group calls: DRED loss", label: title(value), sectionId: self.section, style: .blocks, action: {
+                let presentationData = arguments.sharedContext.currentPresentationData.with { $0 }
+                var actions: [AlertScreen.Action] = []
+                // With in-band FEC off, DRED's share of the bitrate grows with the figure up to 25% and no further
+                // (libopus compute_dred_bitrate); above it only the main codec's loss hardening changes.
+                for option: Int32? in [nil, 0, 5, 10, 15, 20, 25] {
+                    actions.append(.init(title: title(option), action: {
+                        let _ = updateExperimentalUISettingsInteractively(accountManager: arguments.sharedContext.accountManager, { settings in
+                            var settings = settings
+                            settings.groupCallDredLossOverride = option
+                            return settings
+                        }).start()
+                    }))
+                }
+                actions.append(.init(title: presentationData.strings.Common_Cancel))
+                let controller = AlertScreen(
+                    configuration: AlertScreen.Configuration(actionAlignment: .vertical),
+                    text: "The loss figure the next group call sends Opus DRED with (1 s of DRED at 40 kbit/s, no in-band FEC), in place of the server's group_call_dred_loss. Off sends none. Receiving is unchanged.",
+                    actions: actions,
+                    updatedPresentationData: (presentationData, arguments.sharedContext.presentationData)
+                )
+                arguments.presentController(controller, nil)
+            })
+        case let .callDred(value):
+            // Opus DRED in 1:1 calls (TelegramCallsUI CallDredSettings), in place of the server's audio_dred.
+            func title(_ value: Bool?) -> String {
+                guard let value else {
+                    return "Server"
+                }
+                return value ? "On" : "Off"
+            }
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: "Calls: DRED", label: title(value), sectionId: self.section, style: .blocks, action: {
+                let presentationData = arguments.sharedContext.currentPresentationData.with { $0 }
+                var actions: [AlertScreen.Action] = []
+                for option: Bool? in [nil, true, false] {
+                    actions.append(.init(title: title(option), action: {
+                        let _ = updateExperimentalUISettingsInteractively(accountManager: arguments.sharedContext.accountManager, { settings in
+                            var settings = settings
+                            settings.callDredOverride = option
+                            return settings
+                        }).start()
+                    }))
+                }
+                actions.append(.init(title: presentationData.strings.Common_Cancel))
+                let controller = AlertScreen(
+                    configuration: AlertScreen.Configuration(actionAlignment: .vertical),
+                    text: "Opus DRED in the next 1:1 call (call versions 10.0.0 and 11.0.0), in place of the server's audio_dred: the amount follows the loss the other side reports, at 48–64 kbit/s. Both sides decide for themselves.",
+                    actions: actions,
+                    updatedPresentationData: (presentationData, arguments.sharedContext.presentationData)
+                )
+                arguments.presentController(controller, nil)
+            })
+        case let .useLeanSyncCore(value):
+            let label: String
+            switch value {
+            case .none:
+                label = "Server key"
+            case .some(true):
+                label = "On"
+            case .some(false):
+                label = "Off"
+            }
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: "Lean sync core [Restart App]", label: label, sectionId: self.section, style: .blocks, action: {
+                let presentationData = arguments.sharedContext.currentPresentationData.with { $0 }
+                let actionSheet = ActionSheetController(presentationData: presentationData)
+                var items: [ActionSheetItem] = [
+                    ActionSheetTextItem(title: "Every account's state sync on the Lean sync core, from the next launch. Kept by the app, so Clear Database keeps it. Server key: each account's app configuration (ios_lean_sync_core) decides.", parseMarkdown: false)
+                ]
+                let options: [(title: String, value: Bool?)] = [
+                    ("Server key", nil),
+                    ("On", true),
+                    ("Off", false)
+                ]
+                for option in options {
+                    items.append(ActionSheetButtonItem(title: option.title, color: .accent, action: { [weak actionSheet] in
+                        actionSheet?.dismissAnimated()
+                        let _ = updateLeanSyncCoreSettings(accountManager: arguments.sharedContext.accountManager, { settings in
+                            var settings = settings
+                            settings.useLeanSyncCore = option.value
+                            return settings
+                        }).start()
+                    }))
+                }
+                actionSheet.setItemGroups([
+                    ActionSheetItemGroup(items: items),
+                    ActionSheetItemGroup(items: [
+                        ActionSheetButtonItem(title: presentationData.strings.Common_Cancel, color: .accent, font: .bold, action: { [weak actionSheet] in
+                            actionSheet?.dismissAnimated()
+                        })
+                    ])
+                ])
+                arguments.presentController(actionSheet, nil)
             })
         case let .callsLivestreamHardwareDecoding(value):
             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "Livestream hardware decoding", text: "Decodes live stream video with the video chip instead of the CPU. Falls back to the CPU on any error. Default: on. Applies to the next stream.", value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { value in
@@ -1249,7 +1503,7 @@ func debugDeviceModelIdentifier() -> String {
     return String(cString: buffer)
 }
 
-func debugControllerEntries(environment: DebugControllerEntriesEnvironment, theme: PresentationTheme, loggingSettings: LoggingSettings, experimentalSettings: ExperimentalUISettings, networkSettings: NetworkSettings?, networkEngineSettings: NetworkEngineSettings) -> [DebugControllerEntry] {
+func debugControllerEntries(environment: DebugControllerEntriesEnvironment, theme: PresentationTheme, loggingSettings: LoggingSettings, experimentalSettings: ExperimentalUISettings, networkSettings: NetworkSettings?, networkEngineSettings: NetworkEngineSettings, leanSyncCoreSettings: LeanSyncCoreSettings = LeanSyncCoreSettings.defaultSettings) -> [DebugControllerEntry] {
     var entries: [DebugControllerEntry] = [.versionInfo(theme)]
 
     let isMainApp = environment.isMainApp
@@ -1269,6 +1523,12 @@ func debugControllerEntries(environment: DebugControllerEntriesEnvironment, them
     entries.append(.redactSensitiveData(theme, loggingSettings.redactSensitiveData))
     entries.append(.logNetworkDumps(theme, loggingSettings.logNetworkDumps))
     entries.append(.logsInfo(theme))
+
+    if isMainApp && environment.hasAccount {
+        entries.append(.simBindingHeader)
+        entries.append(.simPlanStatusCheck)
+        entries.append(.simPlanStatusInfo)
+    }
 
     entries.append(.resetAppHeader(theme))
     entries.append(.resetDatabase(theme))
@@ -1306,8 +1566,7 @@ func debugControllerEntries(environment: DebugControllerEntriesEnvironment, them
         entries.append(.inputDecEngineEditor(experimentalSettings.useInputDecEngine))
         entries.append(.checkSerializedData(experimentalSettings.checkSerializedData))
         entries.append(.enableQuickReactionSwitch(!experimentalSettings.disableQuickReaction))
-        entries.append(.liveStreamV2(experimentalSettings.liveStreamV2))
-        entries.append(.groupCallReferenceEngine(experimentalSettings.groupCallReferenceEngine))
+        entries.append(.groupCallCustomEngine(experimentalSettings.groupCallCustomEngine))
         entries.append(.springSendAnimation(experimentalSettings.springSendAnimation))
         #if DEBUG
         // Debug builds only (App Review 5.6): it shows a made-up balance and sends nothing
@@ -1328,6 +1587,23 @@ func debugControllerEntries(environment: DebugControllerEntriesEnvironment, them
         entries.append(.chatLegacyVideoWriter(experimentalSettings.chatLegacyVideoWriter))
         entries.append(.chatSideListLegacy(experimentalSettings.chatSideListLegacy))
         // The message widgets rows are gone: widgets are off in every build (`MessageWidgetLocalSettings.shipsEnabled`).
+        // Upstream 13.5's rows, in stable-id order. Not taken: its widget rows, chat companion (off upstream too),
+        // "[WIP] OS mic mute" (removed here 2026-11-02), and the dictation audio recorder (see CHANGELOG).
+        entries.append(.chatListLegacy(experimentalSettings.chatListLegacy))
+        entries.append(.settingsV2(experimentalSettings.settingsV2))
+        entries.append(.profileV2(experimentalSettings.profileV2))
+        if environment.hasAccount {
+            entries.append(.speechModels)
+        }
+        entries.append(.concurrentAudioSession(experimentalSettings.concurrentAudioSession))
+        if environment.hasAccount {
+            entries.append(.deleteLocalTranscriptions)
+        }
+        entries.append(.callVideoDebugControls(experimentalSettings.callVideoDebugControls))
+        entries.append(.groupCallScreenShareAsCamera(experimentalSettings.groupCallScreenShareAsCamera))
+        entries.append(.groupCallAv1ScreenSharing(experimentalSettings.groupCallAv1ScreenSharing))
+        entries.append(.groupCallDredLoss(experimentalSettings.groupCallDredLossOverride))
+        entries.append(.callDred(experimentalSettings.callDredOverride))
     }
     entries.append(.experimentsInfo)
 
@@ -1353,6 +1629,8 @@ func debugControllerEntries(environment: DebugControllerEntriesEnvironment, them
             // still declines (WEB proxy, DC address overrides) and mtproto_engine_rust_disabled
             // forces MtProtoKit.
             entries.append(.networkEngineInfo("Engine: \(networkEngineKind)"))
+            // Upstream 13.5: overrides `ios_lean_sync_core` for every account when it is opened, from the next launch.
+            entries.append(.useLeanSyncCore(leanSyncCoreSettings.useLeanSyncCore))
         }
     }
     
@@ -1383,7 +1661,7 @@ public func debugController(sharedContext: SharedAccountContext, context: Accoun
         preferencesSignal = .single(nil)
     }
     
-    let signal = combineLatest(sharedContext.presentationData, sharedContext.accountManager.sharedData(keys: Set([SharedDataKeys.loggingSettings, ApplicationSpecificSharedDataKeys.experimentalUISettings, SharedDataKeys.networkEngineSettings])), preferencesSignal)
+    let signal = combineLatest(sharedContext.presentationData, sharedContext.accountManager.sharedData(keys: Set([SharedDataKeys.loggingSettings, ApplicationSpecificSharedDataKeys.experimentalUISettings, SharedDataKeys.networkEngineSettings, SharedDataKeys.leanSyncCoreSettings])), preferencesSignal)
     |> map { presentationData, sharedData, preferences -> (ItemListControllerState, (ItemListNodeState, Any)) in
         let loggingSettings: LoggingSettings
         if let value = sharedData.entries[SharedDataKeys.loggingSettings]?.get(LoggingSettings.self) {
@@ -1396,6 +1674,7 @@ public func debugController(sharedContext: SharedAccountContext, context: Accoun
         
         let networkSettings: NetworkSettings? = preferences?.get(NetworkSettings.self)
         let networkEngineSettings: NetworkEngineSettings = sharedData.entries[SharedDataKeys.networkEngineSettings]?.get(NetworkEngineSettings.self) ?? NetworkEngineSettings.defaultSettings
+        let leanSyncCoreSettings: LeanSyncCoreSettings = sharedData.entries[SharedDataKeys.leanSyncCoreSettings]?.get(LeanSyncCoreSettings.self) ?? LeanSyncCoreSettings.defaultSettings
         
         var leftNavigationButton: ItemListNavigationButton?
         if modal {
@@ -1423,7 +1702,7 @@ public func debugController(sharedContext: SharedAccountContext, context: Accoun
         )
         
         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text("Debug Settings"), leftNavigationButton: leftNavigationButton, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
-        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: debugControllerEntries(environment: environment, theme: presentationData.theme, loggingSettings: loggingSettings, experimentalSettings: experimentalSettings, networkSettings: networkSettings, networkEngineSettings: networkEngineSettings), style: .blocks)
+        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: debugControllerEntries(environment: environment, theme: presentationData.theme, loggingSettings: loggingSettings, experimentalSettings: experimentalSettings, networkSettings: networkSettings, networkEngineSettings: networkEngineSettings, leanSyncCoreSettings: leanSyncCoreSettings), style: .blocks)
         
         return (controllerState, (listState, arguments))
     }

@@ -148,6 +148,40 @@ public struct ByteBuffer {
       }
     }
 
+    /// Telegram (13.5): an owning `Data` for `count` bytes at `offset`. A `Data` blob is
+    /// sliced without copying; other blobs are copied, so the view never aliases memory the
+    /// buffer can still write to. Memory the storage does not own (`assumingMemoryBound`) has
+    /// no owning view: nil.
+    func ownedDataView(offset: Int, count: Int) -> Data? {
+      guard offset >= 0, count >= 0, offset &+ count <= capacity else {
+        return nil
+      }
+      switch retainedBlob {
+      #if !os(WASI)
+      case .data(let data):
+        if offset == 0 && count == data.count {
+          return data
+        }
+        return data[data.startIndex &+ offset ..< data.startIndex &+ offset &+ count]
+      case .bytes(let contiguousBytes):
+        return contiguousBytes.withUnsafeBytes { bytes -> Data in
+          Data(bytes[offset ..< offset &+ count])
+        }
+      #endif
+      case .byteBuffer(let byteBuffer):
+        return byteBuffer.withUnsafeBytes { bytes -> Data in
+          Data(bytes[offset ..< offset &+ count])
+        }
+      case .array(let array):
+        return Data(array[offset ..< offset &+ count])
+      case .pointer(let ptr):
+        guard isOwned else {
+          return nil
+        }
+        return Data(bytes: ptr.advanced(by: offset), count: count)
+      }
+    }
+
     @discardableResult
     @inline(__always)
     func readWithUnsafeRawPointer<T>(
@@ -238,6 +272,23 @@ public struct ByteBuffer {
     capacity = data.count
   }
 
+  /// Telegram (13.5): a buffer over `data` without copying it when its bytes are 8-byte
+  /// aligned; misaligned input is copied into aligned memory so scalar reads stay aligned.
+  public init(referencing data: Data) {
+    let isAligned = data.withUnsafeBytes { bytes -> Bool in
+      guard let baseAddress = bytes.baseAddress else {
+        return true
+      }
+      return Int(bitPattern: baseAddress) % MemoryLayout<UInt64>.alignment == 0
+    }
+    if isAligned {
+      self.init(data: data)
+    } else {
+      // Array element storage is 16-byte aligned on Apple platforms.
+      self.init(bytes: [UInt8](data))
+    }
+  }
+
   /// Constructor that creates a Flatbuffer object from a ContiguousBytes
   /// - Parameters:
   ///   - contiguousBytes: Binary stripe to use as the buffer
@@ -252,6 +303,17 @@ public struct ByteBuffer {
     capacity = count
   }
   #endif
+
+  /// Telegram (13.5): an owning `Data` holding the last `count` bytes of the buffer (all of
+  /// its `size` when `count` is nil), or nil when the range is out of bounds or the memory
+  /// is not owned by the buffer.
+  public func ownedDataView(count: Int? = nil) -> Data? {
+    let count = count ?? Int(size)
+    guard count >= 0 && count <= capacity else {
+      return nil
+    }
+    return _storage.ownedDataView(offset: capacity &- count, count: count)
+  }
 
   /// Constructor that creates a Flatbuffer from unsafe memory region without copying
   /// **NOTE** Needs a call to `memory.deallocate()` later on to free the memory

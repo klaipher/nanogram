@@ -115,3 +115,11 @@
 	path = third-party/opus/opus
 	url = https://github.com/xiph/opus.git
 	shallow = true
+[submodule "third-party/tinyasr/tinyasr"]
+	path = third-party/tinyasr/tinyasr
+	url = https://github.com/dkaraush/tinyasr.git
+	shallow = true
+[submodule "third-party/tinylid/tinylid"]
+	path = third-party/tinylid/tinylid
+	url = https://github.com/dkaraush/tinylid.git
+	shallow = true

@@ -589,15 +589,50 @@ private func automaticThemeShouldSwitch(_ settings: AutomaticThemeSwitchSetting,
     }
 }
 
+// The reported UIDevice.batteryLevel (0...1, or -1 when unknown) as a whole percentage: rounded, never truncated,
+// which in Float arithmetic would turn 0.53 into 52.
+public func batteryPercentage(level: Float) -> Int? {
+    if level < 0.0 {
+        return nil
+    }
+    return Int((level * 100.0).rounded())
+}
+
+// Automatic power saving turns on once the reported battery percentage is at or below the threshold. iOS reports the
+// level in 5% steps (a status bar 43% arrives as 0.45), so the setting picks the threshold in 5% steps too
+// (`EnergyUsageBatteryLevelItem`): "When Below 15%", the default, turns on at a reported 15%.
+public func automaticEnergyUsageShouldBeOn(activationThreshold: Int32, batteryLevel: Float) -> Bool {
+    if activationThreshold <= 4 {
+        return false
+    } else if activationThreshold >= 96 {
+        return true
+    } else {
+        if let percentage = batteryPercentage(level: batteryLevel) {
+            return percentage <= Int(activationThreshold)
+        } else {
+            return false
+        }
+    }
+}
+
 public func automaticEnergyUsageShouldBeOnNow(settings: MediaAutoDownloadSettings) -> Bool {
     // Also while the system asks to save energy (audit B-3, every device type: thermal state, Low Power Mode, iOS 27
-    // reduced resource usage; `SystemEnergyConditionsMonitor`). Never when the user chose "Off".
-    return automaticEnergySavingIsOn(activationThreshold: settings.energyUsageSettings.activationThreshold, batteryLevel: UIDevice.current.batteryLevel, systemRequests: SystemEnergyConditionsMonitor.shared.requestsEnergySaving)
+    // reduced resource usage; `SystemEnergyConditionsMonitor`). Never when the user chose "Off". The order is
+    // `automaticEnergySavingIsOn`'s (Display); the battery half is upstream 13.5's rounded rule above, which reads
+    // 0.153 as 15 % where the older `<= threshold / 100` comparison read it as above 15 %.
+    let activationThreshold = settings.energyUsageSettings.activationThreshold
+    if activationThreshold <= 4 {
+        return false
+    }
+    if SystemEnergyConditionsMonitor.shared.requestsEnergySaving {
+        return true
+    }
+    return automaticEnergyUsageShouldBeOn(activationThreshold: activationThreshold, batteryLevel: UIDevice.current.batteryLevel)
 }
 
 /// Upstream's battery rule alone: whether the "Power Saving is on at N% battery" alert describes why it is on.
 public func automaticEnergyUsageBatteryConditionNow(settings: MediaAutoDownloadSettings) -> Bool {
-    return automaticEnergySavingBatteryConditionIsOn(activationThreshold: settings.energyUsageSettings.activationThreshold, batteryLevel: UIDevice.current.batteryLevel)
+    return automaticEnergyUsageShouldBeOn(activationThreshold: settings.energyUsageSettings.activationThreshold, batteryLevel: UIDevice.current.batteryLevel)
 }
 
 /// The notifications after which Power Saving's automatic rule is read again although the battery level did not

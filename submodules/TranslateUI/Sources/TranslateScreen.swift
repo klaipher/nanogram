@@ -29,9 +29,11 @@ public func presentTranslateScreen(
     var useSystemTranslation = false
     switch translationConfiguration.manual {
     case .system:
+        #if !targetEnvironment(macCatalyst)   // the system Translate sheet (translationPresentation) is unavailable in Mac Catalyst
         if #available(iOS 18.0, *) {
             useSystemTranslation = true
         }
+        #endif
     default:
         break
     }
@@ -46,6 +48,7 @@ public func presentTranslateScreen(
 /// window, and a composer translation gets the system's Replace button (`replaceText`; the translation is plain text).
 /// iPhone presents the system sheet as upstream.
 private func presentSystemTranslateScreen(context: AccountContext, text: String, sourceRect: CGRect?, replaceText: ((String, [MessageTextEntity]) -> Void)?) {
+    #if !targetEnvironment(macCatalyst)
     if #available(iOS 18.0, *), let rootViewController = context.sharedContext.mainWindow?.viewController?.view.window?.rootViewController {
         let isTablet = context.sharedContext.mainWindow?.deviceType == .tablet
         var anchorRect: CGRect?
@@ -77,8 +80,10 @@ private func presentSystemTranslateScreen(context: AccountContext, text: String,
             })
         }
     }
+    #endif
 }
 
+#if !targetEnvironment(macCatalyst)
 @available(iOS 18.0, *)
 struct TranslateScreenHostingView: View {
     @State var presented = true
@@ -122,3 +127,4 @@ struct TranslateScreenHostingView: View {
             }
     }
 }
+#endif

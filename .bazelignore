@@ -8,3 +8,15 @@ third-party/webrtc/webrtc/third_party/crc32c/src/third_party/googletest
 # The QuickJS nested in the widget-sandbox fork (packages/ios/Sources/CQuickJS/quickjs) is the same commit as our own
 # third-party/quickjs-ng/quickjs pin and must stay equal to it (shared/shared-libraries.json); only ours is built.
 third-party/widget-sandbox/widget-sandbox/packages/ios/Sources/CQuickJS/quickjs
+
+# Vendored trees that carry Bazel files of their own, which are not packages of this workspace: `//...` (the full test
+# suite, `Make.py test`) would load them and fail.
+# The rule repositories are separate modules (MODULE.bazel, local_path_override).
+build-system/bazel-rules
+# Not built (MozjpegBinding's dependency on it is commented out); its BUILD no longer loads under Bazel 9. Nanogram
+# removed the tree (8761eaa76); the line is kept so an upstream sync that brings it back stays ignored.
+third-party/libjxl
+# The mtproto-engine benchmarks' SwiftPM clients reach MtProtoKit and OpenSSLEncryptionProvider through symlinks into
+# submodules/: `//...` would load and test those packages a second time under these paths.
+third-party/mtproto-engine/bench/mtprotokit-client/Vendor
+third-party/mtproto-engine/bench/telegramcore-client/Vendor

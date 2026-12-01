@@ -17,6 +17,7 @@ changes of the retired copy of this file map as follows. The long text of each i
 | 8 uncatchable error through a Promise executor | in b526a817 already (its `uncatchable_pending` model) |
 | 10 the host's stop (`JS_SetStopped`) | re-expressed on b526a817's `uncatchable_pending`: after the stop every poll throws the uncatchable "interrupted" error itself and the interrupt handler is not asked again |
 | 13, 14 (the 21 security and crash fixes from b526a81) | in the base |
+| 13 of Telegram-iOS 13.5 (a class constructor patched only into reserved bytecode, below; not the old 13) | **not yet in the fork**: port it to `nanogram` and move the pin (iOS, Mac, Android); `:QuickJSHostTests`' `test_parser_out_of_memory` fails until then |
 
 ## What changed for this app
 
@@ -28,6 +29,48 @@ changes of the retired copy of this file map as follows. The long text of each i
   its allowlist, with the reason.
 - The nested `test262` submodule is `update = none` in the fork's `.gitmodules`, so `git submodule update --recursive`
   does not fetch it.
+
+## Taken from Telegram-iOS 13.5
+
+Upstream 13.5 still vendors the engine (TelegramMessenger/quickjs `b526a817` merged with its numbered changes, the
+same base as the fork). What it added beyond the base, and where it lives here:
+
+- `BUILD` defines `QJS_DISABLE_DUMPS` in `quickjs_copts` (upstream's change 12): the fork already needs
+  `TELEGRAM_QJS_ENABLE_DUMPS` for the dumps, so this only makes the opt-out explicit. `test_dumps_never_follow_ndebug`
+  pins it.
+- The host tests are upstream's 13.5 suite (`tests/quickjs_host_test.c`), with its expectations for the fork's host
+  API: the out-of-memory error reaches the host as `InternalError: out of memory`, a stop's error is the uncatchable
+  `interrupted`. Run `:QuickJSHostTests` against the fork's pin after every pin move.
+- `tests/upstream/` holds upstream's regression programs for the memory-safety fixes it pins, verbatim from its `tests/`
+(with its `assert.js`): `:QuickJSHostTests` runs each as upstream does, as a module, and fails on a thrown or rejected
+one (`test_upstream_regressions`). Each aborts under AddressSanitizer on the engine before its fix
+(`--copt=-fsanitize=address --linkopt=-fsanitize=address`); on `b02310a` the suite stops at the first, in
+`js_finrec_unregister`. They are `b526a817`'s five: `FinalizationRegistry.prototype.unregister()` freeing an entry
+under its own walk, `Map`/`Set.prototype.clear()` reading a record an iterator value's finalizer freed, a `WeakRef`
+that is a `WeakMap` value of its own target, and two 16-bit counts that a direct `eval` and a mapped `arguments` wrapped
+(now a `SyntaxError`). `test_await_using_outside_async` is upstream's `api-test.c` case for `ca3594d`: `await using` in a
+for-in/of head is a `SyntaxError` outside an async function (in a class static block or a module's plain function its
+disposal suspended a normal frame, which left without closing its closures' references).
+
+13. **A class constructor is patched only into reserved bytecode** (2026-11-09, found checking TelegramMessenger/quickjs
+    `09bb809`, widget-sandbox v0.6.2; upstream's `b526a817` and quickjs-ng's master still have the bug).
+    - What: `js_parse_class` reserves four bytes for the constructor's constant-pool index (`emit_u32` after
+      `OP_push_const`, at `ctor_cpool_offset`) and patches them with `put_u32` once the class body is parsed. It now
+      fails the parse when the function's bytecode buffer recorded an allocation failure (`fd->byte_code.error`)
+      instead of patching.
+    - Why: a failed `emit_u32` (the buffer could not grow under the memory limit) leaves `ctor_cpool_offset` at the
+      buffer's end, so the patch wrote four bytes past it: a heap write out of bounds, in reach of a compile that
+      runs out of memory, the class of bug v0.6.2's `push_scope` fix closed. ASan found it with upstream's own sweep at
+      1 KB steps (its 48 KB step misses it), on pristine `09bb809` too.
+    - Pinned by `tests/quickjs_host_test.c`, `test_parser_out_of_memory`: upstream's scope-heavy and label-heavy
+      programs (its sweeps for `09bb809` and `b02310a`) compiled under every memory ceiling 1 KB apart, from none to
+      enough, with a guard allocator that puts guard bytes on both sides of each large block (17 overwritten before
+      the change, the RED run; none after), and with the default allocator, which is what ASan checks when the suite
+      runs with `--copt=-fsanitize=address --copt=-fno-omit-frame-pointer --linkopt=-fsanitize=address` (clean; on
+      `09bb809` it reports `b02310a`'s `label_slots[-1]` read in `js_parse_for_in_of`).
+    - Left alone: under the same sweep the parser sometimes reports a wrong error for memory (a `SyntaxError`, or an
+      exception with none pending) instead of "out of memory". No memory is corrupted; the runtime reports it as the
+      script's error (`Runtime::runScript`) and the widget's next allocation meets the limit.
 
 ## Updating
 

@@ -1,15 +1,10 @@
-From 929479648182b3e5b3a84c46065f7520146902f6 Mon Sep 17 00:00:00 2001
-From: Ali <>
-Date: Thu, 21 Apr 2022 18:10:43 +0400
-Subject: [PATCH] Support arm simulator
+From: Telegram
+Subject: [PATCH] Support the arm64 iOS simulator (arm64-iphonesimulator-gcc)
 
+Rebased on libvpx main 83cecfe89 (2026-11-18).
 ---
- build/make/configure.sh | 18 ++++++++++++++----
- configure               |  1 +
- 2 files changed, 15 insertions(+), 4 deletions(-)
-
 diff --git a/build/make/configure.sh b/build/make/configure.sh
-index b37b998..5e5a7ae 100644
+index b37b9986f..5e5a7ae3f 100644
 --- a/build/make/configure.sh
 +++ b/build/make/configure.sh
 @@ -1181,9 +1181,14 @@ EOF
@@ -53,7 +48,7 @@ index b37b998..5e5a7ae 100644
                check_add_cflags -fembed-bitcode
                check_add_asflags -fembed-bitcode
 diff --git a/configure b/configure
-index 9e9d80b..215ecbd 100755
+index 9e9d80bba..215ecbdae 100755
 --- a/configure
 +++ b/configure
 @@ -100,6 +100,7 @@ EOF
@@ -64,5 +59,3 @@ index 9e9d80b..215ecbd 100755
  all_platforms="${all_platforms} arm64-darwin21-gcc"
  all_platforms="${all_platforms} arm64-darwin22-gcc"
  all_platforms="${all_platforms} arm64-darwin23-gcc"
--- 
-2.32.0 (Apple Git-132)

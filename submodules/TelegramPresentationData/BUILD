@@ -25,6 +25,7 @@ swift_library(
         "//submodules/Sunrise:Sunrise",
         "//submodules/TinyThumbnail:TinyThumbnail",
         "//submodules/FastBlur:FastBlur",
+        "//submodules/Emoji:Emoji",
         "//Telegram:PresentationStrings",
         "//submodules/NanogramBranding",
     ],
@@ -46,6 +47,7 @@ swift_library(
         "//submodules/Display:Display",
         "//submodules/Postbox:Postbox",
         "//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit",
+        "//submodules/MediaResources:MediaResources",
     ],
 )
 

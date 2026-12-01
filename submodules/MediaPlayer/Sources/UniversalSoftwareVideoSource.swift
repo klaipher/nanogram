@@ -17,11 +17,14 @@ private func readPacketCallback(userData: UnsafeMutableRawPointer?, buffer: Unsa
     
     let data: Signal<(Data, Bool), NoError>
     
-    let readCount = min(256 * 1024, Int64(bufferSize))
+    guard let buffer, bufferSize > 0, context.readingOffset < context.size else {
+        return FFMPEG_CONSTANT_AVERROR_EOF
+    }
+    let readCount = min(256 * 1024, Int64(bufferSize), context.size - context.readingOffset)
     context.currentNumberOfReads += 1
     context.currentReadBytes += readCount
     
-    if let buffer, let completeFileReader = context.completeFileReaderIfAvailable() {
+    if let completeFileReader = context.completeFileReaderIfAvailable() {
         let count = completeFileReader.read(into: buffer, offset: context.readingOffset, maxCount: Int(readCount))
         if count <= 0 {
             return FFMPEG_CONSTANT_AVERROR_EOF
@@ -72,32 +75,24 @@ private func readPacketCallback(userData: UnsafeMutableRawPointer?, buffer: Unsa
     cancelDisposable.dispose()
     fetchDisposable.dispose()
     
-    if let fetchedData = fetchedData {
-        fetchedData.withUnsafeBytes { byteBuffer -> Void in
-            guard let bytes = byteBuffer.baseAddress?.assumingMemoryBound(to: UInt8.self) else {
-                return
-            }
-            memcpy(buffer, bytes, fetchedData.count)
-        }
-        let fetchedCount = Int32(fetchedData.count)
-        context.readingOffset += Int64(fetchedCount)
-        if fetchedCount == 0 {
-            return FFMPEG_CONSTANT_AVERROR_EOF
-        }
-        return fetchedCount
-    } else {
+    guard let fetchedData, !fetchedData.isEmpty, fetchedData.count <= readCount else {
         return FFMPEG_CONSTANT_AVERROR_EOF
     }
+    fetchedData.copyBytes(to: buffer, count: fetchedData.count)
+    context.readingOffset += Int64(fetchedData.count)
+    return Int32(fetchedData.count)
 }
 
 private func seekCallback(userData: UnsafeMutableRawPointer?, offset: Int64, whence: Int32) -> Int64 {
     let context = Unmanaged<UniversalSoftwareVideoSourceImpl>.fromOpaque(userData!).takeUnretainedValue()
     if (whence & FFMPEG_AVSEEK_SIZE) != 0 {
         return Int64(context.size)
-    } else {
-        context.readingOffset = offset
-        return offset
     }
+    guard let target = ffmpegIOSeekTarget(offset: offset, whence: whence, position: context.readingOffset, size: context.size) else {
+        return -Int64(EINVAL)
+    }
+    context.readingOffset = target
+    return target
 }
 
 private final class SoftwareVideoStream {
@@ -266,11 +261,12 @@ private final class UniversalSoftwareVideoSourceImpl {
             return nil
         }
         self.didTryOpeningCompleteFile = true
-        guard let path = self.mediaBox.completedResourcePath(self.source.resource), let file = ManagedFile(queue: nil, path: path, mode: .read), let size = file.getSize(), size > 0 else {
+        // Through MediaBox's content reader: it decrypts a file MediaBox stores encrypted (upstream 13.5).
+        guard let path = self.mediaBox.completedResourceStoragePath(self.source.resource), case let .reader(reader) = self.mediaBox.contentReader(path: path), reader.contentSize > 0 else {
             return nil
         }
-        let completeFileReader = CompleteResourceFileReader(size: size, readAt: { buffer, count, offset in
-            return file.read(buffer, count, at: offset)
+        let completeFileReader = CompleteResourceFileReader(size: reader.contentSize, readAt: { buffer, count, offset in
+            return reader.read(buffer, count: count, at: offset)
         })
         self.completeFileReader = completeFileReader
         return completeFileReader
@@ -301,14 +297,8 @@ private final class UniversalSoftwareVideoSourceImpl {
                     let pts = CMTimeMake(value: packetPts, timescale: videoStream.timebase.timescale)
                     let dts = CMTimeMake(value: packet.dts, timescale: videoStream.timebase.timescale)
                     
-                    let duration: CMTime
-                    
-                    let frameDuration = packet.duration
-                    if frameDuration != 0 {
-                        duration = CMTimeMake(value: frameDuration * videoStream.timebase.value, timescale: videoStream.timebase.timescale)
-                    } else {
-                        duration = videoStream.fps
-                    }
+                    let duration = ffmpegPacketDuration(packet.duration, timebase: videoStream.timebase)
+                        ?? videoStream.fps
                     
                     let frame = MediaTrackDecodableFrame(type: .video, packet: packet, pts: pts, dts: dts, duration: duration)
                     frames.append(frame)

@@ -52,10 +52,14 @@ swift_library(
 swift_library(
     name = "ChatMessageTextBubbleContentNodeTestsLib",
     testonly = True,
-    srcs = glob(["Tests/**/*.swift"]),
+    srcs = glob([
+        "Tests/**/*.swift",
+    ]),
     deps = [
         ":ChatMessageTextBubbleContentNode",
+        "//submodules/AsyncDisplayKit",
         "//submodules/TelegramCore",
+        "//submodules/TelegramUI/Components/InteractiveTextComponent",
         "//submodules/TextFormat",
     ],
 )
@@ -72,5 +76,8 @@ ios_unit_test(
     runner = ":ChatMessageTextBubbleContentNodeTestRunner",
     deps = [
         ":ChatMessageTextBubbleContentNodeTestsLib",
+    ],
+    visibility = [
+        "//visibility:public",
     ],
 )

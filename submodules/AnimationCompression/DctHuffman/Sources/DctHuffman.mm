@@ -284,7 +284,7 @@ bool readMoreData(std::vector<uint8_t> const &bytes, int &readPosition, unsigned
             // Drop 0xFF from data
             data = data >> 8;
             currentDataLength -= 8;
-#if DEBUGLEVEL>1
+#if DCTHUFFMAN_DEBUGLEVEL>1
             cout << "End of image marker"<<endl;
 #endif
             return false;
@@ -292,7 +292,7 @@ bool readMoreData(std::vector<uint8_t> const &bytes, int &readPosition, unsigned
         
         // Restart marker means data goes blank
         if (binaryData >= 0xd0 && binaryData <= 0xd7) {
-            /*#if DEBUGLEVEL>1
+            /*#if DCTHUFFMAN_DEBUGLEVEL>1
              cout << "Restart marker"<<endl;
              #endif*/
             
@@ -306,7 +306,7 @@ bool readMoreData(std::vector<uint8_t> const &bytes, int &readPosition, unsigned
         else if (binaryData != 0) {
             data = (data << 8) + binaryData;
             currentDataLength += 8; //Increase current data length for 8 because we read one new byte
-#if DEBUGLEVEL>1
+#if DCTHUFFMAN_DEBUGLEVEL>1
             cout << "Stuffing"<<endl;
 #endif
         }

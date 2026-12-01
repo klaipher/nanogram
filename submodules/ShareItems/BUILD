@@ -41,6 +41,7 @@ swift_library(
         "//submodules/ShareItems/Impl:ShareItemsImpl",
         "//submodules/MtProtoKit:MtProtoKit",
         "//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit",
+        "//submodules/TelegramCore:TelegramCore",
     ],
 )
 
@@ -56,5 +57,8 @@ ios_unit_test(
     runner = ":ShareItemsTestRunner",
     deps = [
         ":ShareItemsTestsLib",
+    ],
+    visibility = [
+        "//visibility:public",
     ],
 )

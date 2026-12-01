@@ -143,9 +143,11 @@ ios_unit_test(
 swift_test(
     name = "CameraHostTests",
     srcs = [
+        "Sources/CameraAudioWriterFormat.swift",
         "Sources/CameraCaptureMode.swift",
         "Sources/CameraCaptureModeChange.swift",
         "Sources/CameraVideoOrientation.swift",
+        "Tests/CameraAudioWriterFormatTests.swift",
         "Tests/CameraCaptureModeTests.swift",
         "Tests/CameraCaptureModeChangeTests.swift",
         "Tests/CameraVideoOrientationTests.swift",

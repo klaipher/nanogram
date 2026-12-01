@@ -45,6 +45,14 @@ public final class WidgetHarnessListHost {
         storiesHidden: nil, nameColor: nil, backgroundEmojiId: nil, profileColor: nil,
         profileBackgroundEmojiId: nil, subscriberCount: nil, verificationIconFileId: nil)
 
+    /// Where `-harness-forwarded on` says the widget messages were forwarded from: a bot, as a widget's author is.
+    public static let forwardSourcePeer = TelegramUser(
+        id: EnginePeer.Id(namespace: Namespaces.Peer.CloudUser, id: EnginePeer.Id.Id._internalFromInt64Value(777002)),
+        accessHash: nil, firstName: "Widget Bot", lastName: nil, username: "widget_bot", phone: nil,
+        photo: [], botInfo: BotUserInfo(flags: [], inlinePlaceholder: nil), restrictionInfo: nil, flags: [], emojiStatus: nil, usernames: [],
+        storiesHidden: nil, nameColor: nil, backgroundEmojiId: nil, profileColor: nil,
+        profileBackgroundEmojiId: nil, subscriberCount: nil, verificationIconFileId: nil)
+
     /// Stable ids never repeat in a process: the widget height cache and the registry are keyed by them.
     private static var nextStableId: UInt32 = 1
 
@@ -91,6 +99,8 @@ public final class WidgetHarnessListHost {
     public var backgroundQuery = false
     /// `-harness-chat bot`: the chat is with a bot (`botChatPeer`). Set before `load`.
     public var botChat = false
+    /// `-harness-forwarded on`: every widget message is a forward from `forwardSourcePeer`. Set before `load`.
+    public var forwarded = false
     /// The other side of the chat: `chatPeer`, or `botChatPeer` under `botChat`.
     private var otherPeer: TelegramUser {
         return self.botChat ? WidgetHarnessListHost.botChatPeer : WidgetHarnessListHost.chatPeer
@@ -187,15 +197,20 @@ public final class WidgetHarnessListHost {
         var peers = EngineSimpleDictionary<EnginePeer.Id, EngineRawPeer>()
         peers[self.otherPeer.id] = self.otherPeer
         peers[accountPeer.id] = accountPeer
+        if self.forwarded {
+            peers[WidgetHarnessListHost.forwardSourcePeer.id] = WidgetHarnessListHost.forwardSourcePeer
+        }
 
         var messages: [EngineRawMessage] = []
         var paths: [EngineMessage.Id: String] = [:]
-        // Starts on a whole minute, so posts one second apart show the same time (a time like "7:59" next to "8:00" is
-        // drawn at another width and moved the safe-area tests' corner by a point).
-        let start = Int64(Date().timeIntervalSince1970) - 10_000
-        var timestamp = Int32(clamping: start - start % 60)
+        // On a whole hour two hours back, a second a post: a few posts' times are then one minute's, so tests that compare
+        // two posts' date pills (the time over the widget) never see a minute's digit change between them (a time like
+        // "7:59" next to "8:00" is also drawn at another width and moved the safe-area tests' corner by a point).
+        // 64-bit arithmetic, clamped into the message's Int32 (docs/guardrails.md).
+        let start = Int64(Date().timeIntervalSince1970) - 7200
+        var timestamp = Int32(clamping: start - start % 3600)
         var takenIds = Set<Int32>()
-        func append(text: String, media: EngineRawMedia, path: String, captionAbove: Bool = false) {
+        func append(text: String, media: EngineRawMedia, path: String, captionAbove: Bool = false, forwarded: Bool = false) {
             let stableId = WidgetHarnessListHost.nextStableId
             WidgetHarnessListHost.nextStableId += 1
             // The message id is the post's, the same in every load as a real message's is (a widget's storage is kept
@@ -207,7 +222,8 @@ public final class WidgetHarnessListHost {
             takenIds.insert(messageId)
             let id = EngineMessage.Id(peerId: WidgetHarnessListHost.chatPeer.id, namespace: Namespaces.Message.Cloud, id: messageId)
             timestamp = Int32(clamping: Int64(timestamp) + 1)
-            messages.append(EngineRawMessage(stableId: stableId, stableVersion: 0, id: id, globallyUniqueId: nil, groupingKey: nil, groupInfo: nil, threadId: nil, timestamp: timestamp, flags: incoming ? [.Incoming] : [], tags: [], globalTags: [], localTags: [], customTags: [], forwardInfo: nil, author: incoming ? self.otherPeer : accountPeer, text: text, attributes: captionAbove ? [InvertMediaMessageAttribute()] : [], media: [media], peers: peers, associatedMessages: EngineSimpleDictionary(), associatedMessageIds: [], associatedMedia: [:], associatedThreadInfo: nil, associatedStories: [:]))
+            let forwardInfo = forwarded ? EngineMessage.ForwardInfo(author: WidgetHarnessListHost.forwardSourcePeer, source: nil, sourceMessageId: nil, date: Int32(clamping: Int64(timestamp) - 100), authorSignature: nil, psaType: nil, flags: []) : nil
+            messages.append(EngineRawMessage(stableId: stableId, stableVersion: 0, id: id, globallyUniqueId: nil, groupingKey: nil, groupInfo: nil, threadId: nil, timestamp: timestamp, flags: incoming ? [.Incoming] : [], tags: [], globalTags: [], localTags: [], customTags: [], forwardInfo: forwardInfo, author: incoming ? self.otherPeer : accountPeer, text: text, attributes: captionAbove ? [InvertMediaMessageAttribute()] : [], media: [media], peers: peers, associatedMessages: EngineSimpleDictionary(), associatedMessageIds: [], associatedMedia: [:], associatedThreadInfo: nil, associatedStories: [:]))
             paths[id] = path
         }
         for post in posts {
@@ -215,7 +231,7 @@ public final class WidgetHarnessListHost {
                 continue
             }
             let widget = TelegramMediaWidget(width: compressed.width, height: compressed.height, payload: compressed.payload, isCopy: false, canQuery: self.canQuery, backgroundQuery: self.backgroundQuery, chatData: nil, publicData: nil, widgetId: nil)
-            append(text: post.caption, media: widget, path: post.path, captionAbove: post.captionAbove)
+            append(text: post.caption, media: widget, path: post.path, captionAbove: post.captionAbove, forwarded: self.forwarded)
             for photo in post.photos {
                 let resource = LocalFileMediaResource(fileId: Int64.random(in: 1 ... Int64.max), size: Int64(photo.png.count))
                 self.context.engine.resources.storeResourceData(id: EngineMediaResource.Id(resource.id), data: photo.png, synchronous: true)

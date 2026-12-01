@@ -6,6 +6,9 @@ quickjs_copts = [
     "-O2",
     "-w",
     "-D_GNU_SOURCE",
+    # Fork change 12 (VENDOR.md): no dumps, in every configuration (the fork also needs TELEGRAM_QJS_ENABLE_DUMPS for
+    # them). `-DQUICKJS_NG_BUILD` stays out: it only matters on Windows (VENDOR.md).
+    "-DQJS_DISABLE_DUMPS",
     "-Ithird-party/quickjs-ng/include",
     "-Ithird-party/quickjs-ng/quickjs",
 ]
@@ -54,13 +57,16 @@ cc_test(
     deps = [":quickjs"],
 )
 
-# The fork's host API (klaipher/quickjs `nanogram`, its NANOGRAM-CHANGES.md; the numbered changes 3-10 and 12 of the
-# retired VENDOR.md): host auto-init properties, class prototypes on first use, string access, a host-class global object,
-# host time and randomness, a host hook at the memory limit, the host's stop, no dumps without an explicit opt-in.
+# The fork's host API (klaipher/quickjs `nanogram`, its NANOGRAM-CHANGES.md; the numbered changes 3-10, 12 and 13 of
+# VENDOR.md): host auto-init properties, class prototypes on first use, string access, a host-class global object, host
+# time and randomness, a host hook at the memory limit, the host's stop, no dumps without an explicit opt-in, a class
+# constructor patched only into reserved bytecode (change 13: upstream 13.5's, to be carried by the fork); and upstream's
+# regression programs (tests/upstream/, run as modules from the runfiles).
 cc_test(
     name = "QuickJSHostTests",
     srcs = ["tests/quickjs_host_test.c"],
     copts = quickjs_copts,
+    data = glob(["tests/upstream/*.js"]),
     deps = [":quickjs"],
 )
 

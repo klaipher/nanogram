@@ -1,6 +1,38 @@
 import Foundation
 import MurMurHash32
 
+/// Decodes stored UTF-8 text exactly as it was encoded, or returns nil if it is not UTF-8.
+func decodeStoredUtf8String(_ data: Data) -> String? {
+    guard let string = String(data: data, encoding: .utf8) else {
+        return nil
+    }
+    return restoringDroppedLeadingByteOrderMark(string, decodedFrom: data)
+}
+
+/// `decoded` is `data` as Foundation decoded it. A Foundation decoder may drop one leading U+FEFF as a byte order mark
+/// (iOS 26.5's does); in stored text it is a character, which a message's entity offsets count, so all of them would point
+/// one unit early without it. It is put back only when the decoded text is exactly those three bytes short, so text
+/// from a decoder that kept it is returned unchanged.
+func restoringDroppedLeadingByteOrderMark(_ decoded: String, decodedFrom data: Data) -> String {
+    if data.count >= 3 && data[data.startIndex] == 0xEF && data[data.startIndex + 1] == 0xBB && data[data.startIndex + 2] == 0xBF && decoded.utf8.count == data.count - 3 {
+        return "\u{FEFF}" + decoded
+    }
+    return decoded
+}
+
+/// `decodeStoredUtf8String(_: Data)` straight from memory, without first copying the bytes into a `Data` (R2-41: one
+/// allocation and one copy per string read). Text with a leading byte order mark (rare) takes the `Data` path, which
+/// keeps that U+FEFF; the native decoders below keep it too, and reject invalid input as Foundation does.
+func decodeStoredUtf8String(_ bytes: UnsafePointer<UInt8>, count: Int) -> String? {
+    if count >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF {
+        return decodeStoredUtf8String(Data(bytes: bytes, count: count))
+    }
+    if #available(macOS 15.0, iOS 18.0, *) {
+        return String(validating: UnsafeBufferPointer(start: bytes, count: count), as: UTF8.self)
+    }
+    return StrictUTF8String.decode(bytes, count: count)
+}
+
 public protocol PostboxCoding {
     init(decoder: PostboxDecoder)
     func encode(_ encoder: PostboxEncoder)
@@ -966,13 +998,16 @@ public final class PostboxDecoder {
             offset += 1
             offset += Int(readKeyLength)
 
-            let readValueType = bytes[offset]
+            guard offset < length, let readValueType = ValueType(rawValue: bytes[offset]) else {
+                offset = 0
+                return false
+            }
             offset += 1
 
             if keyLength != Int(readKeyLength) {
                 /*let keyString = String(data: Data(bytes: bytes + (offset - Int(readKeyLength) - 1), count: Int(readKeyLength)), encoding: .utf8)
                 print("\(String(describing: keyString))")*/
-                if !skipValue(bytes, offset: &offset, length: length, valueType: ValueType(rawValue: readValueType)!) {
+                if !skipValue(bytes, offset: &offset, length: length, valueType: readValueType) {
                     return false
                 }
                 continue
@@ -980,13 +1015,13 @@ public final class PostboxDecoder {
 
             if keyLength == 0 || keyBytes.baseAddress.map({ memcmp(bytes + (offset - Int(readKeyLength) - 1), $0, keyLength) == 0 }) == true {
                 if let valueType = valueType {
-                    if readValueType == valueType.rawValue {
+                    if readValueType == valueType {
                         actualValueType = valueType
                         return true
-                    } else if readValueType == ValueType.Nil.rawValue {
+                    } else if readValueType == .Nil {
                         return false
                     } else {
-                        if !skipValue(bytes, offset: &offset, length: length, valueType: ValueType(rawValue: readValueType)!) {
+                        if !skipValue(bytes, offset: &offset, length: length, valueType: readValueType) {
                             return false
                         }
                     }
@@ -994,11 +1029,11 @@ public final class PostboxDecoder {
                     if !consumeKey {
                         offset = keyOffset
                     }
-                    actualValueType = ValueType(rawValue: readValueType)!
+                    actualValueType = readValueType
                     return true
                 }
             } else {
-                if !skipValue(bytes, offset: &offset, length: length, valueType: ValueType(rawValue: readValueType)!) {
+                if !skipValue(bytes, offset: &offset, length: length, valueType: readValueType) {
                     return false
                 }
             }
@@ -1029,21 +1064,24 @@ public final class PostboxDecoder {
                 offset += 1
                 offset += Int(readKeyLength)
                 
-                let readValueType = bytes[offset]
+                guard offset < length, let readValueType = ValueType(rawValue: bytes[offset]) else {
+                    offset = 0
+                    return false
+                }
                 offset += 1
                 
                 if keyLength == Int(readKeyLength) && memcmp(bytes + (offset - Int(readKeyLength) - 1), keyBytes, keyLength) == 0 {
-                    if readValueType == valueType.rawValue {
+                    if readValueType == valueType {
                         return true
-                    } else if readValueType == ValueType.Nil.rawValue {
+                    } else if readValueType == .Nil {
                         return false
                     } else {
-                        if !skipValue(bytes, offset: &offset, length: length, valueType: ValueType(rawValue: readValueType)!) {
+                        if !skipValue(bytes, offset: &offset, length: length, valueType: readValueType) {
                             return false
                         }
                     }
                 } else {
-                    if !skipValue(bytes, offset: &offset, length: length, valueType: ValueType(rawValue: readValueType)!) {
+                    if !skipValue(bytes, offset: &offset, length: length, valueType: readValueType) {
                         return false
                     }
                 }
@@ -1070,11 +1108,14 @@ public final class PostboxDecoder {
             offset += 1
             offset += Int(readKeyLength)
             
-            let readValueType = bytes[offset]
+            guard offset < length, let readValueType = ValueType(rawValue: bytes[offset]) else {
+                offset = 0
+                return false
+            }
             offset += 1
             
-            if readValueType != valueType.rawValue || keyLength != Int(readKeyLength) || memcmp(bytes + (offset - Int(readKeyLength) - 1), &keyValue, keyLength) != 0 {
-                if !skipValue(bytes, offset: &offset, length: length, valueType: ValueType(rawValue: readValueType)!) {
+            if readValueType != valueType || keyLength != Int(readKeyLength) || memcmp(bytes + (offset - Int(readKeyLength) - 1), &keyValue, keyLength) != 0 {
+                if !skipValue(bytes, offset: &offset, length: length, valueType: readValueType) {
                     return false
                 }
             } else {
@@ -1197,12 +1238,7 @@ public final class PostboxDecoder {
     }
     
     private static func decodeUtf8String(_ bytes: UnsafePointer<UInt8>, count: Int) -> String? {
-        if #available(macOS 15.0, iOS 18.0, *) {
-            if count < 3 || bytes[0] != 0xEF || bytes[1] != 0xBB || bytes[2] != 0xBF {
-                return String(validating: UnsafeBufferPointer(start: bytes, count: count), as: UTF8.self)
-            }
-        }
-        return StrictUTF8String.decode(bytes, count: count)
+        return decodeStoredUtf8String(bytes, count: count)
     }
     
     public func decodeStringForKey(_ key: String, orElse: String) -> String {
@@ -1571,7 +1607,7 @@ public final class PostboxDecoder {
             }
             let data = Data(bytes: self.buffer.memory.assumingMemoryBound(to: UInt8.self).advanced(by: self.offset), count: length)
             self.offset += length
-            guard let string = String(data: data, encoding: .utf8) else {
+            guard let string = decodeStoredUtf8String(data) else {
                 return nil
             }
             array.append(string)

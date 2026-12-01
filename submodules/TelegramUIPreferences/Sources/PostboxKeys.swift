@@ -13,6 +13,11 @@ private enum ApplicationSpecificPreferencesKeyValues: Int32 {
     case qrStudioLook = 24
     case qrStudioPeerLook = 25
     case messageWidgetStorageIndex = 26
+    case dictationLanguageUsage = 27
+    /// Retired: "Always use in this chat" lives on the server now (`AiComposeChatStyle`). Not to be reused.
+    case textProcessingAlwaysUse = 28
+    case messageWidgetBotProfileStorage = 29
+    case messageWidgetBotProfileStorageIndex = 30
 }
 
 public struct ApplicationSpecificPreferencesKeys {
@@ -26,6 +31,17 @@ public struct ApplicationSpecificPreferencesKeys {
     public static let qrStudioLook: EngineDataBuffer = applicationSpecificPreferencesKey(ApplicationSpecificPreferencesKeyValues.qrStudioLook.rawValue)
     /// The messages whose derived data holds a message widget's storage (MessageWidgetStorage), for "Clear cache".
     public static let messageWidgetStorageIndex: EngineDataBuffer = applicationSpecificPreferencesKey(ApplicationSpecificPreferencesKeyValues.messageWidgetStorageIndex.rawValue)
+    public static let dictationLanguageUsage: EngineDataBuffer = applicationSpecificPreferencesKey(ApplicationSpecificPreferencesKeyValues.dictationLanguageUsage.rawValue)
+    /// The bots whose profile page stored a widget area (MessageWidgetStorage), for "Clear cache".
+    public static let messageWidgetBotProfileStorageIndex: EngineDataBuffer = applicationSpecificPreferencesKey(ApplicationSpecificPreferencesKeyValues.messageWidgetBotProfileStorageIndex.rawValue)
+
+    /// A bot's profile page's widget area (MessageWidgetStorage), per account and bot.
+    public static func messageWidgetBotProfileStorage(botId: EnginePeer.Id) -> EngineDataBuffer {
+        let key = EngineDataBuffer(length: 4 + 8)
+        key.setInt32(0, value: ApplicationSpecificPreferencesKeyValues.messageWidgetBotProfileStorage.rawValue)
+        key.setInt64(4, value: botId.toInt64())
+        return key
+    }
     
     public static func qrStudioPeerLook(peerId: EnginePeer.Id) -> EngineDataBuffer {
         let key = EngineDataBuffer(length: 4 + 8)
@@ -67,7 +83,12 @@ private enum ApplicationSpecificSharedDataKeyValues: Int32 {
     case updateSettings = 21
     case chatSettings = 22
     case newsFeedSettings = 23
+    // Nanogram stored its features settings at 24 before upstream 13.5 took 24 for `companionSettings`: 24 stays
+    // ours so existing installs keep their settings, and `companionSettings` moves to 26 (no install of ours has
+    // anything stored there). `speechRecognitionSettings` keeps upstream's 25. Swift rejects a duplicate raw value.
     case nanogramFeaturesSettings = 24
+    case speechRecognitionSettings = 25
+    case companionSettings = 26
 }
 
 public struct ApplicationSpecificSharedDataKeys {
@@ -96,6 +117,8 @@ public struct ApplicationSpecificSharedDataKeys {
     public static let chatSettings: EngineDataBuffer = applicationSpecificPreferencesKey(ApplicationSpecificSharedDataKeyValues.chatSettings.rawValue)
     public static let newsFeedSettings: EngineDataBuffer = applicationSpecificSharedDataKey(ApplicationSpecificSharedDataKeyValues.newsFeedSettings.rawValue)
     public static let nanogramFeaturesSettings: EngineDataBuffer = applicationSpecificSharedDataKey(ApplicationSpecificSharedDataKeyValues.nanogramFeaturesSettings.rawValue)
+    public static let companionSettings: EngineDataBuffer = applicationSpecificSharedDataKey(ApplicationSpecificSharedDataKeyValues.companionSettings.rawValue)
+    public static let speechRecognitionSettings: EngineDataBuffer = applicationSpecificSharedDataKey(ApplicationSpecificSharedDataKeyValues.speechRecognitionSettings.rawValue)
 }
 
 private enum ApplicationSpecificItemCacheCollectionIdValues: Int8 {

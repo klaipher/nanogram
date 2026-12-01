@@ -18,6 +18,7 @@ import AppLockState
 import NotificationsPresentationData
 import RangeSet
 import ConvertOpusToAAC
+import AvatarPlaceholderColors
 import CoreServices
 import ImageIO
 import UniformTypeIdentifiers
@@ -362,26 +363,23 @@ private extension UIColor {
     }
 }
 
-private let gradientColors: [NSArray] = [
-    [UIColor(rgb: 0xff516a).cgColor, UIColor(rgb: 0xff885e).cgColor],
-    [UIColor(rgb: 0xffa85c).cgColor, UIColor(rgb: 0xffcd6a).cgColor],
-    [UIColor(rgb: 0x665fff).cgColor, UIColor(rgb: 0x82b1ff).cgColor],
-    [UIColor(rgb: 0x54cb68).cgColor, UIColor(rgb: 0xa0de7e).cgColor],
-    [UIColor(rgb: 0x4acccd).cgColor, UIColor(rgb: 0x00fcfd).cgColor],
-    [UIColor(rgb: 0x2a9ef1).cgColor, UIColor(rgb: 0x72d5fd).cgColor],
-    [UIColor(rgb: 0xd669ed).cgColor, UIColor(rgb: 0xe0a2f3).cgColor],
-]
-
-/// Which of `gradientColors` a peer's letters avatar is drawn with.
-private func avatarLettersColorIndex(peerId: PeerId) -> Int {
-    if peerId.namespace == .max {
-        return 0
-    } else {
-        return abs(Int(clamping: peerId.id._internalGetInt64Value())) % gradientColors.count
-    }
+/// The gradient of `peer`'s placeholder avatar, as the app's `AvatarNode` picks it (nil: none, drawn gray).
+func notificationAvatarGradientIndex(peer: Peer, availableReplyColors: EngineAvailableColorOptions) -> Int? {
+    return avatarPlaceholderGradientIndex(peer: EnginePeer(peer), availableReplyColors: availableReplyColors)
 }
 
-private func avatarViewLettersImage(size: CGSize, peerId: PeerId, letters: [String], isStory: Bool) -> UIImage? {
+/// The cache key of a placeholder avatar: peers with the same letters can have different colours.
+func notificationLettersAvatarCacheKey(letters: [String], gradientIndex: Int?, isStory: Bool) -> String {
+    return "lettersAvatar3-\(avatarPlaceholderCacheKey(letters: letters, gradientIndex: gradientIndex))\(isStory ? "-story" : "")"
+}
+
+func avatarViewLettersImage(size: CGSize, peer: Peer, availableReplyColors: EngineAvailableColorOptions, letters: [String], isStory: Bool) -> UIImage? {
+    return avatarViewLettersImage(size: size, gradientIndex: notificationAvatarGradientIndex(peer: peer, availableReplyColors: availableReplyColors), letters: letters, isStory: isStory)
+}
+
+/// A placeholder avatar in the gradient `gradientIndex` picks (`avatarPlaceholderColors`; nil: gray). Drawn with
+/// `UIGraphicsImageRenderer` (sRGB) rather than the deprecated bitmap context.
+private func avatarViewLettersImage(size: CGSize, gradientIndex: Int?, letters: [String], isStory: Bool) -> UIImage {
     return notificationAvatarRenderer(size: size, scale: 2.0).image { rendererContext in
     let context: CGContext? = rendererContext.cgContext
 
@@ -393,11 +391,11 @@ private func avatarViewLettersImage(size: CGSize, peerId: PeerId, letters: [Stri
     }
     context?.clip()
 
-    let colorsArray = gradientColors[avatarLettersColorIndex(peerId: peerId)]
+    let colorsArray = avatarPlaceholderColors(gradientIndex: gradientIndex).map(\.cgColor) as NSArray
     var locations: [CGFloat] = [1.0, 0.0]
-    let gradient = CGGradient(colorsSpace: deviceColorSpace, colors: colorsArray, locations: &locations)!
-
-    context?.drawLinearGradient(gradient, start: CGPoint(), end: CGPoint(x: 0.0, y: size.height), options: CGGradientDrawingOptions())
+    if let gradient = CGGradient(colorsSpace: deviceColorSpace, colors: colorsArray, locations: &locations) {
+        context?.drawLinearGradient(gradient, start: CGPoint(), end: CGPoint(x: 0.0, y: size.height), options: CGGradientDrawingOptions())
+    }
 
     context?.setBlendMode(.normal)
 
@@ -443,11 +441,11 @@ private func avatarViewLettersImage(size: CGSize, peerId: PeerId, letters: [Stri
     }
 }
 
-private func avatarImage(path: String?, peerId: PeerId, letters: [String], size: CGSize, isStory: Bool) -> UIImage {
+private func avatarImage(path: String?, gradientIndex: Int?, letters: [String], size: CGSize, isStory: Bool) -> UIImage {
     if let path = path, let image = UIImage(contentsOfFile: path), let roundImage = avatarRoundImage(size: size, source: image, isStory: isStory) {
         return roundImage
     } else {
-        return avatarViewLettersImage(size: size, peerId: peerId, letters: letters, isStory: isStory)!
+        return avatarViewLettersImage(size: size, gradientIndex: gradientIndex, letters: letters, isStory: isStory)
     }
 }
 
@@ -466,14 +464,14 @@ private func storeTemporaryImage(path: String, fileExtension: String) -> String 
 }
 
 @available(iOS 15.0, *)
-private func peerAvatar(mediaBox: MediaBox, accountPeerId: PeerId, peer: Peer, isStory: Bool) -> INImage? {
+private func peerAvatar(mediaBox: MediaBox, accountPeerId: PeerId, peer: Peer, availableReplyColors: EngineAvailableColorOptions, isStory: Bool) -> INImage? {
     if let resource = smallestImageRepresentation(peer.profileImageRepresentations)?.resource, let path = mediaBox.completedResourcePath(resource) {
         // Rendered once per photo: the version in the key retires renderings of an older design.
         let cachedPath = mediaBox.cachedRepresentationPathForId(resource.id.stringRepresentation, representationId: "intents-v3\(isStory ? "-story" : "").png", keepDuration: .shortLived)
         if let _ = fileSize(cachedPath) {
             return INImage(url: URL(fileURLWithPath: storeTemporaryImage(path: cachedPath, fileExtension: "png")))
         } else {
-            let image = avatarImage(path: path, peerId: peer.id, letters: peer.displayLetters, size: CGSize(width: 50.0, height: 50.0), isStory: isStory)
+            let image = avatarImage(path: path, gradientIndex: notificationAvatarGradientIndex(peer: peer, availableReplyColors: availableReplyColors), letters: peer.displayLetters, size: CGSize(width: 50.0, height: 50.0), isStory: isStory)
             if let data = image.pngData() {
                 let _ = try? FileManager.default.removeItem(atPath: cachedPath)
                 let _ = try? data.write(to: URL(fileURLWithPath: cachedPath), options: .atomic)
@@ -483,17 +481,17 @@ private func peerAvatar(mediaBox: MediaBox, accountPeerId: PeerId, peer: Peer, i
         }
     }
 
-    return lettersAvatar(mediaBox: mediaBox, peerId: peer.id, letters: peer.displayLetters, isStory: isStory)
+    return lettersAvatar(mediaBox: mediaBox, gradientIndex: notificationAvatarGradientIndex(peer: peer, availableReplyColors: availableReplyColors), letters: peer.displayLetters, isStory: isStory)
 }
 
 @available(iOS 15.0, *)
-private func lettersAvatar(mediaBox: MediaBox, peerId: PeerId, letters: [String], isStory: Bool) -> INImage? {
+private func lettersAvatar(mediaBox: MediaBox, gradientIndex: Int?, letters: [String], isStory: Bool) -> INImage? {
     // The gradient depends on the peer, so the key carries its colour as well as the letters.
-    let cachedPath = mediaBox.cachedRepresentationPathForId("lettersAvatar3-\(avatarLettersColorIndex(peerId: peerId))-\(letters.joined(separator: ","))\(isStory ? "-story" : "")", representationId: "intents.png", keepDuration: .shortLived)
+    let cachedPath = mediaBox.cachedRepresentationPathForId(notificationLettersAvatarCacheKey(letters: letters, gradientIndex: gradientIndex, isStory: isStory), representationId: "intents.png", keepDuration: .shortLived)
     if let _ = fileSize(cachedPath) {
         return INImage(url: URL(fileURLWithPath: storeTemporaryImage(path: cachedPath, fileExtension: "png")))
     } else {
-        let image = avatarImage(path: nil, peerId: peerId, letters: letters, size: CGSize(width: 50.0, height: 50.0), isStory: isStory)
+        let image = avatarImage(path: nil, gradientIndex: gradientIndex, letters: letters, size: CGSize(width: 50.0, height: 50.0), isStory: isStory)
         if let data = image.pngData() {
             let _ = try? data.write(to: URL(fileURLWithPath: cachedPath), options: .atomic)
         }
@@ -503,14 +501,15 @@ private func lettersAvatar(mediaBox: MediaBox, peerId: PeerId, letters: [String]
 
 /// The picture of an incoming call's notification (`IncomingCallCommunication.avatarSource`).
 @available(iOS 15.0, *)
-private func callerAvatar(mediaBox: MediaBox, accountPeerId: PeerId, callerId: PeerId, callerPeer: Peer?, callerName: String?, displayNameOnLockscreen: Bool) -> INImage? {
+private func callerAvatar(mediaBox: MediaBox, accountPeerId: PeerId, callerId: PeerId, callerPeer: Peer?, callerName: String?, displayNameOnLockscreen: Bool, availableReplyColors: EngineAvailableColorOptions) -> INImage? {
     switch IncomingCallCommunication.avatarSource(displayNameOnLockscreen: displayNameOnLockscreen, hasCallerPeer: callerPeer != nil, callerName: callerName) {
     case .none:
         return nil
     case .peer:
-        return callerPeer.flatMap { peerAvatar(mediaBox: mediaBox, accountPeerId: accountPeerId, peer: $0, isStory: false) }
+        return callerPeer.flatMap { peerAvatar(mediaBox: mediaBox, accountPeerId: accountPeerId, peer: $0, availableReplyColors: availableReplyColors, isStory: false) }
     case let .letters(letters):
-        return lettersAvatar(mediaBox: mediaBox, peerId: callerId, letters: letters, isStory: false)
+        // No stored peer: the gradient its id gives, as AvatarNode picks for a peer without a name colour.
+        return lettersAvatar(mediaBox: mediaBox, gradientIndex: avatarPlaceholderGradientIndex(peerId: callerId, nameColor: nil, presetMainColor: nil), letters: letters, isStory: false)
     }
 }
 
@@ -624,9 +623,9 @@ private struct NotificationContent: CustomStringConvertible {
         return string
     }
 
-    mutating func addSenderInfo(mediaBox: MediaBox, accountPeerId: PeerId, peer: Peer, topicTitle: String?, contactIdentifier: String?, isStory: Bool) {
+    mutating func addSenderInfo(mediaBox: MediaBox, accountPeerId: PeerId, peer: Peer, availableReplyColors: EngineAvailableColorOptions, topicTitle: String?, contactIdentifier: String?, isStory: Bool) {
         if #available(iOS 15.0, *) {
-            let image = peerAvatar(mediaBox: mediaBox, accountPeerId: accountPeerId, peer: peer, isStory: isStory)
+            let image = peerAvatar(mediaBox: mediaBox, accountPeerId: accountPeerId, peer: peer, availableReplyColors: availableReplyColors, isStory: isStory)
 
             self.senderImage = image
 
@@ -1119,12 +1118,12 @@ private func makeIncomingCallNotificationContent(postbox: Postbox, accountPeerId
         let drawsCaller = IncomingCallCommunication.drawsCaller(isAppLocked: isAppLocked, displayNameOnLockscreen: displayNameOnLockscreen, isGroupCall: isGroupCall)
         let call = NotificationContent.Call(accountId: accountId, callId: callId, isVideo: isVideo, donatesCall: IncomingCallCommunication.donatesCall(showCallsInRecents: showCallsInRecents), isGroupCall: isGroupCall, drawsCaller: drawsCaller)
         if drawsCaller, let callerName = alert.title {
-            let _ = (postbox.transaction { transaction -> String? in
-                return localContactIdentifier(transaction: transaction, peerId: fromId)
-            }).start(next: { contactIdentifier in
+            let _ = (postbox.transaction { transaction -> (String?, EngineAvailableColorOptions) in
+                return (localContactIdentifier(transaction: transaction, peerId: fromId), currentAvailableColorOptions(transaction: transaction, scope: .replies))
+            }).start(next: { contactIdentifier, availableReplyColors in
                 var content = content
                 content.sender = NotificationContent.Sender(peerId: fromId, name: callerName, contactIdentifier: contactIdentifier)
-                content.senderImage = callerAvatar(mediaBox: postbox.mediaBox, accountPeerId: accountPeerId, callerId: fromId, callerPeer: callerPeer, callerName: callerName, displayNameOnLockscreen: displayNameOnLockscreen)
+                content.senderImage = callerAvatar(mediaBox: postbox.mediaBox, accountPeerId: accountPeerId, callerId: fromId, callerPeer: callerPeer, callerName: callerName, displayNameOnLockscreen: displayNameOnLockscreen, availableReplyColors: availableReplyColors)
                 content.call = call
                 completion(content)
             })
@@ -2072,7 +2071,7 @@ private final class NotificationServiceHandler {
                                 let pollCompleted = Atomic<Bool>(value: false)
                                 let connectionGaveUp = Atomic<Bool>(value: false)
 
-                                let pollCompletion: (NotificationContent, Media?) -> Void = { content, customMedia in
+                                let pollCompletion: (NotificationContent, Message?) -> Void = { content, storedMessage in
                                     var content = content
 
                                     queue.async {
@@ -2106,7 +2105,9 @@ private final class NotificationServiceHandler {
                                         
                                         // Lockdown Mode: no automatic download of a stranger's photo, sticker, video preview or voice
                                         // for the notification (the extension runs with no user action). Text only.
-                                        let mediaAttachment: Media? = HardenedMediaPolicy.current.allowsNotificationMedia(fromContact: false) ? (mediaAttachment ?? customMedia) : nil
+                                        // The rest is upstream's rule: the payload's media, or the stored message's, and none for a
+                                        // message that hides its media (spoiler, timer, paid media).
+                                        let mediaAttachment: Media? = HardenedMediaPolicy.current.allowsNotificationMedia(fromContact: false) ? notificationMediaAttachment(payloadMedia: mediaAttachment, message: storedMessage) : nil
 
                                         var fetchMediaSignal: Signal<Data?, NoError> = .single(nil)
                                         if let mediaAttachment {
@@ -2598,13 +2599,7 @@ private final class NotificationServiceHandler {
                                     if peerId.namespace == Namespaces.Peer.CloudChannel {
                                         Logger.shared.log("NotificationService \(episode)", "Will poll channel \(peerId)")
 
-                                        unboundedPollSignal = standalonePollChannelOnce(
-                                            accountPeerId: stateManager.accountPeerId,
-                                            postbox: stateManager.postbox,
-                                            network: stateManager.network,
-                                            peerId: peerId,
-                                            stateManager: stateManager
-                                        )
+                                        unboundedPollSignal = stateManager.standalonePollChannel(peerId: peerId)
                                     } else {
                                         Logger.shared.log("NotificationService \(episode)", "Will perform non-specific getDifference")
                                         enum ControlError {
@@ -2645,9 +2640,9 @@ private final class NotificationServiceHandler {
                                     })
                                 }
 
-                                let pollWithUpdatedContent: Signal<(NotificationContent, Media?), NoError>
+                                let pollWithUpdatedContent: Signal<(NotificationContent, Message?), NoError>
                                 if interactionAuthorId != nil || messageId != nil {
-                                    pollWithUpdatedContent = stateManager.postbox.transaction { transaction -> (NotificationContent, Media?) in
+                                    pollWithUpdatedContent = stateManager.postbox.transaction { transaction -> (NotificationContent, Message?) in
                                         var content = initialContent
                                         
                                         if let interactionAuthorId = interactionAuthorId {
@@ -2672,7 +2667,7 @@ private final class NotificationServiceHandler {
                                                     return true
                                                 })
                                                 
-                                                content.addSenderInfo(mediaBox: stateManager.postbox.mediaBox, accountPeerId: stateManager.accountPeerId, peer: peer, topicTitle: topicTitle, contactIdentifier: foundLocalId, isStory: false)
+                                                content.addSenderInfo(mediaBox: stateManager.postbox.mediaBox, accountPeerId: stateManager.accountPeerId, peer: peer, availableReplyColors: currentAvailableColorOptions(transaction: transaction, scope: .replies), topicTitle: topicTitle, contactIdentifier: foundLocalId, isStory: false)
                                                 content.donatesSuggestion = suggestionRules.allowsDonation(subject: sendMessageSuggestionSubject(transaction: transaction, peer: peer, accountPeerId: stateManager.accountPeerId), donorAccountPeerId: stateManager.accountPeerId.toInt64(), isArchived: transaction.getPeerChatListIndex(interactionAuthorId)?.0 == Namespaces.PeerGroup.archive, hasPasscode: hasPasscode)
                                             }
                                         }
@@ -2701,18 +2696,15 @@ private final class NotificationServiceHandler {
                                     }
                                     |> then(
                                         pollSignal
-                                        |> map { _ -> (NotificationContent, Media?) in }
+                                        |> map { _ -> (NotificationContent, Message?) in }
                                     )
                                     |> takeLast
-                                    |> mapToSignal { content, _ -> Signal<(NotificationContent, Media?), NoError> in
-                                        return stateManager.postbox.transaction { transaction -> (NotificationContent, Media?) in
+                                    |> mapToSignal { content, _ -> Signal<(NotificationContent, Message?), NoError> in
+                                        return stateManager.postbox.transaction { transaction -> (NotificationContent, Message?) in
                                             var content = content
                                             
-                                            var parsedMedia: Media?
-                                            if let messageId, let message = transaction.getMessage(messageId), !message.containsSecretMedia, !message.attributes.contains(where: { $0 is MediaSpoilerMessageAttribute }) {
-                                                if let media = message.media.first {
-                                                    parsedMedia = media
-                                                }
+                                            let storedMessage = messageId.flatMap(transaction.getMessage)
+                                            if let message = storedMessage, !message.containsSecretMedia, !message.attributes.contains(where: { $0 is MediaSpoilerMessageAttribute }) {
                                                 if enableInlineEmoji, let author = message.author {
                                                     let authorTitle = author.debugDisplayTitle
                                                     var needsPrefix = false
@@ -2747,12 +2739,12 @@ private final class NotificationServiceHandler {
                                                 }
                                             }
                                             
-                                            return (content, parsedMedia)
+                                            return (content, storedMessage)
                                         }
                                     }
                                 } else {
                                     pollWithUpdatedContent = pollSignal
-                                    |> map { _ -> (NotificationContent, Media?) in }
+                                    |> map { _ -> (NotificationContent, Message?) in }
                                 }
                                 
                                 let reportDeliverySignal: Signal<Bool, NoError>
@@ -2768,19 +2760,19 @@ private final class NotificationServiceHandler {
                                 }
 
                                 var updatedContent = initialContent
-                                var updatedMedia: Media?
+                                var updatedMessage: Message?
                                 // The link is stored before any network work so the deadline and
                                 // payload-only fallbacks, which still deliver this notification, find
                                 // it committed; `then` keeps the fetch behind it.
                                 let linkedPollWithUpdatedContent = (recordNotificationLink
-                                |> map { _ -> (NotificationContent, Media?) in })
+                                |> map { _ -> (NotificationContent, Message?) in })
                                 |> then(pollWithUpdatedContent)
 
-                                strongSelf.pollDisposable.set(combineLatest(linkedPollWithUpdatedContent, reportDeliverySignal).start(next: { contentAndMedia, _ in
-                                    updatedContent = contentAndMedia.0
-                                    updatedMedia = contentAndMedia.1
+                                strongSelf.pollDisposable.set(combineLatest(linkedPollWithUpdatedContent, reportDeliverySignal).start(next: { contentAndMessage, _ in
+                                    updatedContent = contentAndMessage.0
+                                    updatedMessage = contentAndMessage.1
                                 }, completed: {
-                                    pollCompletion(updatedContent, updatedMedia)
+                                    pollCompletion(updatedContent, updatedMessage)
                                 }))
                             } else {
                                 completed()
@@ -3048,7 +3040,7 @@ private final class NotificationServiceHandler {
                                                     return true
                                                 })
                                                 
-                                                content.addSenderInfo(mediaBox: stateManager.postbox.mediaBox, accountPeerId: stateManager.accountPeerId, peer: peer, topicTitle: topicTitle, contactIdentifier: foundLocalId, isStory: false)
+                                                content.addSenderInfo(mediaBox: stateManager.postbox.mediaBox, accountPeerId: stateManager.accountPeerId, peer: peer, availableReplyColors: currentAvailableColorOptions(transaction: transaction, scope: .replies), topicTitle: topicTitle, contactIdentifier: foundLocalId, isStory: false)
                                                 content.donatesSuggestion = suggestionRules.allowsDonation(subject: sendMessageSuggestionSubject(transaction: transaction, peer: peer, accountPeerId: stateManager.accountPeerId), donorAccountPeerId: stateManager.accountPeerId.toInt64(), isArchived: transaction.getPeerChatListIndex(interactionAuthorId)?.0 == Namespaces.PeerGroup.archive, hasPasscode: hasPasscode)
                                             }
                                         }

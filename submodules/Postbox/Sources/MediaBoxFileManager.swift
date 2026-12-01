@@ -88,6 +88,15 @@ public final class MediaBoxFileManager {
                 context.barrierSync()
             }
         }
+        
+        func closeFile() {
+            if let manager = self.manager, let context = self.context {
+                manager.discardItemContext(context: context)
+            }
+            self.context = nil
+            // Closed on purpose, not evicted: the next access is not counted as a re-open.
+            self.hadContext = false
+        }
     }
     
     final class ItemContext {

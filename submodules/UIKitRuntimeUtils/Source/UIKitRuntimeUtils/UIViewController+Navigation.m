@@ -43,6 +43,7 @@ static const void *disableAutomaticKeyboardHandlingKey = &disableAutomaticKeyboa
 static const void *setNeedsStatusBarAppearanceUpdateKey = &setNeedsStatusBarAppearanceUpdateKey;
 static const void *inputAccessoryHeightProviderKey = &inputAccessoryHeightProviderKey;
 static const void *interactiveTransitionGestureRecognizerTestKey = &interactiveTransitionGestureRecognizerTestKey;
+static const void *takesHorizontalDragTestKey = &takesHorizontalDragTestKey;
 static const void *UIViewControllerHintWillBePresentedInPreviewingContextKey = &UIViewControllerHintWillBePresentedInPreviewingContextKey;
 static const void *disablesInteractiveModalDismissKey = &disablesInteractiveModalDismissKey;
 static const void *forceFullRefreshRateKey = &forceFullRefreshRateKey;
@@ -499,39 +500,42 @@ static void registerEffectViewOverrides(void) {
         }
     }
 
-    // Nanogram: Telegram 13.2's glass look, always (owner decision 2026-11-07: Apple's fully native glass saves no
-    // battery, so its Debug Settings switch was removed). The didMoveToWindow blur-radius hook stays iOS 26 only.
-    //
-    // One lookup of UIKit's Swift glass backdrop view, by the name of the running OS only (upstream 13.2 loops over both
-    // names). iOS 26 declares the class file-private (the P33_ discriminator); iOS 27 does not (UIKitCore 27.2 has only
-    // _TtC5UIKit17UISDFBackdropView, the discriminator now belongs to UISDFElementView). A name that is not in the ObjC
-    // class table falls through to the Swift runtime's mangled-name scan (45 ms in _contextDescriptorMatchesMangling in
-    // +load, launch trace J), so the other OS's name is never tried as a fallback.
-    BOOL isBackdropViewModuleLevel = NO;
-    NSString *backdropViewClassName = nil;
+    // Nanogram: Telegram's own glass look, always (owner decision 2026-11-07: Apple's fully native glass saves no
+    // battery, so its Debug Settings switch was removed). Upstream 13.5 now looks up only the running OS's class name and
+    // keeps the didMoveToWindow blur-radius hook on iOS 26, as our 13.2 patch did; its version is taken as is.
+    // UIKit's SDF glass backdrop view is file-private on iOS 26 and module-level from iOS 27, where its old name
+    // resolves to nil (which left the luma limits uninstalled there before both names were tried). Only the name that
+    // exists on this OS is looked up: this runs in +load, before main, and a Swift class name that does not exist
+    // makes NSClassFromString fall back to the Swift runtime, which scans every loaded image's type metadata records.
+    // In TelegramUIFramework that took ~210 ms of every launch (release build, iPhone 17 Pro Max, iOS 27.0.1).
+    NSString *privateBackdropViewClassName = TGEncodeText(@"_TtC5UIKitP33_ACD4A08F4BE9D00246F2A9C24A80CA8817UISDFBackdropView", 0);
+    NSString *moduleBackdropViewClassName = TGEncodeText(@"_TtC5UIKit17UISDFBackdropView", 0);
+    Class privateBackdropViewClass = nil;
+    Class moduleBackdropViewClass = nil;
     if (@available(iOS 27.0, *)) {
-        isBackdropViewModuleLevel = YES;
-        backdropViewClassName = TGEncodeText(@"_TtC5UIKit17UISDFBackdropView", 0);
+        moduleBackdropViewClass = NSClassFromString(moduleBackdropViewClassName);
     } else {
-        backdropViewClassName = TGEncodeText(@"_TtC5UIKitP33_ACD4A08F4BE9D00246F2A9C24A80CA8817UISDFBackdropView", 0);
+        privateBackdropViewClass = NSClassFromString(privateBackdropViewClassName);
     }
-    Class backdropViewClass = NSClassFromString(backdropViewClassName);
-    if (backdropViewClass != nil) {
-        if (!isBackdropViewModuleLevel) {
-            Method moveMethod = class_getInstanceMethod(backdropViewClass, @selector(didMoveToWindow));
-            if (moveMethod) {
-                original_backdropViewDidMoveToWindow = (void (*)(UIView *, SEL))method_getImplementation(moveMethod);
-                class_replaceMethod(backdropViewClass, @selector(didMoveToWindow), (IMP)&replacement_backdropViewDidMoveToWindow, method_getTypeEncoding(moveMethod));
-            }
-        }
 
-        NSString *selectorString = [@"backdropLayer" stringByAppendingString:@":didChangeLuma:"];
-        Method method = (Method)[RuntimeUtils getMethodOfClass:backdropViewClass selector:NSSelectorFromString(selectorString)];
+    Class backdropViewClass = privateBackdropViewClass;
+    if (backdropViewClass != nil) {
+        Method moveMethod = class_getInstanceMethod(backdropViewClass, @selector(didMoveToWindow));
+        if (moveMethod) {
+            original_backdropViewDidMoveToWindow = (void (*)(UIView *, SEL))method_getImplementation(moveMethod);
+            class_replaceMethod(backdropViewClass, @selector(didMoveToWindow), (IMP)&replacement_backdropViewDidMoveToWindow, method_getTypeEncoding(moveMethod));
+        }
+    }
+    NSString *selectorString = [@"backdropLayer" stringByAppendingString:@":didChangeLuma:"];
+
+    Class lumaClass = moduleBackdropViewClass ?: privateBackdropViewClass;
+    if (lumaClass != nil) {
+        Method method = (Method)[RuntimeUtils getMethodOfClass:lumaClass selector:NSSelectorFromString(selectorString)];
         if (method) {
             const char *typeEncoding = method_getTypeEncoding(method);
             if (strcmp(typeEncoding, "v32@0:8@16d24") == 0) {
                 original_backdropLayerDidChangeLuma = (id (*)(id, SEL, CALayer *, double))method_getImplementation(method);
-                [RuntimeUtils replaceMethodImplementationOfClass:backdropViewClass selector:NSSelectorFromString(selectorString) replacement:(IMP)&replacement_backdropLayerDidChangeLuma];
+                [RuntimeUtils replaceMethodImplementationOfClass:lumaClass selector:NSSelectorFromString(selectorString) replacement:(IMP)&replacement_backdropLayerDidChangeLuma];
                 lumaClampInstalled = YES;
             }
         }
@@ -815,6 +819,14 @@ static void registerEffectViewOverrides(void) {
 
 - (void)setInteractiveTransitionGestureRecognizerTest:(BOOL (^)(CGPoint))block {
     [self setAssociatedObject:[block copy] forKey:interactiveTransitionGestureRecognizerTestKey];
+}
+
+- (BOOL (^)(CGPoint))takesHorizontalDragTest {
+    return [self associatedObjectForKey:takesHorizontalDragTestKey];
+}
+
+- (void)setTakesHorizontalDragTest:(BOOL (^)(CGPoint))block {
+    [self setAssociatedObject:[block copy] forKey:takesHorizontalDragTestKey];
 }
 
 - (UIResponderDisableAutomaticKeyboardHandling)disableAutomaticKeyboardHandling {

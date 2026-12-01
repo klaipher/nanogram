@@ -2,6 +2,7 @@ import Foundation
 import UIKit
 import SwiftSignalKit
 import TelegramCore
+import Postbox
 import FFMpegBinding
 import RangeSet
 import CoreMedia
@@ -10,16 +11,19 @@ import ManagedFile
 private func FFMpegLookaheadReader_readPacketCallback(userData: UnsafeMutableRawPointer?, buffer: UnsafeMutablePointer<UInt8>?, bufferSize: Int32) -> Int32 {
     let context = Unmanaged<FFMpegLookaheadReader>.fromOpaque(userData!).takeUnretainedValue()
     
-    let readCount = min(256 * 1024, Int64(bufferSize))
+    guard let buffer, bufferSize > 0, context.readingOffset < context.params.size else {
+        return FFMPEG_CONSTANT_AVERROR_EOF
+    }
+    let readCount = min(256 * 1024, Int64(bufferSize), context.params.size - context.readingOffset)
     
     // Once the whole file is on disk, read it from one open handle: going through MediaBox
     // opened and stat'ed the file for every read.
     if let completeFile = context.completeFileIfAvailable() {
-        guard let buffer, context.readingOffset < completeFile.size else {
+        guard context.readingOffset < completeFile.size else {
             return FFMPEG_CONSTANT_AVERROR_EOF
         }
         let count = min(readCount, completeFile.size - context.readingOffset)
-        let readBytes = completeFile.file.read(buffer, Int(count), at: context.readingOffset)
+        let readBytes = completeFile.file.read(buffer, count: Int(count), at: context.readingOffset)
         if readBytes <= 0 {
             return FFMPEG_CONSTANT_AVERROR_EOF
         }
@@ -54,34 +58,24 @@ private func FFMpegLookaheadReader_readPacketCallback(userData: UnsafeMutableRaw
     cancelDisposable.dispose()
     fetchDisposable.dispose()
     
-    if let fetchedData = fetchedData {
-        fetchedData.withUnsafeBytes { byteBuffer -> Void in
-            guard let bytes = byteBuffer.baseAddress?.assumingMemoryBound(to: UInt8.self) else {
-                return
-            }
-            memcpy(buffer, bytes, fetchedData.count)
-        }
-        let fetchedCount = Int32(fetchedData.count)
-        //print("Fetched from \(context.readingOffset) (\(fetchedCount) bytes)")
-        context.setReadingOffset(offset: context.readingOffset + Int64(fetchedCount))
-        if fetchedCount == 0 {
-            return FFMPEG_CONSTANT_AVERROR_EOF
-        }
-        return fetchedCount
-    } else {
+    guard let fetchedData, !fetchedData.isEmpty, fetchedData.count <= readCount else {
         return FFMPEG_CONSTANT_AVERROR_EOF
     }
+    fetchedData.copyBytes(to: buffer, count: fetchedData.count)
+    context.setReadingOffset(offset: context.readingOffset + Int64(fetchedData.count))
+    return Int32(fetchedData.count)
 }
 
 private func FFMpegLookaheadReader_seekCallback(userData: UnsafeMutableRawPointer?, offset: Int64, whence: Int32) -> Int64 {
     let context = Unmanaged<FFMpegLookaheadReader>.fromOpaque(userData!).takeUnretainedValue()
     if (whence & FFMPEG_AVSEEK_SIZE) != 0 {
         return context.params.size
-    } else {
-        context.setReadingOffset(offset: offset)
-        
-        return offset
     }
+    guard let target = ffmpegIOSeekTarget(offset: offset, whence: whence, position: context.readingOffset, size: context.params.size) else {
+        return -Int64(EINVAL)
+    }
+    context.setReadingOffset(offset: target)
+    return target
 }
 
 private func range(_ outer: Range<Int64>, fullyContains inner: Range<Int64>) -> Bool {
@@ -108,7 +102,7 @@ private final class FFMpegLookaheadReader {
     var isCancelled: Bool = false
     var isEnded: Bool = false
     
-    private var completeFile: (file: ManagedFile, size: Int64)?
+    private var completeFile: (file: MediaBoxFileReader, size: Int64)?
     private var didTryOpeningCompleteFile: Bool = false
     
     private var currentFetchRange: Range<Int64>?
@@ -205,7 +199,7 @@ private final class FFMpegLookaheadReader {
     }
     
     /// The complete resource file, opened once when MediaBox reports every byte present.
-    func completeFileIfAvailable() -> (file: ManagedFile, size: Int64)? {
+    func completeFileIfAvailable() -> (file: MediaBoxFileReader, size: Int64)? {
         if let completeFile = self.completeFile {
             return completeFile
         }
@@ -216,8 +210,9 @@ private final class FFMpegLookaheadReader {
             return nil
         }
         self.didTryOpeningCompleteFile = true
-        if let path = self.params.completedResourcePath(), let file = ManagedFile(queue: nil, path: path, mode: .read), let size = file.getSize() {
-            self.completeFile = (file, size)
+        // Through MediaBox's content reader: it decrypts a file MediaBox stores encrypted (upstream 13.5).
+        if let path = self.params.completedResourcePath(), let reader = MediaBoxContent.reader(path: path) {
+            self.completeFile = (reader, reader.contentSize)
         }
         return self.completeFile
     }
@@ -240,23 +235,26 @@ private final class FFMpegLookaheadReader {
     
     func setReadingOffset(offset: Int64) {
         self.readingOffset = offset
-        
-        let readRange: Range<Int64> = offset ..< (offset + 512 * 1024)
+        let size = self.params.size
+        guard offset < size else {
+            return
+        }
+
+        let readEnd = offset + min(512 * 1024, size - offset)
+        let readRange = offset ..< readEnd
         if !self.isDataCached(readRange) {
-            if let currentFetchRange = self.currentFetchRange {
-                if currentFetchRange.overlaps(readRange) {
-                    if !range(currentFetchRange, fullyContains: readRange) {
-                        self.setFetchRange(range: currentFetchRange.lowerBound ..< max(currentFetchRange.upperBound, readRange.upperBound + 2 * 1024 * 1024))
-                    }
-                } else {
-                    self.setFetchRange(range: offset ..< (offset + 2 * 1024 * 1024))
+            if let currentFetchRange = self.currentFetchRange, currentFetchRange.overlaps(readRange) {
+                if !range(currentFetchRange, fullyContains: readRange) {
+                    let fetchEnd = readEnd + min(2 * 1024 * 1024, size - readEnd)
+                    self.setFetchRange(range: currentFetchRange.lowerBound ..< max(currentFetchRange.upperBound, fetchEnd))
                 }
             } else {
-                self.setFetchRange(range: offset ..< (offset + 2 * 1024 * 1024))
+                let fetchEnd = offset + min(2 * 1024 * 1024, size - offset)
+                self.setFetchRange(range: offset ..< fetchEnd)
             }
         }
     }
-    
+
     private func setFetchRange(range: Range<Int64>) {
         if self.currentFetchRange != range {
             self.currentFetchRange = range

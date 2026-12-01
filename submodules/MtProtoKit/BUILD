@@ -79,6 +79,8 @@ ios_test_runner(
 
 ios_unit_test(
     name = "MtProtoKitTests",
+    # Alone: wall-clock bounds (MTHandshakeHardeningTests' factorization within 10 s took 20.9 s beside other tests).
+    tags = ["exclusive"],
     minimum_os_version = "26.0",
     runner = ":MtProtoKitTestRunner",
     deps = [

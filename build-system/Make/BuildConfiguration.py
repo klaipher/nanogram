@@ -35,7 +35,7 @@ class BuildConfiguration:
         self.enable_siri = enable_siri
         self.enable_icloud = enable_icloud
 
-    def write_to_variables_file(self, bazel_path, use_xcode_managed_codesigning, aps_environment, path):
+    def write_to_variables_file(self, bazel_path, use_xcode_managed_codesigning, aps_environment, path, has_widget_runtime_profile=False):
         string = ''
         string += 'telegram_bazel_path = "{}"\n'.format(bazel_path)
         string += 'telegram_use_xcode_managed_codesigning = {}\n'.format('True' if use_xcode_managed_codesigning else 'False')
@@ -52,6 +52,8 @@ class BuildConfiguration:
         string += 'telegram_enable_siri = {}\n'.format(self.enable_siri)
         string += 'telegram_enable_icloud = {}\n'.format(self.enable_icloud)
         string += 'telegram_enable_watch = True\n'
+        # The message widget runtime extension is embedded only when its profile was found (Telegram/BUILD).
+        string += 'telegram_has_widget_runtime_extension = {}\n'.format('True' if has_widget_runtime_profile else 'False')
 
         # Left untouched when unchanged so Bazel doesn't re-analyze it on every run.
         write_if_changed(path, string)
@@ -156,7 +158,8 @@ def copy_profiles_from_directory(source_path, destination_path, team_id, bundle_
         '.watchkitapp.watchkitextension': 'WatchExtension',
         '.watchkitapp.widget': 'WatchWidget',
         '.Widget': 'Widget',
-        '.BroadcastUpload': 'BroadcastUpload'
+        '.BroadcastUpload': 'BroadcastUpload',
+        '.WidgetRuntime': 'WidgetRuntime'
     }
 
     for file_name in os.listdir(source_path):

@@ -15,6 +15,7 @@ import SwiftSignalKit
 import TelegramCore
 import OpenSSLEncryptionProvider
 import WidgetItemsUtils
+import AvatarPlaceholderColors
 
 import GeneratedSources
 
@@ -161,6 +162,7 @@ func loadWidgetPeers(identifiers: [String]?, environment: WidgetExtensionEnviron
             }
             
             var result: [ParsedPeer] = []
+            let availableReplyColors = currentAvailableColorOptions(transaction: transaction, scope: .replies)
             
             for (peerId, _) in items {
                 guard let peer = transaction.getPeer(EnginePeer.Id(peerId)) else {
@@ -208,9 +210,9 @@ func loadWidgetPeers(identifiers: [String]?, environment: WidgetExtensionEnviron
                     isForum = true
                 }
                 
-                let widgetPeer = WidgetDataPeer(id: peer.id.toInt64(), name: name, lastName: lastName, letters: peer.displayLetters, avatarPath: smallestImageRepresentation(peer.profileImageRepresentations).flatMap { representation in
+                let widgetPeer = makeWidgetDataPeer(peer: EnginePeer(peer), name: name, lastName: lastName, avatarPath: smallestImageRepresentation(peer.profileImageRepresentations).flatMap { representation in
                     return postbox.mediaBox.resourcePath(representation.resource)
-                }, badge: badge, message: mappedMessage, isForum: isForum)
+                }, badge: badge, message: mappedMessage, isForum: isForum, availableReplyColors: availableReplyColors)
                 
                 result.append(ParsedPeer(accountId: accountId, accountPeerId: state.peerId.toInt64(), peer: widgetPeer))
             }
@@ -258,6 +260,11 @@ private func getCommonTimeline(friends: [Friend]?, in context: TimelineProviderC
     loadWidgetPeers(identifiers: friends?.compactMap { $0.identifier }, environment: environment, completion: { result in
         completion(Timeline(entries: widgetEntries(peers: result, lockSchedule: lockSchedule, now: entryDate), policy: widgetTimelinePolicy(now: entryDate)))
     })
+}
+
+/// What the chat widgets show for `peer`: its placeholder takes the app's gradient (`AvatarPlaceholderColors`).
+func makeWidgetDataPeer(peer: EnginePeer, name: String, lastName: String?, avatarPath: String?, badge: WidgetDataPeer.Badge?, message: WidgetDataPeer.Message?, isForum: Bool, availableReplyColors: EngineAvailableColorOptions) -> WidgetDataPeer {
+    return WidgetDataPeer(id: peer.id.toInt64(), name: name, lastName: lastName, letters: peer.displayLetters, avatarPath: avatarPath, badge: badge, message: message, isForum: isForum, placeholderGradientIndex: avatarPlaceholderGradientIndex(peer: peer, availableReplyColors: availableReplyColors))
 }
 
 @available(iOSApplicationExtension 14.0, iOS 14.0, *)

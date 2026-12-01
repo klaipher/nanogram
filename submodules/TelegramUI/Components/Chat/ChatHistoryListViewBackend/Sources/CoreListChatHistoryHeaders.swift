@@ -102,7 +102,7 @@ final class CoreListHeaderAttachedItem: CoreListAttachedItem {
     // reappears only on the next flag flip, i.e. the user's next drag.
     func view() -> UIView & CoreListAttachedItemView {
         return CoreListHeaderHostView(header: self.header,
-                                      isFlashingOnScrolling: self.backend?.isFlashingHeaders ?? false,
+                                      isFlashingOnScrolling: self.backend?.isFlashingHeader(self.header) ?? false,
                                       leftInset: self.leftInset,
                                       rightInset: self.rightInset,
                                       backend: self.backend)
@@ -368,39 +368,77 @@ extension CoreListChatHistoryBackend {
     // exactly as long as it is parked at the display edge.
     //
     // No new CoreList seam is needed: onVisibleWindowChanged is the engine.onScroll sink and
-    // therefore ticks through momentum as well as dragging, so "no content movement for 0.3s" is the
-    // same predicate ListViewImpl's timer expresses with the drag and deceleration terms folded in.
+    // therefore ticks through momentum as well as dragging, so "no content movement for the delay" folds
+    // ListViewImpl's deceleration term into its timer.
+    //
+    // Its `scroller.isDragging` term is kept as such: while a finger is down the headers stay, however long it holds
+    // still, and the drag's end (`didEndDragging`) starts the delay again. A stacked header (a forum's topic pill under
+    // its date) has its own flag and the longer delay, so it can still be tapped once the list stops and the dates
+    // have gone.
+    //
+    // Nanogram: activity is debounced (`ScrollActivityDebounce`) instead of re-arming a timer on every scroll tick;
+    // a timer that fires before the last activity's delay has passed re-arms itself for the remainder.
     func noteHeaderFlashingActivity() {
         let now = CACurrentMediaTime()
-        let wasIdle = self.headerFlashDebounce.note(at: now)
-        if wasIdle || self.headerFlashTimer == nil {
-            self.armHeaderFlashTimer(after: self.headerFlashDebounce.timeout)
+        if self.headerFlashDebounce.note(at: now) || self.headerFlashTimer == nil {
+            self.armHeaderFlashTimer(after: self.headerFlashDebounce.timeout, isStacked: false)
         }
-        self.setHeadersFlashing(true, animated: true)
+        if self.stackedHeaderFlashDebounce.note(at: now) || self.stackedHeaderFlashTimer == nil {
+            self.armHeaderFlashTimer(after: self.stackedHeaderFlashDebounce.timeout, isStacked: true)
+        }
+        self.setHeadersFlashing(true, isStacked: false, animated: true)
+        self.setHeadersFlashing(true, isStacked: true, animated: true)
     }
 
-    private func armHeaderFlashTimer(after timeout: Double) {
-        self.headerFlashTimer?.invalidate()
+    private func armHeaderFlashTimer(after timeout: Double, isStacked: Bool) {
+        if isStacked {
+            self.stackedHeaderFlashTimer?.invalidate()
+        } else {
+            self.headerFlashTimer?.invalidate()
+        }
         let timer = SwiftSignalKit.Timer(timeout: timeout, repeat: false, completion: { [weak self] in
             guard let self else {
                 return
             }
-            self.headerFlashTimer = nil
-            if let remaining = self.headerFlashDebounce.expire(at: CACurrentMediaTime()) {
-                self.armHeaderFlashTimer(after: remaining)
+            if isStacked {
+                self.stackedHeaderFlashTimer = nil
+            } else {
+                self.headerFlashTimer = nil
+            }
+            let remaining = isStacked ? self.stackedHeaderFlashDebounce.expire(at: CACurrentMediaTime()) : self.headerFlashDebounce.expire(at: CACurrentMediaTime())
+            if let remaining {
+                self.armHeaderFlashTimer(after: remaining, isStacked: isStacked)
                 return
             }
-            self.setHeadersFlashing(false, animated: true)
+            if self.isTracking {
+                return
+            }
+            self.setHeadersFlashing(false, isStacked: isStacked, animated: true)
         }, queue: Queue.mainQueue())
-        self.headerFlashTimer = timer
+        if isStacked {
+            self.stackedHeaderFlashTimer = timer
+        } else {
+            self.headerFlashTimer = timer
+        }
         timer.start()
     }
 
-    func setHeadersFlashing(_ flashing: Bool, animated: Bool) {
-        guard self.isFlashingHeaders != flashing else {
-            return
+    func isFlashingHeader(_ header: ListViewItemHeader) -> Bool {
+        return header.stackingId != nil ? self.isFlashingStackedHeaders : self.isFlashingHeaders
+    }
+
+    func setHeadersFlashing(_ flashing: Bool, isStacked: Bool, animated: Bool) {
+        if isStacked {
+            guard self.isFlashingStackedHeaders != flashing else {
+                return
+            }
+            self.isFlashingStackedHeaders = flashing
+        } else {
+            guard self.isFlashingHeaders != flashing else {
+                return
+            }
+            self.isFlashingHeaders = flashing
         }
-        self.isFlashingHeaders = flashing
         self.pushHeaderFlashingState(animated: animated)
     }
 
@@ -409,8 +447,9 @@ extension CoreListChatHistoryBackend {
     // pushed to it.
     func pushHeaderFlashingState(animated: Bool) {
         for view in self.coreList.loadedAttachmentViews {
-            (view as? CoreListHeaderHostView)?.updateFlashingOnScrolling(self.isFlashingHeaders,
-                                                                         animated: animated)
+            if let view = view as? CoreListHeaderHostView {
+                view.updateFlashingOnScrolling(self.isFlashingHeader(view.header), animated: animated)
+            }
         }
     }
 }

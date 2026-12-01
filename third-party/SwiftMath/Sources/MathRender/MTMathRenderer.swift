@@ -28,22 +28,26 @@ public enum MTMathRenderer {
     static let maximumRenderedDimension = CGFloat(8192)
     static let maximumRenderedArea = CGFloat(4096 * 1024)
 
-    public static func render(latex: String, fontSize: CGFloat, textColor: MTColor, mode: MTMathUILabelMode = .display) -> MTMathRenderedFormula? {
+    /// `maxPixelCount` refuses (returns nil for) a formula whose image would have more pixels, and `maxHeight` one taller
+    /// in points: the size of a formula is bounded by nothing else, a wide matrix or a long `\text` made images of
+    /// hundreds of MB (Telegram change, `VENDOR.md`; iOS only). Nanogram's own bounds (`maximumRenderedDimension`,
+    /// `maximumRenderedArea`, finite sizes; the Mac port) apply on every platform as well.
+    public static func render(latex: String, fontSize: CGFloat, textColor: MTColor, mode: MTMathUILabelMode = .display, maxPixelCount: CGFloat = .infinity, maxHeight: CGFloat = .infinity) -> MTMathRenderedFormula? {
         var error: NSError?
         guard let mathList = MTMathListBuilder.build(fromString: latex, error: &error), error == nil else {
             return nil
         }
-        return render(mathList: mathList, fontSize: fontSize, textColor: textColor, mode: mode)
+        return render(mathList: mathList, fontSize: fontSize, textColor: textColor, mode: mode, maxPixelCount: maxPixelCount, maxHeight: maxHeight)
     }
 
-    public static func renderForAuthoring(latex: String, fontSize: CGFloat, textColor: MTColor, mode: MTMathUILabelMode = .display) -> MTMathRenderedFormula? {
+    public static func renderForAuthoring(latex: String, fontSize: CGFloat, textColor: MTColor, mode: MTMathUILabelMode = .display, maxPixelCount: CGFloat = .infinity, maxHeight: CGFloat = .infinity) -> MTMathRenderedFormula? {
         guard let mathList = MTMathListBuilder.buildForAuthoring(fromString: latex) else {
             return nil
         }
-        return render(mathList: mathList, fontSize: fontSize, textColor: textColor, mode: mode)
+        return render(mathList: mathList, fontSize: fontSize, textColor: textColor, mode: mode, maxPixelCount: maxPixelCount, maxHeight: maxHeight)
     }
 
-    private static func render(mathList: MTMathList, fontSize: CGFloat, textColor: MTColor, mode: MTMathUILabelMode) -> MTMathRenderedFormula? {
+    private static func render(mathList: MTMathList, fontSize: CGFloat, textColor: MTColor, mode: MTMathUILabelMode, maxPixelCount: CGFloat, maxHeight: CGFloat) -> MTMathRenderedFormula? {
         guard let font = MTFontManager.fontManager.defaultFont?.copy(withSize: fontSize) else {
             return nil
         }
@@ -71,6 +75,10 @@ public enum MTMathRenderer {
 
         #if os(iOS) || os(visionOS)
         let renderer = UIGraphicsImageRenderer(size: size)
+        let scale = (renderer.format as? UIGraphicsImageRendererFormat)?.scale ?? 1.0
+        if size.width * size.height * scale * scale > maxPixelCount || size.height > maxHeight {
+            return nil
+        }
         let image = renderer.image { rendererContext in
             rendererContext.cgContext.saveGState()
             var transform = CGAffineTransform(scaleX: 1.0, y: -1.0)

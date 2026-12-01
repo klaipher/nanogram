@@ -20,6 +20,20 @@ import Display
         guard let appDelegate = self.appDelegate else {
             return
         }
+        #if targetEnvironment(macCatalyst)
+        if let titlebar = windowScene.titlebar {
+            if #available(macCatalyst 17.0, *) {
+                titlebar.titleVisibility = .hidden
+                titlebar.toolbar = nil
+                titlebar.separatorStyle = .none
+            } else {
+                // A native title bar supplies dragging until UIWindowSceneDragInteraction is available.
+                titlebar.toolbarStyle = .unified
+                titlebar.toolbar = NSToolbar(identifier: "TelegramMainWindow")
+                titlebar.autoHidesToolbarInFullScreen = true
+            }
+        }
+        #endif
         self.isPrimaryScene = true
         appDelegate.attach(scene: windowScene, connectionOptions: connectionOptions)
         self.window = appDelegate.window
@@ -88,8 +102,10 @@ import Display
         appDelegate.handleShortcutItem(shortcutItem, completionHandler: completionHandler)
     }
 
+    #if !targetEnvironment(macCatalyst)
     @available(iOS 26.0, *)
     func preferredWindowingControlStyle(for windowScene: UIWindowScene) -> UIWindowScene.WindowingControlStyle {
         return .minimal
     }
+    #endif
 }

@@ -1,5 +1,6 @@
 
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
 
 headers = [
     "opus.h",
@@ -149,4 +150,49 @@ cc_library(
     visibility = [
         "//visibility:public",
     ],
+)
+
+# The DNN weights blob of libopus 1.6.1 (upstream Telegram-iOS 13.5): libopus's own dnn/write_lpcnet_weights.c writes it
+# from the release's weight tables (1,998,208 bytes: DRED, PLC, FARGAN, PitchDNN). The server lists the same blob in
+# messages.getVoipModels; the app downloads it (TelegramCallsUI OpusDredWeightsLoader pins its size and sha256) and
+# tgcalls takes it as GroupInstanceDescriptor::opusDnnWeights / Descriptor::opusDnnWeights (none: no DRED).
+# Nanogram difference: our libopus is NOT built with upstream's USE_WEIGHTS_FILE and --enable-dred. It comes from the
+# opus submodule pin with the shared options (shared/opus/opus-options.sh: OPUS_DRED=OFF, deep PLC and OSCE weights
+# compiled in), so deep PLC and voice-message enhancement work without a download, and DRED stays off until the shared
+# options turn it on for all three apps. The blob is still made here for the host tests that read it
+# (//third-party/webrtc DRED tests, TgVoipWebrtc group_opus_dred_test).
+# It is written from the 1.6.1 RELEASE tarball, not from our pin plus the model archive (opus_models_tar_gz): the
+# archive's dnn/*_data.c tables are a different export (the blob from them is 8,785,408 bytes), so only the release
+# tables give the server's blob (sha256 f4aed08a74ad36089194989e17514f0d9cd17ecde4d5c866470ea764387a84c8, checked
+# 2026-12-01). The tarball (sha256 6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1) is test input
+# only; libopus never builds from it.
+genrule(
+    name = "opus_dnn_weights",
+    srcs = ["opus-1.6.1.tar.gz"],
+    outs = ["opus_dnn_weights.bin"],
+    cmd_bash = """
+    set -e
+    WORK="$$(mktemp -d)"
+    tar -xzf $(location :opus-1.6.1.tar.gz) -C "$$WORK"
+    SRC="$$WORK/opus-1.6.1"
+    cc -O1 -w -DENABLE_DRED -I"$$SRC/include" -I"$$SRC/celt" -I"$$SRC/silk" -I"$$SRC/dnn" \
+        "$$SRC/dnn/write_lpcnet_weights.c" "$$SRC/dnn/parse_lpcnet_weights.c" -lm -o "$$WORK/write_weights"
+    (cd "$$WORK" && ./write_weights)
+    cp "$$WORK/weights_blob.bin" "$@"
+    rm -rf "$$WORK"
+    """,
+    visibility = ["//visibility:public"],
+)
+
+# Upstream's host check that libopus carries DRED and takes its weights from the blob. Manual here: our libopus is built
+# with OPUS_DRED=OFF (shared/opus/opus-options.sh), so its DRED checks fail by design. Drop the tag when the shared
+# options turn DRED on.
+# ./build-input/bazel-9.2.0-darwin-arm64 test //third-party/opus:opus_dred_smoke_test
+cc_test(
+    name = "opus_dred_smoke_test",
+    srcs = ["tests/OpusDredSmokeTest.c"],
+    args = ["$(rootpath :opus_dnn_weights)"],
+    data = [":opus_dnn_weights"],
+    tags = ["manual"],
+    deps = [":opus"],
 )

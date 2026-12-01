@@ -138,13 +138,14 @@ final class AccountManagerImpl<Types: AccountManagerTypes> {
     private var noticeEntryViews = Bag<(MutableNoticeEntryView<Types>, ValuePipe<NoticeEntryView<Types>>)>()
     private var accessChallengeDataViews = Bag<(MutableAccessChallengeDataView, ValuePipe<AccessChallengeDataView>)>()
     
-    /// The account records in `basePath`'s atomic state, read without opening the account manager.
-    /// Its one caller is the Intents extension's widget handler, which may run before the app has
-    /// ever written that state (installed but not opened, nobody signed in) or while the file
-    /// cannot be read. Every such case reads as no accounts: the widget then lists no chats, which
-    /// is all it could show. This used to `preconditionFailure()`, crashing the extension
-    /// (Nanogram 13.1.1 (202611020509), MetricKit SIGTRAP in `WidgetIntentHandler.init`).
-    static func getCurrentRecords(basePath: String) -> (records: [AccountRecord<Types.Attribute>], currentId: AccountRecordId?) {
+    /// The records as the app last wrote them, read without opening the database; nil when the
+    /// file cannot be read or decoded. That is an ordinary state for the extensions that call
+    /// this: no account was ever added, or the device was not unlocked since it started (the
+    /// file is protected until then). Its caller, the Intents extension's widget handler, answers
+    /// nil as no accounts. This used to `preconditionFailure()`, crashing the extension
+    /// (Nanogram 13.1.1 (202611020509), MetricKit SIGTRAP in `WidgetIntentHandler.init`); upstream
+    /// 13.5 fixed the same crash with this optional result, which replaced our `([], nil)`.
+    static func getCurrentRecords(basePath: String) -> (records: [AccountRecord<Types.Attribute>], currentId: AccountRecordId?)? {
         let atomicStatePath = "\(basePath)/atomic-state"
         do {
             let data = try Data(contentsOf: URL(fileURLWithPath: atomicStatePath))
@@ -152,11 +153,44 @@ final class AccountManagerImpl<Types: AccountManagerTypes> {
             return (atomicState.records.sorted(by: { $0.key.int64 < $1.key.int64 }).map({ $1 }), atomicState.currentRecordId)
         } catch let e {
             postboxLog("getCurrentRecords: no readable atomic state, reporting no accounts: \(e)")
-            return ([], nil)
+            return nil
         }
     }
     
-    fileprivate init?(queue: Queue, basePath: String, isTemporary: Bool, isReadOnly: Bool, useCaches: Bool, removeDatabaseOnError: Bool, temporarySessionId: Int64, accessChallenge: AccountManagerAccessChallenge) {
+    static func databaseOpenParameters(isTemporary: Bool, isReadOnly: Bool, removeDatabaseOnError: Bool, encryptionParameters: ValueBoxEncryptionParameters?) -> (database: ValueBoxEncryptionParameters?, guardDatabase: ValueBoxEncryptionParameters?, guardRemoveDatabaseOnError: Bool) {
+        guard let encryptionParameters = encryptionParameters else {
+            return (nil, nil, removeDatabaseOnError && !isReadOnly)
+        }
+        let ownsDatabases = !isReadOnly && !isTemporary
+        let parameters = encryptionParameters.withForceEncryptionIfNoSet(encryptionParameters.forceEncryptionIfNoSet && ownsDatabases)
+        return (parameters, parameters, removeDatabaseOnError && ownsDatabases)
+    }
+    
+    func mediaEncryptionKey(canCreate: Bool) -> MediaBoxEncryptionKey? {
+        if let key = self.legacyMetadataTable.getMediaEncryptionKey() {
+            return key
+        }
+        if !canCreate || !MediaBox.encryptsNewMediaByDefault {
+            return nil
+        }
+        var keyBytes = Data(count: 32)
+        keyBytes.withUnsafeMutableBytes { bytes -> Void in
+            arc4random_buf(bytes.baseAddress!, 32)
+        }
+        guard let key = MediaBoxEncryptionKey(id: max(1, arc4random()), key: keyBytes) else {
+            return nil
+        }
+        self.valueBox.begin()
+        self.legacyMetadataTable.setMediaEncryptionKey(key)
+        self.valueBox.commit()
+        guard let stored = self.legacyMetadataTable.getMediaEncryptionKey(), stored == key else {
+            postboxLog("AccountManager: the media encryption key did not persist")
+            return nil
+        }
+        return stored
+    }
+
+    fileprivate init?(queue: Queue, basePath: String, isTemporary: Bool, isReadOnly: Bool, useCaches: Bool, removeDatabaseOnError: Bool, temporarySessionId: Int64, accessChallenge: AccountManagerAccessChallenge, encryptionParameters: ValueBoxEncryptionParameters? = nil, failGracefully: Bool = false) {
         let startTime = CFAbsoluteTimeGetCurrent()
         
         self.queue = queue
@@ -167,11 +201,13 @@ final class AccountManagerImpl<Types: AccountManagerTypes> {
         self.canCleanPasscodeMetadata = !isReadOnly && !isTemporary
         self.resolveAccessChallenge = accessChallenge.resolve
         let _ = try? FileManager.default.createDirectory(atPath: basePath, withIntermediateDirectories: true, attributes: nil)
-        guard let guardValueBox = SqliteValueBox(basePath: basePath + "/guard_db", queue: queue, isTemporary: isTemporary, isReadOnly: false, useCaches: useCaches, removeDatabaseOnError: removeDatabaseOnError, encryptionParameters: nil, upgradeProgress: { _ in }) else {
+        let openParameters = AccountManagerImpl<Types>.databaseOpenParameters(isTemporary: isTemporary, isReadOnly: isReadOnly, removeDatabaseOnError: removeDatabaseOnError, encryptionParameters: encryptionParameters)
+        guard let guardValueBox = SqliteValueBox(basePath: basePath + "/guard_db", queue: queue, isTemporary: isTemporary, isReadOnly: false, useCaches: useCaches, removeDatabaseOnError: openParameters.guardRemoveDatabaseOnError, encryptionParameters: openParameters.guardDatabase, upgradeProgress: { _ in }) else {
             postboxLog("Could not open guard value box at \(basePath + "/guard_db")")
             postboxLogSync()
-            // The app crashes and relaunches; an extension (`AccountManager.openForExtension`) answers without accounts.
-            if removeDatabaseOnError {
+            // The app crashes and relaunches; an extension (`AccountManager.openForExtension`) and a read-only open
+            // (`AccountManager.openReadOnly`, `failGracefully`) answer without accounts.
+            if removeDatabaseOnError && !failGracefully {
                 preconditionFailure()
             }
             return nil
@@ -180,7 +216,7 @@ final class AccountManagerImpl<Types: AccountManagerTypes> {
         
         var valueBox: SqliteValueBox?
         for i in 0 ..< 3 {
-            if let valueBoxValue = SqliteValueBox(basePath: basePath + "/db", queue: queue, isTemporary: isTemporary, isReadOnly: isReadOnly, useCaches: useCaches, removeDatabaseOnError: removeDatabaseOnError, encryptionParameters: nil, upgradeProgress: { _ in }) {
+            if let valueBoxValue = SqliteValueBox(basePath: basePath + "/db", queue: queue, isTemporary: isTemporary, isReadOnly: isReadOnly, useCaches: useCaches, removeDatabaseOnError: removeDatabaseOnError, encryptionParameters: openParameters.database, upgradeProgress: { _ in }) {
                 valueBox = valueBoxValue
                 break
             } else {
@@ -193,7 +229,7 @@ final class AccountManagerImpl<Types: AccountManagerTypes> {
         guard let valueBox = valueBox else {
             postboxLog("Giving up on opening value box at \(basePath + "/db")")
             postboxLogSync()
-            if removeDatabaseOnError {
+            if removeDatabaseOnError && !failGracefully {
                 preconditionFailure()
             }
             return nil
@@ -246,8 +282,13 @@ final class AccountManagerImpl<Types: AccountManagerTypes> {
                 postboxLog("decode atomic state error: \(e)")
                 postboxLogSync()
 
+                if failGracefully {
+                    return nil
+                }
                 if removeDatabaseOnError {
-                    let _ = try? FileManager.default.removeItem(atPath: self.atomicStatePath)
+                    if !isReadOnly {
+                        let _ = try? FileManager.default.removeItem(atPath: self.atomicStatePath)
+                    }
                     preconditionFailure()
                 } else {
                     postboxLog("AccountManager: undecodable atomic state in an extension, opening with no accounts, read-only")
@@ -260,6 +301,9 @@ final class AccountManagerImpl<Types: AccountManagerTypes> {
             postboxLog("load atomic state error: \(e)")
             postboxLogSync()
 
+            if failGracefully {
+                return nil
+            }
             if removeDatabaseOnError {
                 self.currentAtomicState = legacyAtomicState()
                 self.syncAtomicStateToFile()
@@ -282,7 +326,9 @@ final class AccountManagerImpl<Types: AccountManagerTypes> {
             }
         } else if tableAccessChallengeData != .none {
             self.currentAtomicState.accessChallengeData = tableAccessChallengeData
-            self.syncAtomicStateToFile()
+            if !isReadOnly {
+                self.syncAtomicStateToFile()
+            }
         }
         
         let allowMigration = !isReadOnly && !isTemporary && !self.isStateInMemoryOnly
@@ -316,6 +362,11 @@ final class AccountManagerImpl<Types: AccountManagerTypes> {
     
     deinit {
         assert(self.queue.isCurrent())
+    }
+
+    fileprivate func releaseMemory() {
+        (self.valueBox as? SqliteValueBox)?.releaseMemory()
+        (self.guardValueBox as? SqliteValueBox)?.releaseMemory()
     }
 
     /// Whether new transactions may begin (queue-confined). Disabled while the app is about to be suspended, so the
@@ -859,48 +910,51 @@ public final class AccountManager<Types: AccountManagerTypes> {
     private let impl: QueueLocalObject<AccountManagerImpl<Types>>
     public let temporarySessionId: Int64
     
-    public static func getCurrentRecords(basePath: String) -> (records: [AccountRecord<Types.Attribute>], currentId: AccountRecordId?) {
+    /// The app's account records, or nil when they cannot be read (see the implementation).
+    public static func getCurrentRecords(basePath: String) -> (records: [AccountRecord<Types.Attribute>], currentId: AccountRecordId?)? {
         return AccountManagerImpl<Types>.getCurrentRecords(basePath: basePath)
     }
     
-    public init(basePath: String, isTemporary: Bool, isReadOnly: Bool, useCaches: Bool, removeDatabaseOnError: Bool, accessChallenge: AccountManagerAccessChallenge) {
+    public init(basePath: String, isTemporary: Bool, isReadOnly: Bool, useCaches: Bool, removeDatabaseOnError: Bool, accessChallenge: AccountManagerAccessChallenge, encryptionParameters: ValueBoxEncryptionParameters? = nil) {
         self.queue = sharedQueue
         self.basePath = basePath
         var temporarySessionId: Int64 = 0
         arc4random_buf(&temporarySessionId, 8)
         self.temporarySessionId = temporarySessionId
         let queue = self.queue
+        let mediaBox = MediaBox(basePath: basePath + "/media", isMainProcess: removeDatabaseOnError)
+        self.mediaBox = mediaBox
+        let canCreateMediaKey = !isReadOnly && !isTemporary && encryptionParameters != nil
         self.impl = QueueLocalObject(queue: queue, generate: {
-            if let value = AccountManagerImpl<Types>(queue: queue, basePath: basePath, isTemporary: isTemporary, isReadOnly: isReadOnly, useCaches: useCaches, removeDatabaseOnError: removeDatabaseOnError, temporarySessionId: temporarySessionId, accessChallenge: accessChallenge) {
+            if let value = AccountManagerImpl<Types>(queue: queue, basePath: basePath, isTemporary: isTemporary, isReadOnly: isReadOnly, useCaches: useCaches, removeDatabaseOnError: removeDatabaseOnError, temporarySessionId: temporarySessionId, accessChallenge: accessChallenge, encryptionParameters: encryptionParameters) {
+                if let key = value.mediaEncryptionKey(canCreate: canCreateMediaKey) {
+                    mediaBox.configureEncryption(key: key)
+                }
                 return value
             } else {
                 postboxLogSync()
                 preconditionFailure()
             }
         })
-        self.mediaBox = MediaBox(basePath: basePath + "/media", isMainProcess: removeDatabaseOnError)
-    }
-
-    private init(queue: Queue, basePath: String, temporarySessionId: Int64, impl: AccountManagerImpl<Types>) {
-        self.queue = queue
-        self.basePath = basePath
-        self.temporarySessionId = temporarySessionId
-        self.impl = QueueLocalObject(queue: queue, generate: {
-            return impl
-        })
-        self.mediaBox = MediaBox(basePath: basePath + "/media", isMainProcess: false)
+        if MediaBox.encryptsNewMediaByDefault {
+            queue.sync {
+            }
+        }
     }
 
     /// The app extensions' open (`removeDatabaseOnError: false`): nil instead of a crash when the databases cannot be
     /// opened (the app holds a lock, protected data is unavailable, an I/O error), so the extension can answer as
-    /// with no account ("open the app"). Opens synchronously on the account manager's queue.
-    public static func openForExtension(basePath: String, isTemporary: Bool, isReadOnly: Bool, useCaches: Bool, accessChallenge: AccountManagerAccessChallenge) -> AccountManager<Types>? {
+    /// with no account ("open the app"). Opens synchronously on the account manager's queue. With upstream 13.5's
+    /// `encryptionParameters` it reads an existing media encryption key and never creates one.
+    public static func openForExtension(basePath: String, isTemporary: Bool, isReadOnly: Bool, useCaches: Bool, accessChallenge: AccountManagerAccessChallenge, encryptionParameters: ValueBoxEncryptionParameters? = nil) -> AccountManager<Types>? {
         let queue = sharedQueue
         var temporarySessionId: Int64 = 0
         arc4random_buf(&temporarySessionId, 8)
         var impl: AccountManagerImpl<Types>?
+        var mediaEncryptionKey: MediaBoxEncryptionKey?
         let open: () -> Void = {
-            impl = AccountManagerImpl<Types>(queue: queue, basePath: basePath, isTemporary: isTemporary, isReadOnly: isReadOnly, useCaches: useCaches, removeDatabaseOnError: false, temporarySessionId: temporarySessionId, accessChallenge: accessChallenge)
+            impl = AccountManagerImpl<Types>(queue: queue, basePath: basePath, isTemporary: isTemporary, isReadOnly: isReadOnly, useCaches: useCaches, removeDatabaseOnError: false, temporarySessionId: temporarySessionId, accessChallenge: accessChallenge, encryptionParameters: encryptionParameters)
+            mediaEncryptionKey = impl?.mediaEncryptionKey(canCreate: false)
         }
         if queue.isCurrent() {
             open()
@@ -911,7 +965,7 @@ public final class AccountManager<Types: AccountManagerTypes> {
             postboxLog("AccountManager: extension could not open \(basePath)")
             return nil
         }
-        return AccountManager(queue: queue, basePath: basePath, temporarySessionId: temporarySessionId, impl: impl)
+        return AccountManager<Types>(basePath: basePath, queue: queue, temporarySessionId: temporarySessionId, removeDatabaseOnError: false, impl: impl, mediaEncryptionKey: mediaEncryptionKey)
     }
     
     /// Stops new transactions from beginning (they wait) or lets them begin again, and calls
@@ -924,6 +978,42 @@ public final class AccountManager<Types: AccountManagerTypes> {
         }
     }
     
+    private init(basePath: String, queue: Queue, temporarySessionId: Int64, removeDatabaseOnError: Bool, impl: AccountManagerImpl<Types>, mediaEncryptionKey: MediaBoxEncryptionKey?) {
+        self.queue = queue
+        self.basePath = basePath
+        self.temporarySessionId = temporarySessionId
+        self.impl = QueueLocalObject(queue: queue, generate: {
+            return impl
+        })
+        self.mediaBox = MediaBox(basePath: basePath + "/media", isMainProcess: removeDatabaseOnError)
+        if let mediaEncryptionKey = mediaEncryptionKey {
+            self.mediaBox.configureEncryption(key: mediaEncryptionKey)
+        }
+    }
+    
+    public static func openReadOnly(basePath: String, useCaches: Bool, removeDatabaseOnError: Bool, accessChallenge: AccountManagerAccessChallenge, encryptionParameters: ValueBoxEncryptionParameters? = nil) -> AccountManager<Types>? {
+        let queue = sharedQueue
+        var temporarySessionId: Int64 = 0
+        arc4random_buf(&temporarySessionId, 8)
+        var impl: AccountManagerImpl<Types>?
+        var mediaEncryptionKey: MediaBoxEncryptionKey?
+        queue.sync {
+            impl = AccountManagerImpl<Types>(queue: queue, basePath: basePath, isTemporary: false, isReadOnly: true, useCaches: useCaches, removeDatabaseOnError: removeDatabaseOnError, temporarySessionId: temporarySessionId, accessChallenge: accessChallenge, encryptionParameters: encryptionParameters, failGracefully: true)
+            mediaEncryptionKey = impl?.mediaEncryptionKey(canCreate: false)
+        }
+        guard let impl = impl else {
+            postboxLog("AccountManager: the read-only account manager at \(basePath) is unavailable")
+            return nil
+        }
+        return AccountManager<Types>(basePath: basePath, queue: queue, temporarySessionId: temporarySessionId, removeDatabaseOnError: removeDatabaseOnError, impl: impl, mediaEncryptionKey: mediaEncryptionKey)
+    }
+    
+    public func releaseMemory() {
+        self.impl.with { impl in
+            impl.releaseMemory()
+        }
+    }
+
     public func transaction<T>(ignoreDisabled: Bool = false, _ f: @escaping (AccountManagerModifier<Types>) -> T) -> Signal<T, NoError> {
         return Signal { subscriber in
             let disposable = MetaDisposable()

@@ -35,7 +35,6 @@ import EdgeEffect
 import TextFormat
 import TelegramStringFormatting
 import GiftViewScreen
-import BalanceNeededScreen
 
 private let giftListTag = GenericComponentViewTag()
 private let addIconsTag = GenericComponentViewTag()
@@ -507,6 +506,30 @@ final class UserAppearanceScreenComponent: Component {
                 return
             }
             
+            if uniqueGift.flags.contains(.isOnchainSale) {
+                // A Fragment lot is bought from the wallet and reaches the profile only once the network confirms it,
+                // so nothing is applied here.
+                buyStarGiftOnchainImpl(
+                    context: component.context,
+                    uniqueGift: uniqueGift,
+                    acceptedPrice: acceptedPrice.flatMap { $0.currency == .ton ? $0.amount.value : nil },
+                    skipConfirmation: skipConfirmation,
+                    getController: { [weak controller] in
+                        return controller
+                    },
+                    updateProgress: { [weak self] inProgress in
+                        guard let self else {
+                            return
+                        }
+                        self.isApplyingSettings = inProgress
+                        self.state?.updated()
+                    },
+                    updateIsBalanceVisible: { _ in },
+                    completion: {}
+                )
+                return
+            }
+            
             if self.starsTopUpOptionsDisposable == nil {
                 self.starsTopUpOptionsDisposable = (component.context.engine.payments.starsTopUpOptions()
                 |> deliverOnMainQueue).start(next: { [weak self] options in
@@ -672,14 +695,8 @@ final class UserAppearanceScreenComponent: Component {
                     guard let controller else {
                         return
                     }
-                    let needed = resellAmount.amount - tonState.balance
-                    controller.push(BalanceNeededScreen(
-                        context: component.context,
-                        amount: needed,
-                        buttonAction: {
-                            openTonTopUp(context: component.context)
-                        }
-                    ))
+                    // Nanogram: the wallet's alert only where this build offers the wallet (`presentGiftTonBalanceNeeded`).
+                    presentGiftTonBalanceNeeded(context: component.context, price: resellAmount.amount, balance: tonState.balance, controller: controller)
                 } else {
                     proceed()
                 }

@@ -21,14 +21,18 @@ final class PostboxFixture {
     }
     private var storage: Storage?
     private var disposables: [Disposable] = []
+    private let seedConfiguration: SeedConfiguration
+    private let isMainProcess: Bool
 
     /// `inMemory: false` keeps the database in a file (`<basePath>/db/db_sqlite`), for tests
-    /// that measure what reaches the WAL.
-    init(name: String, inMemory: Bool = true) {
+    /// that measure what reaches the WAL. `isMainProcess` false opens it as an extension does.
+    init(name: String, inMemory: Bool = true, isMainProcess: Bool = true, seedConfiguration: SeedConfiguration = MessageHistoryTableFixture.makeSeedConfiguration()) {
         let _ = FixtureMedia.register
         let _ = FixturePeer.register
         self.queue = Queue(name: name)
         self.basePath = NSTemporaryDirectory() + name + "-" + UUID().uuidString
+        self.seedConfiguration = seedConfiguration
+        self.isMainProcess = isMainProcess
         let queue = self.queue
         let basePath = self.basePath
         var valueBox: SqliteValueBox?
@@ -36,20 +40,33 @@ final class PostboxFixture {
             valueBox = SqliteValueBox(basePath: basePath + "/db", queue: queue, isTemporary: true, isReadOnly: false, useCaches: true, removeDatabaseOnError: true, encryptionParameters: nil, upgradeProgress: { _ in }, inMemory: inMemory)
         }
         self.storage = Storage(valueBox: valueBox!)
-        self.postbox = Postbox(
-            queue: queue,
-            basePath: basePath,
-            seedConfiguration: MessageHistoryTableFixture.makeSeedConfiguration(),
-            valueBox: valueBox!,
+        self.postbox = self.makePostbox(valueBox: valueBox!)
+    }
+
+    private func makePostbox(valueBox: SqliteValueBox) -> Postbox {
+        return Postbox(
+            queue: self.queue,
+            basePath: self.basePath,
+            seedConfiguration: self.seedConfiguration,
+            valueBox: valueBox,
             timestampForAbsoluteTimeBasedOperations: Int32(Date().timeIntervalSince1970),
-            isMainProcess: true,
+            isMainProcess: self.isMainProcess,
             isTemporary: true,
             tempDir: nil,
             useCaches: true
         )
     }
 
-    func close() {
+    /// Opens a new Postbox over the same value box, as the next launch does: its tables read only what the last one wrote
+    /// into it (their caches went with it). Observers started before are stopped.
+    func reopen() {
+        self.releasePostbox()
+        if let valueBox = self.storage?.valueBox {
+            self.postbox = self.makePostbox(valueBox: valueBox)
+        }
+    }
+
+    private func releasePostbox() {
         for disposable in self.disposables {
             disposable.dispose()
         }
@@ -63,9 +80,15 @@ final class PostboxFixture {
         })
         let _ = storageReady.wait(timeout: .now() + 10.0)
         disposable.dispose()
-        // Release the Postbox first: its implementation is dropped on the queue, ahead of
-        // the block below, so the value box outlives everything that uses it.
+        // Its implementation is dropped on the queue, ahead of anything queued after this.
         self.postbox = nil
+        self.queue.sync {
+        }
+    }
+
+    func close() {
+        // Release the Postbox first, so the value box outlives everything that uses it.
+        self.releasePostbox()
         self.queue.sync {
             self.storage = nil
         }

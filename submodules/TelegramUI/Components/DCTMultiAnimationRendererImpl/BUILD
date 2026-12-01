@@ -39,6 +39,9 @@ swift_library(
     ],
 )
 
+# The runner MUST pin a real device/OS: the default runner picks an invalid
+# device and the test process exits 15. The repo's installed simulator is used
+# (test_simulator.bzl), not upstream's fixed iPhone 17 / 26.5.
 ios_test_runner(
     name = "DCTMultiAnimationRendererImplTestRunner",
     device_type = TEST_SIMULATOR_DEVICE,

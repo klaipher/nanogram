@@ -13,14 +13,13 @@ let package = Package(
             targets: ["TelegramMediaPlayer"]),
     ],
     dependencies: [
-        .package(name: "TelegramCore", path: "../TelegramCore"),
-        .package(name: "Postbox", path: "../Postbox"),
+        .package(name: "SharedCore", path: "../../../../packages/SharedCore"),
         .package(name: "DiskWriteAccounting", path: "../DiskWriteAccounting"),
         .package(name: "FFMpegBinding", path: "../FFMpegBinding"),
         .package(name: "MediaCapabilities", path: "../MediaCapabilities"),
         .package(name: "YuvConversion", path: "../YuvConversion"),
+        // Nanogram: the Mac's own RingBuffer package (this repo's RingBuffer has no Package.swift).
         .package(name: "RingBuffer", path: "../../../../packages/RingBuffer"),
-        .package(name: "TGUIKit", path: "../../../../packages/TGUIKit"),
 
         // Dependencies declare other packages that this package depends on.
         // .package(url: /* package url */, from: "1.0.0"),
@@ -30,14 +29,12 @@ let package = Package(
         // Targets can depend on other targets in this package, and on products in packages this package depends on.
         .target(
             name: "TelegramMediaPlayer",
-            dependencies: [.product(name: "TelegramCore", package: "TelegramCore", condition: nil),
+            dependencies: [.product(name: "SharedCore", package: "SharedCore"),
                            .product(name: "DiskWriteAccounting", package: "DiskWriteAccounting", condition: nil),
-                           .product(name: "Postbox", package: "Postbox", condition: nil),
                            .product(name: "FFMpegBinding", package: "FFMpegBinding", condition: nil),
                            .product(name: "MediaCapabilities", package: "MediaCapabilities", condition: nil),
                            .product(name: "YuvConversion", package: "YuvConversion", condition: nil),
                            .product(name: "RingBuffer", package: "RingBuffer", condition: nil),
-                           .product(name: "TGUIKit", package: "TGUIKit", condition: nil),
             ],
             path: "Sources",
             exclude: ["MediaPlayer.swift",
@@ -50,16 +47,17 @@ let package = Package(
                       "ChunkMediaPlayerV2.swift",
                       "ChunkMediaPlayerDirectFetchSourceImpl.swift",
                       "MediaPlayerStatusGeneration.swift",
-                      "ChunkMediaPlayerVideoRecovery.swift"
+                      "ChunkMediaPlayerVideoRecovery.swift",
+                      "MediaPlayerAudioFeatureTap.swift"
                      ]),
         .testTarget(
             name: "TelegramMediaPlayerTests",
             dependencies: [.target(name: "TelegramMediaPlayer"),
                            .product(name: "DiskWriteAccounting", package: "DiskWriteAccounting", condition: nil),
-                           .product(name: "Postbox", package: "Postbox", condition: nil),
+                           .product(name: "SharedCore", package: "SharedCore"),
                            .product(name: "FFMpegBinding", package: "FFMpegBinding", condition: nil)],
             path: "Tests",
-            exclude: ["ChunkMediaPlayerV2LoopTests.swift", "ChunkMediaPlayerV2BackgroundTests.swift", "FFMpegLookaheadFileAccessTests.swift", "MediaPlayerStatusGenerationTests.swift", "ChunkMediaPlayerVideoRecoveryTests.swift"],
+            exclude: ["ChunkMediaPlayerV2LoopTests.swift", "ChunkMediaPlayerV2BackgroundTests.swift", "FFMpegLookaheadFileAccessTests.swift", "MediaPlayerStatusGenerationTests.swift", "ChunkMediaPlayerVideoRecoveryTests.swift", "ChunkMediaPlayerV2LiveSourceTests.swift", "MediaPlayerAudioFeatureTapTests.swift", "FFMpegSeekBoundsTests.swift"],
             resources: [.process("Resources")],
             linkerSettings: [
                 .unsafeFlags([

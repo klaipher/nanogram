@@ -11,8 +11,12 @@ import WebPKit
 /// tappable — sending works by remote id regardless.
 struct StickerCellView: View {
     let sticker: PickerSticker
-    var edge: CGFloat = 72
+    /// Fixed edge in points; `nil` lets the cell fill its container's width as a square
+    /// (the picker grid), rendering the lottie frame at `gridRenderEdge`.
+    var edge: CGFloat? = 72
     var onTap: ((PickerSticker) -> Void)? = nil
+
+    private static let gridRenderEdge: CGFloat = 96
 
     @Environment(StickerPickerStore.self) private var store
     @State private var image: UIImage?
@@ -38,12 +42,14 @@ struct StickerCellView: View {
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 8).fill(Color.gray.opacity(0.15))
+            RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.10))
             if let image {
-                Image(uiImage: image).resizable().scaledToFit().padding(6)
+                Image(uiImage: image).resizable().scaledToFit().padding(4)
             }
         }
         .frame(width: edge, height: edge)
+        .aspectRatio(edge == nil ? 1 : nil, contentMode: .fit)
+        .frame(maxWidth: edge == nil ? .infinity : nil)
         .contentShape(Rectangle())
         .modifier(TapIfPresent(onTap: onTap.map { cb in { cb(sticker) } }))
         .onScrollVisibilityChange(threshold: 0.01) { visible in
@@ -51,13 +57,21 @@ struct StickerCellView: View {
             if visible { store.requestFileDownload(fileId: id, priority: 2) }
             else { store.cancelFileDownload(fileId: id) }
         }
+        .task {
+            // A row that is only partly on screen once the sheet has slid in gets no
+            // visibility callback (the presentation reported it hidden), so ask once more
+            // after the presentation settles. No-op when the file is already here.
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            guard !Task.isCancelled, localPath == nil, let id = renderFileId else { return }
+            store.requestFileDownload(fileId: id, priority: 2)
+        }
         .task(id: localPath) { await decode() }
     }
 
     private func decode() async {
         guard image == nil, let path = localPath else { return }
-        // Tiles are 72 pt (32 pt for set covers); stickers are 512 px.
-        let pixels = Int((edge * screenScale).rounded(.up))
+        // Tiles are 72 pt (32 pt for set covers, `gridRenderEdge` in the picker grid); stickers are 512 px.
+        let pixels = Int(((edge ?? Self.gridRenderEdge) * screenScale).rounded(.up))
         image = await Self.decodeTile(path: path, render: sticker.render, pixels: pixels)
     }
 
@@ -107,7 +121,7 @@ struct StickerSectionGrid: View {
     let stickers: [PickerSticker]
     let onTap: (PickerSticker) -> Void
 
-    private let columns = [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)]
+    private let columns = [GridItem(.flexible(), spacing: 4), GridItem(.flexible(), spacing: 4)]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -117,9 +131,11 @@ struct StickerSectionGrid: View {
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 4)
             }
-            LazyVGrid(columns: columns, spacing: 6) {
+            // Cells fill their column (two per row, 4pt gutter) so the grid reads as a
+            // tight sheet of stickers rather than tiles floating in padding.
+            LazyVGrid(columns: columns, spacing: 4) {
                 ForEach(stickers) { s in
-                    StickerCellView(sticker: s, onTap: onTap)
+                    StickerCellView(sticker: s, edge: nil, onTap: onTap)
                 }
             }
         }

@@ -1266,3 +1266,17 @@ public class AvatarGalleryController: ViewController, StandalonePresentableContr
         }
     }
 }
+
+extension AvatarGalleryController: KeyShortcutResponder {
+    /// Escape closes the viewer, the screen on top, never the screen under it.
+    public var keyShortcuts: [KeyShortcut] {
+        return [
+            KeyShortcut(
+                input: UIKeyCommand.inputEscape,
+                action: { [weak self] in
+                    self?.dismiss(forceAway: false)
+                }
+            )
+        ]
+    }
+}

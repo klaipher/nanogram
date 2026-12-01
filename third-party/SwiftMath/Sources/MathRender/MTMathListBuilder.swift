@@ -60,8 +60,9 @@ enum MTParseErrors:Int {
     case internalError
     /// Limit control applied incorrectly
     case invalidLimits
-    /// The formula exceeds the parser's maximum supported nesting depth.
+    /// Groups nested deeper than `MTMathListBuilder.maxNestingDepth` (Telegram change, `VENDOR.md`).
     case nestingTooDeep
+    /// Nanogram (the Mac port's hardening): a table's row bookkeeping went inconsistent, or it grew past the limits.
     case invalidTableState
     case tableTooLarge
 }
@@ -97,15 +98,23 @@ public struct MTMathListBuilder {
     var currentFontStyle:MTFontStyle
     var spacesAllowed:Bool
     var mathMode: MathMode = .display
-    static let maximumParseDepth = 64
     static let maximumTableRows = 100_000
     static let maximumTableColumns = 100_000
     static let maximumTableCells = 100_000
-    var currentParseDepth = 0
     var encounteredUnsupportedLineBreak = false
 
     /** Contains any error that occurred during parsing. */
     var error:NSError?
+
+    /// Groups (arguments, braces, environments, `\left`…`\right`) nested below the top level that the parser takes.
+    /// It recurses once per level and the typesetter follows the parsed structure, so every level costs stack (up to
+    /// ~11 KiB at `-Onone`): at this depth a formula renders in under half of the 512 KiB of the GCD worker that lays a
+    /// message out (Telegram change, `VENDOR.md`).
+    /// Nanogram had its own depth guard (64, from the Mac port); upstream's measured limit is the stricter one and is
+    /// kept, with Nanogram's split of `buildInternal` (the guard's frame stays out of the recursive body's).
+    static let maxNestingDepth = 16
+    /// `buildInternal` calls in progress.
+    var depth = 0
     
     // MARK: - Character-handling routines
     
@@ -408,16 +417,14 @@ public struct MTMathListBuilder {
     }
     
     public mutating func buildInternal(_ oneCharOnly: Bool, stopChar stop: Character?) -> MTMathList? {
-        guard self.currentParseDepth < Self.maximumParseDepth else {
-            self.setError(
-                .nestingTooDeep,
-                message: "Formula nesting exceeds maximum depth of \(Self.maximumParseDepth)."
-            )
+        // Every nested group is parsed by a recursive call of this function (Telegram change, `VENDOR.md`).
+        if self.depth > Self.maxNestingDepth {
+            self.setError(.nestingTooDeep, message: "Nested deeper than \(Self.maxNestingDepth) levels")
             return nil
         }
-        self.currentParseDepth += 1
+        self.depth += 1
         defer {
-            self.currentParseDepth -= 1
+            self.depth -= 1
         }
 
         return self.buildInternalBody(oneCharOnly, stopChar: stop)
@@ -484,7 +491,8 @@ public struct MTMathListBuilder {
             } else if char == "}" {
                 // \ means a command
                 assert(!oneCharOnly, "This should have been handled before")
-                assert(stop == nil, "This should have been handled before")
+                // A stop character other than } can be pending here (`\sqrt[}]{x}`): the brace is mismatched, as below.
+                // It was asserted against, so a message stopped debug builds (Telegram change, `VENDOR.md`).
                 // Special case: } terminates implicit table (envName == nil) created by \\
                 // This happens when \\ is used inside braces: \substack{a \\ b}
                 if self.currentEnv != nil && self.currentEnv!.envName == nil {
@@ -1592,7 +1600,6 @@ public struct MTMathListBuilder {
                 return nil
             }
             guard updatedEnv.numRows >= currentRow,
-                  updatedEnv.numRows <= currentRow + 1,
                   rows.indices.contains(currentRow) else {
                 self.setError(.invalidTableState, message: "Invalid table row transition")
                 return nil
@@ -1610,19 +1617,20 @@ public struct MTMathListBuilder {
             rows[currentRow].append(list)
             maximumColumnCount = nextMaximumColumnCount
 
-            if updatedEnv.numRows == currentRow + 1 {
-                guard rows.count == updatedEnv.numRows else {
-                    self.setError(.invalidTableState, message: "Missing table row storage")
-                    return nil
-                }
+            if updatedEnv.numRows > currentRow {
+                // A `\\` inside a group or an argument counts a row too, so the count can jump by more than one;
+                // each row it skipped is empty. Adding one row indexed past the end (Telegram change, `VENDOR.md`).
+                // Nanogram keeps its dimension limits on the rows added.
                 guard Self.tableDimensionsAreWithinLimits(
-                    rowCount: rows.count + 1,
+                    rowCount: updatedEnv.numRows + 1,
                     columnCount: maximumColumnCount
                 ) else {
                     self.setError(.tableTooLarge, message: "Table exceeds supported dimensions")
                     return nil
                 }
-                rows.append([MTMathList]())
+                while rows.count <= updatedEnv.numRows {
+                    rows.append([MTMathList]())
+                }
                 currentRow = updatedEnv.numRows
             }
         }

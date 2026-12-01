@@ -28,6 +28,7 @@ swift_library(
         "//submodules/Media/ConvertOpusToAAC",
         "//submodules/PasscodeCore",
         "//submodules/HardenedMedia",
+        "//submodules/AvatarPlaceholderColors",
     ],
     visibility = [
         "//visibility:public",
@@ -45,6 +46,9 @@ swift_library(
         "//submodules/Postbox:Postbox",
         "//submodules/TelegramCore:TelegramCore",
         "//submodules/NotificationsPresentationData:NotificationsPresentationData",
+        "//submodules/AccountContext:AccountContext",
+        "//submodules/AvatarNode:AvatarNode",
+        "//submodules/AvatarPlaceholderColors",
     ],
 )
 

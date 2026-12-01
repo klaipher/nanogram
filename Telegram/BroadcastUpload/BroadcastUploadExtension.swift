@@ -197,7 +197,7 @@ private final class EmbeddedBroadcastUploadImpl: BroadcastUploadImpl {
                     if let callContext = self.callContext {
                         if let joinResponse, !self.callContextDidSetJoinResponse {
                             self.callContextDidSetJoinResponse = true
-                            callContext.setConnectionMode(.rtc, keepBroadcastConnectedIfWasEnabled: false, isUnifiedBroadcast: false)
+                            callContext.setConnectionMode(.rtc, keepBroadcastConnectedIfWasEnabled: false)
                             callContext.setJoinResponse(payload: joinResponse.data)
                         }
                     }
@@ -345,7 +345,7 @@ private final class EmbeddedBroadcastUploadImpl: BroadcastUploadImpl {
 @available(iOS 10.0, *)
 @objc(BroadcastUploadSampleHandler) class BroadcastUploadSampleHandler: RPBroadcastSampleHandler {
     private var impl: BroadcastUploadImpl?
-    private var audioConverter: CustomAudioConverter?
+    private let audioConverter = ScreencastAudioConverter()
 
     public override func beginRequest(with context: NSExtensionContext) {
         super.beginRequest(with: context)
@@ -426,183 +426,10 @@ private final class EmbeddedBroadcastUploadImpl: BroadcastUploadImpl {
     }
 
     private func processAudioSampleBuffer(sampleBuffer: CMSampleBuffer) {
-        guard let formatDescription = CMSampleBufferGetFormatDescription(sampleBuffer) else {
-            return
-        }
-        guard let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(formatDescription) else {
-            return
-        }
-
-        let format = CustomAudioConverter.Format(asbd.pointee)
-        if self.audioConverter?.format != format {
-            self.audioConverter = CustomAudioConverter(asbd: asbd)
-        }
-        if let audioConverter = self.audioConverter {
-            if let data = audioConverter.convert(sampleBuffer: sampleBuffer), !data.isEmpty {
-                self.impl?.processAudioSampleBuffer(data: data)
-            }
+        if let data = self.audioConverter.convert(sampleBuffer: sampleBuffer), !data.isEmpty {
+            self.impl?.processAudioSampleBuffer(data: data)
         }
     }
-}
-
-/// Returned by the input callback when the current buffer is used up. Unlike 0 packets with `noErr` (end of
-/// stream), it keeps the converter's resampler state for the next buffer, so consecutive buffers join without
-/// clicks.
-private let converterInputExhausted: OSStatus = 0x6E6F6D6F // 'nomo'
-
-/// One converter per input format, kept across buffers (a new AudioConverter every ~20 ms cost CPU and restarted
-/// the resampler each time).
-private final class CustomAudioConverter {
-    struct Format: Equatable {
-        let sampleRate: Double
-        let formatId: AudioFormatID
-        let formatFlags: AudioFormatFlags
-        let bytesPerPacket: UInt32
-        let channelsPerFrame: UInt32
-        let bitsPerChannel: UInt32
-
-        init(_ asbd: AudioStreamBasicDescription) {
-            self.sampleRate = asbd.mSampleRate
-            self.formatId = asbd.mFormatID
-            self.formatFlags = asbd.mFormatFlags
-            self.bytesPerPacket = asbd.mBytesPerPacket
-            self.channelsPerFrame = asbd.mChannelsPerFrame
-            self.bitsPerChannel = asbd.mBitsPerChannel
-        }
-    }
-
-    let format: Format
-    private var inputDescription: AudioStreamBasicDescription
-    private var outputDescription = AudioStreamBasicDescription(
-        mSampleRate: 48000.0,
-        mFormatID: kAudioFormatLinearPCM,
-        mFormatFlags: kAudioFormatFlagIsSignedInteger | kAudioFormatFlagsNativeEndian | kAudioFormatFlagIsPacked,
-        mBytesPerPacket: 2,
-        mFramesPerPacket: 1,
-        mBytesPerFrame: 2,
-        mChannelsPerFrame: 1,
-        mBitsPerChannel: 16,
-        mReserved: 0
-    )
-    private var audioConverter: AudioConverterRef?
-    private let outputSize = 32768 * 2
-    private var outputBuffer: UnsafeMutableRawPointer
-
-    var currentBuffer: AudioBuffer?
-    var currentBufferOffset: UInt32 = 0
-    var currentBytesPerPacket: UInt32 {
-        return self.inputDescription.mBytesPerPacket
-    }
-
-    init(asbd: UnsafePointer<AudioStreamBasicDescription>) {
-        self.format = Format(asbd.pointee)
-        self.inputDescription = asbd.pointee
-        self.outputBuffer = UnsafeMutableRawPointer.allocate(byteCount: self.outputSize, alignment: 16)
-        var audioConverter: AudioConverterRef?
-        if AudioConverterNew(&self.inputDescription, &self.outputDescription, &audioConverter) == noErr {
-            self.audioConverter = audioConverter
-        }
-    }
-
-    deinit {
-        if let audioConverter = self.audioConverter {
-            AudioConverterDispose(audioConverter)
-        }
-        self.outputBuffer.deallocate()
-    }
-
-    func convert(sampleBuffer: CMSampleBuffer) -> Data? {
-        guard let formatDescription = CMSampleBufferGetFormatDescription(sampleBuffer) else {
-            return nil
-        }
-        guard let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(formatDescription) else {
-            return nil
-        }
-
-        var bufferList = AudioBufferList()
-        var blockBuffer: CMBlockBuffer? = nil
-        CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(
-            sampleBuffer,
-            bufferListSizeNeededOut: nil,
-            bufferListOut: &bufferList,
-            bufferListSize: MemoryLayout<AudioBufferList>.size,
-            blockBufferAllocator: nil,
-            blockBufferMemoryAllocator: nil,
-            flags: kCMSampleBufferFlag_AudioBufferList_Assure16ByteAlignment,
-            blockBufferOut: &blockBuffer
-        )
-        let size = bufferList.mBuffers.mDataByteSize
-        guard size != 0, let mData = bufferList.mBuffers.mData else {
-            return nil
-        }
-
-        guard let audioConverter = self.audioConverter, self.inputDescription.mBytesPerPacket != 0 else {
-            return nil
-        }
-
-        self.currentBuffer = AudioBuffer(
-            mNumberChannels: asbd.pointee.mChannelsPerFrame,
-            mDataByteSize: UInt32(size),
-            mData: mData
-        )
-        self.currentBufferOffset = 0
-
-        var outputBufferList = AudioBufferList()
-        outputBufferList.mNumberBuffers = 1
-        outputBufferList.mBuffers.mNumberChannels = self.outputDescription.mChannelsPerFrame
-        outputBufferList.mBuffers.mDataByteSize = UInt32(self.outputSize)
-        outputBufferList.mBuffers.mData = self.outputBuffer
-
-        var outputDataPacketSize = UInt32(self.outputSize) / self.outputDescription.mBytesPerPacket
-
-        let result = AudioConverterFillComplexBuffer(
-            audioConverter,
-            converterComplexInputDataProc,
-            Unmanaged.passUnretained(self).toOpaque(),
-            &outputDataPacketSize,
-            &outputBufferList,
-            nil
-        )
-        self.currentBuffer = nil
-        withExtendedLifetime(blockBuffer) {
-        }
-        guard result == noErr || result == converterInputExhausted else {
-            return nil
-        }
-        return Data(bytes: self.outputBuffer, count: Int(outputDataPacketSize * self.outputDescription.mBytesPerPacket))
-    }
-}
-
-private func converterComplexInputDataProc(inAudioConverter: AudioConverterRef, ioNumberDataPackets: UnsafeMutablePointer<UInt32>, ioData: UnsafeMutablePointer<AudioBufferList>, ioDataPacketDescription: UnsafeMutablePointer<UnsafeMutablePointer<AudioStreamPacketDescription>?>?, inUserData: UnsafeMutableRawPointer?) -> Int32 {
-    guard let inUserData = inUserData else {
-        ioNumberDataPackets.pointee = 0
-        return 0
-    }
-    let instance = Unmanaged<CustomAudioConverter>.fromOpaque(inUserData).takeUnretainedValue()
-    let bytesPerPacket = instance.currentBytesPerPacket
-    guard let currentBuffer = instance.currentBuffer, bytesPerPacket != 0 else {
-        ioNumberDataPackets.pointee = 0
-        return converterInputExhausted
-    }
-
-    let numPacketsInBuffer = currentBuffer.mDataByteSize / bytesPerPacket
-    let numPacketsAvailable = numPacketsInBuffer - instance.currentBufferOffset / bytesPerPacket
-    if numPacketsAvailable == 0 {
-        ioNumberDataPackets.pointee = 0
-        return converterInputExhausted
-    }
-
-    let numPacketsToRead = min(ioNumberDataPackets.pointee, numPacketsAvailable)
-    ioNumberDataPackets.pointee = numPacketsToRead
-
-    ioData.pointee.mNumberBuffers = 1
-    ioData.pointee.mBuffers.mData = currentBuffer.mData?.advanced(by: Int(instance.currentBufferOffset))
-    ioData.pointee.mBuffers.mDataByteSize = numPacketsToRead * bytesPerPacket
-    ioData.pointee.mBuffers.mNumberChannels = currentBuffer.mNumberChannels
-
-    instance.currentBufferOffset += numPacketsToRead * bytesPerPacket
-
-    return 0
 }
 
 private func sampleBufferFromPixelBuffer(pixelBuffer: CVPixelBuffer) -> CMSampleBuffer? {

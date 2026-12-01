@@ -9,11 +9,12 @@ import CoreMedia
 import SwiftSignalKit
 import FFMpegBinding
 import MediaCapabilities
+import Postbox
 
 private func SoftwareVideoSource_readPacketCallback(userData: UnsafeMutableRawPointer?, buffer: UnsafeMutablePointer<UInt8>?, bufferSize: Int32) -> Int32 {
     let context = Unmanaged<SoftwareVideoSource>.fromOpaque(userData!).takeUnretainedValue()
-    if let fd = context.fd {
-        let result = read(fd, buffer, Int(bufferSize))
+    if let file = context.file, let buffer = buffer {
+        let result = file.read(buffer, count: Int(bufferSize))
         if result == 0 {
             return FFMPEG_CONSTANT_AVERROR_EOF
         }
@@ -24,11 +25,11 @@ private func SoftwareVideoSource_readPacketCallback(userData: UnsafeMutableRawPo
 
 private func SoftwareVideoSource_seekCallback(userData: UnsafeMutableRawPointer?, offset: Int64, whence: Int32) -> Int64 {
     let context = Unmanaged<SoftwareVideoSource>.fromOpaque(userData!).takeUnretainedValue()
-    if let fd = context.fd {
+    if let file = context.file {
         if (whence & FFMPEG_AVSEEK_SIZE) != 0 {
             return Int64(context.size)
         } else {
-            lseek(fd, off_t(offset), SEEK_SET)
+            file.seek(offset)
             return offset
         }
     }
@@ -63,7 +64,7 @@ public final class SoftwareVideoSource {
     private var avIoContext: FFMpegAVIOContext?
     private var avFormatContext: FFMpegAVFormatContext?
     private let path: String
-    fileprivate let fd: Int32?
+    fileprivate let file: MediaBoxFileCursor?
     fileprivate let size: Int32
     
     private let hintVP9: Bool
@@ -92,16 +93,9 @@ public final class SoftwareVideoSource {
         self.unpremultiplyAlpha = unpremultiplyAlpha
         self.useHardwareAcceleration = useHardwareAcceleration
         
-        var s = stat()
-        stat(path, &s)
-        self.size = Int32(s.st_size)
-        
-        let fd = open(path, O_RDONLY, S_IRUSR)
-        if fd >= 0 {
-            self.fd = fd
-        } else {
-            self.fd = nil
-        }
+        let file = MediaBoxFileCursor(path: path)
+        self.size = Int32(clamping: file?.size ?? 0)
+        self.file = file
         
         self.path = path
         
@@ -209,9 +203,7 @@ public final class SoftwareVideoSource {
     }
     
     deinit {
-        if let fd = self.fd {
-            close(fd)
-        }
+
     }
     
     private func readPacketInternal() -> FFMpegPacket? {
@@ -239,14 +231,8 @@ public final class SoftwareVideoSource {
                     let pts = CMTimeMake(value: packetPts, timescale: videoStream.timebase.timescale)
                     let dts = CMTimeMake(value: packet.dts, timescale: videoStream.timebase.timescale)
                     
-                    let duration: CMTime
-                    
-                    let frameDuration = packet.duration
-                    if frameDuration != 0 {
-                        duration = CMTimeMake(value: frameDuration * videoStream.timebase.value, timescale: videoStream.timebase.timescale)
-                    } else {
-                        duration = videoStream.fps
-                    }
+                    let duration = ffmpegPacketDuration(packet.duration, timebase: videoStream.timebase)
+                        ?? videoStream.fps
                     
                     let frame = MediaTrackDecodableFrame(type: .video, packet: packet, pts: pts, dts: dts, duration: duration)
                     frames.append(frame)
@@ -411,8 +397,8 @@ private final class SoftwareAudioStream {
 
 private func SoftwareAudioSource_readPacketCallback(userData: UnsafeMutableRawPointer?, buffer: UnsafeMutablePointer<UInt8>?, bufferSize: Int32) -> Int32 {
     let context = Unmanaged<SoftwareAudioSource>.fromOpaque(userData!).takeUnretainedValue()
-    if let fd = context.fd {
-        let result = read(fd, buffer, Int(bufferSize))
+    if let file = context.file, let buffer = buffer {
+        let result = file.read(buffer, count: Int(bufferSize))
         if result == 0 {
             return FFMPEG_CONSTANT_AVERROR_EOF
         }
@@ -423,11 +409,11 @@ private func SoftwareAudioSource_readPacketCallback(userData: UnsafeMutableRawPo
 
 private func SoftwareAudioSource_seekCallback(userData: UnsafeMutableRawPointer?, offset: Int64, whence: Int32) -> Int64 {
     let context = Unmanaged<SoftwareAudioSource>.fromOpaque(userData!).takeUnretainedValue()
-    if let fd = context.fd {
+    if let file = context.file {
         if (whence & FFMPEG_AVSEEK_SIZE) != 0 {
             return Int64(context.size)
         } else {
-            lseek(fd, off_t(offset), SEEK_SET)
+            file.seek(offset)
             return offset
         }
     }
@@ -440,7 +426,7 @@ public final class SoftwareAudioSource {
     private var avIoContext: FFMpegAVIOContext?
     private var avFormatContext: FFMpegAVFormatContext?
     private let path: String
-    fileprivate let fd: Int32?
+    fileprivate let file: MediaBoxFileCursor?
     fileprivate let size: Int32
     
     private var hasReadToEnd: Bool = false
@@ -458,16 +444,9 @@ public final class SoftwareAudioSource {
     init(path: String, ignoreEditList: Bool, isPlayback: Bool) {
         let _ = FFMpegMediaFrameSourceContextHelpers.registerFFMpegGlobals
         
-        var s = stat()
-        stat(path, &s)
-        self.size = Int32(s.st_size)
-        
-        let fd = open(path, O_RDONLY, S_IRUSR)
-        if fd >= 0 {
-            self.fd = fd
-        } else {
-            self.fd = nil
-        }
+        let file = MediaBoxFileCursor(path: path)
+        self.size = Int32(clamping: file?.size ?? 0)
+        self.file = file
         
         self.path = path
         
@@ -532,9 +511,7 @@ public final class SoftwareAudioSource {
     }
     
     deinit {
-        if let fd = self.fd {
-            close(fd)
-        }
+
     }
     
     private func readPacketInternal() -> FFMpegPacket? {
@@ -561,14 +538,8 @@ public final class SoftwareAudioSource {
                     let pts = CMTimeMake(value: packetPts, timescale: audioStream.timebase.timescale)
                     let dts = CMTimeMake(value: packet.dts, timescale: audioStream.timebase.timescale)
                     
-                    let duration: CMTime
-                    
-                    let frameDuration = packet.duration
-                    if frameDuration != 0 {
-                        duration = CMTimeMake(value: frameDuration * audioStream.timebase.value, timescale: audioStream.timebase.timescale)
-                    } else {
-                        duration = audioStream.fps
-                    }
+                    let duration = ffmpegPacketDuration(packet.duration, timebase: audioStream.timebase)
+                        ?? audioStream.fps
                     
                     let frame = MediaTrackDecodableFrame(type: .audio, packet: packet, pts: pts, dts: dts, duration: duration)
                     frames.append(frame)
@@ -597,7 +568,7 @@ public final class SoftwareAudioSource {
         guard let audioStream = self.audioStream, let _ = self.avFormatContext else {
             return nil
         }
-        
+
         while true {
             if let decodableFrame = self.readDecodableFrame() {
                 if audioStream.decoder.send(frame: decodableFrame) {
@@ -633,8 +604,8 @@ public final class SoftwareAudioSource {
 
 private func SoftwareVideoReader_readPacketCallback(userData: UnsafeMutableRawPointer?, buffer: UnsafeMutablePointer<UInt8>?, bufferSize: Int32) -> Int32 {
     let context = Unmanaged<SoftwareVideoReader>.fromOpaque(userData!).takeUnretainedValue()
-    if let fd = context.fd {
-        let result = read(fd, buffer, Int(bufferSize))
+    if let file = context.file, let buffer = buffer {
+        let result = file.read(buffer, count: Int(bufferSize))
         if result == 0 {
             return FFMPEG_CONSTANT_AVERROR_EOF
         }
@@ -645,11 +616,11 @@ private func SoftwareVideoReader_readPacketCallback(userData: UnsafeMutableRawPo
 
 private func SoftwareVideoReader_seekCallback(userData: UnsafeMutableRawPointer?, offset: Int64, whence: Int32) -> Int64 {
     let context = Unmanaged<SoftwareVideoReader>.fromOpaque(userData!).takeUnretainedValue()
-    if let fd = context.fd {
+    if let file = context.file {
         if (whence & FFMPEG_AVSEEK_SIZE) != 0 {
             return Int64(context.size)
         } else {
-            lseek(fd, off_t(offset), SEEK_SET)
+            file.seek(offset)
             return offset
         }
     }
@@ -662,7 +633,7 @@ final class SoftwareVideoReader {
     private var avIoContext: FFMpegAVIOContext?
     private var avFormatContext: FFMpegAVFormatContext?
     private let path: String
-    fileprivate let fd: Int32?
+    fileprivate let file: MediaBoxFileCursor?
     fileprivate let size: Int32
     
     private var didSendEndToEncoder: Bool = false
@@ -682,16 +653,9 @@ final class SoftwareVideoReader {
     public init(path: String, hintVP9: Bool, passthroughDecoder: Bool = false) {
         let _ = FFMpegMediaFrameSourceContextHelpers.registerFFMpegGlobals
         
-        var s = stat()
-        stat(path, &s)
-        self.size = Int32(s.st_size)
-        
-        let fd = open(path, O_RDONLY, S_IRUSR)
-        if fd >= 0 {
-            self.fd = fd
-        } else {
-            self.fd = nil
-        }
+        let file = MediaBoxFileCursor(path: path)
+        self.size = Int32(clamping: file?.size ?? 0)
+        self.file = file
         
         self.path = path
         
@@ -784,9 +748,7 @@ final class SoftwareVideoReader {
     }
     
     deinit {
-        if let fd = self.fd {
-            close(fd)
-        }
+
     }
     
     private func readPacketInternal() -> FFMpegPacket? {
@@ -815,14 +777,8 @@ final class SoftwareVideoReader {
                     let pts = CMTimeMake(value: packetPts, timescale: videoStream.timebase.timescale)
                     let dts = CMTimeMake(value: packet.dts, timescale: videoStream.timebase.timescale)
                     
-                    let duration: CMTime
-                    
-                    let frameDuration = packet.duration
-                    if frameDuration != 0 {
-                        duration = CMTimeMake(value: frameDuration * videoStream.timebase.value, timescale: videoStream.timebase.timescale)
-                    } else {
-                        duration = videoStream.fps
-                    }
+                    let duration = ffmpegPacketDuration(packet.duration, timebase: videoStream.timebase)
+                        ?? videoStream.fps
                     
                     let frame = MediaTrackDecodableFrame(type: .video, packet: packet, pts: pts, dts: dts, duration: duration)
                     return frame
@@ -905,19 +861,19 @@ public final class FFMpegMediaInfo {
 }
 
 private final class FFMpegMediaInfoExtractContext {
-    let fd: Int32
+    let file: MediaBoxFileCursor?
     let data: Data?
     let size: Int
     var position: Int = 0
     
-    init(fd: Int32, size: Int) {
-        self.fd = fd
+    init(file: MediaBoxFileCursor, size: Int) {
+        self.file = file
         self.data = nil
         self.size = size
     }
     
     init(data: Data) {
-        self.fd = -1
+        self.file = nil
         self.data = data
         self.size = data.count
     }
@@ -925,21 +881,28 @@ private final class FFMpegMediaInfoExtractContext {
 
 private func FFMpegMediaInfoExtractContextReadPacketCallback(userData: UnsafeMutableRawPointer?, buffer: UnsafeMutablePointer<UInt8>?, bufferSize: Int32) -> Int32 {
     let context = Unmanaged<FFMpegMediaInfoExtractContext>.fromOpaque(userData!).takeUnretainedValue()
+    guard let buffer = buffer else {
+        return FFMPEG_CONSTANT_AVERROR_EOF
+    }
     if let data = context.data {
-        guard let buffer else {
-            return FFMPEG_CONSTANT_AVERROR_EOF
-        }
         let count = max(0, min(Int(bufferSize), data.count - context.position))
         if count == 0 {
             return FFMPEG_CONSTANT_AVERROR_EOF
         }
+        let position = context.position
         data.withUnsafeBytes { bytes -> Void in
-            let _ = memcpy(buffer, bytes.baseAddress!.advanced(by: context.position), count)
+            guard let baseAddress = bytes.baseAddress else {
+                return
+            }
+            let _ = memcpy(buffer, baseAddress.advanced(by: position), count)
         }
         context.position += count
         return Int32(count)
     }
-    let result = read(context.fd, buffer, Int(bufferSize))
+    guard let file = context.file else {
+        return FFMPEG_CONSTANT_AVERROR_EOF
+    }
+    let result = file.read(buffer, count: Int(bufferSize))
     if result == 0 {
         return FFMPEG_CONSTANT_AVERROR_EOF
     }
@@ -954,25 +917,21 @@ private func FFMpegMediaInfoExtractContextSeekCallback(userData: UnsafeMutableRa
         context.position = Int(max(0, min(offset, Int64(context.size))))
         return offset
     } else {
-        lseek(context.fd, off_t(offset), SEEK_SET)
+        context.file?.seek(offset)
         return offset
     }
 }
 
 public func extractFFMpegMediaInfo(path: String) -> FFMpegMediaInfo? {
-    var s = stat()
-    stat(path, &s)
-    let size = Int32(s.st_size)
+    let _ = FFMpegMediaFrameSourceContextHelpers.registerFFMpegGlobals
     
-    let fd = open(path, O_RDONLY, S_IRUSR)
-    if fd < 0 {
+    // Upstream 13.5: read through MediaBoxFileCursor, which decrypts MediaBox content stored encrypted at rest.
+    guard let file = MediaBoxFileCursor(path: path) else {
         return nil
     }
-    defer {
-        close(fd)
-    }
+    let size = Int32(clamping: file.size)
     
-    return extractFFMpegMediaInfo(context: FFMpegMediaInfoExtractContext(fd: fd, size: Int(size)))
+    return extractFFMpegMediaInfo(context: FFMpegMediaInfoExtractContext(file: file, size: Int(size)))
 }
 
 /// The same probe over bytes in memory: an HLS segment is probed as it arrives, with no file written for it.
