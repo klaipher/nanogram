@@ -176,6 +176,10 @@ final class GroupCallStreamPlayer {
     private var networkTypeDisposable: Disposable?
     private let pendingFrames: Atomic<[(pts: Double, value: CVPixelBuffer)]>
     private let videoFrames = ValuePipe<OngoingGroupCallContext.VideoFrameData>()
+    // Nanogram: subscribers of `video`. With none (the stream sheet closed, the app in the background) no frame is scaled
+    // and the frame timer is off: the scaling is GPU work for every frame and the timer a main-queue wake 15 times a second,
+    // both for nobody.
+    private let videoSubscriberCount: Atomic<Int>
     private let videoAspectPromise = ValuePromise<CGFloat?>(nil, ignoreRepeated: true)
     private var frameTimer: SwiftSignalKit.Timer?
 
@@ -196,7 +200,26 @@ final class GroupCallStreamPlayer {
 
     // The call's `"unified"` video: small frames released on the player's clock (the sheet's backdrop and first frame).
     var video: Signal<OngoingGroupCallContext.VideoFrameData, NoError> {
-        return self.videoFrames.signal()
+        let videoFrames = self.videoFrames
+        let videoSubscriberCount = self.videoSubscriberCount
+        return Signal { [weak self] subscriber in
+            let disposable = videoFrames.signal().start(next: { value in
+                subscriber.putNext(value)
+            })
+            if videoSubscriberCount.modify({ $0 + 1 }) == 1 {
+                Queue.mainQueue().async {
+                    self?.updateFrameTimer()
+                }
+            }
+            return ActionDisposable {
+                disposable.dispose()
+                if videoSubscriberCount.modify({ max(0, $0 - 1) }) == 0 {
+                    Queue.mainQueue().async {
+                        self?.updateFrameTimer()
+                    }
+                }
+            }
+        }
     }
 
     // The stream's aspect, from the displayed frames as the player enqueues them (`displayedAspect`); the sheet shows the
@@ -219,6 +242,8 @@ final class GroupCallStreamPlayer {
         let pendingFrames = Atomic<[(pts: Double, value: CVPixelBuffer)]>(value: [])
         self.pendingFrames = pendingFrames
         let scaler = FrameScaler()
+        let videoSubscriberCount = Atomic<Int>(value: 0)
+        self.videoSubscriberCount = videoSubscriberCount
         let lastVideoAspect = Atomic<CGFloat?>(value: nil)
         let videoAspectPromise = self.videoAspectPromise
         self.player = ChunkMediaPlayerV2(
@@ -238,6 +263,9 @@ final class GroupCallStreamPlayer {
                     Queue.mainQueue().async {
                         videoAspectPromise.set(aspect)
                     }
+                }
+                if videoSubscriberCount.with({ $0 }) == 0 {
+                    return
                 }
                 guard let frame = scaler.scaled(sampleBuffer) else {
                     return
@@ -263,11 +291,6 @@ final class GroupCallStreamPlayer {
         |> deliverOnMainQueue).start(next: { [weak self] status in
             self?.statusUpdated(status)
         })
-        let frameTimer = SwiftSignalKit.Timer(timeout: 1.0 / 15.0, repeat: true, completion: { [weak self] in
-            self?.emitDueFrame()
-        }, queue: Queue.mainQueue())
-        self.frameTimer = frameTimer
-        frameTimer.start()
         self.networkTypeDisposable = (context.account.networkType
         |> deliverOnMainQueue).start(next: { [weak self] networkType in
             self?.controller.setNetworkClass(broadcastNetworkClass(networkType))
@@ -312,6 +335,24 @@ final class GroupCallStreamPlayer {
         self.frameTimer?.invalidate()
         self.frameTimer = nil
         let _ = self.pendingFrames.swap([])
+    }
+
+    // The frame timer runs while `video` has subscribers; the frames scaled for the last one are dropped when it goes.
+    private func updateFrameTimer() {
+        let hasSubscribers = self.videoSubscriberCount.with({ $0 }) > 0
+        if hasSubscribers && !self.isStopped {
+            if self.frameTimer == nil {
+                let frameTimer = SwiftSignalKit.Timer(timeout: 1.0 / 15.0, repeat: true, completion: { [weak self] in
+                    self?.emitDueFrame()
+                }, queue: Queue.mainQueue())
+                self.frameTimer = frameTimer
+                frameTimer.start()
+            }
+        } else if let frameTimer = self.frameTimer {
+            frameTimer.invalidate()
+            self.frameTimer = nil
+            let _ = self.pendingFrames.swap([])
+        }
     }
 
     // The frame due at `now` on the player's clock: the latest at or before it; frames behind it are dropped. Nothing is
