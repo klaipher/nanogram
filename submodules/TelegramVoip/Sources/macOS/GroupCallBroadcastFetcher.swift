@@ -111,8 +111,10 @@ public final class GroupCallBroadcastFetcher {
             let endpoints = raw.bindMemory(to: BroadcastListenerAudioEndpoint.self)
             for index in 0 ..< min(info.endpointCount, endpoints.count) {
                 var endpoint = endpoints[index]
+                // Nanogram: the id is a fixed buffer the part's data fills; read up to its end when it has no NUL.
                 let name = withUnsafeBytes(of: &endpoint.endpointId) { bytes -> String in
-                    return String(cString: bytes.bindMemory(to: CChar.self).baseAddress!)
+                    let length = bytes.firstIndex(of: 0) ?? bytes.count
+                    return String(decoding: UnsafeRawBufferPointer(rebasing: bytes[0 ..< length]), as: UTF8.self)
                 }
                 channels[name] = endpoint.channelId
             }
