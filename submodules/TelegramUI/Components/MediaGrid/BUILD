@@ -65,7 +65,7 @@ ios_application(
     testonly = True,
     bundle_id = "org.telegram.MediaGridTestHost",
     families = ["iphone"],
-    minimum_os_version = "15.0",
+    minimum_os_version = "26.0",
     infoplists = [":MediaGridTestHostInfoPlist"],
     deps = [
         "//Tests/Common:Main",
@@ -83,7 +83,7 @@ ios_test_runner(
 
 ios_unit_test(
     name = "MediaGridAccessibilityTests",
-    minimum_os_version = "15.0",
+    minimum_os_version = "26.0",
     runner = ":MediaGridAccessibilityTestRunner",
     test_host = ":MediaGridTestHost",
     deps = [

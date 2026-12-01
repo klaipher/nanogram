@@ -102,7 +102,7 @@ WIDGET_RUNTIME_JSC_MATRIX = [
 
 [ios_unit_test(
     name = "WidgetRuntimeIOSTests_iOS" + version.replace(".", "_"),
-    minimum_os_version = "15.0",
+    minimum_os_version = "26.0",
     runner = ":WidgetRuntimeIOSTestRunner_iOS" + version.replace(".", "_"),
     tags = ["manual"],
     deps = [

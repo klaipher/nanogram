@@ -99,7 +99,7 @@ ios_test_runner(
 
 ios_unit_test(
     name = "MessageWidgetCorpusTests_QuickJS",
-    minimum_os_version = "15.0",
+    minimum_os_version = "26.0",
     runner = ":MessageWidgetTestRunner",
     size = "large",
     env = {"WR_TEST_ENGINE": "quickjs"},
@@ -113,7 +113,7 @@ ios_unit_test(
 
 ios_unit_test(
     name = "MessageWidgetCorpusTests_JSC",
-    minimum_os_version = "15.0",
+    minimum_os_version = "26.0",
     runner = ":MessageWidgetJSCTestRunner_iOS27_0",
     size = "large",
     env = {"WR_TEST_ENGINE": "jsc"},
@@ -140,7 +140,7 @@ MESSAGE_WIDGET_JSC_BOOT_MATRIX = [
 
 [ios_unit_test(
     name = "MessageWidgetCorpusBootTests_JSC_iOS" + version.replace(".", "_"),
-    minimum_os_version = "15.0",
+    minimum_os_version = "26.0",
     runner = ":MessageWidgetJSCTestRunner_iOS" + version.replace(".", "_"),
     size = "large",
     env = {

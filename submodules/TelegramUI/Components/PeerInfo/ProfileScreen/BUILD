@@ -264,7 +264,7 @@ ios_application(
     testonly = True,
     bundle_id = "org.telegram.ProfilePageScrollerTestHost",
     families = ["iphone"],
-    minimum_os_version = "15.0",
+    minimum_os_version = "26.0",
     infoplists = [":ProfilePageScrollerTestHostInfoPlist"],
     deps = [
         "//Tests/Common:Main",
@@ -290,7 +290,7 @@ ios_unit_test(
     # A hosted test boots its simulator and launches the host: xctestrunner retries a stuck launch up to three times,
     # which the default 300 s cut short on a busy machine.
     timeout = "long",
-    minimum_os_version = "15.0",
+    minimum_os_version = "26.0",
     # One reused simulator ("BAZEL_TEST_<device>_<os>") instead of a fresh one per run: a fresh one cost minutes per run
     # (a 60 s boot wait and stuck xcodebuild launches retried at 150 s each) for under a second of tests.
     env = {"REUSE_GLOBAL_SIMULATOR": "1"},

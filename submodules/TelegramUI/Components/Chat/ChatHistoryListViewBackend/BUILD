@@ -57,7 +57,7 @@ ios_test_runner(
 ios_unit_test(
     name = "ChatHistoryListViewBackendTests",
     env = {"REUSE_GLOBAL_SIMULATOR": "1"},
-    minimum_os_version = "15.0",
+    minimum_os_version = "26.0",
     runner = ":ChatHistoryListViewBackendTestRunner",
     deps = [
         ":ChatHistoryListViewBackendTestsLib",
