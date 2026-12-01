@@ -51,8 +51,9 @@ enum StaleChannelDiagnostics {
         return "\(peerId)"
     }
 
-    /// Once per peer per launch, when the first poll of a channel starts (a chat history was opened): what the chat
-    /// list, the history table and the channel state hold before the poll.
+    /// Once per peer per launch, when the first poll of a channel starts (a chat history was opened; on the core path,
+    /// the channel machine's first difference or reset of it, `SyncCoreChannelExecutors`): what the chat list, the
+    /// history table and the channel state hold before the poll.
     static func beginPoll(transaction: Transaction, peerId: PeerId) -> PollSnapshot? {
         if !isLogging {
             return nil

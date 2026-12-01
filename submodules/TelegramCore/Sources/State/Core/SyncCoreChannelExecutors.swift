@@ -374,14 +374,19 @@ extension AccountStateManager.Impl {
             }
         case .difference, .tooLong, .reset:
             let content = plan.sources.first
-            finalState = postbox.transaction { transaction -> (Peer, AccountMutableState)? in
-                return channelPollInitialState(transaction, peerId: peerId)
+            // The stale-channel diagnostics (log only) as the old path's `pollChannelOnce` takes them: nil, and nothing
+            // read, while logging is off.
+            finalState = postbox.transaction { transaction -> ((Peer, AccountMutableState), StaleChannelDiagnostics.PollSnapshot?)? in
+                guard let snapshot = channelPollInitialState(transaction, peerId: peerId) else {
+                    return nil
+                }
+                return (snapshot, StaleChannelDiagnostics.beginPoll(transaction: transaction, peerId: peerId))
             }
-            |> mapToSignal { snapshot -> Signal<AccountFinalState?, NoError> in
-                guard let snapshot else {
+            |> mapToSignal { snapshotAndDiagnostics -> Signal<AccountFinalState?, NoError> in
+                guard let snapshotAndDiagnostics else {
                     return .single(nil)
                 }
-                let (peer, state) = snapshot
+                let ((peer, state), pollDiagnostics) = snapshotAndDiagnostics
                 let applied: Signal<AccountMutableState, NoError>
                 if let box = content as? SyncCoreChannelDifferenceBox {
                     applied = applyChannelDifference(accountPeerId: accountPeerId, postbox: postbox, network: network, peer: peer, difference: box.difference, state: state, references: references)
@@ -393,6 +398,10 @@ extension AccountStateManager.Impl {
                     return .single(nil)
                 }
                 return applied
+                |> map { state -> AccountMutableState in
+                    StaleChannelDiagnostics.endPoll(pollDiagnostics, peerId: peerId, state: state)
+                    return state
+                }
                 |> mapToSignal { state -> Signal<AccountMutableState, NoError> in
                     if references == .storeFirst {
                         return .single(state)

@@ -46,9 +46,9 @@ are the audit's.
 - Read state: `SynchronizePeerReadState.swift` (validation and push), `ManagedSynchronizePeerReadStates.swift` (the
   manager), `ReadStateRequestRetry.swift` (the requests' backoff), `ServerReadStateWrite.swift` (writers of the server's
   read state), `PendingThreadReads.swift` (thread reads), `NonMemberChannelReadState.swift` (no read state for a channel
-  the account is not a member of; invariant 30); "Read state" below. Nanogram: a read mark the server accepted is not
-  pushed again (`PeerReadStatePushLedger.swift`: kept per account, dropped when the server's read state or unread mark
-  disagrees); validation skips its `getHistory` probe when a cloud message is stored.
+  the account is not a member of; invariant 30); "Read state" below. Nanogram, on both paths: a read mark the server
+  accepted is not pushed again (`PeerReadStatePushLedger.swift`: kept per account, dropped when the server's read state
+  or unread mark disagrees); validation skips its `getHistory` probe when a cloud message is stored.
 - Elsewhere: `Account/AccountIntermediateState.swift` (`AccountMutableState`, `AccountStateMutationOperation`,
   `AccountFinalState`, `AccountReplayedFinalState`, `AccountFinalStateEvents`), `Account/Account.swift`,
   `SyncCore/SyncCore_AuthorizedAccountState.swift` (`AuthorizedAccountState`: the stored pts, qts, date, seq and
@@ -477,7 +477,11 @@ old path's code is unchanged; both paths share the interpretation, the replay, t
   classified as the history fills do (`historyFillRequestErrorIsDefinite`): a push is `readHistory` /
   `channels.readHistory` (+ `markDialogUnread`) or `readEncryptedHistory` for a chat (its local read state read at the
   send), `readDiscussion` / `readSavedHistory` for a thread (the machine's mark); a validation is `getHistory(limit 1)`
-  then `getPeerDialogs`, and one that finds the server behind the mark becomes a push (it never spins). A transient
+  then `getPeerDialogs`, and one that finds the server behind the mark becomes a push (it never spins). Nanogram, as
+  on the old path: a chat's push whose mark the push ledger holds as accepted answers `pushed` without a request (a
+  read of the top with a stale count queues a push of the same mark), a push is recorded only when every request of
+  it succeeded, a validation's dialog is noted in the ledger, and a validation of a chat with a cloud message stored
+  skips the probe (asked once when `getPeerDialogs` has no dialog for it). A transient
   failure backs off with the account's curve and frees the slot; a definite one (and a chat that is not stored, or a
   thread that cannot be named) commits `rejected`, which settles the slot, logged. Every commit is one transaction
   guarded by the store's local mark (the read id, a secret chat's read date; a thread's queued mark): above the plan's
@@ -1589,8 +1593,14 @@ account's backoff, 200 ms per failure in a row, at most 5 s (`readStateRetryDela
 newer operation waiting as pending (M6's R-4: it ran again at once, a tight loop of two requests while the server
 stayed behind). A chat whose stored peer cannot be named (`apiInputPeer` nil: a `userEmpty` user, a channel without an
 access hash) fails before any request, so the backoff alone paces it, and its operation runs again at the next retry
-after the peer can be named. On the core path the read state's machine runs these operations (M6a, "The core path"
-below).
+after the peer can be named. This replaced Nanogram's own wait (0f25ad665: 1 s doubling to 30 s per chat, a new read
+mark starting at once): upstream's R-2 removed the main cause of repeated failures (validation finding the server
+behind now keeps the local mark and pushes, below), so a chat whose operation still keeps failing is asked every 5 s
+at most rather than every 30 s. On top of upstream, a push the server accepted is not sent again
+(`PeerReadStatePushLedger`, `PeerReadStatePushDedupTests`): two pushes differing only in what the server never sees
+(top known id, outgoing read id, unread count) make one request, and a validation or replay that finds the server
+behind a recorded push drops it, so the push R-2 queues sends the mark again. On the core path the read state's
+machine runs these operations (M6a, "The core path" below), with the same ledger and probe skip.
 
 - **Push** sends `messages.readHistory` or `channels.readHistory`, then `messages.markDialogUnread` for a chat marked
   unread. A transient error is asked again with the account's backoff (200 ms per failure, at most 5 s:
@@ -2127,11 +2137,12 @@ Each: the rule; why; where enforced; what pins it.
     is not retried. The
     read-state requests retry a transient error and end on a definite answer (`readStateRequestRetryingTransientErrors`,
     "Read state"), and so do the operation-log loops (`requestRetryingTransientErrors`, "Operation logs"; the pinned
-    chats' getPinnedDialogs now ends on any definite answer, FROZEN_METHOD_INVALID among them). Nanogram (0f25ad665): a
-    read-state operation that asks to retry (validation finds the server's mark behind the local one,
-    `localReadMarkIsAheadOfServer`) runs again after 1 s, doubling to 30 s per peer, instead of at once; an operation
-    with another payload (a new read mark) starts at once, and the retry sends a pushed mark again (the push ledger
-    drops it). A live location's
+    chats' getPinnedDialogs now ends on any definite answer, FROZEN_METHOD_INVALID among them). A read-state operation
+    that fails runs again after the account's backoff (`readStateRetryDelay`: 200 ms per failure in a row, at most 5 s;
+    M6's R-4, which replaced Nanogram's 1-30 s wait from 0f25ad665), the chat busy meanwhile and a newer operation
+    pending; validation that finds the server's mark behind the local one (`localReadMarkIsAheadOfServer`) no longer
+    retries but keeps the mark and pushes it (R-2), and the push sends the mark again because the validation dropped it
+    from the push ledger. A live location's
     refetch (`_internal_refreshLiveLocationMessages`, invariant 14) retries a transient error with the read-state
     backoff (`requestRetryingTransientErrorsEndingOnDefiniteAnswer`) for as long as a chat's banner or map shows the
     live location (the owner, 2026-11-24: retry while the banner or the map is visible); a definite answer writes
@@ -2139,11 +2150,11 @@ Each: the rule; why; where enforced; what pins it.
     no banner or map shows it, the refetch is cancelled, and the next one to show it asks at once
     (`LiveLocationRevalidations`). Enforced:
     `retryingDifferenceRequest`,
-    `consecutiveResetDelay`, `staleRestartDelay`, `peerReadStateSyncRetryDelay`, the confirmation and fill retries.
+    `consecutiveResetDelay`, `staleRestartDelay`, `readStateRetryDelay`, the confirmation and fill retries.
     Pinned:
     `testDifferenceTooLongWithDialogsNotModifiedRetriesTheReset`,
     `testResetThatStaysSlowerThanTheRecordBacksOffBeforeEachRestart`, `HistoryFillRequestErrorTests`,
-    `PeerReadStateRetryBackoffTests`,
+    `testTheManagersRetriesBackOff`, `testAValidationThatFindsTheServerBehindARecordedPushSendsItAgain`,
     `testAFailingRefetchIsAskedAgainWhileAChatShowsIt`, `testAFailingRefetchStopsOnceNoChatShowsIt`.
 13. **The notification extension never resets the account, never queues an operation, never touches `isUpdating`**
     (the share extension's standalone manager never gets `reset()`, so it queues nothing either). It shares the
@@ -2460,8 +2471,10 @@ Requests per scenario, from the code and the harness's `requestNames`. Transacti
   compares the update's pts with the stored pts before `applyStateAdvance` moves it (R3):
   `setNeedsIncomingReadStateSynchronization`, then `managedSynchronizePeerReadStates` (`synchronizePeerReadState`)
   sends `messages.getHistory` (limit 1), then, when that returns a message, `messages.getPeerDialogs`, and applies the
-  answer as a `custom` operation. While the server's mark stays behind the local one, +1 `getPeerDialogs` (and the
-  read mark again for a push) per retry, 1 s doubling to 30 s apart (upstream: one per round trip).
+  answer as a `custom` operation (Nanogram, both paths: no `getHistory` when a cloud message of the chat is stored, so
+  usually `getPeerDialogs` alone). A server mark behind the local one costs one push (`readHistory`) after the
+  validation, not a retry loop (R-2); a push of a mark the server already accepted costs nothing (the push ledger). An
+  operation that keeps failing is asked again 0.2 s later per failure, at most every 5 s (R-4), per chat.
 - **Channel gap or unknown channel state in a push:** +1 `getChannelDifference` per channel, in parallel, retried
   without limit while `processBatch` holds the head; then the resolve stages (thread infos not stored yet, for forums,
   monoforums and bots with topics; reply targets, emoji, stories, `getPeerDialogs`), retried as above; no gap wait

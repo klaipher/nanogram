@@ -180,4 +180,63 @@ final class PeerReadStatePushDedupTests: StateSyncTestCase {
 
         XCTAssertEqual(self.readHistoryCount(), 2, "requests: \(self.server.requestNames)")
     }
+
+    // MARK: - Ledger and upstream's keep-and-push (R-2)
+
+    /// A recorded push, then a validation that finds the server behind it (another device, or a push the server lost):
+    /// the validation drops the recorded push from the ledger, keeps the local mark and queues a push (upstream 13.5's
+    /// R-2, which replaced our retry), and that push sends the read mark again instead of skipping it as accepted.
+    func testAValidationThatFindsTheServerBehindARecordedPushSendsItAgain() {
+        let userId: Int64 = 2004
+        let peer = self.seedUserChat(userId)
+        for id in 1 ... 5 as ClosedRange<Int32> {
+            self.fixture.storeMessage(peerId: peer, id: id, timestamp: self.baseDateOffset(by: Int64(id)), authorId: peer, text: "m\(id)")
+        }
+        self.fixture.seedReadState(peerId: peer, maxIncomingReadId: 5, maxOutgoingReadId: 0, maxKnownId: 5, count: 0)
+        self.launchIdle()
+        self.server.always(self.readHistoryName, { _ in
+            return .result(Api.messages.AffectedMessages.affectedMessages(.init(pts: 100, ptsCount: 0)))
+        })
+        self.server.always(self.getHistoryName, { _ in
+            return .result(StateSyncApi.messages([StateSyncApi.privateMessage(id: 5, peerUserId: userId, fromUserId: userId, date: Int32(clamping: Int64(self.baseDate) + 5))]))
+        })
+        // The server's read mark is at 3 with 2 unread: behind the local and the recorded mark of 5.
+        self.server.always(StateSyncRequestName.getPeerDialogs, { _ in
+            return .result(StateSyncApi.peerDialogs(dialogs: [StateSyncApi.dialog(peer: StateSyncApi.peerUser(userId), topMessage: 5, readInboxMaxId: 3, unreadCount: 2)], state: StateSyncApi.state(pts: 100, qts: 5, date: self.baseDate, seq: 10)))
+        })
+        let ledger = PeerReadStatePushLedger()
+        let payload = PeerReadStatePushLedger.Payload(maxIncomingReadId: 5, markedUnread: false)
+        ledger.record(peerId: peer, payload: payload, generation: ledger.generation(peerId: peer))
+
+        XCTAssertTrue(self.runOnce(peer, push: true, validate: true, ledger: ledger), "keep-and-push completes the validation")
+        XCTAssertEqual(self.readHistoryCount(), 0, "the recorded push is taken as accepted")
+        XCTAssertNil(ledger.lastPush(peerId: peer), "the server is behind the recorded push")
+        let queued = self.fixture.wait(self.fixture.postbox.synchronizePeerReadStatesView() |> map { $0.operations[peer] }) ?? nil
+        if case .Push? = queued {
+        } else {
+            XCTFail("the kept local mark is queued as a push, found \(String(describing: queued))")
+        }
+
+        XCTAssertTrue(self.runOnce(peer, push: true, validate: false, ledger: ledger))
+        XCTAssertEqual(self.readHistoryCount(), 1, "requests: \(self.server.requestNames)")
+        XCTAssertEqual(ledger.lastPush(peerId: peer), payload)
+    }
+
+    /// Runs one read-state operation outside the manager; true when it completed, false when it asked to retry.
+    private func runOnce(_ peer: PeerId, push: Bool, validate: Bool, ledger: PeerReadStatePushLedger) -> Bool {
+        let done = DispatchSemaphore(value: 0)
+        let completed = Atomic<Bool>(value: false)
+        let disposable = synchronizePeerReadState(network: self.network, postbox: self.fixture.postbox, stateManager: self.stateManager, peerId: peer, push: push, validate: validate, ledger: ledger).start(error: { _ in
+            done.signal()
+        }, completed: {
+            let _ = completed.swap(true)
+            done.signal()
+        })
+        if done.wait(timeout: .now() + 10.0) == .timedOut {
+            XCTFail("the operation did not finish")
+        }
+        disposable.dispose()
+        self.drainOperationQueue()
+        return completed.with { $0 }
+    }
 }

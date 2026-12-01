@@ -105,6 +105,34 @@ final class LeanSyncCoreReadStateTests: StateSyncTestCase {
         XCTAssertEqual(count, 0)
     }
 
+    /// Nanogram's push ledger on the core path: a read mark the server accepted is not sent again when a read of the
+    /// chat's top queues a push of the same mark (a stale count: Postbox queues one whenever the count is not 0), as on
+    /// the old path (`PeerReadStatePushDedupTests`). The slot still settles and the count is cleared locally.
+    func testAnAcceptedReadMarkIsNotPushedAgainForAStaleCount() {
+        self.launchIdle()
+        let peerId = self.chat(205, top: 3)
+        self.readLocally(peerId, 3)
+        self.server.always(readHistory, { _ in self.readHistoryAnswer() })
+
+        self.startManager()
+        self.fixture.eventually { self.slot(peerId) == nil }
+        Thread.sleep(forTimeInterval: 0.3)
+        XCTAssertEqual(self.sentMarks(readHistory), [3], "not pushed once: \(self.server.requestNames)")
+
+        self.fixture.seedReadState(peerId: peerId, maxIncomingReadId: 3, maxOutgoingReadId: 0, maxKnownId: 3, count: 2)
+        self.readLocally(peerId, 3)
+        self.fixture.eventually { self.slot(peerId) == nil }
+        Thread.sleep(forTimeInterval: 0.3)
+
+        XCTAssertEqual(self.sentMarks(readHistory), [3], "the accepted mark was sent again: \(self.server.requestNames)")
+        guard case let .idBased(maxIncomingReadId, _, _, count, _)? = self.cloudReadState(peerId) else {
+            XCTFail("no read state")
+            return
+        }
+        XCTAssertEqual(maxIncomingReadId, 3)
+        XCTAssertEqual(count, 0)
+    }
+
     /// A transient failure puts the push back behind the account's backoff and frees its slot: with three pushes failing
     /// at once, the fourth chat's push goes out before any of them is asked again; then all are pushed and settled.
     func testATransientFailureIsRetriedAfterTheBackoffAndFreesTheSlot() {
@@ -176,6 +204,26 @@ final class LeanSyncCoreReadStateTests: StateSyncTestCase {
         }
         XCTAssertEqual(maxIncomingReadId, 3, "the server's mark was written over the local one")
         XCTAssertEqual(count, 0)
+    }
+
+    /// Nanogram's probe skip on the core path, as the old path's (`ReadStateValidationProbeTests`): a validation of a chat
+    /// with a cloud message stored asks `getPeerDialogs` only; `getHistory(limit 1)` would only tell it is not empty.
+    func testAValidationOfAChatWithAStoredMessageSkipsTheProbe() {
+        self.launchIdle()
+        let peerId = self.chat(225, top: 3)
+        self.fixture.seedReadState(peerId: peerId, maxIncomingReadId: 3, maxOutgoingReadId: 0, maxKnownId: 3, count: 0)
+        self.fixture.transaction { transaction -> Void in
+            transaction.setNeedsIncomingReadStateSynchronization(peerId)
+        }
+        self.server.always(getHistory, { _ in .result(StateSyncApi.messages([self.incomingMessage(3, from: 225, date: self.baseDateOffset(by: 3))])) })
+        self.server.always(Name.getPeerDialogs, { _ in .result(StateSyncApi.peerDialogs(dialogs: [StateSyncApi.dialog(peer: StateSyncApi.peerUser(225), topMessage: 3, readInboxMaxId: 3, unreadCount: 0)], state: StateSyncApi.state(pts: 100, date: self.baseDate, seq: 10))) })
+
+        self.startManager()
+        self.fixture.eventually { self.slot(peerId) == nil }
+        Thread.sleep(forTimeInterval: 0.3)
+
+        XCTAssertEqual(self.count(getHistory), 0, "the probe was asked: \(self.server.requestNames)")
+        XCTAssertEqual(self.count(Name.getPeerDialogs), 1, "requests: \(self.server.requestNames)")
     }
 
     /// A push queued to sync after it (`thenSync`: the account reset keeps a local read the server has not got yet on a

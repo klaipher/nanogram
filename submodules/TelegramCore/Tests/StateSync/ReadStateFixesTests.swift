@@ -282,9 +282,11 @@ final class ReadStateFixesTests: StateSyncTestCase {
     // MARK: - R-5: validation backs off, ends on a definite answer, ends for a missing peer
 
     /// R-5: a validation whose `getHistory` fails with a transient error asks it again with the backoff and applies the
-    /// dialog's read state. Any error confirmed the operation without validating ("no dialog").
+    /// dialog's read state. Any error confirmed the operation without validating ("no dialog"). Nanogram: with a cloud
+    /// message stored the probe is left out (`ReadStateValidationProbeTests`), so the chat here stores none and the
+    /// probe runs.
     func testValidationAsksAFailedGetHistoryAgain() {
-        self.launchWithChat(incoming: [1, 2, 3])
+        self.launchWithChat(incoming: [])
         self.fixture.transaction { transaction -> Void in
             transaction.setNeedsIncomingReadStateSynchronization(self.user)
         }

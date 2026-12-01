@@ -126,8 +126,12 @@ private func syncCoreReadStateAnswer(_ signal: Signal<SyncCoreReadStateAnswer, S
 
 private let syncCoreReadStatePeerNotStored = SyncCoreRequestError.definite(code: 0, description: "the peer is not stored")
 
-/// A chat's push: its local read state, read now, sent once.
-private func syncCorePeerReadPush(postbox: Postbox, network: Network, peerId: PeerId, addUpdateGroups: @escaping ([UpdateGroup]) -> Void) -> Signal<SyncCoreReadStateAnswer, NoError> {
+/// A chat's push: its local read state, read now, sent once. With a `ledger` (Nanogram, as the old path's
+/// `pushPeerReadState`), a read mark the server already accepted (the same maximum read id and unread mark, see
+/// `PeerReadStatePushLedger`) is answered as pushed without a request: a stale count read again (Postbox queues a push
+/// of the same mark when a read reaches the top while the count is not 0) sent `readHistory` again on every read. A
+/// push is recorded only when every request of it succeeded and no server state was noted meanwhile.
+private func syncCorePeerReadPush(postbox: Postbox, network: Network, peerId: PeerId, ledger: PeerReadStatePushLedger?, addUpdateGroups: @escaping ([UpdateGroup]) -> Void) -> Signal<SyncCoreReadStateAnswer, NoError> {
     return postbox.transaction { transaction -> (Peer?, (MessageId.Namespace, PeerReadState)?) in
         return (transaction.getPeer(peerId), syncCoreLocalReadState(transaction: transaction, peerId: peerId))
     }
@@ -157,9 +161,15 @@ private func syncCorePeerReadPush(postbox: Postbox, network: Network, peerId: Pe
             guard case let .idBased(maxIncomingReadId, _, _, _, markedUnread) = readState else {
                 return .single(.pushed(content: pushed))
             }
+            let payload = PeerReadStatePushLedger.Payload(maxIncomingReadId: maxIncomingReadId, markedUnread: markedUnread)
+            if let ledger, ledger.lastPush(peerId: peerId) == payload {
+                Logger.shared.log("SynchronizePeerReadStates", "SyncCoreHost: \(peerId): read mark \(maxIncomingReadId) already accepted by the server, not sent again")
+                return .single(.pushed(content: pushed))
+            }
             guard let inputPeer = apiInputPeer(peer) else {
                 return .single(.failed(error: .transient))
             }
+            let generation = ledger?.generation(peerId: peerId) ?? 0
             let read: Signal<Void, SyncCoreRequestError>
             switch inputPeer {
             case let .inputPeerChannel(inputPeerChannelData):
@@ -177,8 +187,9 @@ private func syncCorePeerReadPush(postbox: Postbox, network: Network, peerId: Pe
                     return Void()
                 }
             }
+            let sentRead: Signal<Void, SyncCoreRequestError>
             if markedUnread {
-                sent = read
+                sentRead = read
                 |> mapToSignal { _ -> Signal<Void, SyncCoreRequestError> in
                     return syncCoreReadStateRequest(network.request(Api.functions.messages.markDialogUnread(flags: 1 << 0, parentPeer: nil, peer: .inputDialogPeer(.init(peer: inputPeer)))))
                     |> map { _ -> Void in
@@ -186,7 +197,12 @@ private func syncCorePeerReadPush(postbox: Postbox, network: Network, peerId: Pe
                     }
                 }
             } else {
-                sent = read
+                sentRead = read
+            }
+            sent = sentRead
+            |> map { _ -> Void in
+                ledger?.record(peerId: peerId, payload: payload, generation: generation)
+                return Void()
             }
         }
         return syncCoreReadStateAnswer(sent
@@ -198,12 +214,16 @@ private func syncCorePeerReadPush(postbox: Postbox, network: Network, peerId: Pe
 
 /// A chat's validation, as the old path's (`dialogReadState`): the dialog's top message (`getHistory`, limit 1), then
 /// its read state (`getPeerDialogs`), each sent once. A chat with nothing to validate answers with its local mark and
-/// nothing to write (`nothing`), so the commit settles the operation unless a newer read came.
-private func syncCorePeerReadValidation(postbox: Postbox, network: Network, accountPeerId: PeerId, peerId: PeerId, resetEpoch: Int) -> Signal<SyncCoreReadStateAnswer, NoError> {
-    return postbox.transaction { transaction -> (Peer?, UInt64) in
-        return (transaction.getPeer(peerId), syncCoreReadMark(syncCoreLocalReadState(transaction: transaction, peerId: peerId)?.1))
+/// nothing to write (`nothing`), so the commit settles the operation unless a newer read came. The probe only tells
+/// whether the chat is empty, so with a cloud message stored here it is left out (Nanogram, as the old path): one
+/// request instead of two; when `getPeerDialogs` then has no dialog for the chat, the probe is asked once (empty: nothing
+/// to validate; not empty: asked again after the backoff, as before).
+private func syncCorePeerReadValidation(postbox: Postbox, network: Network, accountPeerId: PeerId, peerId: PeerId, resetEpoch: Int, ledger: PeerReadStatePushLedger?) -> Signal<SyncCoreReadStateAnswer, NoError> {
+    return postbox.transaction { transaction -> (Peer?, UInt64, Bool) in
+        let hasStoredMessage = transaction.getTopPeerMessageId(peerId: peerId, namespace: Namespaces.Message.Cloud) != nil
+        return (transaction.getPeer(peerId), syncCoreReadMark(syncCoreLocalReadState(transaction: transaction, peerId: peerId)?.1), hasStoredMessage)
     }
-    |> mapToSignal { peer, localMark -> Signal<SyncCoreReadStateAnswer, NoError> in
+    |> mapToSignal { peer, localMark, hasStoredMessage -> Signal<SyncCoreReadStateAnswer, NoError> in
         let nothing: SyncCoreReadStateAnswer = .state(mark: localMark, content: SyncCoreReadStateAnswerBox(.nothing))
         guard let peer else {
             return .single(.failed(error: syncCoreReadStatePeerNotStored))
@@ -231,23 +251,20 @@ private func syncCorePeerReadValidation(postbox: Postbox, network: Network, acco
             }
             return apiMessages.first?.timestamp != nil
         }
-        return syncCoreReadStateAnswer(topMessage
-        |> mapToSignal { hasTopMessage -> Signal<SyncCoreReadStateAnswer, SyncCoreRequestError> in
-            guard hasTopMessage else {
-                // No dialog: nothing to validate.
-                return .single(nothing)
-            }
+        let dialogReadState = { (noDialog: Signal<SyncCoreReadStateAnswer, SyncCoreRequestError>) -> Signal<SyncCoreReadStateAnswer, SyncCoreRequestError> in
             return syncCoreReadStateRequest(network.request(Api.functions.messages.getPeerDialogs(peers: [.inputDialogPeer(.init(peer: inputPeer))])))
             |> mapToSignal { result -> Signal<SyncCoreReadStateAnswer, SyncCoreRequestError> in
                 switch result {
                 case let .peerDialogs(data):
                     guard let dialog = data.dialogs.first(where: { $0.peerId == peerId }) else {
-                        // The answer leaves the chat out: asked again after the backoff, as the old path's `.retry`.
-                        return .fail(.transient)
+                        return noDialog
                     }
                     switch dialog {
                     case let .dialog(dialogData):
                         let state: PeerReadState = .idBased(maxIncomingReadId: dialogData.readInboxMaxId, maxOutgoingReadId: dialogData.readOutboxMaxId, maxKnownId: dialogData.topMessage, count: dialogData.unreadCount, markedUnread: (dialogData.flags & (1 << 3)) != 0)
+                        // The server's read state, for the push ledger (Nanogram, as the old path's validation): a server
+                        // behind a recorded push drops it, so the push the machine turns this into sends the mark again.
+                        ledger?.note(peerId: peerId, serverMaxIncomingReadId: dialogData.readInboxMaxId, serverMarkedUnread: (dialogData.flags & (1 << 3)) != 0)
                         let answer: SyncCoreReadStateAnswer = .state(mark: syncCoreReadMark(dialogData.readInboxMaxId), content: SyncCoreReadStateAnswerBox(.server(state: state, resetEpoch: resetEpoch)))
                         // The dialog's draft, non-empty and newer than the local one (finding A; owner, 2026-11-05: "Apply
                         // it (Recommended)"), as the old path's validation applies it.
@@ -266,6 +283,22 @@ private func syncCorePeerReadValidation(postbox: Postbox, network: Network, acco
                     }
                 }
             }
+        }
+        if hasStoredMessage {
+            // No dialog for a chat with a stored message (emptied or deleted on the server meanwhile): the probe decides.
+            return syncCoreReadStateAnswer(dialogReadState(topMessage
+            |> mapToSignal { hasTopMessage -> Signal<SyncCoreReadStateAnswer, SyncCoreRequestError> in
+                return hasTopMessage ? .fail(.transient) : .single(nothing)
+            }))
+        }
+        return syncCoreReadStateAnswer(topMessage
+        |> mapToSignal { hasTopMessage -> Signal<SyncCoreReadStateAnswer, SyncCoreRequestError> in
+            guard hasTopMessage else {
+                // No dialog: nothing to validate.
+                return .single(nothing)
+            }
+            // The answer leaving the chat out: asked again after the backoff, as the old path's `.retry`.
+            return dialogReadState(.fail(.transient))
         })
     }
 }
@@ -350,11 +383,11 @@ extension AccountStateManager.Impl {
         } else {
             switch request {
             case .push:
-                signal = syncCorePeerReadPush(postbox: self.postbox, network: self.network, peerId: slot.peerId, addUpdateGroups: { [weak self] groups in
+                signal = syncCorePeerReadPush(postbox: self.postbox, network: self.network, peerId: slot.peerId, ledger: self.readStatePushLedger, addUpdateGroups: { [weak self] groups in
                     self?.addUpdateGroups(groups)
                 })
             case .validate:
-                signal = syncCorePeerReadValidation(postbox: self.postbox, network: self.network, accountPeerId: self.accountPeerId, peerId: slot.peerId, resetEpoch: self.chatListResetEpoch.with { $0 })
+                signal = syncCorePeerReadValidation(postbox: self.postbox, network: self.network, accountPeerId: self.accountPeerId, peerId: slot.peerId, resetEpoch: self.chatListResetEpoch.with { $0 }, ledger: self.readStatePushLedger)
             }
         }
         host.readStateInFlight(token).set(signal.start(next: { [weak host] answer in
