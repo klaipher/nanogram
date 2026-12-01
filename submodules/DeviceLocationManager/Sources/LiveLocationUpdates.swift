@@ -9,8 +9,8 @@ enum DeviceLocationBackend: Equatable {
 
 /// Live location alone (no compass, Always access) can run on `CLLocationUpdate.liveUpdates`, which stops delivering
 /// fixes while the device is stationary. A screen needing the heading keeps the `CLLocationManager` path.
-func deviceLocationBackend(configuration: DeviceLocationConfiguration, stationaryUpdatesEnabled: Bool, isLiveUpdatesAvailable: Bool) -> DeviceLocationBackend {
-    if stationaryUpdatesEnabled && isLiveUpdatesAvailable && configuration.authorization == .always && !configuration.updatesHeading {
+func deviceLocationBackend(configuration: DeviceLocationConfiguration, stationaryUpdatesEnabled: Bool) -> DeviceLocationBackend {
+    if stationaryUpdatesEnabled && configuration.authorization == .always && !configuration.updatesHeading {
         return .liveUpdates
     }
     return .locationManager
@@ -29,30 +29,21 @@ func shouldDeliverLiveUpdate(previous: CLLocation?, next: CLLocation, distanceFi
 
 let deviceLocationStationaryUpdatesDefaultsKey = "NanogramStationaryLocation"
 
-func deviceLocationIsLiveUpdatesAvailable() -> Bool {
-    if #available(iOS 17.0, *) {
-        return true
-    }
-    return false
-}
-
 typealias LiveLocationSource = @Sendable () -> AsyncStream<CLLocation>
 
 func systemLiveLocationSource() -> AsyncStream<CLLocation> {
     return AsyncStream { continuation in
         let task = Task.detached(priority: .utility) {
-            if #available(iOS 17.0, *) {
-                do {
-                    for try await update in CLLocationUpdate.liveUpdates(.otherNavigation) {
-                        if Task.isCancelled {
-                            break
-                        }
-                        if let location = update.location {
-                            continuation.yield(location)
-                        }
+            do {
+                for try await update in CLLocationUpdate.liveUpdates(.otherNavigation) {
+                    if Task.isCancelled {
+                        break
                     }
-                } catch {
+                    if let location = update.location {
+                        continuation.yield(location)
+                    }
                 }
+            } catch {
             }
             continuation.finish()
         }

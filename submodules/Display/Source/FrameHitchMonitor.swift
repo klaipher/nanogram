@@ -218,12 +218,6 @@ public final class FrameHitchMonitor {
     /// the tree's indent), and a long window with 4 of them, repeated on each back swipe, added to the daily log volume.
     static let keptStallLimit = 1
 
-    /// Stacks are logged only while the Frame hitches switch is on (a window the switch's turn-off closes logs its
-    /// summary, but no stack).
-    static func shouldLogStacks(isEnabled: Bool) -> Bool {
-        return isEnabled
-    }
-
     /// What the monitor holds, for the memory log: open windows, kept stack captures with their bytes, whether the
     /// display link runs, how many stack reports were queued and not yet built. Readable from any thread.
     public struct Diagnostics: Equatable {
@@ -477,7 +471,9 @@ public final class FrameHitchMonitor {
             summary += " kb=" + keyboardState
         }
         FrameHitchMonitor.log?(summary)
-        guard FrameHitchMonitor.shouldLogStacks(isEnabled: FrameHitchMonitor.isEnabled), let report = FrameHitchMonitor.report, let log = FrameHitchMonitor.log else {
+        // Stacks are logged only while the Frame hitches switch is on (a window the switch's turn-off closes logs its
+        // summary, but no stack).
+        guard FrameHitchMonitor.isEnabled, let report = FrameHitchMonitor.report, let log = FrameHitchMonitor.log else {
             return
         }
         var pending: [(String, AnyObject)] = []

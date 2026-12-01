@@ -42,7 +42,7 @@ are provisional until reproduced in the app.
 From the worktree root:
 
 ```bash
-BZL=./build-input/bazel-9.2.0-darwin-arm64
+BZL=./build-input/bazel-$(python3 -c 'import json; print(json.load(open("versions.json"))["bazel"].split(":")[0])')-darwin-arm64  # the pinned Bazel, as Tools/conformance_report.sh finds it
 CACHE=--disk_cache=$HOME/telegram-bazel-cache
 $BZL build $CACHE --ios_multi_cpus=sim_arm64 //Tests/WidgetHarness:WidgetHarness
 $BZL test $CACHE //Tests/WidgetHarness:WidgetHarnessTests      # Tier 1, in the app process (iPhone 17 / 26.5)

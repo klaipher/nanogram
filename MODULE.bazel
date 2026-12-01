@@ -52,7 +52,7 @@ rust.toolchain(
         "x86_64-apple-ios",
     ],
     # Every toolchain archive needs a known checksum, or downloads skip the repository cache and the remote
-    # downloader (see CLAUDE.md, "CI builds in tart VMs"). rules_rust 0.75.0's known_shas.bzl covers 1.99.1;
+    # downloader (see docs/ci-tart-vms.md). rules_rust 0.75.0's known_shas.bzl covers 1.99.1;
     # when bumping past what it knows, add `sha256s = {...}` here (static.rust-lang.org/dist/<archive>.sha256).
     versions = ["1.99.1"],
 )
@@ -186,7 +186,7 @@ use_repo(
 
 # Apple rules. Formerly git submodules under build-system/bazel-rules; now fetched by Bazel and cached in
 # the repository cache. rules_xcodeproj tracks main (its last release, 4.1.0, predates fixes we use, e.g. the
-# clonetool-based copy_tool); rules_apple 5.4.0 is not in the registry yet.
+# clonetool-based copy_tool). rules_apple comes from its 5.4.0 release archive so that our one patch applies on top.
 bazel_dep(name = "rules_xcodeproj", version = "4.1.0")
 archive_override(
     module_name = "rules_xcodeproj",

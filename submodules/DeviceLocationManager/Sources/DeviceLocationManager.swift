@@ -147,7 +147,7 @@ public final class DeviceLocationManager: NSObject {
                 }
             }
             
-            let backend = deviceLocationBackend(configuration: configuration, stationaryUpdatesEnabled: self.stationaryUpdatesEnabled, isLiveUpdatesAvailable: deviceLocationIsLiveUpdatesAvailable())
+            let backend = deviceLocationBackend(configuration: configuration, stationaryUpdatesEnabled: self.stationaryUpdatesEnabled)
             if backend != self.currentBackend {
                 self.stopBackend()
                 self.currentBackend = backend

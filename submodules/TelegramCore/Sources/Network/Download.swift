@@ -24,13 +24,6 @@ enum UploadPartError {
     case server(code: Int32, text: String)
 }
 
-/// Nanogram-only. The 5 s guard (`MTRequestMessageService.requestTimerTimeoutEvent`) resets the connection when
-/// a request has seen no INCOMING bytes for 5 s, and all parts in flight restart from byte 0. A part upload on
-/// a slow uplink can sit that long without an answer, so the saveFilePart requests of the multiplexed upload
-/// opt out; the 12 s first-response timeout and the keepalive still detect a dead socket. Set to true to
-/// restore the upstream behaviour. It never sets the failed mark by itself; it removes upload stalls.
-let pendingUploadPartsNeedTimeoutTimer = false
-
 func requestNeedsTimeoutTimer(useRequestTimeoutTimers: Bool, override: Bool?) -> Bool {
     return useRequestTimeoutTimers && (override ?? true)
 }
@@ -129,7 +122,12 @@ class Download: NSObject {
             saveFilePart = Api.functions.upload.saveFilePart(fileId: fileId, filePart: Int32(index), bytes: Buffer(data: data))
         }
         
-        return multiplexedManager.request(to: .main(datacenterId), consumerId: consumerId, resourceId: nil, data: wrapMethodBody(saveFilePart, useCompression: useCompression), tag: tag, continueInBackground: true, onFloodWaitError: onFloodWaitError, expectedResponseSize: nil, needsTimeoutTimer: pendingUploadPartsNeedTimeoutTimer ? nil : false, safeToRepeat: true)
+        // Nanogram-only. The 5 s guard (`MTRequestMessageService.requestTimerTimeoutEvent`) resets the connection when
+        // a request has seen no INCOMING bytes for 5 s, and all parts in flight restart from byte 0. A part upload on
+        // a slow uplink can sit that long without an answer, so the saveFilePart requests of the multiplexed upload
+        // opt out (`needsTimeoutTimer: false`); the 12 s first-response timeout and the keepalive still detect a dead
+        // socket. Passing nil restores the upstream behaviour (the account setting decides).
+        return multiplexedManager.request(to: .main(datacenterId), consumerId: consumerId, resourceId: nil, data: wrapMethodBody(saveFilePart, useCompression: useCompression), tag: tag, continueInBackground: true, onFloodWaitError: onFloodWaitError, expectedResponseSize: nil, needsTimeoutTimer: false, safeToRepeat: true)
         |> mapError { error -> UploadPartError in
             return uploadPartError(error, fileId: fileId, index: index, size: data.count)
         }

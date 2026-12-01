@@ -2,28 +2,24 @@ import XCTest
 import CoreLocation
 @testable import DeviceLocationManager
 
-/// Stationary-aware live updates (iOS 17) serve live location alone; a screen that needs the compass, or any device
-/// below iOS 17, keeps the CLLocationManager path. The flag is off by default.
+/// Stationary-aware live updates serve live location alone; a screen that needs the compass keeps the
+/// CLLocationManager path. The flag is off by default.
 final class LiveLocationBackendTests: XCTestCase {
     private func configuration(_ modes: [DeviceLocationMode]) throws -> DeviceLocationConfiguration {
         return try XCTUnwrap(deviceLocationConfiguration(modes: modes))
     }
 
     func testLiveLocationAloneUsesLiveUpdatesWhenEnabled() throws {
-        XCTAssertEqual(deviceLocationBackend(configuration: try configuration([.preciseAlways]), stationaryUpdatesEnabled: true, isLiveUpdatesAvailable: true), .liveUpdates)
+        XCTAssertEqual(deviceLocationBackend(configuration: try configuration([.preciseAlways]), stationaryUpdatesEnabled: true), .liveUpdates)
     }
 
     func testFlagOffKeepsTheLocationManager() throws {
-        XCTAssertEqual(deviceLocationBackend(configuration: try configuration([.preciseAlways]), stationaryUpdatesEnabled: false, isLiveUpdatesAvailable: true), .locationManager)
-    }
-
-    func testOldSystemsKeepTheLocationManager() throws {
-        XCTAssertEqual(deviceLocationBackend(configuration: try configuration([.preciseAlways]), stationaryUpdatesEnabled: true, isLiveUpdatesAvailable: false), .locationManager)
+        XCTAssertEqual(deviceLocationBackend(configuration: try configuration([.preciseAlways]), stationaryUpdatesEnabled: false), .locationManager)
     }
 
     func testAScreenNeedingTheCompassKeepsTheLocationManager() throws {
-        XCTAssertEqual(deviceLocationBackend(configuration: try configuration([.preciseForeground]), stationaryUpdatesEnabled: true, isLiveUpdatesAvailable: true), .locationManager)
-        XCTAssertEqual(deviceLocationBackend(configuration: try configuration([.preciseAlways, .preciseForeground]), stationaryUpdatesEnabled: true, isLiveUpdatesAvailable: true), .locationManager)
+        XCTAssertEqual(deviceLocationBackend(configuration: try configuration([.preciseForeground]), stationaryUpdatesEnabled: true), .locationManager)
+        XCTAssertEqual(deviceLocationBackend(configuration: try configuration([.preciseAlways, .preciseForeground]), stationaryUpdatesEnabled: true), .locationManager)
     }
 
     func testSmallMovesAreSkippedLikeTheDistanceFilter() {
@@ -51,7 +47,7 @@ final class LiveLocationBackendTests: XCTestCase {
         let live = try configuration([.preciseAlways])
         let withMap = try configuration([.preciseAlways, .preciseForeground])
         let backends = [live, withMap, live].map {
-            deviceLocationBackend(configuration: $0, stationaryUpdatesEnabled: true, isLiveUpdatesAvailable: true)
+            deviceLocationBackend(configuration: $0, stationaryUpdatesEnabled: true)
         }
         XCTAssertEqual(backends, [.liveUpdates, .locationManager, .liveUpdates])
     }

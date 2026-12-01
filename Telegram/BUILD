@@ -202,10 +202,9 @@ genrule(
 minimum_os_version = "26.0"
 
 # App Intents metadata (Metadata.appintents: Shortcuts, Control Center, Live Activity buttons) is extracted by rules_apple's
-# `app_intents` attribute. Not verified against rules_apple 5.4.0 without a build: set to False if analysis rejects it,
-# the widgets, Live Activities and the in-app handlers still build, but Shortcuts and the Control Center button
-# will not be discovered.
-nanogram_app_intents_metadata = True
+# `app_intents` attribute on the app and the widget extension (built with rules_apple 5.4.0; see CHANGELOG.md, the
+# NanogramAppIntents `-framework AppIntents` and plain-attribute build fixes). Without it Shortcuts and the Control Center
+# button are not discovered.
 
 notificationServiceExtensionVersion = "v1"
 
@@ -386,8 +385,9 @@ alternate_icon_folders = [
 ]
 
 # Nanogram's own icon (the Sphere: a glossy blue sphere with a light beam on a navy night sky), a layered Icon Composer
-# file so iOS draws the glass, dark, tinted and clear styles. For iOS 15-25 actool renders the fallback from the same
-# file (rules_apple refuses an .appiconset next to a .icon). Telegram.icon stays in the tree for upstream merges.
+# file so iOS draws the glass, dark, tinted and clear styles. The minimum OS is 26.0 (minimum_os_version above), so every
+# supported iOS reads the layered file; rules_apple refuses an .appiconset next to a .icon in any case. Telegram.icon
+# stays in the tree for upstream merges.
 composer_icon_folders = ["Nanogram"]
 
 [
@@ -1388,7 +1388,7 @@ ios_extension(
     visibility = [
         "//visibility:public",
     ],
-    app_intents = ["//submodules/NanogramAppIntents:NanogramAppIntents"] if nanogram_app_intents_metadata else [],
+    app_intents = ["//submodules/NanogramAppIntents:NanogramAppIntents"],
 )
 
 plist_fragment(
@@ -2026,7 +2026,7 @@ ios_application(
         ":Lib",
     ],
     visibility = ["//visibility:public"],
-    app_intents = ["//submodules/NanogramAppIntents:NanogramAppIntents"] if nanogram_app_intents_metadata else [],
+    app_intents = ["//submodules/NanogramAppIntents:NanogramAppIntents"],
 )
 
 xcodeproj(

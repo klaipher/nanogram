@@ -980,15 +980,9 @@ struct AllWidgets: WidgetBundle {
    var body: some Widget {
         Static_Widget()
         Static_AvatarsWidget()
-        if #available(iOS 17.0, *) {
-            GlanceChatsWidget()
-        }
-        if #available(iOS 18.0, *) {
-            SavedMessagesControl()
-        }
-        if #available(iOS 16.2, *) {
-            GlanceActivityWidget()
-        }
+        GlanceChatsWidget()
+        SavedMessagesControl()
+        GlanceActivityWidget()
    }
 }
 

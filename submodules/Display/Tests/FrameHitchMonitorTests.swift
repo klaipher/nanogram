@@ -289,9 +289,4 @@ final class FrameHitchMonitorTests: XCTestCase {
         XCTAssertEqual(stats.keptStalls.count, 1)
         XCTAssertEqual(stats.keptStalls.first?.start, 2.0)
     }
-
-    func testStacksAreLoggedOnlyWhileTheSwitchIsOn() {
-        XCTAssertTrue(FrameHitchMonitor.shouldLogStacks(isEnabled: true))
-        XCTAssertFalse(FrameHitchMonitor.shouldLogStacks(isEnabled: false))
-    }
 }

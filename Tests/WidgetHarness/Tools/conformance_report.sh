@@ -6,7 +6,13 @@
 # Run from anywhere inside the worktree; needs Node >= 18.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
-BZL=./build-input/bazel-9.2.0-darwin-arm64
+# The pinned Bazel (versions.json "bazel", version before the colon), resolved the way tools/dev/tg does.
+BZL_VERSION=$(python3 -c 'import json; print(json.load(open("versions.json"))["bazel"].split(":")[0])')
+BZL=./build-input/bazel-$BZL_VERSION-darwin-$(uname -m)
+if [[ ! -x "$BZL" && -z "${WIDGET_HARNESS_TESTLOGS:-}" ]]; then
+    echo "no pinned Bazel at $BZL: run tools/dev/tg setup, or set WIDGET_HARNESS_TESTLOGS"
+    exit 1
+fi
 # `bazel info` answers for the default configuration: a run under Make.py's flags (-c dbg …) writes its outputs under
 # another testlogs tree, which WIDGET_HARNESS_TESTLOGS names (`bazel info -c dbg --ios_multi_cpus=sim_arm64 bazel-testlogs`).
 LOGS=${WIDGET_HARNESS_TESTLOGS:-$($BZL info bazel-testlogs 2>/dev/null)}

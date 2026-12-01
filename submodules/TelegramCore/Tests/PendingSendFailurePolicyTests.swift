@@ -120,7 +120,6 @@ final class PendingSendFailurePolicyTests: XCTestCase {
         XCTAssertFalse(requestNeedsTimeoutTimer(useRequestTimeoutTimers: false, override: nil))
         XCTAssertFalse(requestNeedsTimeoutTimer(useRequestTimeoutTimers: true, override: false))
         XCTAssertFalse(requestNeedsTimeoutTimer(useRequestTimeoutTimers: false, override: true))
-        XCTAssertFalse(pendingUploadPartsNeedTimeoutTimer)
     }
 
     func testFailureDescriptionMapping() {

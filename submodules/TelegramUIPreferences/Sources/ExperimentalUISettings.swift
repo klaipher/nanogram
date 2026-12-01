@@ -76,25 +76,25 @@ public struct ExperimentalUISettings: Codable, Equatable {
     public var videoMessageCameraMatrix: RoundVideoCameraMatrix
     /// Debug Settings ▸ Performance ▸ Frame hitches: log with main-thread stacks. Off by default.
     public var frameHitchLog: Bool
-    /// Debug Settings ▸ "Calls: livestream hardware decoding". On by default (owner decision, 2026-11). Live stream video is decoded
+    /// Debug Settings ▸ "Streams & Calls" ▸ "Livestream hardware decoding". On by default (owner decision, 2026-11). Live stream video is decoded
     /// with VideoToolbox instead of FFmpeg's software decoders (at most 2 sessions, per-stream fallback to
     /// software on any error). Local only: nothing is negotiated or sent. Read when a call starts.
     public var callsLivestreamHardwareDecoding: Bool
-    /// Debug Settings ▸ "Calls: native camera frames". On by default (owner decision, 2026-11). Camera frames reach the encoder as
+    /// Debug Settings ▸ "Streams & Calls" ▸ "Native camera frames". On by default (owner decision, 2026-11). Camera frames reach the encoder as
     /// NV12 pixel buffers instead of being converted to I420 on the CPU first. Local only.
     public var callsNativeCapturePath: Bool
-    /// Debug Settings ▸ "Calls: system noise suppression". On by default (owner decision, 2026-11). On iOS the call's microphone
+    /// Settings ▸ Nanogram Features ▸ Calls ▸ "System Noise Suppression". On by default (owner decision, 2026-11). On iOS the call's microphone
     /// signal comes from the system voice-processing unit, which already suppresses noise; with this on,
     /// WebRTC's own noise suppression and high-pass filter are dropped from the outgoing audio instead of
     /// running a second time. Kept whenever the system unit is not in use. Local only.
     public var callsSystemNoiseSuppression: Bool
-    /// Debug Settings ▸ "Calls: advanced ducking". Off by default (no device evidence yet). iOS 17+: the voice-processing unit lowers
+    /// Settings ▸ Nanogram Features ▸ Calls ▸ "Advanced Ducking". Off by default (no device evidence yet). iOS 17+: the voice-processing unit lowers
     /// other audio only while someone speaks and by the smallest amount. Local audio-unit setting.
     public var callsAdvancedDucking: Bool
-    /// Debug Settings ▸ "Streams & Calls" ▸ "Group noise suppression". 0 runs WebRTC's suppressor and
+    /// Settings ▸ Nanogram Features ▸ Calls ▸ "Group Noise Suppression". 0 runs WebRTC's suppressor and
     /// RNNoise, 1 only WebRTC's, 2 (default, owner decision 2026-11) only RNNoise. Local only; applies from the next group call.
     public var callsGroupNoiseMode: Int32
-    /// Debug Settings ▸ "Calls: thermal video ladder". On by default (owner decision, 2026-11). While the device is hot or in Low Power
+    /// Settings ▸ Nanogram Features ▸ Calls ▸ "Thermal Video Limits". On by default (owner decision, 2026-11). While the device is hot or in Low Power
     /// Mode the camera picture handed to the encoder gets smaller and slower (a local output-format request;
     /// nothing is negotiated). Applies from the next level change.
     public var callsThermalVideoLadder: Bool
