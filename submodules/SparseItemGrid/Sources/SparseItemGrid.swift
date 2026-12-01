@@ -224,29 +224,6 @@ private final class Shimmer {
     }
 }
 
-/// One tick of a coast after a flick handed over from outside the grid: the new content offset, and whether the coast
-/// is over. Upstream 13.5 removed the grid's `transferVelocity` (the panes' are no-ops now), so nothing in the grid
-/// calls this any more; it stays only for SparseItemGridCoastTests until those are retired with it.
-struct SparseItemGridCoastTick {
-    let offset: CGFloat
-    let isFinished: Bool
-}
-
-func sparseItemGridCoastTick(offset: CGFloat, maxOffset: CGFloat, velocity: CGFloat, elapsed: Double, sincePreviousTick: Double) -> SparseItemGridCoastTick {
-    let step = listViewTransferVelocityStep(velocity: velocity, elapsed: elapsed, sincePreviousTick: sincePreviousTick)
-    var offset = offset + step.offset
-    var isFinished = step.isFinished
-    if offset >= maxOffset {
-        offset = maxOffset
-        isFinished = true
-    }
-    if offset < 0.0 {
-        offset = 0.0
-        isFinished = true
-    }
-    return SparseItemGridCoastTick(offset: offset, isFinished: isFinished)
-}
-
 public final class SparseItemGrid: ASDisplayNode {
     /// VoiceOver description of one grid item (`SparseItemGridBinding.accessibilityItem`).
     public struct AccessibilityItem {
