@@ -17,7 +17,9 @@ extension ChatControllerImpl {
     /// .system`) only takes a string, so a rich message reaches it as its page's text. Given the rich message's id
     /// (`richMessageId`), the sheet translates a cloud message by id, and a partial page (a long message arrives as its
     /// opening part until Show more) is completed first, as Show more does, so the sheet shows the whole message.
-    func openTranslateScreen(inputText: ComposedRichMessage, canCopy: Bool, richMessageId: EngineMessage.Id? = nil) {
+    /// Nanogram: on iPad the system sheet's popover points at the message being translated (`sourceMessageId`, else
+    /// `richMessageId`; `translationSourceRect`), not at the whole window.
+    func openTranslateScreen(inputText: ComposedRichMessage, canCopy: Bool, richMessageId: EngineMessage.Id? = nil, sourceMessageId: EngineMessage.Id? = nil) {
         self.chatDisplayNode.dismissInput()
         
         let f: () -> Void = { [weak self] in
@@ -99,6 +101,7 @@ extension ChatControllerImpl {
                         presentController: { [weak self] c in
                             self?.present(c, in: .window(.root))
                         },
+                        sourceRect: self.translationSourceRect(messageId: sourceMessageId ?? richMessageId),
                         display: { [weak self] c in
                             self?.push(c)
                         }
