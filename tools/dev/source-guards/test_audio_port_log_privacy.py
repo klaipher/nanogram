@@ -16,6 +16,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 AUDIO = ROOT / "submodules/TelegramAudio"
 SESSION = AUDIO / "Sources/ManagedAudioSession.swift"
+# Telegram-iOS 13.5 moved the route and logging helpers both session implementations share here.
+BACKEND = AUDIO / "Sources/AudioSessionBackend.swift"
 
 LOG_CALL = re.compile(r"managedAudioSessionLog\(|Logger\.shared\.(?:log|shortLog)\(")
 LOG_HELPERS = ("describeAudioPort", "audioInputStateDescription")
@@ -84,10 +86,10 @@ class AudioPortLogPrivacyTests(unittest.TestCase):
         self.assertEqual(body.count("self.uid"), body.count("audioPortLogTag(uid: self.uid)"), body)
 
     def test_the_port_description_helpers_do_not_read_the_name(self):
-        text = SESSION.read_text()
+        texts = [path.read_text() for path in (SESSION, BACKEND) if path.exists()]
         for name in LOG_HELPERS:
-            body = function_body(text, name)
-            self.assertIsNotNone(body, f"{name} not found in {SESSION.relative_to(ROOT)}")
+            body = next((b for b in (function_body(text, name) for text in texts) if b is not None), None)
+            self.assertIsNotNone(body, f"{name} not found in {SESSION.relative_to(ROOT)} or {BACKEND.relative_to(ROOT)}")
             self.assertNotIn("portName", body, name)
             self.assertNotIn(".name", body, name)
 

@@ -61,8 +61,9 @@ class BazelArgumentsTest(unittest.TestCase):
 
     def test_test_passes_arguments(self):
         self.command_line.add_additional_args('--jobs=4')
-        self.command_line.invoke_test(test_target='//foo:bar')
-        self.assertEqual(self.calls[-1][-1], '--jobs=4')
+        self.command_line.invoke_test(test_patterns=['//foo:bar'])
+        # Options last, then `--` and the patterns (13.5: a subtracting pattern must not be read as an option).
+        self.assertEqual(self.calls[-1][-3:], ['--jobs=4', '--', '//foo:bar'])
 
     def test_query_passes_arguments_before_query_expression(self):
         self.command_line.add_additional_args('--jobs=4')
