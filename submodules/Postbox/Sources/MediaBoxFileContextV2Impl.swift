@@ -793,14 +793,14 @@ public final class MediaBoxFileContextV2Impl: MediaBoxFileContext {
                 return false
             } else {
                 self.fileMap.fill(range)
-                // As for a plain partial file (`processWrite`): the map reaches the disk every
-                // `writesPerMapSerialization` writes, and always on completion, reset, truncation and close.
-                self.unsavedMapWrites += 1
-                if self.unsavedMapWrites >= self.writesPerMapSerialization {
-                    self.saveMap()
-                } else {
-                    self.publishMap()
-                }
+                // Unlike a plain partial file (`processWrite`, which saves the map every `writesPerMapSerialization`
+                // writes), the map is saved after every encrypted write, as upstream does. Bytes on disk that the
+                // stored map does not list (a crash between batched saves) would be written again under the same key
+                // stream at the same offsets without the overlap check above, which re-keys only when the new bytes
+                // differ from bytes the map lists; nothing guarantees a resource's bytes are the same on a second
+                // write, so a batched map could reuse the key stream for different plaintext. Encrypted media is off
+                // by default (`encryptsNewMediaByDefault`), so plain downloads keep the batching.
+                self.saveMap()
                 
                 self.storageBox?.update(id: self.resourceId, size: self.fileMap.sum)
                 return true

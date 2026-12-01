@@ -37,7 +37,7 @@ final class MediaBoxMapSerializationBatchingTests: XCTestCase {
         super.tearDown()
     }
 
-    private func makeContext(basePath: String? = nil, writesPerMapSerialization: Int = MediaBoxFileContextV2Impl.defaultWritesPerMapSerialization) -> MediaBoxFileContextV2Impl {
+    private func makeContext(basePath: String? = nil, writesPerMapSerialization: Int = MediaBoxFileContextV2Impl.defaultWritesPerMapSerialization, encryption: MediaBoxEncryption = MediaBoxEncryption()) -> MediaBoxFileContextV2Impl {
         let base = basePath ?? self.basePath!
         var context: MediaBoxFileContextV2Impl?
         self.queue.sync {
@@ -50,7 +50,8 @@ final class MediaBoxMapSerializationBatchingTests: XCTestCase {
                 partialPath: base + "/resource_partial",
                 metaPath: base + "/resource_partial.meta",
                 liveFileMaps: self.liveFileMaps,
-                writesPerMapSerialization: writesPerMapSerialization
+                writesPerMapSerialization: writesPerMapSerialization,
+                encryption: encryption
             )
         }
         return context!
@@ -107,6 +108,30 @@ final class MediaBoxMapSerializationBatchingTests: XCTestCase {
         }
         XCTAssertEqual(self.diskMap(), self.written(n + 3), "closing the context writes the rest")
         XCTAssertNil(self.liveFileMaps.snapshot(metaPath: self.metaPath))
+    }
+
+    /// An encrypted partial file saves its map after every write (upstream's behaviour; batching kept for plain files):
+    /// bytes on disk that the stored map does not list would be written again under the same key stream at the same
+    /// offsets, past the overlap check that re-keys a rewrite of listed bytes with different content.
+    func testAnEncryptedPartialSavesItsMapAfterEveryWrite() {
+        guard let key = MediaBoxEncryptionKey(id: 1, key: Data((0 ..< 32).map { UInt8(truncatingIfNeeded: $0 &* 7 &+ 1) })) else {
+            XCTFail("no key")
+            return
+        }
+        let encryption = MediaBoxEncryption()
+        encryption.keyProvider = { key }
+        encryption.encryptsWrites = true
+        var context: MediaBoxFileContextV2Impl? = self.makeContext(writesPerMapSerialization: 16, encryption: encryption)
+        for count in 1 ... 3 {
+            if let context {
+                self.store(context, chunks: count - 1 ..< count)
+            }
+            XCTAssertEqual(self.diskMap(), self.written(count), "after write \(count)")
+        }
+        self.queue.sync {
+            context = nil
+        }
+        XCTAssertEqual(self.diskMap(), self.written(3))
     }
 
     // MediaBox.removeCachedResources(force: true) unlinks the partial file and its map behind the

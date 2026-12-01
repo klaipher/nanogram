@@ -69,11 +69,13 @@ final class PostboxCodingKeyAndStringTests: XCTestCase {
         }
     }
 
-    func testLeadingByteOrderMarkIsDroppedAsBefore() {
+    /// Upstream 13.5 keeps a stored leading U+FEFF (`decodeStoredUtf8String`, `LeadingByteOrderMarkStorageTests`): it is a
+    /// character of the text, which entity offsets count. It used to be dropped, as Foundation's decoder drops it.
+    func testLeadingByteOrderMarkIsKept() {
         let bom: [UInt8] = [0xEF, 0xBB, 0xBF]
         let leading = self.stringField(key: Array("s".utf8), value: bom + Array("abc".utf8))
-        XCTAssertEqual(self.decoder(leading).decodeOptionalStringForKey("s"), "abc")
-        XCTAssertEqual(self.decoder(leading).decodeStringForKey("s", orElse: ""), "abc")
+        XCTAssertEqual(self.decoder(leading).decodeOptionalStringForKey("s"), "\u{FEFF}abc")
+        XCTAssertEqual(self.decoder(leading).decodeStringForKey("s", orElse: ""), "\u{FEFF}abc")
         let inner = self.stringField(key: Array("s".utf8), value: Array("a".utf8) + bom)
         XCTAssertEqual(self.decoder(inner).decodeOptionalStringForKey("s").map { Array($0.utf8) }, Array("a".utf8) + bom)
         let nul = self.stringField(key: Array("s".utf8), value: [0x61, 0x00, 0x62])

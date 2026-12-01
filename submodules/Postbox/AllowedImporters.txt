@@ -32,6 +32,7 @@ submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift
 submodules/GalleryUI/Sources/SecretMediaPreviewController.swift
 submodules/LegacyMediaPickerUI/Sources/LegacyPaintStickersContext.swift
 submodules/MediaPlayer/Sources/ChunkMediaPlayer.swift
+submodules/MediaPlayer/Sources/ChunkMediaPlayerDirectFetchSourceImpl.swift
 submodules/MediaPlayer/Sources/ChunkMediaPlayerV2.swift
 submodules/MediaPlayer/Sources/FFMpegFileReader.swift
 submodules/MediaPlayer/Sources/FFMpegMediaFrameSource.swift
