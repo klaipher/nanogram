@@ -2601,21 +2601,29 @@ final class PostboxImpl {
             //#endif
 
             if !isTemporary && useCaches && !reindexRequired {
-                // The transaction closure holds self strongly; the deferred reindex must not.
-                self.queue.after(PostboxImpl.routineUnreadReindexDelay, { [weak self = self] in
-                    guard let self else {
-                        return
-                    }
-                    let _ = self.transaction({ transaction -> Void in
-                        guard self.messageHistoryMetadataTable.shouldReindexUnreadCounts() else {
+                // Nanogram: nothing to defer when the routine reindex was skipped above (at most every 6 hours); upstream
+                // forces it on every launch, so it always scheduled this transaction.
+                if self.messageHistoryMetadataTable.shouldReindexUnreadCounts() {
+                    let markerPath = self.basePath + "/" + PostboxUnreadReindexSchedule.markerFileName
+                    // The transaction closure holds self strongly; the deferred reindex must not.
+                    self.queue.after(PostboxImpl.routineUnreadReindexDelay, { [weak self = self] in
+                        guard let self else {
                             return
                         }
-                        let startTime = CFAbsoluteTimeGetCurrent()
-                        transaction.reindexUnreadCounters()
-                        postboxLog("reindexUnreadCounts (deferred) took \(CFAbsoluteTimeGetCurrent() - startTime)")
-                        self.messageHistoryMetadataTable.setShouldReindexUnreadCounts(value: false)
-                    }).start()
-                })
+                        let _ = self.transaction({ transaction -> Void in
+                            guard self.messageHistoryMetadataTable.shouldReindexUnreadCounts() else {
+                                return
+                            }
+                            let startTime = CFAbsoluteTimeGetCurrent()
+                            transaction.reindexUnreadCounters()
+                            postboxLog("reindexUnreadCounts (deferred) took \(CFAbsoluteTimeGetCurrent() - startTime)")
+                            self.messageHistoryMetadataTable.setShouldReindexUnreadCounts(value: false)
+                            // The routine reindex lands here (it was not required when the launch began), so this is
+                            // where the 6-hour schedule is marked; without it every launch forced it again.
+                            PostboxUnreadReindexSchedule.setLastRun(markerPath: markerPath, timestamp: CFAbsoluteTimeGetCurrent())
+                        }).start()
+                    })
+                }
             } else if !isTemporary && useCaches && self.messageHistoryMetadataTable.shouldReindexUnreadCounts() {
                 self.groupMessageStatsTable.removeAll()
                 let startTime = CFAbsoluteTimeGetCurrent()
