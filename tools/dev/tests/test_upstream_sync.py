@@ -110,6 +110,42 @@ class RemovedLibraries(unittest.TestCase):
         self.assertIn("Removed libraries: upstream did not change", text)
 
 
+class KeptInTree(unittest.TestCase):
+    LIBS = [{"name": "kept", "paths": ["third-party/kept/"], "note": "upstream's vendoring, merged in place"}]
+
+    def test_shipped_config_lists_upstreams_in_tree_vendoring(self):
+        config = sync.load_config()
+        names = {lib["name"] for lib in config["kept_in_tree"]}
+        self.assertTrue({"svt-av1", "lean-runtime", "SwiftMath"} <= names, names)
+        moved = {lib["name"] for lib in config["moved_libraries"]}
+        self.assertFalse(names & moved, "a library is either kept in the tree or moved, not both")
+
+    def test_shipped_config_watches_the_new_submodule_pins(self):
+        pins = {pin["name"]: pin for pin in sync.load_config()["pins"]}
+        for name in ("tgcalls", "webrtc", "mtproto-engine", "libvpx", "tinyasr", "tinylid", "wallet-engine"):
+            self.assertIn(name, pins)
+        self.assertEqual(pins["wallet-engine"]["fork_branch"], "nanogram")
+
+    def test_report_names_the_in_tree_library(self):
+        config = {"areas": AREAS, "kept_in_tree": self.LIBS, "base_commit": "x"}
+        text = sync.format_report("v2", config, "main", sync.MergeResult(tree="t"),
+                                  ["third-party/kept/a.c", "Telegram/x.swift"], [])
+        self.assertIn("kept: 1 file(s); upstream's vendoring, merged in place", text)
+
+    def test_report_is_quiet_without_changes(self):
+        config = {"areas": AREAS, "kept_in_tree": self.LIBS, "base_commit": "x"}
+        text = sync.format_report("v2", config, "main", sync.MergeResult(tree="t"), ["Telegram/x.swift"], [])
+        self.assertNotIn("kept:", text)
+
+    def test_a_kept_library_needs_a_note(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "c.json"
+            path.write_text(json.dumps({"upstream_url": "u", "base_commit": "b", "branch": "main", "areas": AREAS,
+                                        "pins": [], "kept_in_tree": [{"name": "x", "paths": ["x/"]}]}))
+            with self.assertRaises(ValueError):
+                sync.load_config(path)
+
+
 class DryRun(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -168,6 +204,40 @@ class DryRun(unittest.TestCase):
         args = ["--tag", "v2", "--repo", str(self.ours), "--config", str(config_file), "--offline"]
         self.assertEqual(sync.main(args), 0)
         self.assertEqual(sync.main(args + ["--fail-on-conflict"]), 1)
+
+
+class ShallowSource(unittest.TestCase):
+    """The scratch repository borrows a shallow clone's objects: it needs the clone's shallow list too."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name).resolve()
+        source = root / "source"
+        source.mkdir()
+        g(source, "init", "-q", "-b", "main")
+        for n in range(3):
+            write(source, {"f.txt": f"{n}\n"})
+            commit_all(source, f"c{n}", {})
+        self.clone = root / "clone"
+        subprocess.run(["git", "clone", "-q", "--depth=1", source.as_uri(), str(self.clone)], check=True,
+                       capture_output=True)
+        self.head = g(self.clone, "rev-parse", "HEAD")
+        self.root = root
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_the_shallow_list_is_copied_so_history_walks_stop_at_the_boundary(self):
+        self.assertTrue((self.clone / ".git" / "shallow").is_file())
+        scratch = sync.make_scratch(self.clone, self.root / "scratch.git")
+        self.assertEqual((scratch / "shallow").read_text(), (self.clone / ".git" / "shallow").read_text())
+        self.assertEqual(g(scratch, "rev-list", self.head), self.head)
+
+    def test_a_complete_source_gives_no_shallow_list(self):
+        complete = self.root / "source"
+        scratch = sync.make_scratch(complete, self.root / "scratch-complete.git")
+        self.assertFalse((scratch / "shallow").exists())
+        self.assertEqual(len(g(scratch, "rev-list", g(complete, "rev-parse", "HEAD")).splitlines()), 3)
 
 
 if __name__ == "__main__":

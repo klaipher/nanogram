@@ -66,10 +66,12 @@ def load_config(path: Path = DEFAULT_CONFIG) -> dict:
             raise ValueError(f"{path}: missing '{key}'")
     data.setdefault("moved_libraries", [])
     data.setdefault("removed_libraries", [])
-    for lib in data["removed_libraries"]:
-        for key in ("name", "paths", "note"):
-            if key not in lib:
-                raise ValueError(f"{path}: a removed library is missing '{key}'")
+    data.setdefault("kept_in_tree", [])
+    for kind, libs in (("removed", data["removed_libraries"]), ("kept-in-tree", data["kept_in_tree"])):
+        for lib in libs:
+            for key in ("name", "paths", "note"):
+                if key not in lib:
+                    raise ValueError(f"{path}: a {kind} library is missing '{key}'")
     for lib in data["moved_libraries"]:
         for key in ("name", "paths"):
             if key not in lib:
@@ -220,6 +222,13 @@ def format_report(tag: str, config: dict, ours_ref: str, result: MergeResult, up
     else:
         out.append("Removed libraries: upstream did not change any file under a path we deleted on purpose.")
     out.append("")
+    kept = moved_library_changes(upstream_changed, config.get("kept_in_tree", []))
+    if kept:
+        out.append("Upstream changed libraries it vendors that we keep in the tree (they merge in place; check the note):")
+        by_name = {lib["name"]: lib for lib in config.get("kept_in_tree", [])}
+        for name, files in kept.items():
+            out.append(f"  {name}: {len(files)} file(s); {by_name[name]['note']}")
+        out.append("")
     if not pins:
         out.append("Pins: upstream did not bump any watched dependency.")
     else:
@@ -237,6 +246,11 @@ def make_scratch(source_repo: Path, scratch: Path) -> Path:
     alternates = scratch / "objects" / "info" / "alternates"
     alternates.parent.mkdir(parents=True, exist_ok=True)
     alternates.write_text(str(Path(common) / "objects") + "\n")
+    # A shallow source repository holds commits whose parents are missing; without its shallow list the scratch
+    # repository treats them as complete and a fetch fails with "Failed to traverse parents".
+    shallow = Path(common) / "shallow"
+    if shallow.is_file():
+        (scratch / "shallow").write_text(shallow.read_text())
     return scratch
 
 

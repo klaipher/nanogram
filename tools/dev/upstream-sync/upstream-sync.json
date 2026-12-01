@@ -1,8 +1,8 @@
 {
  "description": "Settings for tools/dev/upstream-sync/sync.py (the upstream sync dry run). base_commit is the commit in OUR history whose tree equals the upstream release we imported; this repo has no upstream ancestry, so releases are applied as a three-way merge against that tree.",
  "upstream_url": "https://github.com/TelegramMessenger/Telegram-iOS.git",
- "base_commit": "5083532f",
- "base_label": "release-13.2",
+ "base_commit": "91a390571",
+ "base_label": "release-13.5",
  "branch": "main",
  "areas": [
   {
@@ -102,12 +102,32 @@
   {
    "name": "libvpx",
    "path": "third-party/libvpx/libvpx",
-   "upstream_url": "https://github.com/webmproject/libvpx.git"
+   "upstream_url": "https://github.com/webmproject/libvpx.git",
+   "note": "official pin; since 13.5 a libvpx main commit (83cecfe89, after v1.17.0) like upstream's, with our 0001-Support-arm64-simulator.patch (iOS 26.0 simulator target)"
   },
   {
    "name": "td",
    "path": "third-party/td/td",
    "upstream_url": "https://github.com/tdlib/td"
+  },
+  {
+   "name": "wallet-engine",
+   "path": "third-party/wallet-engine/wallet-engine",
+   "upstream_url": "https://github.com/i582/wallet-engine.git",
+   "fork_url": "https://github.com/klaipher/wallet-engine.git",
+   "fork_branch": "nanogram"
+  },
+  {
+   "name": "tinyasr",
+   "path": "third-party/tinyasr/tinyasr",
+   "upstream_url": "https://github.com/dkaraush/tinyasr.git",
+   "note": "official pin, as upstream (added in 13.5): take upstream's commit"
+  },
+  {
+   "name": "tinylid",
+   "path": "third-party/tinylid/tinylid",
+   "upstream_url": "https://github.com/dkaraush/tinylid.git",
+   "note": "official pin, as upstream (added in 13.5): take upstream's commit"
   }
  ],
  "moved_libraries": [
@@ -293,5 +313,29 @@
   }
  ],
  "description_removed_libraries": "Vendored libraries we deleted because nothing builds them. When a release changes a file under these prefixes, sync.py names the library so the merge does not bring it back silently.",
- "description_moved_libraries": "Paths that Telegram-iOS ships as vendored source (or, for the official pins, as a copy) and that we replaced by a submodule of a fork or an official pin. When a release changes a file under these prefixes, sync.py names the library and the fork branch to patch, so the upstream fix is not lost by the merge."
+ "description_moved_libraries": "Paths that Telegram-iOS ships as vendored source (or, for the official pins, as a copy) and that we replaced by a submodule of a fork or an official pin. When a release changes a file under these prefixes, sync.py names the library and the fork branch to patch, so the upstream fix is not lost by the merge.",
+ "kept_in_tree": [
+  {
+   "name": "svt-av1",
+   "paths": [
+    "third-party/svt-av1/"
+   ],
+   "note": "upstream's vendored SVT-AV1 (13.5, tgcalls' AV1 encoder); merged in place, no fork. Shared with the Mac core (docs/mac-core-paths.txt)"
+  },
+  {
+   "name": "lean-runtime",
+   "paths": [
+    "third-party/lean-runtime/"
+   ],
+   "note": "upstream's vendored Lean 4 runtime (13.5, the Lean sync core in TelegramCore); merged in place, no fork. Shared with the Mac core (docs/mac-core-paths.txt); run Make.py test --suite sync"
+  },
+  {
+   "name": "SwiftMath",
+   "paths": [
+    "third-party/SwiftMath/"
+   ],
+   "note": "upstream's vendored SwiftMath carries Nanogram's Mac-port changes (third-party/SwiftMath/VENDOR.md); shared with the Mac core: keep both sides' edits"
+  }
+ ],
+ "description_kept_in_tree": "Libraries Telegram-iOS vendors as source that we keep in the tree as upstream does (no fork, no submodule). A release that changes them merges in place; sync.py names them so their notes (Mac sharing, Nanogram edits, tests to run) are not missed."
 }
