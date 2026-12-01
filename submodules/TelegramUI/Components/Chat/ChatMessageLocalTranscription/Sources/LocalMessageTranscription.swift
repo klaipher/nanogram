@@ -29,12 +29,15 @@ public final class LocalMessageTranscription {
     /// default without Premium), or always in a secret chat (the guide of 2026-11-24, §8.3: never the server there, and
     /// no Transcribe where this is false), with the models, a device that runs tinyasr, and no dictation killswitch. Any
     /// queue.
+    ///
+    /// Nanogram: the `speech_to_text` app config (enabled / premium / disabled) isn't read here (the owner, 2026-12-02:
+    /// on the device costs Telegram nothing, so it is everyone's; `NanogramOnDeviceGate`); the killswitch and the rest
+    /// are. The switch is on by default with Premium too (Settings ▸ Nanogram Features ▸ Voice Transcription).
     public static func isEnabled(context: AccountContext, peerId: EnginePeer.Id) -> Bool {
-        return LocalMessageTranscriptionGate.isEnabled(
+        return NanogramOnDeviceGate.isEnabled(
             setting: ChatInputDictationModels.speechSettings.transcribesLocally(isPremium: context.isPremium),
             isSecretChat: peerId.namespace == Namespaces.Peer.SecretChat,
             killswitchValue: context.getAppConfigValue(ChatInputDictationModels.killswitchKey),
-            speechToTextAllows: ChatInputDictationModels.speechToTextAllows(context: context),
             modelsAvailable: ChatInputDictationModels.isAvailable,
             deviceSupported: DictationDeviceCapability.supportsTinyASR
         )
@@ -74,6 +77,11 @@ public final class LocalMessageTranscription {
     static let failureKey = "tinyasr.failure"
     /// The message's local derived data key for the mark that its transcription is the device's (`LocalTranscriptionMark`).
     static let markKey = "tinyasr.local"
+    /// Nanogram: why the device's transcription may be wrong (`TranscriptionQualityNote`).
+    static let qualityKey = "nanogram.quality"
+    /// Nanogram: the server's transcription was asked for with "Transcribe on Telegram Server", and the device's text
+    /// (`TranscriptionServerChoice`).
+    static let serverChoiceKey = "nanogram.serverChoice"
 
     /// Whether the message's transcription was made on the device (the guide of 2026-11-24, §8.3): it has one, and the
     /// mark the device's path leaves, which a server request clears (`forgetOnDevice`). A transcription made before the
@@ -97,7 +105,7 @@ public final class LocalMessageTranscription {
     /// failure's reason, the word times), so none of it shows on the server's (a stale reason under its error, old times
     /// over its text: the review of phase 3).
     public static func forgetOnDevice(context: AccountContext, messageId: EngineMessage.Id) {
-        for key in [LocalMessageTranscription.markKey, LocalMessageTranscription.failureKey, LocalMessageTranscription.wordTimingsKey] {
+        for key in [LocalMessageTranscription.markKey, LocalMessageTranscription.failureKey, LocalMessageTranscription.wordTimingsKey, LocalMessageTranscription.qualityKey] {
             let _ = context.engine.messages.storeLocallyDerivedData(messageId: messageId, key: key, value: nil).startStandalone()
         }
     }
@@ -106,6 +114,10 @@ public final class LocalMessageTranscription {
     /// (or a secret chat) says now (`LocalTranscriptionWay.remakes`; the server's way needs `serverAllowed`).
     /// Main queue (`failedRemakes`).
     public static func makesAnew(_ message: EngineMessage, context: AccountContext, serverAllowed: @autoclosure () -> Bool) -> Bool {
+        // Nanogram: the server's transcription the person asked for stays (the device's path being on would make it anew).
+        if TranscribeOnServerRule.blocksRemakeOnDevice(serverChosen: LocalMessageTranscription.serverChoice(message) != nil) {
+            return false
+        }
         let switchSaysDevice = ChatInputDictationModels.speechSettings.transcribesLocally(isPremium: context.isPremium) || message.id.peerId.namespace == Namespaces.Peer.SecretChat
         return LocalTranscriptionWay.remakes(madeOnDevice: LocalMessageTranscription.isMadeOnDevice(message), switchSaysDevice: switchSaysDevice, deviceRuns: LocalMessageTranscription.isEnabled(context: context, peerId: message.id.peerId), fitsOnDevice: LocalMessageTranscription.fitsOnDevice(message), failedOnDeviceBefore: LocalMessageTranscription.shared.failedRemakes.contains(message.id), serverAllowed: serverAllowed())
     }
@@ -146,7 +158,59 @@ public final class LocalMessageTranscription {
     /// messages changed. Main queue.
     public static func deleteAllMadeOnDevice(context: AccountContext) -> Signal<Int, NoError> {
         LocalMessageTranscription.shared.failedRemakes.removeAll()
-        return context.engine.messages.deleteLocallyMadeTranscriptions(derivedKeys: [LocalMessageTranscription.markKey, LocalMessageTranscription.failureKey, LocalMessageTranscription.wordTimingsKey])
+        return context.engine.messages.deleteLocallyMadeTranscriptions(derivedKeys: [LocalMessageTranscription.markKey, LocalMessageTranscription.failureKey, LocalMessageTranscription.wordTimingsKey, LocalMessageTranscription.qualityKey])
+    }
+
+    // MARK: - Nanogram: the server on request, and the quality hint
+
+    private static func derivedData(_ message: EngineMessage, key: String) -> EngineCodableEntry? {
+        for attribute in message.attributes {
+            if let attribute = attribute as? DerivedDataMessageAttribute {
+                return attribute.data[key]
+            }
+        }
+        return nil
+    }
+
+    /// Why the device's transcription of the message may be wrong: what the quality gate found when it was written
+    /// (`TranscriptionQualityGate`), or `failed` when the device couldn't write it. Empty for a server's transcription.
+    public static func qualitySigns(_ message: EngineMessage) -> TranscriptionQualitySigns {
+        guard LocalMessageTranscription.isMadeOnDevice(message) else {
+            return []
+        }
+        var signs = LocalMessageTranscription.derivedData(message, key: LocalMessageTranscription.qualityKey)?.get(TranscriptionQualityNote.self)?.qualitySigns ?? []
+        if LocalMessageTranscription.failure(message) != nil {
+            signs.insert(.failed)
+        }
+        return signs
+    }
+
+    /// Set when the person asked Telegram's server for the message's transcription with the button (the device's text
+    /// kept in it).
+    public static func serverChoice(_ message: EngineMessage) -> TranscriptionServerChoice? {
+        return LocalMessageTranscription.derivedData(message, key: LocalMessageTranscription.serverChoiceKey)?.get(TranscriptionServerChoice.self)
+    }
+
+    /// "Transcribe on Telegram Server" tapped: the device's text is kept for "Show On-Device Text", and what the device
+    /// kept of its own goes (`forgetOnDevice`); the caller then asks the server.
+    public static func chooseServer(context: AccountContext, message: EngineMessage, deviceText: String) {
+        let signs = LocalMessageTranscription.qualitySigns(message).subtracting(.failed)
+        let _ = context.engine.messages.storeLocallyDerivedData(messageId: message.id, key: LocalMessageTranscription.serverChoiceKey, value: EngineCodableEntry(TranscriptionServerChoice(deviceText: deviceText, signs: signs))).startStandalone()
+        LocalMessageTranscription.forgetOnDevice(context: context, messageId: message.id)
+    }
+
+    /// "Show On-Device Text" tapped: the device's kept text is the message's transcription again (its word times are
+    /// not kept), marked as the device's, with what the quality gate had found on it.
+    public static func restoreDeviceText(context: AccountContext, messageId: EngineMessage.Id, choice: TranscriptionServerChoice) {
+        LocalMessageTranscription.storeMark(context: context, messageId: messageId)
+        LocalMessageTranscription.storeQuality(choice.qualitySigns, context: context, messageId: messageId)
+        let _ = context.engine.messages.storeLocallyDerivedData(messageId: messageId, key: LocalMessageTranscription.serverChoiceKey, value: nil).startStandalone()
+        let _ = context.engine.messages.storeLocallyTranscribedAudio(messageId: messageId, text: choice.deviceText, isFinal: true, error: nil).startStandalone()
+    }
+
+    private static func storeQuality(_ signs: TranscriptionQualitySigns, context: AccountContext, messageId: EngineMessage.Id) {
+        let value = signs.isEmpty ? nil : EngineCodableEntry(TranscriptionQualityNote(signs: signs))
+        let _ = context.engine.messages.storeLocallyDerivedData(messageId: messageId, key: LocalMessageTranscription.qualityKey, value: value).startStandalone()
     }
 
     private static func storeMark(context: AccountContext, messageId: EngineMessage.Id) {
@@ -306,6 +370,11 @@ public final class LocalMessageTranscription {
         final class Run {
             var isDone = false
             var disposables: [Disposable] = []
+            /// The message's length, once decoded (seconds).
+            var audioSeconds: Double = 0.0
+            /// The route the transcriber took (Nanogram's quality gate), set on its queue.
+            let reportLock = NSLock()
+            var report: TranscriptionRouteReport?
 
             func disposeAll() {
                 let disposables = self.disposables
@@ -319,6 +388,7 @@ public final class LocalMessageTranscription {
         let setProgress: (Double?) -> Void = { [weak self] value in
             self?.setDownloadProgress(id, value)
         }
+        let context = job.context
         let finish: (MessageTranscriber.Outcome) -> Void = { outcome in
             Queue.mainQueue().async {
                 setProgress(nil)
@@ -327,11 +397,24 @@ public final class LocalMessageTranscription {
                 }
                 run.isDone = true
                 run.disposeAll()
+                // Nanogram: the quality gate over what the device wrote (its bubble offers the server more strongly).
+                if case let .transcribed(_, text, _) = outcome {
+                    run.reportLock.lock()
+                    let report = run.report
+                    run.reportLock.unlock()
+                    let signs = TranscriptionQualityGate.assess(text: text, audioSeconds: run.audioSeconds, isUnsureLanguage: report?.isUnsure ?? false)
+                    transcriptionLog("\(id.id): quality \(signs.isEmpty ? "fine" : "may be poor (\(signs.rawValue))")")
+                    LocalMessageTranscription.storeQuality(signs, context: context, messageId: id)
+                }
                 completion(outcome)
             }
         }
-        let messageTranscription = ChatInputDictationModels.makeMessageTranscriber(context: job.context, log: { line in
+        let messageTranscription = ChatInputDictationModels.makeMessageTranscriber(context: job.context, nanogramEngines: true, log: { line in
             transcriptionLog("\(id.id): \(line)")
+        }, report: { report in
+            run.reportLock.lock()
+            run.report = report
+            run.reportLock.unlock()
         })
         let transcriber = messageTranscription.transcriber
 
@@ -387,6 +470,7 @@ public final class LocalMessageTranscription {
                 finish(.server(.failed))
                 return
             }
+            run.audioSeconds = Double(samples.count) / Double(MessageAudioDecoder.sampleRate)
             // The level tells a silent message from a decoding problem in the log.
             let power = samples.reduce(Float(0.0)) { $0 + $1 * $1 } / Float(samples.count)
             let level = power > 0.0 ? 10.0 * log10(power) : -160.0

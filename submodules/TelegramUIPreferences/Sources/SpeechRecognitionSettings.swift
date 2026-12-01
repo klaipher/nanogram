@@ -87,12 +87,23 @@ public struct SpeechRecognitionSettings: Codable, Equatable {
         return result
     }
 
+    /// Nanogram: on by default with Premium too (the owner, 2026-12-02: on-device for everyone; Telegram's server only
+    /// when "Transcribe on Telegram Server" is tapped under a message). Upstream: off with Premium.
     public func transcribesLocally(isPremium: Bool) -> Bool {
         if isPremium {
-            return self.localTranscriptionPremium ?? false
+            return self.localTranscriptionPremium ?? true
         } else {
             return self.localTranscriptionFree ?? true
         }
+    }
+
+    /// Nanogram: Settings ▸ Nanogram Features ▸ On-Device Transcription, one switch for Premium and without (both values
+    /// set, so upstream's Data and Storage ▸ Transcription shows the same choice whichever the account is).
+    public func settingOnDeviceTranscription(_ onDevice: Bool) -> SpeechRecognitionSettings {
+        var result = self
+        result.localTranscriptionPremium = onDevice
+        result.localTranscriptionFree = onDevice
+        return result
     }
 
     // Speech to Text's language list is one checkmark list (the user, 2026-11-24): Auto-Detect, or the languages checked.

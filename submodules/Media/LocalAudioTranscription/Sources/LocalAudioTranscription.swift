@@ -11,32 +11,6 @@ private struct TranscriptionResult {
 }
 
 private func transcribeAudio(path: String, locale: String) -> Signal<TranscriptionResult?, NoError> {
-    if transcriptionEngine(flagEnabled: isSpeechAnalyzerEnabled(), osSupportsAnalyzer: true) == .analyzer {
-        return transcriptionWithFallback(primary: speechAnalyzerSignal(path: path, locale: locale), fallback: {
-            return legacyTranscribeAudio(path: path, locale: locale)
-        })
-    }
-    return legacyTranscribeAudio(path: path, locale: locale)
-}
-
-private func speechAnalyzerSignal(path: String, locale: String) -> Signal<TranscriptionResult?, NoError> {
-    return Signal { subscriber in
-        let task = Task.detached(priority: .userInitiated) {
-            let text = await transcribeWithSpeechAnalyzer(path: path, localeIdentifier: locale)
-            if !Task.isCancelled {
-                Queue.mainQueue().async {
-                    subscriber.putNext(text.flatMap { TranscriptionResult(text: $0, confidence: 1.0, isFinal: true) })
-                    subscriber.putCompletion()
-                }
-            }
-        }
-        return ActionDisposable {
-            task.cancel()
-        }
-    }
-}
-
-private func legacyTranscribeAudio(path: String, locale: String) -> Signal<TranscriptionResult?, NoError> {
     return Signal { subscriber in
         let disposable = MetaDisposable()
         
@@ -67,27 +41,32 @@ private func legacyTranscribeAudio(path: String, locale: String) -> Signal<Trans
                             speechRecognizerValue.defaultTaskHint = .dictation
                             sharedRecognizers[locale] = speechRecognizerValue
                             speechRecognizer = speechRecognizerValue
-                        }
-                        
-                        // The voice message never leaves the device: without an on-device model for this locale there
-                        // is no transcript (Apple would otherwise send the audio to its servers).
-                        guard speechRecognizer.supportsOnDeviceRecognition else {
-                            subscriber.putNext(nil)
-                            subscriber.putCompletion()
                             
-                            return
+                            if locale == "en-US" {
+                                speechRecognizer.supportsOnDeviceRecognition = true
+                            } else {
+                                speechRecognizer.supportsOnDeviceRecognition = false
+                            }
+                            speechRecognizer.supportsOnDeviceRecognition = true
                         }
                         
-                        let request = SFSpeechURLRecognitionRequest(url: URL(fileURLWithPath: path))
+                        let tempFilePath = NSTemporaryDirectory() + "/\(UInt64.random(in: 0 ... UInt64.max)).m4a"
+                        let _ = try? FileManager.default.copyItem(atPath: path, toPath: tempFilePath)
+                        
+                        let request = SFSpeechURLRecognitionRequest(url: URL(fileURLWithPath: tempFilePath))
                         if #available(iOS 16.0, *) {
                             request.addsPunctuation = true
                         }
-                        request.requiresOnDeviceRecognition = true
+                        request.requiresOnDeviceRecognition = speechRecognizer.supportsOnDeviceRecognition
                         request.shouldReportPartialResults = false
                         
                         let task = speechRecognizer.recognitionTask(with: request, resultHandler: { result, error in
                             if let result = result {
-                                let confidence = averageTranscriptionConfidence(result.bestTranscription.segments.map(\.confidence))
+                                var confidence: Float = 0.0
+                                for segment in result.bestTranscription.segments {
+                                    confidence += segment.confidence
+                                }
+                                confidence /= Float(result.bestTranscription.segments.count)
                                 subscriber.putNext(TranscriptionResult(text: result.bestTranscription.formattedString, confidence: confidence, isFinal: result.isFinal))
                                 
                                 if result.isFinal {
@@ -118,23 +97,6 @@ private func legacyTranscribeAudio(path: String, locale: String) -> Signal<Trans
         return disposable
     }
     |> runOn(.mainQueue())
-}
-
-private let preparedLocales = Atomic<Set<String>>(value: [])
-
-/// Call when a voice message is shown and on-device transcription is on: downloads the speech model of the current
-/// locale once per launch so the first transcription is immediate.
-public func prepareOnDeviceTranscription() {
-    let locale = Locale.current.identifier
-    var isFirst = false
-    let _ = preparedLocales.modify { locales in
-        var locales = locales
-        isFirst = locales.insert(locale).inserted
-        return locales
-    }
-    if isFirst {
-        prepareSpeechAnalyzerModel(localeIdentifier: locale)
-    }
 }
 
 public struct LocallyTranscribedAudio {

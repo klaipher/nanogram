@@ -391,6 +391,19 @@ voice and video messages for the device's marks). The device's path has no Premi
 unknown language ("other"), never one a listed model writes by name. A ruling: one open while the switch flips isn't closed then (the bubbles keep
 their expanded state each, unwatched), only made anew when next opened.
 
+**Nanogram (2026-12-02, `NanogramTranscription.swift`, tests `NanogramTranscriptionTests`).** After `decide`,
+`MessageTranscriber.run` hands the message to `runNanogram` when `Configuration.nanogram` is set (voice and video
+messages, `makeMessageTranscriber(nanogramEngines: true)`; story captions and tests keep upstream's route, since
+captions need tinyasr's word times): the language is tinylid's top class (or, with no
+verdict, the first chosen language; never the device's locale), and `TranscriptionEngineRouting.plan` lists the engines
+for it: Automatic, tinyasr where a pack writes it then Apple's recognizer; Apple First, Apple (`SpeechTranscriber`
+where it has the language, else `DictationTranscriber`) then tinyasr. A missing model or a failed step goes to the
+next engine, silence doesn't. tinyasr keeps upstream's route when it writes the language (`writeWithTinyASR`). The
+switch is on by default with Premium too, `speech_to_text` isn't read for messages (`NanogramOnDeviceGate`), and the
+server is still never used by itself: the bubble offers "Transcribe on Telegram Server" under the device's result
+(`TranscribeOnServerRule`), stronger when `TranscriptionQualityGate` finds the text poor. tinyasr exposes no score, so
+there is no ru/uk double pass.
+
 ## Rules
 
 - **On by default** (the user, 2026-11-20): the composer's dictation shows unless Transcription ▸ "Transcribe While

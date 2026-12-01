@@ -252,6 +252,8 @@ public enum ChatInputDictationModels {
         guard ChatInputDictationModels.bindDisposable == nil else {
             return
         }
+        // Nanogram: the old "On-Device Voice Transcription" switch's "on" carries over to the speech settings' switch, once.
+        let _ = migrateNanogramOnDeviceTranscriptionIfNeeded(accountManager: sharedContext.accountManager).startStandalone()
         let production: Signal<(AccountContext?, [AccountContext]), NoError> = sharedContext.activeAccountContexts
         |> map { primary, accounts, _ -> (AccountContext?, [AccountContext]) in
             let contexts = accounts.map(\.1)

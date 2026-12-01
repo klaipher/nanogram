@@ -31,7 +31,7 @@ swift_library(
         "//submodules/TelegramUI/Components/AudioWaveformComponent",
         "//submodules/ShimmerEffect",
         "//submodules/Media/ConvertOpusToAAC",
-        "//submodules/Media/LocalAudioTranscription",
+        "//submodules/TelegramUIPreferences",
         "//submodules/TelegramUI/Components/Chat/ChatMessageLocalTranscription",
         "//submodules/TelegramUI/Components/Chat/ChatInputDictation",
         "//submodules/TelegramUI/Components/Chat/ChatInputDictationEngine",

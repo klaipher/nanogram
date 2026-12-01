@@ -13,7 +13,8 @@ Nanogram is an unofficial client for the Telegram network. It is built on the op
 ## What stays on your device
 
 - Your local message database, caches, settings and passcode data. Logs stay on the device, except that the app sends Telegram limited technical and usage events (connection and download statistics, some interface events, short error logs) as part of Telegram's service.
-- On-device voice transcription and on-device translation (optional, in Settings > Nanogram Features) use Apple's on-device speech and Translation frameworks. The audio or text you process this way is not sent to Telegram or to us for that purpose. When the on-device option is on, nothing is sent to Telegram for that feature; when it is off, Telegram's server feature may be used under Telegram's policy.
+- On-device voice transcription (Settings > Nanogram Features > Voice Transcription, on by default) turns voice and video messages into text on your phone, with speech models Telegram provides or Apple's on-device speech recognition. The models are downloaded to your phone (from Telegram or from Apple); your audio and its text are not sent to Telegram, to Apple or to us for this. Telegram's server transcription is used for a message only when you tap "Transcribe on Telegram Server" under it (the message is already on Telegram's servers; the tap asks Telegram to transcribe it, under Telegram's policy), or for every message if you turn on-device transcription off. It is never offered in secret chats.
+- On-device translation (optional, in Settings > Nanogram Features) uses Apple's on-device Translation framework. The text you translate this way is not sent to Telegram or to us for that purpose. When the option is on, nothing is sent to Telegram for that feature; when it is off, Telegram's server feature may be used under Telegram's policy.
 
 ## Push notifications
 

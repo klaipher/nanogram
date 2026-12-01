@@ -1971,7 +1971,8 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
                 self.audioTranscriptionState = .inProgress
                 self.requestUpdateLayout(true)
                 
-                if LocalMessageTranscription.isEnabled(context: item.context, peerId: item.message.id.peerId) {
+                // Nanogram: a transcription the person asked the server for ("Transcribe on Telegram Server") stays the server's.
+                if LocalMessageTranscription.isEnabled(context: item.context, peerId: item.message.id.peerId) && LocalMessageTranscription.serverChoice(EngineMessage(item.message)) == nil {
                     // On the device with tinyasr, never the server (the user, 2026-11-24; a secret chat always): a message the device doesn't
                     // write keeps why, which the bubble says. The job outlives this node (the bubble's file node asking
                     // for the same message joins it).

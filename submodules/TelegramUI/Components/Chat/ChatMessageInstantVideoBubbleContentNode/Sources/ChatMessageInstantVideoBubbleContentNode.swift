@@ -432,6 +432,10 @@ public class ChatMessageInstantVideoBubbleContentNode: ChatMessageBubbleContentN
     
     override public func tapActionAtPoint(_ point: CGPoint, gesture: TapLongTapOrDoubleTapGesture, isEstimating: Bool) -> ChatMessageBubbleContentTapAction {
         if !self.interactiveFileNode.isHidden {
+            // Nanogram: "Transcribe on Telegram Server" / "Show On-Device Text" under a video message's transcription.
+            if case .tap = gesture, let action = self.interactiveFileNode.transcriptionActionAtPoint(self.view.convert(point, to: self.interactiveFileNode.view)) {
+                return ChatMessageBubbleContentTapAction(content: .custom(action))
+            }
             if self.interactiveFileNode.dateAndStatusNode.supernode != nil, let _ = self.interactiveFileNode.dateAndStatusNode.hitTest(self.view.convert(point, to: self.interactiveFileNode.dateAndStatusNode.view), with: nil) {
                 return ChatMessageBubbleContentTapAction(content: .ignore)
             }

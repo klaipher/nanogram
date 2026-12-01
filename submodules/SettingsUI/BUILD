@@ -168,6 +168,7 @@ swift_library(
         ":SettingsUI",
         "//submodules/TelegramCore:TelegramCore",
         "//submodules/TelegramUIPreferences:TelegramUIPreferences",
+        "//submodules/TelegramUI/Components/Chat/ChatInputDictationEngine",
     ],
 )
 

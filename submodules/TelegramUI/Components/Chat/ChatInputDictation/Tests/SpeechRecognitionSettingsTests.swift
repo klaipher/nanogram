@@ -6,10 +6,11 @@ import TelegramUIPreferences
 final class SpeechRecognitionSettingsTests: XCTestCase {
     private let packLanguages = ["en", "ru", "uk", "es", "it", "pt", "uz"]
 
-    /// Local transcription is on by default without Premium (no server transcription), off with it.
+    /// Local transcription is on by default without Premium and, in Nanogram, with it too (the owner, 2026-12-02: the
+    /// server only from "Transcribe on Telegram Server"; upstream: off with Premium).
     func testDefaultsByPremium() {
         let settings = SpeechRecognitionSettings.defaultSettings
-        XCTAssertFalse(settings.transcribesLocally(isPremium: true))
+        XCTAssertTrue(settings.transcribesLocally(isPremium: true))
         XCTAssertTrue(settings.transcribesLocally(isPremium: false))
         XCTAssertTrue(settings.autoDetect)
     }
@@ -36,7 +37,19 @@ final class SpeechRecognitionSettingsTests: XCTestCase {
         XCTAssertNil(stored.choosingVoiceMessageTranscription(onDevice: false, isPremium: false))
         let chosen = try XCTUnwrap(stored.choosingVoiceMessageTranscription(onDevice: true, isPremium: false))
         XCTAssertTrue(chosen.transcribesLocally(isPremium: false))
-        XCTAssertFalse(chosen.transcribesLocally(isPremium: true))
+        // Premium's value untouched: its default, on in Nanogram.
+        XCTAssertTrue(chosen.transcribesLocally(isPremium: true))
+    }
+
+    /// Nanogram's one switch (Settings ▸ Nanogram Features ▸ On-Device Transcription) sets both values, so upstream's
+    /// screen shows the same choice with Premium and without.
+    func testNanogramsSwitchSetsBoth() {
+        let off = SpeechRecognitionSettings.defaultSettings.settingOnDeviceTranscription(false)
+        XCTAssertFalse(off.transcribesLocally(isPremium: true))
+        XCTAssertFalse(off.transcribesLocally(isPremium: false))
+        let on = off.settingOnDeviceTranscription(true)
+        XCTAssertTrue(on.transcribesLocally(isPremium: true))
+        XCTAssertTrue(on.transcribesLocally(isPremium: false))
     }
 
     /// A value stored before the two (one optional "localTranscription", 2026-11-24) seeds both; the two are written,

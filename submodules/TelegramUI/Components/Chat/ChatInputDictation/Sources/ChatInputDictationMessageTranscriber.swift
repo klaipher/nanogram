@@ -1,6 +1,7 @@
 import Foundation
 import UIKit
 import AccountContext
+import TelegramUIPreferences
 import ChatInputDictationEngine
 
 /// A message-style on-device transcriber: a message's route (someone else's speech: no candidates,
@@ -14,7 +15,9 @@ public struct ChatInputDictationMessageTranscription {
 }
 
 public extension ChatInputDictationModels {
-    static func makeMessageTranscriber(context: AccountContext, log: @escaping (String) -> Void) -> ChatInputDictationMessageTranscription {
+    /// `nanogramEngines`: Voice Transcription's engine choice and languages (messages; not story captions, which need
+    /// tinyasr's word times). `report`: the route a message took (Nanogram's quality gate), on the transcriber's queue.
+    static func makeMessageTranscriber(context: AccountContext, nanogramEngines: Bool = false, log: @escaping (String) -> Void, report: @escaping (TranscriptionRouteReport) -> Void = { _ in }) -> ChatInputDictationMessageTranscription {
         // tinylid runs on every one: the list once an hour at most, so a newer tinylid is seen (the guide's §2.3).
         ChatInputDictationModels.languageIdentifierWillRun()
         // The server's list as it is now (one job keeps it); each step's models come from the library, downloaded when
@@ -41,6 +44,23 @@ public extension ChatInputDictationModels {
         // Dictation's settings, else the model's default (the guide of 2026-11-24, §3.2).
         var configuration = MessageTranscriber.Configuration()
         configuration.preferredCodes = ChatInputDictationModels.speechSettings.variants
+        // Nanogram: Voice Transcription's engine and languages (Settings ▸ Nanogram Features): the language from tinylid,
+        // then tinyasr or Apple's recognizer in it as the engine choice says (`TranscriptionEngineRouting`).
+        if nanogramEngines {
+            let nanogramSettings = NanogramFeaturesSettings.current.with { $0 }
+            configuration.nanogram = MessageTranscriber.NanogramEngines(
+                choice: TranscriptionEngineChoice(rawValue: nanogramSettings.transcriptionEngine) ?? .automatic,
+                chosenLanguages: nanogramSettings.transcriptionLanguages,
+                packLanguages: Set(packRecords.flatMap(\.labels)),
+                appleLanguages: {
+                    return NanogramAppleSpeech.shared.languagesBlocking()
+                },
+                apple: { samples, language, module, progress in
+                    return NanogramAppleSpeech.shared.transcribeBlocking(samples: samples, language: language, module: module, progress: progress)
+                },
+                report: report
+            )
+        }
         let transcriber = MessageTranscriber(store: ChatInputDictationModels.store, routing: {
             return routing
         }, prepare: { need, progress in
