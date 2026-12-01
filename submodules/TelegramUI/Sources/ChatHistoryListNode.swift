@@ -1175,8 +1175,10 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
         if context.sharedContext.immediateExperimentalUISettings.forceListViewImplChatBackend && !forcesCoreListBackend {
             useCoreListBackend = false
         }
-        // Server rollback: setting it guarantees no CoreList in the field.
-        if let _ = context.getAppConfigValue("ios_killswitch_disable_corelist_chat_backend") {
+        // Server rollback: no CoreList for the chat histories in the field. Not for the lists that need CoreList's
+        // scroll chain (`forcesCoreListBackend`, upstream 13.5's profile tabs), which upstream ships on CoreList with no
+        // switch at all: on ListViewImpl they would stop joining the profile tab's scroll.
+        if !forcesCoreListBackend, let _ = context.getAppConfigValue("ios_killswitch_disable_corelist_chat_backend") {
             useCoreListBackend = false
         }
         self.usesCoreListBackend = useCoreListBackend

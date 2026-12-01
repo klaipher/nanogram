@@ -21,8 +21,9 @@ Chosen in `ChatHistoryListNodeImpl.init` and applied by
    or a device where CoreList misbehaves. (It replaced upstream's `coreListChatBackend` "force CoreList on"
    switch in 2026-11; that one was only reachable for the non-rotated lists after the default flip.
    The old key is not migrated.)
-4. **`ios_killswitch_disable_corelist_chat_backend`** (server app config) forces `ListViewImpl`:
-   setting it guarantees no CoreList in the field.
+4. **`ios_killswitch_disable_corelist_chat_backend`** (server app config; ours, upstream dropped it in 13.5) forces
+   `ListViewImpl` for every chat history except the `forcesCoreListBackend` lists of item 2, which need CoreList's
+   scroll chain and which upstream ships on CoreList with no switch.
 
 The chosen backend is published as `ChatHistoryListNodeImpl.usesCoreListBackend`. **Chat-layer code
 that is deliberately CoreList-only must read that**, not re-derive the policy: a chat controller's history is not
