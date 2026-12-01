@@ -79,6 +79,38 @@ the input should be checked for being quadratic (changes 6 and 8).
     copies, locked since copies render on several threads). `CGFont`'s lookup by name is slow and every delimiter
     makes several.
 
+## Nanogram changes (the Mac port; one tree for iOS and the Mac)
+
+Nanogram for macOS builds these same sources through SwiftPM (`docs/mac-core-paths.txt` shares
+`third-party/SwiftMath`), so a change here lands on both apps. The Mac's own hardening was ported into this tree in
+`8573a7d7f` (W7), before Telegram-iOS 13.5 added its changes above; the 13.5 merge kept both. Comments that say
+`Nanogram` mark them where they are made.
+
+- **Nesting limit: upstream's 16, on the Mac too.** Nanogram had its own depth guard (64 levels, from the Mac port).
+  13.5's change 3 measured the stack a level costs and limits it to 16, which is stricter, so the merge keeps
+  `maxNestingDepth = 16` and Nanogram's split of `buildInternal` (the guard's frame stays out of the recursive body).
+  A formula with 17 to 64 levels, which the Mac rendered before, now draws as its source text on both apps.
+- **Table limits** (`MTMathListBuilder.buildTable`): at most `maximumTableRows`, `maximumTableColumns` and
+  `maximumTableCells` (100,000 each); past them the parse fails with `tableTooLarge`, and inconsistent row bookkeeping
+  with `invalidTableState`, instead of growing or indexing out of range. 13.5's change 10 (rows a count skipped) adds
+  its rows under the same limits. `\substack` is built through `buildTable`, and `currentEnv` is restored on every exit
+  from a table.
+- **`\\` outside an environment** becomes an empty relation atom (drawn as an invisible separator by
+  `MTAtomTokenizer`) and sets `encounteredUnsupportedLineBreak`; `\cr` is parsed apart from `\\`.
+- **`buildForAuthoring` and `MTMathRenderer.renderForAuthoring`** (the Mac's formula editor preview): nil for a
+  formula with an error or an unsupported line break.
+- **Render bounds on every platform** (`MTMathRenderer`): nil for a non-finite size, a side over
+  `maximumRenderedDimension` (8,192 pt) or an area over `maximumRenderedArea` (4,096 x 1,024), in addition to 13.5's
+  `maxPixelCount` and `maxHeight` (change 7).
+- **Constructed glyph height clamp** (`MTTypesetter.maximumConstructedGlyphHeightInEms`, 64 em) and a guard against a
+  non-finite requested height, next to 13.5's extender search (change 8). One force unwrap of the inner display is gone.
+- **Platform glue:** `#if os(macOS) import Cocoa` where UIKit is imported, and `swiftMathFontsBundle()` (`Bundle.module`
+  under `SWIFT_PACKAGE`, the app's `mathFonts.bundle` otherwise); the Mac reads the fonts from
+  `submodules/TelegramUI/Resources/Fonts`. `MTLineFitter` lost the unused `exceedsMaxWidth`.
+
+When upstream changes a file here, merge both sides' edits and keep the stricter limit; tell the Mac side, which
+builds the result with its next core pin.
+
 Tests: `//submodules/InstantPageUI:InstantPageUITests`. `InstantPageMathParsingTests`: how ordinary formulas parse
 (recorded without change 1); the cluster of marks; `changeFont`. `InstantPageMathNestingTests`: 16 and 17 levels of
 braces, `\sqrt`, `\left`, and of `\frac` and scripts at two levels each. `InstantPageMathTypesettingTests` renders
