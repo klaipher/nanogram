@@ -601,7 +601,6 @@ public final class SharedAccountContextImpl: SharedAccountContext {
         Logger.shared.shortLog("Navigation", "[Navigation] " + DiagnosticShortLogBudget.trimmed(debugSettingsLine, maxBytes: 1024))
 
         GlassBackgroundView.useCustomGlassImpl = immediateExperimentalUISettingsValue.with({ $0.fakeGlass })
-        GlassDebugGroups.setDisabledMask(immediateExperimentalUISettingsValue.with({ $0.glassDebugDisabledGroups }))
         ManagedAudioSessionImpl.respectsSystemRecordingInput = immediateExperimentalUISettingsValue.with({ $0.respectSystemMicrophone })
         // Debug Settings "Frame hitches": frame timing per scroll and keyboard animation, with main-thread stacks of the longest stalls.
         // One line per run of deletes in the chat composer: did the keyboard repeat, and did we touch the text meanwhile.
@@ -663,7 +662,6 @@ public final class SharedAccountContextImpl: SharedAccountContext {
                 
                 flatBuffers_checkedGet = settings.checkSerializedData
                 GlassBackgroundView.useCustomGlassImpl = settings.fakeGlass
-                GlassDebugGroups.setDisabledMask(settings.glassDebugDisabledGroups)
                 ManagedAudioSessionImpl.respectsSystemRecordingInput = settings.respectSystemMicrophone
                 FrameHitchMonitor.isEnabled = settings.frameHitchLog
                 MediaEditorVideoExport.forceLegacyStoryWriter = settings.storyLegacyVideoWriter

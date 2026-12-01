@@ -148,29 +148,14 @@ final class MultipartUploadManager {
     private let startNetworkName: String
     private let retrySink = UploadPartRetrySink()
     private var partTimers: [Int64: Disposable] = [:]
-    private var hardTimers: [Int64: Disposable] = [:]
-    private struct PartRequest {
-        let signal: Signal<Void, UploadPartError>
-        let partIndex: Int
-        let isHeader: Bool
-    }
-    private var partRequests: [Int64: PartRequest] = [:]
     /// True while `startPart` subscribes a request, so an answer that arrives inside it does not recurse.
     private var isStartingPart = false
     /// The upload ended, ok or not; nothing more is sent or reported.
     private var isFinished = false
-    private var reissuedParts = Set<Int64>()
-    private let hardDeadlineOverride: Double?
-    /// Phase 2 of the first-answer limit: a part with no answer for `hardDeadline` is sent once more, then fails.
-    /// Off until it has run on a device on a slow and an offline link: it fails uploads that are slow but alive.
-    /// Even when on, a part is sent again only while other parts of this upload are still being answered.
-    nonisolated(unsafe) static var hardDeadlineEnabled = false
-    private let hardDeadlineAllowed: Bool
-    /// Parts of this upload that finished so far, and their bytes, for the proof that the link is alive.
-    private var finishedCount = 0
-    private var finishedBytes: Int64 = 0
-    /// Per part in flight: finished-part counter and time when its request was last issued or sent again.
-    private var issuedAt: [Int64: (count: Int, at: Double)] = [:]
+    /// Per part in flight: when its request was issued. A retry notice raised before that belongs to an attempt
+    /// that is gone. The manager never sends a part again itself (the engine retries; the soft stall timer only
+    /// shrinks the window), so a part that gets no answer waits for the engine's own error or completion.
+    private var issuedAt: [Int64: Double] = [:]
     private var finishLogged = false
     private var startedAt: Double
     var defaultPartSize: Int64
@@ -205,7 +190,7 @@ final class MultipartUploadManager {
     
     let state: MultipartUploadState
     
-    init(headerSize: @escaping () -> Int64, data: Signal<MultipartUploadData, NoError>, encryptionKey: SecretFileEncryptionKey?, hintFileSize: Int64?, hintFileIsLarge: Bool, forceNoBigParts: Bool, useLargerParts: Bool, increaseParallelParts: Bool, hardDeadlineAllowed: Bool = true, networkClass: UploadPartWindow.NetworkClass? = nil, stallTimeout: Double = 8.0, hardDeadline: Double? = nil, now: @escaping () -> Double = { ProcessInfo.processInfo.systemUptime }, finishLog: ((String) -> Void)? = nil, uploadPart: @escaping (UploadPart) -> Signal<Void, UploadPartError>, progress: @escaping (Float) -> Void, completed: @escaping (MultipartIntermediateResult?) -> Void) {
+    init(headerSize: @escaping () -> Int64, data: Signal<MultipartUploadData, NoError>, encryptionKey: SecretFileEncryptionKey?, hintFileSize: Int64?, hintFileIsLarge: Bool, forceNoBigParts: Bool, useLargerParts: Bool, increaseParallelParts: Bool, networkClass: UploadPartWindow.NetworkClass? = nil, stallTimeout: Double = 8.0, now: @escaping () -> Double = { ProcessInfo.processInfo.systemUptime }, finishLog: ((String) -> Void)? = nil, uploadPart: @escaping (UploadPart) -> Signal<Void, UploadPartError>, progress: @escaping (Float) -> Void, completed: @escaping (MultipartIntermediateResult?) -> Void) {
         self.dataSignal = data
         
         var fileId: Int64 = 0
@@ -213,7 +198,6 @@ final class MultipartUploadManager {
         self.fileId = fileId
         
         self.increaseParallelParts = increaseParallelParts
-        self.hardDeadlineAllowed = hardDeadlineAllowed
         
         self.forceNoBigParts = forceNoBigParts
         self.useLargerParts = useLargerParts
@@ -252,7 +236,6 @@ final class MultipartUploadManager {
         
         self.now = now
         self.stallTimeout = stallTimeout
-        self.hardDeadlineOverride = hardDeadline
         self.finishLog = finishLog
         self.startedAt = now()
         let startDescription = pendingFailureNetworkDescription()
@@ -286,14 +269,10 @@ final class MultipartUploadManager {
     deinit {
         let uploadingParts = self.uploadingParts
         let partTimers = self.partTimers
-        let hardTimers = self.hardTimers
         let dataDisposable = self.dataDisposable
         
         self.queue.async {
             for (_, timer) in partTimers {
-                timer.dispose()
-            }
-            for (_, timer) in hardTimers {
                 timer.dispose()
             }
             for (_, (_, disposable)) in uploadingParts {
@@ -458,7 +437,6 @@ final class MultipartUploadManager {
                             }
                         }
                         self.partWillStart(offset: partOffset, size: partSize)
-                        self.partRequests[partOffset] = PartRequest(signal: part, partIndex: partIndex, isHeader: false)
                         self.startPart(part, offset: partOffset, size: partSize, partIndex: partIndex, isHeader: false)
                     } else {
                         self.finish(nil)
@@ -498,7 +476,7 @@ final class MultipartUploadManager {
         self.isStartingPart = wasStartingPart
     }
     
-    /// Starts one part's request signal. Also used to send the same part again after a hard deadline.
+    /// Starts one part's request signal.
     private func subscribe(_ part: Signal<Void, UploadPartError>, offset: Int64, size: Int64, partIndex: Int, isHeader: Bool) -> Disposable {
         return part.startStrict(error: { [weak self] error in
             pendingMessageFailureLog("upload \(isHeader ? "header part at \(offset)" : "part \(partIndex)") of \(size) bytes failed (\(error)), \(self?.uploadingParts.count ?? 0) in flight")
@@ -532,94 +510,15 @@ final class MultipartUploadManager {
         })
     }
     
-    /// Seconds a part may go without any answer before it is sent once more: the engine's own response allowance
-    /// (12 s plus 12 KB/s, as MtProtoKit computes it) for the bytes queued ahead of it on this upload plus its own, at
-    /// the measured goodput of this upload (never below 12 KB/s), and a margin of 8 s.
-    private func hardDeadline(offset: Int64, size: Int64) -> Double {
-        if let override = self.hardDeadlineOverride {
-            return override
-        }
-        var ahead: Int64 = 0
-        for (otherOffset, (otherSize, _)) in self.uploadingParts where otherOffset != offset {
-            ahead += otherSize
-        }
-        var rate = 12.0 * 1024.0
-        let elapsed = self.now() - self.startedAt
-        if self.finishedBytes > 0 && elapsed > 0.001 {
-            rate = max(rate, Double(self.finishedBytes) / elapsed)
-        }
-        return 12.0 + Double(ahead + size) / rate + 8.0
-    }
-    
-    private func armHardDeadline(offset: Int64, size: Int64, after delay: Double, scale: Double = 1.0) {
-        guard MultipartUploadManager.hardDeadlineEnabled, self.hardDeadlineAllowed, !self.increaseParallelParts else {
-            return
-        }
-        self.hardTimers.removeValue(forKey: offset)?.dispose()
-        let timer = SignalKitTimer(timeout: delay + self.hardDeadline(offset: offset, size: size) * scale, repeat: false, completion: { [weak self] in
-            self?.hardDeadlineExpired(offset: offset)
-        }, queue: self.queue)
-        self.hardTimers[offset] = ActionDisposable {
-            timer.invalidate()
-        }
-        timer.start()
-    }
-    
-    /// First expiry: if another part of this upload was answered since this one was issued and the device is online,
-    /// the same signal is subscribed again (same file id, part index and bytes, so the server overwrites the part;
-    /// the bytes were encrypted once when the signal was built); otherwise the clock restarts, since the part may only
-    /// be waiting behind others, offline or in a flood wait. Second expiry: the upload fails only if no part of it
-    /// was answered during the whole period and the device is online; else the clock restarts with a doubled limit.
-    private func hardDeadlineExpired(offset: Int64) {
-        self.hardTimers.removeValue(forKey: offset)
-        guard let (size, subscription) = self.uploadingParts[offset], let request = self.partRequests[offset] else {
-            return
-        }
-        let issued = self.issuedAt[offset] ?? (count: 0, at: self.startedAt)
-        let progressed = self.finishedCount > issued.count
-        let online = self.networkIsInjected || pendingFailureNetworkDescription() != "none"
-        if self.reissuedParts.contains(offset) {
-            if progressed || !online {
-                self.issuedAt[offset] = (count: self.finishedCount, at: issued.at)
-                self.armHardDeadline(offset: offset, size: size, after: 0, scale: 2.0)
-                return
-            }
-            pendingMessageFailureLog("upload part at \(offset) of \(size) bytes got no answer twice, giving up")
-            self.partDidFail(offset: offset)
-            self.finish(nil)
-            return
-        }
-        if !progressed || !online {
-            self.armHardDeadline(offset: offset, size: size, after: 0)
-            return
-        }
-        pendingMessageFailureLog("upload part at \(offset) of \(size) bytes got no answer, sending it again")
-        self.reissuedParts.insert(offset)
-        subscription.dispose()
-        let at = self.now()
-        self.issuedAt[offset] = (count: self.finishedCount, at: at)
-        self.window.partRetried(id: offset, at: at, resumesAt: at)
-        self.startPart(request.signal, offset: offset, size: size, partIndex: request.partIndex, isHeader: request.isHeader)
-        if self.uploadingParts[offset] != nil {
-            self.armHardDeadline(offset: offset, size: size, after: 0)
-        }
-    }
-    
     private func partWillStart(offset: Int64, size: Int64) {
         self.window.partStarted(id: offset, bytes: Int(size), inFlight: self.uploadingParts.count, at: self.now())
-        self.issuedAt[offset] = (count: self.finishedCount, at: self.now())
+        self.issuedAt[offset] = self.now()
         self.armStallTimer(offset: offset, after: self.stallTimeout)
-        self.armHardDeadline(offset: offset, size: size, after: 0)
     }
     
     private func partDidFinish(offset: Int64) {
         self.partTimers.removeValue(forKey: offset)?.dispose()
-        self.hardTimers.removeValue(forKey: offset)?.dispose()
-        self.partRequests.removeValue(forKey: offset)
-        self.reissuedParts.remove(offset)
         self.issuedAt.removeValue(forKey: offset)
-        self.finishedCount += 1
-        self.finishedBytes += self.uploadingParts[offset]?.0 ?? 0
         let at = self.now()
         self.window.partFinished(id: offset, at: at)
         self.checkNetwork(at: at)
@@ -627,22 +526,18 @@ final class MultipartUploadManager {
     
     private func partDidFail(offset: Int64) {
         self.partTimers.removeValue(forKey: offset)?.dispose()
-        self.hardTimers.removeValue(forKey: offset)?.dispose()
         self.issuedAt.removeValue(forKey: offset)
         self.window.partFailed(id: offset, at: self.now())
     }
     
     private func partRetried(offset: Int64, fileId: Int64, raisedAt: Double, at: Double, delay: Double) {
-        // A notice raised before the part was last sent again, or for an attempt of an earlier file id (the upload
+        // A notice raised before the part's request was issued, or for an attempt of an earlier file id (the upload
         // started over), belongs to a request that is gone.
-        guard fileId == self.fileId, self.uploadingParts[offset] != nil, raisedAt >= (self.issuedAt[offset]?.at ?? 0) else {
+        guard fileId == self.fileId, self.uploadingParts[offset] != nil, raisedAt >= (self.issuedAt[offset] ?? 0) else {
             return
         }
         self.window.partRetried(id: offset, at: at, resumesAt: at + delay)
         self.armStallTimer(offset: offset, after: delay + self.stallTimeout)
-        if let size = self.uploadingParts[offset]?.0 {
-            self.armHardDeadline(offset: offset, size: size, after: delay)
-        }
     }
     
     /// No answer for a while: the window shrinks. The part itself is not touched.
@@ -666,12 +561,6 @@ final class MultipartUploadManager {
             timer.dispose()
         }
         self.partTimers.removeAll()
-        for (_, timer) in self.hardTimers {
-            timer.dispose()
-        }
-        self.hardTimers.removeAll()
-        self.partRequests.removeAll()
-        self.reissuedParts.removeAll()
         self.issuedAt.removeAll()
     }
     
@@ -745,7 +634,6 @@ final class MultipartUploadManager {
             |> deliverOn(self.queue)
             self.partWillStart(offset: partOffset, size: partSize)
             let headerPartIndex = Int(partOffset / self.defaultPartSize)
-            self.partRequests[partOffset] = PartRequest(signal: part, partIndex: headerPartIndex, isHeader: true)
             self.startPart(part, offset: partOffset, size: partSize, partIndex: headerPartIndex, isHeader: true)
         }
     }
@@ -864,7 +752,7 @@ func multipartUpload(network: Network, postbox: Postbox, source: MultipartUpload
                 }
             }
             
-            let manager = MultipartUploadManager(headerSize: headerSize, data: dataSignal, encryptionKey: encryptionKey, hintFileSize: hintFileSize, hintFileIsLarge: hintFileIsLarge, forceNoBigParts: forceNoBigParts, useLargerParts: useLargerParts, increaseParallelParts: increaseParallelParts, hardDeadlineAllowed: useMultiplexedRequests, uploadPart: { part in
+            let manager = MultipartUploadManager(headerSize: headerSize, data: dataSignal, encryptionKey: encryptionKey, hintFileSize: hintFileSize, hintFileIsLarge: hintFileIsLarge, forceNoBigParts: forceNoBigParts, useLargerParts: useLargerParts, increaseParallelParts: increaseParallelParts, uploadPart: { part in
                 switch uploadInterface {
                 case let .download(download):
                     return pendingUploadPartRetrying(download.uploadPart(fileId: part.fileId, index: part.index, data: part.data, asBigPart: part.bigPart, bigTotalParts: part.bigTotalParts, useCompression: useCompression, onFloodWaitError: onFloodWaitError), onRetry: part.onRetry.map { notify in { _, delay in notify(delay) } })

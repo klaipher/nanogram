@@ -240,9 +240,7 @@ private final class UniversalSoftwareVideoSourceImpl {
                 if avFormatContext.codecParams(atStreamIndex: streamIndex, to: codecContext) {
                     FFMpegSoftwareDecodeThreads.apply(to: codecContext, codecId: codecId, width: metrics.width, height: metrics.height)
                     if codecContext.open() {
-                        let decoder = FFMpegMediaVideoFrameDecoder(codecContext: codecContext)
-                        decoder.measuresAV1Decode = codecId == FFMpegCodecIdAV1
-                        videoStream = SoftwareVideoStream(index: Int(streamIndex), fps: fps, timebase: timebase, duration: duration, decoder: decoder, rotationAngle: rotationAngle, aspect: aspect)
+                        videoStream = SoftwareVideoStream(index: Int(streamIndex), fps: fps, timebase: timebase, duration: duration, decoder: FFMpegMediaVideoFrameDecoder(codecContext: codecContext), rotationAngle: rotationAngle, aspect: aspect)
                         break
                     }
                 }
@@ -524,8 +522,9 @@ public final class UniversalSoftwareVideoSource {
     
     static let hardwareDecodeMinimumLongSide = 1920
     
-    /// Scrub previews only: H.264 and HEVC of at least 1080p on the long side, when the experiment is on.
-    /// Smaller clips and single first-frame decodes cost less in software than a VideoToolbox session.
+    /// Scrub previews only (`MediaPlayerFramePreview` asks for it): H.264 and HEVC of at least 1080p on the long side.
+    /// Smaller clips and single first-frame decodes cost less in software than a VideoToolbox session. A failed
+    /// VideoToolbox open, or a failed hwaccel setup at the first frame (FFmpeg asks `get_format` again), decodes in software.
     static func shouldUseHardwareDecode(enabled: Bool, codecId: Int32, width: Int32, height: Int32) -> Bool {
         guard enabled, codecId == FFMpegCodecIdH264 || codecId == FFMpegCodecIdHEVC else {
             return false

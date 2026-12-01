@@ -8,6 +8,8 @@ import MediaResources
 import AnimationCompression
 import UIKit
 
+private let sharedQueue = Queue()
+
 // Audio can keep the app running in the background, where sticker frames are decoded for nobody.
 // There a firing playback timer stops itself instead, and is started again on return, so playback
 // continues from the same frame with the same mode and loop count.
@@ -331,7 +333,7 @@ public final class DefaultAnimatedStickerNodeImpl: ASDisplayNode, AnimatedSticke
     /// - Parameter rendererMode: nil follows the process-wide mode (Debug Settings ▸ "Stickers: renderer").
     ///   Reactions pass `.cpu`: they are drawn as upstream draws them, see `AnimatedStickerRendererMode.reactions`.
     public init(useMetalCache: Bool = false, rendererMode: AnimatedStickerRendererMode? = nil) {
-        self.queue = AnimatedStickerQueuePool.queueForNewNode()
+        self.queue = sharedQueue
         self.eventsNode = AnimatedStickerNodeDisplayEvents()
         
         self.explicitlyUsesMetalCache = useMetalCache

@@ -33,13 +33,10 @@ final class ExperimentalUISettingsDefaultsTests: XCTestCase {
         XCTAssertTrue(settings.fakeGlass, "other flags are kept")
     }
 
-    func testGlassGroupsAreAllOnByDefaultAndTheChoiceIsKept() throws {
-        XCTAssertEqual(try self.decode("{}").glassDebugDisabledGroups, 0)
-        XCTAssertEqual(ExperimentalUISettings.defaultSettings.glassDebugDisabledGroups, 0)
-        var settings = ExperimentalUISettings.defaultSettings
-        settings.glassDebugDisabledGroups = ExperimentalUISettings.glassDebugInputPanel | ExperimentalUISettings.glassDebugFloatingButtons
-        let saved = try self.roundTrip(settings)
-        XCTAssertEqual(saved.glassDebugDisabledGroups, 6)
+    /// The Debug Settings glass-group switches were removed; a blob saved with some group switched off still decodes, to
+    /// the same settings as one without the key.
+    func testTheRetiredGlassGroupsKeyIsIgnored() throws {
+        XCTAssertEqual(try self.decode(#"{"glassDebugDisabledGroups": 6}"#), try self.decode("{}"))
     }
 
     func testAChoiceMadeAfterTheUpgradeIsKept() throws {

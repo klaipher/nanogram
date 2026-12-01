@@ -207,6 +207,13 @@ final class EnergyNumbersTests: XCTestCase {
         XCTAssertTrue(text.contains("a=off, b=off"), text)
     }
 
+    func testReportWithoutSwitchesHasNoSwitchSection() {
+        let text = EnergyMonitor.reportText(title: "T", run: EnergyTotals(), context: self.unplugged, startContext: self.unplugged, states: [:], ledger: EnergyLedger(), defaultStates: [:])
+        XCTAssertTrue(text.contains("This launch:"), text)
+        XCTAssertFalse(text.contains("Switches"), text)
+        XCTAssertFalse(text.contains("Never changed"), text)
+    }
+
     func testMonitorWithoutStartSaysSo() {
         let monitor = self.monitor(self.suite(), [:], Clock())
         XCTAssertTrue(monitor.report(context: self.unplugged).contains("No numbers"))

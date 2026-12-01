@@ -435,56 +435,21 @@ final class MultipartUploadTests: XCTestCase {
         return (completed: (result.with { $0 } ?? nil) != nil, callCount: calls.with { $0 }, maxConcurrentAfterFirstSix: maxAfterFirstSix.with { $0 })
     }
 
-    /// M5: a part with no answer for the hard deadline, while another part of the upload was answered, is subscribed
-    /// again once; if it still gets none and nothing else was answered, the upload fails through the normal error path.
-    func testAPartWithNoAnswerIsSentAgainOnceThenFails() {
-        MultipartUploadManager.hardDeadlineEnabled = true
-        defer {
-            MultipartUploadManager.hardDeadlineEnabled = false
-        }
-        for secondAttemptAnswers in [true, false] {
-            let subscriptions = Atomic<Int>(value: 0)
-            let calls = Atomic<Int>(value: 0)
-            let finished = expectation(description: "the upload finished (\(secondAttemptAnswers))")
-            let result = Atomic<MultipartIntermediateResult??>(value: nil)
-            let manager = MultipartUploadManager(headerSize: { 0 }, data: .single(.data(Data(count: 200 * 1024))), encryptionKey: nil, hintFileSize: nil, hintFileIsLarge: false, forceNoBigParts: false, useLargerParts: false, increaseParallelParts: false, networkClass: .wifi, stallTimeout: 100.0, hardDeadline: 0.4, uploadPart: { part in
-                let call = calls.modify { $0 + 1 }
-                if call == 1 {
-                    // Answered a little later, as the network does: both parts are in flight first, so the second
-                    // one sees the first answered after it was issued (the proof that the link is alive).
-                    return .complete() |> delay(0.05, queue: Queue.concurrentDefaultQueue())
-                }
-                return Signal<Void, UploadPartError> { subscriber in
-                    let number = subscriptions.modify { $0 + 1 }
-                    if number >= 2 && secondAttemptAnswers {
-                        subscriber.putCompletion()
-                    }
-                    return EmptyDisposable
-                }
-            }, progress: { _ in
-            }, completed: { value in
-                let _ = result.swap(.some(value))
-                finished.fulfill()
-            })
-            manager.start()
-            wait(for: [finished], timeout: 10.0)
-            XCTAssertEqual(calls.with { $0 }, 2, "each signal is built once")
-            XCTAssertEqual(subscriptions.with { $0 }, 2)
-            XCTAssertEqual((result.with { $0 } ?? nil) != nil, secondAttemptAnswers)
-        }
-    }
-
-    /// A part alone on the link, with nothing else answered, is never sent again nor failed by the hard deadline.
-    func testALoneUnansweredPartIsNotSentAgain() {
-        MultipartUploadManager.hardDeadlineEnabled = true
-        defer {
-            MultipartUploadManager.hardDeadlineEnabled = false
-        }
-        let subscriptions = Atomic<Int>(value: 0)
+    /// The manager never sends a part again or fails the upload by itself when a part gets no answer, even while
+    /// other parts of the upload are answered (the opt-in hard deadline was removed on 2026-12-01): the engine's own
+    /// retries and errors decide, and a stall only shrinks the window.
+    func testAnUnansweredPartIsNeitherSentAgainNorFailedByTheManager() {
+        let calls = Atomic<Int>(value: 0)
+        let unansweredSubscriptions = Atomic<Int>(value: 0)
         let done = Atomic<Bool>(value: false)
-        let manager = MultipartUploadManager(headerSize: { 0 }, data: .single(.data(Data(count: 100 * 1024))), encryptionKey: nil, hintFileSize: nil, hintFileIsLarge: false, forceNoBigParts: false, useLargerParts: false, increaseParallelParts: false, networkClass: .wifi, stallTimeout: 100.0, hardDeadline: 0.2, uploadPart: { _ in
+        let manager = MultipartUploadManager(headerSize: { 0 }, data: .single(.data(Data(count: 200 * 1024))), encryptionKey: nil, hintFileSize: nil, hintFileIsLarge: false, forceNoBigParts: false, useLargerParts: false, increaseParallelParts: false, networkClass: .wifi, stallTimeout: 0.1, uploadPart: { _ in
+            let call = calls.modify { $0 + 1 }
+            if call == 1 {
+                // Answered a little later, after the second part was issued: the link is alive.
+                return .complete() |> delay(0.05, queue: Queue.concurrentDefaultQueue())
+            }
             return Signal<Void, UploadPartError> { _ in
-                let _ = subscriptions.modify { $0 + 1 }
+                let _ = unansweredSubscriptions.modify { $0 + 1 }
                 return EmptyDisposable
             }
         }, progress: { _ in
@@ -494,8 +459,9 @@ final class MultipartUploadTests: XCTestCase {
         manager.start()
         Thread.sleep(forTimeInterval: 1.0)
         manager.cancel()
-        XCTAssertEqual(subscriptions.with { $0 }, 1)
-        XCTAssertFalse(done.with { $0 })
+        XCTAssertEqual(calls.with { $0 }, 2, "each part's signal is built once")
+        XCTAssertEqual(unansweredSubscriptions.with { $0 }, 1, "the unanswered part is not subscribed again")
+        XCTAssertFalse(done.with { $0 }, "the upload is not ended by the manager")
     }
 
     /// M8: one summary line per upload, on success and on failure, whatever the number of failing parts.

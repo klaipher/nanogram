@@ -7,7 +7,6 @@ public final class ThreadPoolTaskState {
 public final class ThreadPoolTask {
     private let state = ThreadPoolTaskState()
     private let action: (ThreadPoolTaskState) -> ()
-    private let createdAt = DispatchTime.now().uptimeNanoseconds
     
     public init(_ action: @escaping(ThreadPoolTaskState) -> ()) {
         self.action = action
@@ -15,7 +14,6 @@ public final class ThreadPoolTask {
     
     public func execute() {
         if !state.cancelled.with({ $0 })  {
-            PerformanceExperimentStats.shared.record(.threadPoolQueueWait, seconds: Double(DispatchTime.now().uptimeNanoseconds &- self.createdAt) / 1_000_000_000.0)
             self.action(self.state)
         }
     }
@@ -129,6 +127,8 @@ public func ==(lhs: ThreadPoolQueue, rhs: ThreadPoolQueue) -> Bool {
         }
     }
     
+    /// Legacy priorities map onto QoS classes in the same order: 0.9+ user-initiated, 0.4+ default, lower utility.
+    /// Utility workers may run on efficiency cores and get the system's energy policies (timer coalescing, I/O tier).
     public static func qualityOfService(forThreadPriority threadPriority: Double) -> QualityOfService {
         if threadPriority >= 0.9 {
             return .userInitiated
@@ -139,34 +139,9 @@ public func ==(lhs: ThreadPoolQueue, rhs: ThreadPoolQueue) -> Bool {
         }
     }
     
-    enum ThreadConfiguration: Equatable {
-        case priority(Double)
-        case qualityOfService(QualityOfService)
-    }
-
-    static func threadConfiguration(forThreadPriority threadPriority: Double, usesQualityOfService: Bool) -> ThreadConfiguration {
-        if usesQualityOfService {
-            return .qualityOfService(qualityOfService(forThreadPriority: threadPriority))
-        }
-        return .priority(threadPriority)
-    }
-
+    /// iOS and macOS: the priority becomes a QoS class (`qualityOfService(forThreadPriority:)`), not a raw thread priority.
     public convenience init(threadCount: Int, threadPriority: Double) {
-        #if os(macOS)
-        let usesQualityOfService = true
-        #else
-        // iOS keeps the legacy thread priority unless the threadPoolQualityOfService experiment is on.
-        let usesQualityOfService = ExperimentalPerformanceFlags.shared.isEnabled(.threadPoolQualityOfService)
-        #endif
-        let configuration = ThreadPool.threadConfiguration(forThreadPriority: threadPriority, usesQualityOfService: usesQualityOfService)
-        self.init(threadCount: threadCount, configureThread: { thread in
-            switch configuration {
-            case let .qualityOfService(qos):
-                thread.qualityOfService = qos
-            case let .priority(priority):
-                thread.threadPriority = priority
-            }
-        })
+        self.init(threadCount: threadCount, qos: ThreadPool.qualityOfService(forThreadPriority: threadPriority))
     }
     
     public convenience init(threadCount: Int, qos: QualityOfService) {

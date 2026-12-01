@@ -4,15 +4,15 @@ import SwiftSignalKit
 import EnergyNumbers
 import WatchReport
 
-/// The app's CPU and energy numbers: this launch, and per performance experiment since its switch last changed
-/// (a changed switch only takes effect after a relaunch, so a launch is the unit; the numbers of the other state stay
-/// for comparison). The kernel counters are those of the main app process; extensions are not counted.
+/// The app's CPU and energy numbers for this launch, written into Send Report. The kernel counters are those of the
+/// main app process; extensions are not counted. No switches are tracked since the performance experiments were
+/// decided (2026-12-01); a ledger saved by an older build keeps their windows, which nothing reads any more.
 enum DebugEnergy {
     static let monitor = EnergyMonitor(
         title: "Nanogram iOS energy and CPU numbers (the main app process only; extensions are not counted)",
         ledgerKey: "nanogram.energyLedger",
-        defaultStates: Dictionary(uniqueKeysWithValues: PerformanceExperiment.allCases.map { ($0.rawValue, false) }),
-        states: { Dictionary(uniqueKeysWithValues: PerformanceExperiment.allCases.map { ($0.rawValue, ExperimentalPerformanceFlags.shared.launchState($0)) }) }
+        defaultStates: [:],
+        states: { [:] }
     )
 
     private static let cache = Atomic<EnergyContext>(value: EnergyContext(batteryPercent: nil, power: .unknown, lowPowerMode: false, thermal: "unknown"))
@@ -55,11 +55,6 @@ enum DebugEnergy {
                 }
             }
         }
-    }
-
-    /// Short lines for the Debug Settings info row.
-    static func summaryLines() -> [String] {
-        return ["Now: " + currentContext().text] + monitor.summaryLines(context: currentContext())
     }
 }
 

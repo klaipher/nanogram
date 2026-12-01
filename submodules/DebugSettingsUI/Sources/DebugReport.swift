@@ -41,8 +41,8 @@ enum DebugReportSection: CaseIterable, Equatable {
 
     var title: String {
         switch self {
-        case .info: return "Device, app and experiment details"
-        case .energy: return "CPU, energy, battery and thermal numbers (this launch and per experiment since its switch changed)"
+        case .info: return "Device and app details, media decode capabilities"
+        case .energy: return "CPU, energy, battery and thermal numbers of this launch"
         case .watch: return "Apple Watch part (its own manifest, energy numbers and log), when a watch is paired"
         case .crashes: return "Crash reports"
         case .metricKit: return "MetricKit reports (hangs, CPU, energy, disk writes, memory)"
@@ -206,7 +206,7 @@ private func debugReportEntryName(_ source: DebugReportSource, used: inout Set<S
 }
 
 /// The line shown before sending: what the report holds and what it never does.
-let debugReportPrivacyNote = "Includes device and app details, experiment numbers, CPU and energy numbers, the paired Apple Watch's report, app and extension logs, call logs, and crash and MetricKit reports. No contacts or contact lists. Message text is left out of the logs while Remove Sensitive Data is on; phone numbers and emails are masked in the text logs."
+let debugReportPrivacyNote = "Includes device and app details, CPU and energy numbers, the paired Apple Watch's report, app and extension logs, call logs, and crash and MetricKit reports. No contacts or contact lists. Message text is left out of the logs while Remove Sensitive Data is on; phone numbers and emails are masked in the text logs."
 
 /// The README at the top of the zip.
 func debugReportManifest(infoLines: [String], watchLine: String? = nil, plan: DebugReportPlan, created: Date, limits: DebugReportLimits = DebugReportLimits()) -> String {

@@ -29,7 +29,7 @@ private final class FramePreviewContext {
 
 private func initializedPreviewContext(queue: Queue, postbox: Postbox, userLocation: MediaResourceUserLocation, userContentType: MediaResourceUserContentType, fileReference: FileMediaReference) -> Signal<QueueLocalObject<FramePreviewContext>, NoError> {
     return Signal { subscriber in
-        let source = UniversalSoftwareVideoSource(mediaBox: postbox.mediaBox, source: .file(userLocation: userLocation, userContentType: userContentType, fileReference: fileReference), hardwareDecode: ExperimentalPerformanceFlags.shared.isEnabled(.previewHardwareDecode))
+        let source = UniversalSoftwareVideoSource(mediaBox: postbox.mediaBox, source: .file(userLocation: userLocation, userContentType: userContentType, fileReference: fileReference), hardwareDecode: MediaPlayerFramePreview.usesHardwareDecode)
         let readyDisposable = (source.ready
         |> filter { $0 }).start(next: { _ in
             subscriber.putNext(QueueLocalObject(queue: queue, generate: {
@@ -78,7 +78,6 @@ private final class MediaPlayerFramePreviewImpl {
                     return
                 }
                 context.with { context in
-                    let requestedAt = DispatchTime.now().uptimeNanoseconds
                     let disposable = context.source.takeFrame(at: timestamp).start(next: { result in
                         queue.async {
                             guard let strongSelf = self else {
@@ -89,7 +88,6 @@ private final class MediaPlayerFramePreviewImpl {
                                 strongSelf.framePipe.putNext(.waitingForData)
                             case let .image(image):
                                 if let image = image {
-                                    PerformanceExperimentStats.shared.record(.scrubPreviewFrame, seconds: Double(DispatchTime.now().uptimeNanoseconds &- requestedAt) / 1_000_000_000.0)
                                     strongSelf.framePipe.putNext(.image(image))
                                 }
                                 strongSelf.currentFrameTimestamp = nil
@@ -120,6 +118,10 @@ private final class MediaPlayerFramePreviewImpl {
 }
 
 public final class MediaPlayerFramePreview: FramePreview {
+    /// Scrub previews of large H.264/HEVC clips decode in VideoToolbox (baked in 2026-12-01, was the dark
+    /// `previewHardwareDecode` experiment): the media engine instead of a P-core per preview frame, software on failure.
+    static let usesHardwareDecode = true
+
     private let queue: Queue
     private let impl: QueueLocalObject<MediaPlayerFramePreviewImpl>
     

@@ -64,6 +64,9 @@ public final class DeviceLocationManager: NSObject {
     private var currentHeading: CLHeading?
     
     private let stationaryUpdatesEnabled: Bool
+    /// Set when `liveUpdates` ended by itself: live location stays on `CLLocationManager` for the rest of the process.
+    private var liveUpdatesEndedBySystem = false
+    private var liveUpdatesGeneration = 0
     private var currentBackend: DeviceLocationBackend?
     private var liveUpdates: LiveLocationUpdates?
     
@@ -71,7 +74,7 @@ public final class DeviceLocationManager: NSObject {
         assert(queue.isCurrent())
         
         self.queue = queue
-        self.stationaryUpdatesEnabled = stationaryUpdates ?? UserDefaults.standard.bool(forKey: deviceLocationStationaryUpdatesDefaultsKey)
+        self.stationaryUpdatesEnabled = stationaryUpdates ?? deviceLocationStationaryUpdatesEnabled(defaults: UserDefaults.standard)
         self.log = log
         self.manager = CLLocationManager()
         
@@ -147,7 +150,7 @@ public final class DeviceLocationManager: NSObject {
                 }
             }
             
-            let backend = deviceLocationBackend(configuration: configuration, stationaryUpdatesEnabled: self.stationaryUpdatesEnabled)
+            let backend = deviceLocationBackend(configuration: configuration, stationaryUpdatesEnabled: self.stationaryUpdatesEnabled && !self.liveUpdatesEndedBySystem, alwaysAuthorized: self.manager.authorizationStatus == .authorizedAlways)
             if backend != self.currentBackend {
                 self.stopBackend()
                 self.currentBackend = backend
@@ -156,7 +159,8 @@ public final class DeviceLocationManager: NSObject {
                     self.manager.startUpdatingLocation()
                 case .liveUpdates:
                     self.log?("using live updates")
-                    self.liveUpdates = self.makeLiveLocationUpdates()
+                    self.liveUpdatesGeneration += 1
+                    self.liveUpdates = self.makeLiveLocationUpdates(generation: self.liveUpdatesGeneration)
                 }
             }
             if configuration.updatesHeading != (previousConfiguration?.updatesHeading ?? false) {
@@ -187,6 +191,21 @@ public final class DeviceLocationManager: NSObject {
             break
         }
         self.currentBackend = nil
+    }
+    
+    /// The live updates stream finished without `stop()`: live location carries on with `CLLocationManager` instead of
+    /// going silent.
+    func liveUpdatesEnded(generation: Int) {
+        assert(self.queue.isCurrent())
+        
+        guard self.currentBackend == .liveUpdates, generation == self.liveUpdatesGeneration else {
+            return
+        }
+        self.log?("live updates ended, falling back to the location manager")
+        self.liveUpdatesEndedBySystem = true
+        self.stopBackend()
+        self.currentBackend = .locationManager
+        self.manager.startUpdatingLocation()
     }
     
     func receivedLiveUpdate(_ location: CLLocation) {

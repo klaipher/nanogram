@@ -27,7 +27,8 @@ struct DebugReportInfo: Equatable {
     var lowPowerMode: Bool
     var thermalState: String
     var localeIdentifier: String
-    var experimentsReport: String
+    /// Hardware decode and encode answers (`MediaCapabilities`).
+    var capabilitiesReport: String
     var isStoreBuild: Bool = StorePurchasePolicy.current.isStoreBuild
 }
 
@@ -47,7 +48,7 @@ func debugReportInfoText(_ info: DebugReportInfo) -> String {
     lines.append("Locale: \(info.localeIdentifier)")
     lines.append("Store build: \(info.isStoreBuild ? "yes (Premium and Stars purchases hidden)" : "no")")
     lines.append("")
-    lines.append(info.experimentsReport)
+    lines.append(info.capabilitiesReport)
     lines.append("")
     return lines.joined(separator: "\n")
 }
@@ -71,7 +72,7 @@ private func debugReportCurrentInfo(sharedContext: SharedAccountContext, context
         bundleId: Bundle.main.bundleIdentifier ?? "?",
         osVersion: "\(UIDevice.current.systemName) \(UIDevice.current.systemVersion)",
         deviceModelIdentifier: identifier,
-        deviceChip: performanceExperimentsDeviceChip(identifier: identifier),
+        deviceChip: debugDeviceChip(identifier: identifier),
         isMainApp: sharedContext.applicationBindings.isMainApp,
         hasAccount: context != nil,
         logToFile: Logger.shared.logToFile,
@@ -79,7 +80,7 @@ private func debugReportCurrentInfo(sharedContext: SharedAccountContext, context
         lowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled,
         thermalState: debugReportThermalName(ProcessInfo.processInfo.thermalState),
         localeIdentifier: Locale.current.identifier,
-        experimentsReport: performanceExperimentsReport(modelIdentifier: identifier) + "\n\n" + MediaCapabilities.shared.reportLines().joined(separator: "\n")
+        capabilitiesReport: MediaCapabilities.shared.reportLines().joined(separator: "\n")
     )
 }
 
@@ -109,7 +110,7 @@ private func debugReportLocalSources(sharedContext: SharedAccountContext, contex
     var sources: [DebugReportSource] = []
     let now = Date()
     let info = debugReportCurrentInfo(sharedContext: sharedContext, context: context)
-    sources.append(DebugReportSource(section: .info, name: "device-and-experiments.txt", text: debugReportInfoText(info), modified: now))
+    sources.append(DebugReportSource(section: .info, name: "device-and-app.txt", text: debugReportInfoText(info), modified: now))
     sources.append(DebugReportSource(section: .energy, name: "energy.txt", text: DebugEnergy.monitor.report(context: DebugEnergy.currentContext()), modified: now))
 
     if let reports = try? CrashReportStore.shared.reports() {

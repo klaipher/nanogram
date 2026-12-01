@@ -74,7 +74,6 @@ swift_library(
         "Tests/ContextReactionLandingRouteTests.swift",
         "Tests/ReactionAnimationFirstFrameLogTests.swift",
         "Tests/ReactionEffectHandOffTests.swift",
-        "Tests/ReactionExpandedIconHandOverTests.swift",
     ],
     deps = [
         ":ReactionSelectionNode",

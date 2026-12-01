@@ -7,9 +7,18 @@ import FFMpegBinding
 #endif
 
 final class UniversalSoftwareVideoSourceHardwareDecodeTests: XCTestCase {
-    func testStaysSoftwareWhenTheExperimentIsOff() {
+    func testStaysSoftwareWhenTheCallerDoesNotAsk() {
         XCTAssertFalse(UniversalSoftwareVideoSource.shouldUseHardwareDecode(enabled: false, codecId: FFMpegCodecIdHEVC, width: 3840, height: 2160))
     }
+
+#if canImport(UniversalMediaPlayer)
+    /// Baked in on 2026-12-01 (was the dark `previewHardwareDecode` experiment): gallery scrub previews ask for hardware
+    /// decode. iOS only: the Mac package excludes `MediaPlayerFramePreview.swift` (it has its own preview).
+    func testScrubPreviewsAskForHardwareDecode() {
+        XCTAssertTrue(MediaPlayerFramePreview.usesHardwareDecode)
+        XCTAssertTrue(UniversalSoftwareVideoSource.shouldUseHardwareDecode(enabled: MediaPlayerFramePreview.usesHardwareDecode, codecId: FFMpegCodecIdHEVC, width: 3840, height: 2160))
+    }
+#endif
 
     func testLargeH264AndHEVCUseHardware() {
         XCTAssertTrue(UniversalSoftwareVideoSource.shouldUseHardwareDecode(enabled: true, codecId: FFMpegCodecIdHEVC, width: 3840, height: 2160))

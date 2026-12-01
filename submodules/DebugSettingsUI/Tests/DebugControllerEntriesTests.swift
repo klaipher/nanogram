@@ -44,8 +44,6 @@ final class DebugControllerEntriesTests: XCTestCase {
         settings.videoMessageCloseFocus = on
         settings.videoMessageCameraMatrix = on ? .cameraTag : .bt709
         settings.stickerRendererMode = on ? .gpuAll : .cpu
-        settings.stickerParallelQueues = on
-        settings.gifGridParallelDecode = on
         return settings
     }
 
@@ -168,12 +166,16 @@ final class DebugControllerEntriesTests: XCTestCase {
         XCTAssertFalse(self.entries(isMainApp: false, isDevAccount: false, engineKind: nil, settings: .defaultSettings).contains(where: { $0.section == header.section }))
     }
 
-    func testPerformanceExperimentsAreOffByDefault() {
-        XCTAssertFalse(ExperimentalUISettings.defaultSettings.stickerParallelQueues)
-        XCTAssertFalse(ExperimentalUISettings.defaultSettings.gifGridParallelDecode)
-        let entries = self.entries(isMainApp: true, isDevAccount: false, engineKind: nil, settings: .defaultSettings)
-        XCTAssertTrue(entries.contains(DebugControllerEntry.stickerParallelQueues(false)))
-        XCTAssertTrue(entries.contains(DebugControllerEntry.gifGridParallelDecode(false)))
+    /// "Stickers: parallel queues" (150) and "GIF grid: parallel decode" (151) were retired on 2026-12-01: stickers and GIF
+    /// tiles always decode on their single shared queue.
+    func testRetiredParallelDecodeSwitchesAreGone() {
+        for isMainApp in [true, false] {
+            for engineKind in [nil, "mtproto"] as [String?] {
+                let ids = self.entries(isMainApp: isMainApp, isDevAccount: true, engineKind: engineKind, settings: .defaultSettings).map(\.stableId)
+                XCTAssertFalse(ids.contains(150), "the retired sticker-queue switch's id is not reused")
+                XCTAssertFalse(ids.contains(151), "the retired GIF-decode switch's id is not reused")
+            }
+        }
     }
 
     func testCpuSavingSwitchesAreShown() {
@@ -244,16 +246,24 @@ final class ExperimentalUISettingsCompatibilityTests: XCTestCase {
         XCTAssertTrue(settings.videoMessageCloseFocus)
     }
 
-    func testStickerParallelQueuesIsOffInOldBlobsAndSurvivesARoundTrip() throws {
-        let old = try EngineDecoder.decode(ExperimentalUISettings.self, from: try EngineEncoder.encode(OldSettings()))
-        XCTAssertFalse(old.stickerParallelQueues)
-        XCTAssertFalse(old.gifGridParallelDecode)
-        var settings = ExperimentalUISettings.defaultSettings
-        settings.stickerParallelQueues = true
-        settings.gifGridParallelDecode = true
-        let decoded = try EngineDecoder.decode(ExperimentalUISettings.self, from: try EngineEncoder.encode(settings))
-        XCTAssertTrue(decoded.stickerParallelQueues)
-        XCTAssertTrue(decoded.gifGridParallelDecode)
+    /// A blob saved with the retired parallel-decode switches on still decodes, to the same settings as one without them.
+    func testRetiredParallelDecodeKeysAreIgnored() throws {
+        let withKeys = try EngineDecoder.decode(ExperimentalUISettings.self, from: try EngineEncoder.encode(ParallelDecodeOnUnderOldKeys()))
+        let withoutKeys = try EngineDecoder.decode(ExperimentalUISettings.self, from: try EngineEncoder.encode(ParallelDecodeOnUnderOldKeys(includeRetiredKeys: false)))
+        XCTAssertEqual(withKeys, withoutKeys)
+    }
+
+    private struct ParallelDecodeOnUnderOldKeys: Encodable {
+        var includeRetiredKeys = true
+
+        func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: StringCodingKey.self)
+            try container.encode(Int32(0), forKey: "glassDebugDisabledGroups")
+            if self.includeRetiredKeys {
+                try container.encode(true, forKey: "stickerParallelQueues")
+                try container.encode(true, forKey: "gifGridParallelDecode")
+            }
+        }
     }
 
     private struct CloseFocusOffUnderOldKey: Encodable {

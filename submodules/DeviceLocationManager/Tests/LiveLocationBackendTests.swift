@@ -3,23 +3,28 @@ import CoreLocation
 @testable import DeviceLocationManager
 
 /// Stationary-aware live updates serve live location alone; a screen that needs the compass keeps the
-/// CLLocationManager path. The flag is off by default.
+/// CLLocationManager path. On by default since 2026-12-01; `NanogramStationaryLocation` set to false opts out.
 final class LiveLocationBackendTests: XCTestCase {
     private func configuration(_ modes: [DeviceLocationMode]) throws -> DeviceLocationConfiguration {
         return try XCTUnwrap(deviceLocationConfiguration(modes: modes))
     }
 
     func testLiveLocationAloneUsesLiveUpdatesWhenEnabled() throws {
-        XCTAssertEqual(deviceLocationBackend(configuration: try configuration([.preciseAlways]), stationaryUpdatesEnabled: true), .liveUpdates)
+        XCTAssertEqual(deviceLocationBackend(configuration: try configuration([.preciseAlways]), stationaryUpdatesEnabled: true, alwaysAuthorized: true), .liveUpdates)
     }
 
     func testFlagOffKeepsTheLocationManager() throws {
-        XCTAssertEqual(deviceLocationBackend(configuration: try configuration([.preciseAlways]), stationaryUpdatesEnabled: false), .locationManager)
+        XCTAssertEqual(deviceLocationBackend(configuration: try configuration([.preciseAlways]), stationaryUpdatesEnabled: false, alwaysAuthorized: true), .locationManager)
+    }
+
+    func testWhileUsingGrantKeepsTheLocationManager() throws {
+        // Live location asks for Always; a user who allowed only While Using keeps upstream's CLLocationManager path.
+        XCTAssertEqual(deviceLocationBackend(configuration: try configuration([.preciseAlways]), stationaryUpdatesEnabled: true, alwaysAuthorized: false), .locationManager)
     }
 
     func testAScreenNeedingTheCompassKeepsTheLocationManager() throws {
-        XCTAssertEqual(deviceLocationBackend(configuration: try configuration([.preciseForeground]), stationaryUpdatesEnabled: true), .locationManager)
-        XCTAssertEqual(deviceLocationBackend(configuration: try configuration([.preciseAlways, .preciseForeground]), stationaryUpdatesEnabled: true), .locationManager)
+        XCTAssertEqual(deviceLocationBackend(configuration: try configuration([.preciseForeground]), stationaryUpdatesEnabled: true, alwaysAuthorized: true), .locationManager)
+        XCTAssertEqual(deviceLocationBackend(configuration: try configuration([.preciseAlways, .preciseForeground]), stationaryUpdatesEnabled: true, alwaysAuthorized: true), .locationManager)
     }
 
     func testSmallMovesAreSkippedLikeTheDistanceFilter() {
@@ -33,21 +38,36 @@ final class LiveLocationBackendTests: XCTestCase {
         XCTAssertTrue(shouldDeliverLiveUpdate(previous: origin, next: origin, distanceFilter: kCLDistanceFilterNone))
     }
 
-    func testTheFlagIsOffByDefault() {
+    func testLiveUpdatesAreOnByDefaultAndTheKeyOptsOut() {
         let suiteName = "DeviceLocationTests-\(UUID().uuidString)"
         guard let defaults = UserDefaults(suiteName: suiteName) else {
             XCTFail("no defaults suite")
             return
         }
         defer { defaults.removePersistentDomain(forName: suiteName) }
-        XCTAssertFalse(defaults.bool(forKey: deviceLocationStationaryUpdatesDefaultsKey))
+        XCTAssertTrue(deviceLocationStationaryUpdatesEnabled(defaults: defaults), "nothing stored: on")
+        defaults.set(false, forKey: deviceLocationStationaryUpdatesDefaultsKey)
+        XCTAssertFalse(deviceLocationStationaryUpdatesEnabled(defaults: defaults), "stored false: the CLLocationManager path")
+        defaults.set(true, forKey: deviceLocationStationaryUpdatesDefaultsKey)
+        XCTAssertTrue(deviceLocationStationaryUpdatesEnabled(defaults: defaults))
+        // A launch argument (`-NanogramStationaryLocation NO`) arrives as a string.
+        defaults.set("NO", forKey: deviceLocationStationaryUpdatesDefaultsKey)
+        XCTAssertFalse(deviceLocationStationaryUpdatesEnabled(defaults: defaults))
+        defaults.set("YES", forKey: deviceLocationStationaryUpdatesDefaultsKey)
+        XCTAssertTrue(deviceLocationStationaryUpdatesEnabled(defaults: defaults))
+    }
+
+    /// Live location asked `CLLocationManager` for 10 m accuracy with `activityType = .other`; the live updates
+    /// counterpart is `.default`, not a navigation configuration.
+    func testLiveUpdatesUseTheDefaultConfiguration() {
+        XCTAssertEqual(deviceLiveLocationConfiguration(), .default)
     }
 
     func testAMapOpeningAndClosingSwitchesTheBackendBothWays() throws {
         let live = try configuration([.preciseAlways])
         let withMap = try configuration([.preciseAlways, .preciseForeground])
         let backends = [live, withMap, live].map {
-            deviceLocationBackend(configuration: $0, stationaryUpdatesEnabled: true)
+            deviceLocationBackend(configuration: $0, stationaryUpdatesEnabled: true, alwaysAuthorized: true)
         }
         XCTAssertEqual(backends, [.liveUpdates, .locationManager, .liveUpdates])
     }
@@ -85,6 +105,36 @@ final class LiveLocationBackendTests: XCTestCase {
         wait(for: [done], timeout: 5.0)
         XCTAssertEqual(received.values, fixes)
         updates.stop()
+    }
+
+    func testASourceThatEndsByItselfReportsTheEnd() {
+        let ended = expectation(description: "the end is reported")
+        let updates = LiveLocationUpdates(source: {
+            return AsyncStream { continuation in
+                continuation.finish()
+            }
+        }, startsSessions: false, onUpdate: { _ in }, onEnd: {
+            ended.fulfill()
+        })
+        wait(for: [ended], timeout: 5.0)
+        updates.stop()
+    }
+
+    func testStoppingDoesNotReportAnEnd() {
+        let stopped = expectation(description: "stop cancels the source")
+        let ended = expectation(description: "no end after stop")
+        ended.isInverted = true
+        let updates = LiveLocationUpdates(source: {
+            return AsyncStream { continuation in
+                continuation.onTermination = { _ in
+                    stopped.fulfill()
+                }
+            }
+        }, startsSessions: false, onUpdate: { _ in }, onEnd: {
+            ended.fulfill()
+        })
+        updates.stop()
+        wait(for: [stopped, ended], timeout: 1.0)
     }
 
     func testStoppingOrReleasingCancelsTheSource() {

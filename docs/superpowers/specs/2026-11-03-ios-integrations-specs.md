@@ -861,7 +861,7 @@ Status values: `todo`, `in progress`, `done (<commit>)`, `dropped (<reason>)`.
 
 ### I-40. Live location runs GPS and compass at full rate in the background, and any map asks for Always access — `partial (745f2990)`
 
-- **Status**: Always requested only for live location; live location without a map open uses a 10 m filter and no heading (DeviceLocationManagerTests). Not done: `CLLocationUpdate.liveUpdates()` / `CLBackgroundActivitySession` on iOS 17+.
+- **Status**: Always requested only for live location; live location without a map open uses a 10 m filter and no heading (DeviceLocationManagerTests). Since 2026-12-01 live location alone runs on `CLLocationUpdate.liveUpdates(.default)` with `CLBackgroundActivitySession` by default (IOS-LOC-1 in `docs/specs/2026-11-14-modernization-ios.md`; device energy checks still open there).
 
 - **Severity**: medium. **Category**: perf.
 - **Evidence**: `submodules/DeviceLocationManager/Sources/DeviceLocationManager.swift:56-59`

@@ -37,7 +37,7 @@ Repo: `klaipher/nanogram` (local `~/Projects/nanogram-ios`). Base for all new br
 - **Risk:** low.
 - **Measurement:** `takeFrame(at: 0)` plus 10 scrub steps and HLS playback of a 1080p AV1 clip, threads 1 vs 4, CPU and Power Profiler.
 - **Effort:** small
-- **Status:** open
+- **Status:** decided 2026-12-01 (owner, performance and battery first): removed, never measured. iOS keeps one dav1d thread; software AV1 is already the last-resort rendition (`VideoRenditionCodecPreference`) and 2+ threads add a frame of delay to single-frame decodes. Mac unchanged.
 
 ### IOS-VIDEO-1: Scrub previews decode H.264/HEVC in software
 - **Severity:** low
@@ -48,7 +48,7 @@ Repo: `klaipher/nanogram` (local `~/Projects/nanogram-ios`). Base for all new br
 - **Risk:** medium (VT session limits, different pixel format).
 - **Measurement:** CPU and Power Profiler while scrubbing a 4K HEVC clip for 20 s; time to first preview frame.
 - **Effort:** medium
-- **Status:** open
+- **Status:** done 2026-12-01: baked in without an A/B (owner decision, performance and battery first); scrub previews always ask for VideoToolbox, software on failure. Device check: CPU/energy and preview correctness while scrubbing a 4K HEVC clip.
 
 ### IOS-CI-1: New CIContext on every sticker cutout, outline and generation
 - **Severity:** low
@@ -114,7 +114,7 @@ Repo: `klaipher/nanogram` (local `~/Projects/nanogram-ios`). Base for all new br
 - **Risk:** medium (latency when movement starts; Swift concurrency inside a SwiftSignalKit queue).
 - **Measurement:** Location Energy over a 1-hour stationary session; time to first update after walking.
 - **Effort:** medium
-- **Status:** implemented behind `-NanogramStationaryLocation YES` (default off, no Debug UI row to avoid ExperimentalUISettings conflicts); needs the 1-hour Energy Log, the energy while moving vs the default backend, and the first-update-after-movement latency measurement before it can default on
+- **Status:** on by default since 2026-12-01 (owner decision: battery first, without the measurement), configuration `.default` (the manager path's `activityType = .other` counterpart) instead of `.otherNavigation`, falls back to CLLocationManager if the stream ends by itself; opt-out `-NanogramStationaryLocation NO`. Still to confirm on a device: the 1-hour Energy Log vs the opt-out, the energy while moving, and the first-update-after-movement latency
 
 ### IOS-DEPR-1: Dead UIWebView and UILocalNotification branches; legacy Telegram/Watch not built
 - **Severity:** low
@@ -180,7 +180,7 @@ Repo: `klaipher/nanogram` (local `~/Projects/nanogram-ios`). Base for all new br
 - **Risk:** medium (cross-node ordering assumptions; parked-timer registry).
 - **Measurement:** cold-cache sticker chat open: time to first frame of the 5th sticker, missed frames.
 - **Effort:** medium
-- **Status:** open
+- **Status:** withdrawn 2026-12-01 (pool shipped dark, never measured; removed under the performance-and-battery rule, see CHANGELOG)
 
 ### iOS-STICKERS-2: Per-frame playbackStatus.set with no subscriber
 - **Severity:** low
@@ -201,7 +201,7 @@ Repo: `klaipher/nanogram` (local `~/Projects/nanogram-ios`). Base for all new br
 - **Risk:** medium.
 - **Measurement:** Points of Interest around each pass on a 20+ tile GIF panel; per-tile frame interval p95.
 - **Effort:** medium
-- **Status:** open
+- **Status:** withdrawn 2026-12-01 (parallel mode shipped dark, never measured; removed under the performance-and-battery rule, see CHANGELOG)
 
 ### iOS-MEDIA-THREADS-1: Thread per FFmpeg source; first-frame signals never complete on failure
 - **Severity:** medium
@@ -223,7 +223,7 @@ Repo: `klaipher/nanogram` (local `~/Projects/nanogram-ios`). Base for all new br
 - **Risk:** low to medium.
 - **Measurement:** E-core share of pool work and video-sticker first-frame latency, A/B on device.
 - **Effort:** small
-- **Status:** open
+- **Status:** done 2026-12-01: baked in without an A/B (owner decision, performance and battery first); iOS uses the Mac's QoS mapping. Device check: video-sticker first frames and photo-picker thumbnails not slower.
 
 ### iOS-METAL-STICKERS-1: One MTLCommandQueue per CompressedImageRenderer
 - **Severity:** low

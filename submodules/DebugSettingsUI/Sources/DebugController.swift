@@ -174,7 +174,7 @@ private enum DebugLogAction {
     private func prepare(arguments: DebugControllerArguments) -> (URL, DebugLogExportSpec) -> Signal<[DebugLogExportFile], NoError> {
         switch self {
         case .sendLogs:
-            return debugLogConcatenatedArchiveSignal(Logger.shared.collectLogs(), additionalInfo: performanceExperimentsReport(modelIdentifier: debugDeviceModelIdentifier()) + "\n" + MediaCapabilities.shared.reportLines().joined(separator: "\n"))
+            return debugLogConcatenatedArchiveSignal(Logger.shared.collectLogs(), additionalInfo: MediaCapabilities.shared.reportLines().joined(separator: "\n"))
         case .sendShareLogs:
             return debugLogConcatenatedArchiveSignal(Logger.shared.collectLogs(prefix: "/logs/share-logs"))
         case .sendGroupCallLogs:
@@ -274,24 +274,11 @@ private enum DebugControllerSection: Int32 {
     case sticker
     case experiments
     case streamsAndCalls
-    case glassGroups
     case performance
-    case performanceExperiments
     case translation
     case web
     case videoExperiments2
     case info
-}
-
-/// One switch of the "Glass groups" section: sets or clears `bit` in `glassDebugDisabledGroups`.
-private func glassGroupSwitch(presentationData: ItemListPresentationData, arguments: DebugControllerArguments, sectionId: ItemListSectionId, title: String, text: String, bit: Int32, value: Bool) -> ListViewItem {
-    return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, text: text, value: value, maximumNumberOfLines: 0, sectionId: sectionId, style: .blocks, updated: { value in
-        let _ = updateExperimentalUISettingsInteractively(accountManager: arguments.sharedContext.accountManager, { settings in
-            var settings = settings
-            settings.glassDebugDisabledGroups = value ? (settings.glassDebugDisabledGroups | bit) : (settings.glassDebugDisabledGroups & ~bit)
-            return settings
-        }).start()
-    })
 }
 
 enum DebugControllerEntry: ItemListNodeEntry {
@@ -337,8 +324,6 @@ enum DebugControllerEntry: ItemListNodeEntry {
     case chatSideListLegacy(Bool)
     case messageWidgets(Bool)
     case messageWidgetWallet(Bool)
-    case stickerParallelQueues(Bool)
-    case gifGridParallelDecode(Bool)
     case respectSystemMicrophone(Bool)
     case videoMessageCameraMode(ExperimentalUISettings.VideoMessageCameraMode)
     case videoMessageCloseFocus(Bool)
@@ -351,15 +336,8 @@ enum DebugControllerEntry: ItemListNodeEntry {
     case callsHeader(PresentationTheme)
     case callsLivestreamHardwareDecoding(Bool)
     case callsNativeCapturePath(Bool)
-    case glassGroupsHeader(PresentationTheme)
-    case glassGroupNavigationBar(Bool)
-    case glassGroupInputPanel(Bool)
-    case glassGroupFloatingButtons(Bool)
     case performanceHeader(PresentationTheme)
     case frameHitchLog(Bool)
-    case performanceExperimentsHeader(PresentationTheme)
-    case performanceExperiment(PerformanceExperiment, Bool)
-    case performanceExperimentsInfo(String)
     case enableNetworkFramework(Bool)
     case enableNetworkExperiments(Bool)
     case rustMTProtoEngine(Bool)
@@ -387,13 +365,9 @@ enum DebugControllerEntry: ItemListNodeEntry {
             return DebugControllerSection.experiments.rawValue
         case .callsHeader, .callsLivestreamHardwareDecoding, .callsNativeCapturePath:
             return DebugControllerSection.streamsAndCalls.rawValue
-        case .glassGroupsHeader, .glassGroupNavigationBar, .glassGroupInputPanel, .glassGroupFloatingButtons:
-            return DebugControllerSection.glassGroups.rawValue
         case .performanceHeader, .frameHitchLog:
             return DebugControllerSection.performance.rawValue
-        case .performanceExperimentsHeader, .performanceExperiment, .performanceExperimentsInfo:
-            return DebugControllerSection.performanceExperiments.rawValue
-        case .springSendAnimation, .fakeWalletTransfers, .stickerRendererMode, .disableImageContentAnalysis, .disableLanguageRecognition, .enableVoipTcp, .chatMediaEditorLegacy, .mediaGridLegacy, .sharedMediaGridLegacy, .storyLegacyVideoWriter, .chatLegacyVideoWriter, .chatSideListLegacy, .messageWidgets, .messageWidgetWallet, .stickerParallelQueues, .gifGridParallelDecode:
+        case .springSendAnimation, .fakeWalletTransfers, .stickerRendererMode, .disableImageContentAnalysis, .disableLanguageRecognition, .enableVoipTcp, .chatMediaEditorLegacy, .mediaGridLegacy, .sharedMediaGridLegacy, .storyLegacyVideoWriter, .chatLegacyVideoWriter, .chatSideListLegacy, .messageWidgets, .messageWidgetWallet:
             return DebugControllerSection.experiments.rawValue
         case .enableNetworkFramework, .enableNetworkExperiments, .rustMTProtoEngine, .networkEngineInfo:
             return DebugControllerSection.videoExperiments2.rawValue
@@ -509,12 +483,8 @@ enum DebugControllerEntry: ItemListNodeEntry {
             // Appended right after `chatSideListLegacy`; see the ordering note at `springSendAnimation`.
             return 88
         case .messageWidgetWallet:
+            // 150 and 151 (retired 2026-12-01, were "Stickers: parallel queues" and "GIF grid: parallel decode") followed it.
             return 89
-        case .stickerParallelQueues:
-            // Appended after `messageWidgetWallet`; see the ordering note at `springSendAnimation`.
-            return 150
-        case .gifGridParallelDecode:
-            return 151
         case .checkSerializedData:
             return 58
         case .enableQuickReactionSwitch:
@@ -530,35 +500,12 @@ enum DebugControllerEntry: ItemListNodeEntry {
             return 91
         case .callsNativeCapturePath:
             return 92
-        case .glassGroupsHeader:
-            // Its own section, so these ids only order it inside itself.
-            return 120
-        case .glassGroupNavigationBar:
-            return 121
-        case .glassGroupInputPanel:
-            return 122
-        case .glassGroupFloatingButtons:
-            return 123
         case .performanceHeader:
             // Its own section, so these ids only order it inside itself (ids of retired switches are not reused).
             return 137
         case .frameHitchLog:
             // Kept its id when the switches between it and the header were retired; see the ordering note at `springSendAnimation`.
             return 143
-        case .performanceExperimentsHeader:
-            // Its own section, appended right after PERFORMANCE.
-            return 160
-        case let .performanceExperiment(experiment, _):
-            switch experiment {
-            case .threadPoolQualityOfService:
-                return 161
-            case .softwareDecodeThreads:
-                return 162
-            case .previewHardwareDecode:
-                return 163
-            }
-        case .performanceExperimentsInfo:
-            return 164
         case .springSendAnimation:
             // ItemList asserts its entries are in strictly increasing order (`<`: section, then
             // `sortIndex`, which is the stableId here; ItemListControllerNode.swift), so an id must
@@ -627,14 +574,6 @@ enum DebugControllerEntry: ItemListNodeEntry {
             return ItemListSectionHeaderItem(presentationData: presentationData, text: "EXPERIMENTAL SETTINGS", sectionId: self.section)
         case .callsHeader:
             return ItemListSectionHeaderItem(presentationData: presentationData, text: "STREAMS & CALLS", sectionId: self.section)
-        case .glassGroupsHeader:
-            return ItemListSectionHeaderItem(presentationData: presentationData, text: "GLASS GROUPS (GPU ATTRIBUTION)", sectionId: self.section)
-        case let .glassGroupNavigationBar(value):
-            return glassGroupSwitch(presentationData: presentationData, arguments: arguments, sectionId: self.section, title: "Navigation bar glass off", text: "Replaces the navigation bar's glass with a solid fill, to measure what it costs. Default: off. Applies at once.", bit: ExperimentalUISettings.glassDebugNavigationBar, value: value)
-        case let .glassGroupInputPanel(value):
-            return glassGroupSwitch(presentationData: presentationData, arguments: arguments, sectionId: self.section, title: "Input panel glass off", text: "Replaces the chat input panel's glass with a solid fill. Default: off. Applies at once.", bit: ExperimentalUISettings.glassDebugInputPanel, value: value)
-        case let .glassGroupFloatingButtons(value):
-            return glassGroupSwitch(presentationData: presentationData, arguments: arguments, sectionId: self.section, title: "Floating buttons glass off", text: "Replaces the scroll-to-bottom, mentions and reactions buttons' glass with a solid fill. Default: off. Applies at once.", bit: ExperimentalUISettings.glassDebugFloatingButtons, value: value)
         case .performanceHeader:
             return ItemListSectionHeaderItem(presentationData: presentationData, text: "PERFORMANCE", sectionId: self.section)
         case let .frameHitchLog(value):
@@ -1114,22 +1053,6 @@ enum DebugControllerEntry: ItemListNodeEntry {
                     return settings
                 }).start()
             })
-        case let .stickerParallelQueues(value):
-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "Stickers: parallel queues", value: value, sectionId: self.section, style: .blocks, updated: { value in
-                let _ = updateExperimentalUISettingsInteractively(accountManager: arguments.sharedContext.accountManager, { settings in
-                    var settings = settings
-                    settings.stickerParallelQueues = value
-                    return settings
-                }).start()
-            })
-        case let .gifGridParallelDecode(value):
-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "GIF grid: parallel decode", value: value, sectionId: self.section, style: .blocks, updated: { value in
-                let _ = updateExperimentalUISettingsInteractively(accountManager: arguments.sharedContext.accountManager, { settings in
-                    var settings = settings
-                    settings.gifGridParallelDecode = value
-                    return settings
-                }).start()
-            })
         case let .chatSideListLegacy(value):
             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "Chat side list: legacy strip", value: value, sectionId: self.section, style: .blocks, updated: { value in
                 let _ = updateExperimentalUISettingsInteractively(accountManager: arguments.sharedContext.accountManager, { settings in
@@ -1224,17 +1147,6 @@ enum DebugControllerEntry: ItemListNodeEntry {
             })
         case let .networkEngineInfo(text):
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
-        case .performanceExperimentsHeader:
-            return ItemListSectionHeaderItem(presentationData: presentationData, text: "PERFORMANCE EXPERIMENTS", sectionId: self.section)
-        case let .performanceExperiment(experiment, value):
-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: experiment.title, text: performanceExperimentDescription(experiment), value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { value in
-                UserDefaults.standard.set(value, forKey: experiment.defaultsKey)
-                Logger.shared.log("PerfExperiments", "\(experiment.rawValue)=\(value ? "on" : "off") (applies after relaunch)")
-                let presentationData = arguments.sharedContext.currentPresentationData.with { $0 }
-                arguments.presentController(OverlayStatusController(theme: presentationData.theme, type: .genericSuccess("Force-quit and reopen Nanogram to apply.", false)), nil)
-            })
-        case let .performanceExperimentsInfo(text):
-            return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
         case .versionInfo:
             let bundle = Bundle.main
             let bundleId = bundle.bundleIdentifier ?? ""
@@ -1314,25 +1226,10 @@ struct DebugControllerEntriesEnvironment {
     /// This device's switches for message widgets (`MessageWidgetLocalSettings`): widgets on by default, the wallet off.
     var messageWidgetsEnabled: Bool = false
     var messageWidgetWalletEnabled: Bool = false
-    /// The hardware identifier (`iPhone15,2`) and the stored state of the dark performance experiments.
-    var deviceModelIdentifier: String = ""
-    var enabledPerformanceExperiments: Set<PerformanceExperiment> = []
-    var performanceExperimentSummary: [String] = []
 }
 
-func performanceExperimentDescription(_ experiment: PerformanceExperiment) -> String {
-    switch experiment {
-    case .threadPoolQualityOfService:
-        return "Background work (stickers, photo picker) runs on the system's quality-of-service classes instead of fixed priorities. Default: off. Applies after a relaunch."
-    case .softwareDecodeThreads:
-        return "AV1 videos of 720p or more decode on up to 4 threads (one in Low Power Mode or when the phone is hot). Default: off. Applies after a relaunch."
-    case .previewHardwareDecode:
-        return "Scrubbing a large H.264 or HEVC video in the gallery decodes previews in hardware. Default: off. Applies after a relaunch."
-    }
-}
-
-/// The marketing name and chip for the iPhones the A15/A16 experiments are tested on; any other device shows its identifier.
-func performanceExperimentsDeviceChip(identifier: String) -> String {
+/// The marketing name and chip for the A15/A16 iPhones (the Send Report info names them); any other device shows its identifier.
+func debugDeviceChip(identifier: String) -> String {
     let known: [String: String] = [
         "iPhone14,4": "iPhone 13 mini (A15)",
         "iPhone14,5": "iPhone 13 (A15)",
@@ -1436,8 +1333,6 @@ func debugControllerEntries(environment: DebugControllerEntriesEnvironment, them
         entries.append(.chatSideListLegacy(experimentalSettings.chatSideListLegacy))
         entries.append(.messageWidgets(environment.messageWidgetsEnabled))
         entries.append(.messageWidgetWallet(environment.messageWidgetWalletEnabled))
-        entries.append(.stickerParallelQueues(experimentalSettings.stickerParallelQueues))
-        entries.append(.gifGridParallelDecode(experimentalSettings.gifGridParallelDecode))
     }
 
     if isMainApp {
@@ -1446,24 +1341,9 @@ func debugControllerEntries(environment: DebugControllerEntriesEnvironment, them
         entries.append(.callsLivestreamHardwareDecoding(experimentalSettings.callsLivestreamHardwareDecoding))
         entries.append(.callsNativeCapturePath(experimentalSettings.callsNativeCapturePath))
         
-        // Measurement only: each switch replaces one chat glass group with a solid fill (iOS native glass).
-        entries.append(.glassGroupsHeader(theme))
-        entries.append(.glassGroupNavigationBar(experimentalSettings.glassDebugDisabledGroups & ExperimentalUISettings.glassDebugNavigationBar != 0))
-        entries.append(.glassGroupInputPanel(experimentalSettings.glassDebugDisabledGroups & ExperimentalUISettings.glassDebugInputPanel != 0))
-        entries.append(.glassGroupFloatingButtons(experimentalSettings.glassDebugDisabledGroups & ExperimentalUISettings.glassDebugFloatingButtons != 0))
-        
         // Performance: the frame-hitch log (the other performance switches are always on now, back-swipe preparation since 2026-12-01).
         entries.append(.performanceHeader(theme))
         entries.append(.frameHitchLog(experimentalSettings.frameHitchLog))
-
-        // Dark performance experiments for A/B tests on iPhone 14 and 14 Pro: stored in UserDefaults, read at launch.
-        entries.append(.performanceExperimentsHeader(theme))
-        for experiment in PerformanceExperiment.allCases {
-            entries.append(.performanceExperiment(experiment, environment.enabledPerformanceExperiments.contains(experiment)))
-        }
-        var infoLines = ["Device: \(performanceExperimentsDeviceChip(identifier: environment.deviceModelIdentifier))", "Force-quit and reopen Nanogram after changing a switch. Send Report includes these numbers (durations only, no content)."]
-        infoLines.append(contentsOf: environment.performanceExperimentSummary)
-        entries.append(.performanceExperimentsInfo(infoLines.joined(separator: "\n")))
     }
 
     if isMainApp {
@@ -1545,10 +1425,7 @@ public func debugController(sharedContext: SharedAccountContext, context: Accoun
             networkEngineKind: context?.account.network.engineKind.rawValue,
             useBetaFeatures: useBetaFeatures,
             messageWidgetsEnabled: MessageWidgetLocalSettings.widgetsEnabled(),
-            messageWidgetWalletEnabled: MessageWidgetLocalSettings.walletEnabled(),
-            deviceModelIdentifier: debugDeviceModelIdentifier(),
-            enabledPerformanceExperiments: Set(PerformanceExperiment.allCases.filter { ExperimentalPerformanceFlags.shared.isEnabled($0) }),
-            performanceExperimentSummary: PerformanceExperimentStats.shared.summaryLines() + DebugEnergy.summaryLines()
+            messageWidgetWalletEnabled: MessageWidgetLocalSettings.walletEnabled()
         )
         
         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text("Debug Settings"), leftNavigationButton: leftNavigationButton, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))

@@ -5,6 +5,10 @@ import SwiftSignalKit
 /// Log-only diagnostics for channels whose chat-list entry shows an old top message until the channel is opened.
 /// Nothing here changes behaviour. Lines carry ids, dates and counts, never message text; with "Remove sensitive
 /// data" on, peer ids are cut to their last four digits.
+///
+/// Costs nothing while logging is off (the default): every hook returns before it takes the lock, reads the clock
+/// or reads Postbox, so the counters and the once-per-channel set cover only the time logging was on. A tester turns
+/// on Log to File first and then opens a stale channel, so its first poll after that is the one logged.
 enum StaleChannelDiagnostics {
     private struct Counters {
         var openedPeers = Set<PeerId>()
@@ -31,6 +35,11 @@ enum StaleChannelDiagnostics {
 
     private static let counters = CounterStore()
 
+    /// The same check `Logger.log` makes before it formats a line.
+    private static var isLogging: Bool {
+        return Logger.shared.logToFile || Logger.shared.logToConsole
+    }
+
     struct PollSnapshot {
         let ptsBefore: Int32?
     }
@@ -45,6 +54,9 @@ enum StaleChannelDiagnostics {
     /// Once per peer per launch, when the first poll of a channel starts (a chat history was opened): what the chat
     /// list, the history table and the channel state hold before the poll.
     static func beginPoll(transaction: Transaction, peerId: PeerId) -> PollSnapshot? {
+        if !isLogging {
+            return nil
+        }
         var isFirst = false
         let _ = counters.modify { current in
             var updated = current
@@ -77,6 +89,9 @@ enum StaleChannelDiagnostics {
     }
 
     static func noteTooLong(peerId: PeerId, skipped: Bool) {
+        if !isLogging {
+            return
+        }
         let updated = counters.modify { current in
             var updated = current
             updated.tooLongReceived += 1
@@ -89,6 +104,9 @@ enum StaleChannelDiagnostics {
     }
 
     static func noteDifference(kind: String) {
+        if !isLogging {
+            return
+        }
         let now = CFAbsoluteTimeGetCurrent()
         var previous: Double?
         let _ = counters.modify { current in

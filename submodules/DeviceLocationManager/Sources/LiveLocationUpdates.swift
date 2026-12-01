@@ -7,10 +7,14 @@ enum DeviceLocationBackend: Equatable {
     case liveUpdates
 }
 
-/// Live location alone (no compass, Always access) can run on `CLLocationUpdate.liveUpdates`, which stops delivering
-/// fixes while the device is stationary. A screen needing the heading keeps the `CLLocationManager` path.
-func deviceLocationBackend(configuration: DeviceLocationConfiguration, stationaryUpdatesEnabled: Bool) -> DeviceLocationBackend {
-    if stationaryUpdatesEnabled && configuration.authorization == .always && !configuration.updatesHeading {
+/// Live location alone (no compass, Always access) runs on `CLLocationUpdate.liveUpdates`, which stops delivering
+/// fixes while the device is stationary, so GNSS can rest during the hours a shared live location mostly sits still.
+/// A screen needing the heading keeps the `CLLocationManager` path, and so does the opt-out
+/// (`deviceLocationStationaryUpdatesDefaultsKey` set to false). `alwaysAuthorized` is what the user actually granted:
+/// live location asks for Always, but a user who allowed only While Using keeps `CLLocationManager`, whose background
+/// delivery under that grant is the one upstream ships.
+func deviceLocationBackend(configuration: DeviceLocationConfiguration, stationaryUpdatesEnabled: Bool, alwaysAuthorized: Bool) -> DeviceLocationBackend {
+    if stationaryUpdatesEnabled && alwaysAuthorized && configuration.authorization == .always && !configuration.updatesHeading {
         return .liveUpdates
     }
     return .locationManager
@@ -27,7 +31,24 @@ func shouldDeliverLiveUpdate(previous: CLLocation?, next: CLLocation, distanceFi
     return next.distance(from: previous) >= distanceFilter
 }
 
+/// On by default since 2026-12-01 (battery first). `defaults write ... NanogramStationaryLocation -bool NO` or the launch
+/// argument `-NanogramStationaryLocation NO` restores the `CLLocationManager` path for live location.
 let deviceLocationStationaryUpdatesDefaultsKey = "NanogramStationaryLocation"
+
+/// Whether live location alone may use `liveUpdates`: on unless the key is stored as false.
+func deviceLocationStationaryUpdatesEnabled(defaults: UserDefaults) -> Bool {
+    if defaults.object(forKey: deviceLocationStationaryUpdatesDefaultsKey) == nil {
+        return true
+    }
+    return defaults.bool(forKey: deviceLocationStationaryUpdatesDefaultsKey)
+}
+
+/// `.default` is the counterpart of the `CLLocationManager` path's `activityType = .other` (Apple: "activities that one of
+/// the other activity types doesn't cover"). The navigation configurations (`.otherNavigation`, used until 2026-12-01) ask
+/// for navigation-grade fixes, which cost more energy while moving than the 10 m accuracy live location asks for.
+func deviceLiveLocationConfiguration() -> CLLocationUpdate.LiveConfiguration {
+    return .default
+}
 
 typealias LiveLocationSource = @Sendable () -> AsyncStream<CLLocation>
 
@@ -35,7 +56,7 @@ func systemLiveLocationSource() -> AsyncStream<CLLocation> {
     return AsyncStream { continuation in
         let task = Task.detached(priority: .utility) {
             do {
-                for try await update in CLLocationUpdate.liveUpdates(.otherNavigation) {
+                for try await update in CLLocationUpdate.liveUpdates(deviceLiveLocationConfiguration()) {
                     if Task.isCancelled {
                         break
                     }
@@ -58,7 +79,8 @@ final class LiveLocationUpdates: @unchecked Sendable {
     private var backgroundSession: AnyObject?
     private var serviceSession: AnyObject?
     
-    init(source: LiveLocationSource = systemLiveLocationSource, startsSessions: Bool = true, onUpdate: @escaping @Sendable (CLLocation) -> Void) {
+    /// `onEnd` runs when the source finishes by itself (the system ended the updates or they threw), not after `stop()`.
+    init(source: LiveLocationSource = systemLiveLocationSource, startsSessions: Bool = true, onUpdate: @escaping @Sendable (CLLocation) -> Void, onEnd: (@Sendable () -> Void)? = nil) {
         if startsSessions, #available(iOS 17.0, *) {
             self.backgroundSession = CLBackgroundActivitySession()
             if #available(iOS 18.0, *) {
@@ -72,6 +94,9 @@ final class LiveLocationUpdates: @unchecked Sendable {
                     break
                 }
                 onUpdate(location)
+            }
+            if !Task.isCancelled {
+                onEnd?()
             }
         }
     }
@@ -105,11 +130,15 @@ private final class WeakLocationManager: @unchecked Sendable {
 }
 
 extension DeviceLocationManager {
-    func makeLiveLocationUpdates() -> LiveLocationUpdates {
+    func makeLiveLocationUpdates(generation: Int) -> LiveLocationUpdates {
         let weakSelf = WeakLocationManager(self)
         return LiveLocationUpdates(onUpdate: { location in
             weakSelf.queue.async {
                 weakSelf.value?.receivedLiveUpdate(location)
+            }
+        }, onEnd: {
+            weakSelf.queue.async {
+                weakSelf.value?.liveUpdatesEnded(generation: generation)
             }
         })
     }

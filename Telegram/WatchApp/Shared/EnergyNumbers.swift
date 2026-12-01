@@ -396,7 +396,7 @@ public enum EnergySampler {
 // MARK: Monitor
 
 /// One app's numbers: this launch, and per switch since it last changed, saved between launches so a switch change
-/// shows A against B. The phone keeps one for its performance experiments, the watch one for its feature flags.
+/// shows A against B. The watch keeps one for its feature flags; the phone's tracks no switches (launch numbers only).
 public final class EnergyMonitor: @unchecked Sendable {
     private let title: String
     private let defaults: UserDefaults
@@ -526,6 +526,10 @@ public final class EnergyMonitor: @unchecked Sendable {
             lines.append("    " + note)
         }
         lines.append("")
+        if states.isEmpty {
+            // A monitor without switches (the phone's, since its performance experiments were decided) ends here.
+            return lines.joined(separator: "\n")
+        }
         lines.append("Switches, each since it last changed:")
         var unchanged: [String] = []
         for name in states.keys.sorted() {
