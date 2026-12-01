@@ -48,10 +48,44 @@ final class RecordingAudioSessionBackend: AudioSessionBackend {
         }
     }
 
+    private var _failingDeactivations = 0
+
+    /// The next this many `setActive(false)` calls throw, as one does while another app's I/O still runs (`'!act'`).
+    var failingDeactivations: Int {
+        get {
+            self.lock.lock()
+            defer {
+                self.lock.unlock()
+            }
+            return self._failingDeactivations
+        }
+        set {
+            self.lock.lock()
+            self._failingDeactivations = newValue
+            self.lock.unlock()
+        }
+    }
+
+    private func takeFailingDeactivation() -> Bool {
+        self.lock.lock()
+        defer {
+            self.lock.unlock()
+        }
+        if self._failingDeactivations > 0 {
+            self._failingDeactivations -= 1
+            return true
+        }
+        return false
+    }
+
     func setActive(_ active: Bool, notifyOthersOnDeactivation: Bool) throws {
         if active && self.failsActivation {
             self.append("activate failed")
             throw NSError(domain: NSOSStatusErrorDomain, code: 0x21696E74)
+        }
+        if !active && self.takeFailingDeactivation() {
+            self.append("deactivate failed")
+            throw NSError(domain: NSOSStatusErrorDomain, code: 0x21616374)
         }
         self.append(active ? "activate" : (notifyOthersOnDeactivation ? "deactivate notify" : "deactivate"))
     }

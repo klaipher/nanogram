@@ -210,6 +210,19 @@ final class AudioSessionOutputsTests: XCTestCase {
         XCTAssertEqual(result.current, "port:Yeti Stereo Microphone:generic")
     }
 
+    /// Nanogram (7aa6153d8): the sound is on the loudspeaker while the input list is momentarily empty (the session
+    /// reconfiguring): the speaker is current, not the receiver, so the speaker button shows the right state.
+    func testLoudspeakerIsCurrentWhileTheInputListIsEmpty() {
+        let result = self.classify(outputs: [self.speaker], inputs: [], available: [self.iPhoneMic], hasLoudspeaker: true)
+        XCTAssertEqual(result.available, ["builtin", "speaker"])
+        XCTAssertEqual(result.current, "speaker")
+    }
+
+    func testReceiverStaysBuiltinWhileTheInputListIsEmpty() {
+        let result = self.classify(outputs: [self.receiver], inputs: [], available: [self.iPhoneMic], hasLoudspeaker: true)
+        XCTAssertEqual(result.current, "builtin")
+    }
+
     func testNoAvailableInputsOffersNothing() {
         let result = self.classify(outputs: [self.speaker], inputs: [], available: [], hasLoudspeaker: false)
         XCTAssertEqual(result.available, ["speaker"])

@@ -4,23 +4,36 @@ import AVFoundation
 // Everything that touches `AVAudioSession` on behalf of the `ManagedAudioSession` implementations.
 // The route and output-mode code is shared by both, so they route identically.
 
+/// The port's type and uid tag, never its name (Nanogram): see `audioPortLogLabel`. The session's lines go to the
+/// always-on critical log, and a Bluetooth port's name is the one the user gave the device.
 func describeAudioPort(_ port: AVAudioSessionPortDescription) -> String {
-    return "\(port.portName) [\(port.portType.rawValue)]"
+    return audioPortLogLabel(portType: port.portType.rawValue, uid: port.uid)
 }
 
-/// Everything needed to tell "the app pinned this input" apart from "the system chose this input".
+/// Everything needed to tell "the app pinned this input" apart from "the system chose this input", with the outputs, the
+/// category, mode and options, and on iOS 26 whether the Bluetooth microphone records in high quality (Nanogram).
 func audioInputStateDescription() -> String {
     let session = AVAudioSession.sharedInstance()
     let preferred = session.preferredInput.map(describeAudioPort) ?? "<none>"
     let current = session.currentRoute.inputs.map(describeAudioPort).joined(separator: ", ")
     let available = (session.availableInputs ?? []).map(describeAudioPort).joined(separator: ", ")
-    return "preferredInput=\(preferred) route.inputs=[\(current)] available=[\(available)]"
+    #if canImport(AlarmKit) //Xcode 26
+    var bluetoothHighQuality = ""
+    if #available(iOS 26.0, *), let microphone = session.currentRoute.inputs.first?.bluetoothMicrophoneExtension {
+        bluetoothHighQuality = " btHighQualityRecording(supported=\(microphone.highQualityRecording.isSupported) enabled=\(microphone.highQualityRecording.isEnabled))"
+    }
+    #else
+    let bluetoothHighQuality = ""
+    #endif
+    let outputs = session.currentRoute.outputs.map(describeAudioPort).joined(separator: ", ")
+    return "preferredInput=\(preferred) route.inputs=[\(current)] route.outputs=[\(outputs)] available=[\(available)] category=\(session.category.rawValue) mode=\(session.mode.rawValue) options=\(session.categoryOptions.rawValue)\(bluetoothHighQuality)"
 }
 
 /// The output side of the session: whether a call is still in voiceChat, where its sound goes and the hardware
 /// volume (bug #205: a group call too loud on wired headphones at the lowest hardware volume).
+/// Outputs are listed by type and uid tag, never by name (Nanogram, `audioPortLogLabel`).
 public func audioSessionOutputStateDescription(category: AVAudioSession.Category, mode: AVAudioSession.Mode, options: AVAudioSession.CategoryOptions, outputs: [AudioSessionRoutePort], outputVolume: Float) -> String {
-    let outputsDescription = outputs.map({ "\($0.name) [\($0.portType.rawValue)]" }).joined(separator: ", ")
+    let outputsDescription = outputs.map({ audioPortLogLabel(portType: $0.portType.rawValue, uid: $0.uid) }).joined(separator: ", ")
     return "category=\(category.rawValue) mode=\(mode.rawValue) options=\(options.rawValue) route.outputs=[\(outputsDescription)] outputVolume=\(String(format: "%.3f", outputVolume))"
 }
 
@@ -215,6 +228,13 @@ public func audioSessionOutputs(route: AudioSessionRoute, hasLoudspeaker: Bool) 
             if isActive {
                 activeOutput = output
             }
+        }
+
+        if activeOutput == .builtin, !headphonesAreActive, audioRouteDestination(outputPortTypes: route.outputs.map { $0.portType.rawValue }) == .loudspeaker {
+            // Nanogram (7aa6153d8): the audio is on the loudspeaker even when the built-in microphone is not the route's
+            // input (the input list is momentarily empty while the session reconfigures); reporting the receiver here
+            // made the speaker button show the wrong state and send the wrong request.
+            activeOutput = .speaker
         }
 
         if hasLoudspeaker {
@@ -480,11 +500,33 @@ protocol AudioSessionBackend: AnyObject {
     var isOtherAudioPlaying: Bool { get }
 }
 
+extension AudioSessionConfiguration {
+    /// Full-bandwidth Bluetooth recording (iOS 26+, e.g. AirPods with H2; HFP stays the fallback) for a non-video
+    /// recording, as `ManagedAudioSessionType.usesBluetoothHighQualityRecording` asks on the stack (Nanogram). Only a
+    /// recorder asks for HFP outside a call, and the option is compatible only with mode `.default`, so this is the one
+    /// configuration with both: a video recorder makes the mode `.videoRecording`, a call `.voiceChat`/`.videoChat`.
+    var usesBluetoothHighQualityRecording: Bool {
+        return self.category == .playAndRecord && self.mode == .default && self.options.contains(.allowBluetoothHFP)
+    }
+}
+
 final class SystemAudioSessionBackend: AudioSessionBackend {
     func setConfiguration(_ configuration: AudioSessionConfiguration) throws {
         let session = AVAudioSession.sharedInstance()
         let category = nativeAudioSessionCategory(configuration.category)
         let options = nativeAudioSessionCategoryOptions(configuration.options)
+        #if canImport(AlarmKit) //Xcode 26
+        if configuration.usesBluetoothHighQualityRecording, #available(iOS 26.0, *) {
+            // Set with the mode in one call: the session may still hold a previous `.videoRecording`/`.voiceChat` mode,
+            // which the option is not compatible with.
+            do {
+                try session.setCategory(category, mode: .default, options: options.union(.bluetoothHighQualityRecording))
+                return
+            } catch let error {
+                managedAudioSessionLog("ManagedAudioSession high-quality Bluetooth recording rejected, retrying without it: \(error)")
+            }
+        }
+        #endif
         try session.setCategory(category, options: options)
         try session.setMode(nativeAudioSessionMode(configuration.mode))
         if configuration.isCall && session.categoryOptions != options {
@@ -498,6 +540,9 @@ final class SystemAudioSessionBackend: AudioSessionBackend {
     }
 
     func applyOutputMode(_ outputMode: AudioSessionOutputMode, type: ManagedAudioSessionType, isHeadsetPluggedIn: Bool) throws {
+        defer {
+            logOutputRequestResult(outputMode, where: "\(type)")
+        }
         try applyAudioSessionOutputMode(outputMode, type: type, isHeadsetPluggedIn: isHeadsetPluggedIn)
     }
 

@@ -296,6 +296,46 @@ final class ConcurrentManagedAudioSessionTests: XCTestCase {
         XCTAssertEqual(backend.log, ["deactivate notify", "clear route"], "a recording releases at once")
     }
 
+    private func wait(seconds: Double) {
+        let waited = self.expectation(description: "waited")
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
+            waited.fulfill()
+        }
+        self.wait(for: [waited], timeout: seconds + 3.0)
+    }
+
+    /// Nanogram (iOS-CONC-4): a release that fails is tried again 2 s later without blocking the session's queue
+    /// (upstream slept 2 s on it).
+    func testAFailedReleaseIsTriedAgainLater() {
+        let (session, backend) = self.makeSession()
+        let recorder = self.push(session, "recorder", .record(speaker: false, video: false, withOthers: false))
+        self.settle()
+        backend.clearLog()
+        backend.failingDeactivations = 1
+        recorder.disposable?.dispose()
+        self.settle()
+        XCTAssertEqual(backend.log, ["deactivate failed"], "\(backend.log)")
+        self.wait(seconds: 2.2)
+        XCTAssertEqual(backend.log, ["deactivate failed", "deactivate notify", "clear route"], "\(backend.log)")
+    }
+
+    /// A holder pushed while the retry waits is served at once, and the retry does not release its session.
+    func testAFailedReleaseDoesNotHoldBackOrReleaseTheNextHolder() {
+        let (session, backend) = self.makeSession()
+        let recorder = self.push(session, "recorder", .record(speaker: false, video: false, withOthers: false))
+        self.settle()
+        backend.clearLog()
+        backend.failingDeactivations = 1
+        recorder.disposable?.dispose()
+        self.settle()
+        let player = self.push(session, "player", .play(mixWithOthers: false))
+        self.settle()
+        XCTAssertEqual(player.activations, 1, "the queue was blocked: \(backend.log)")
+        XCTAssertEqual(Array(backend.log.prefix(2)), ["deactivate failed", "configure playback default options=0"], "\(backend.log)")
+        self.wait(seconds: 2.2)
+        XCTAssertFalse(backend.log.contains("deactivate notify"), "the retry released the new holder's session: \(backend.log)")
+    }
+
     /// Releasing at once is decided by the holder whose removal empties the session: a recorder that left
     /// earlier does not take the last player's grace away.
     func testSessionKeepsItsGraceAfterARecorderLeftBeforeTheLastPlayer() {

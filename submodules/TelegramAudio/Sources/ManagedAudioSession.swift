@@ -14,8 +14,8 @@ func managedAudioSessionLog(_ what: @autoclosure () -> String) {
 }
 
 /// One line in the short log for a route request: what was asked and where the audio went. The loudspeaker request is the
-/// one that silently does nothing on some devices, so a miss is named.
-private func logOutputRequestResult(_ outputMode: AudioSessionOutputMode, where place: String) {
+/// one that silently does nothing on some devices, so a miss is named. Both session implementations log it.
+func logOutputRequestResult(_ outputMode: AudioSessionOutputMode, where place: String) {
     let outputTypes = AVAudioSession.sharedInstance().currentRoute.outputs.map { $0.portType.rawValue }
     let destination = audioRouteDestination(outputPortTypes: outputTypes)
     var line = "ManagedAudioSession output request \(outputMode) (\(place)) -> route \(destination) outputs=\(outputTypes)"
@@ -23,6 +23,41 @@ private func logOutputRequestResult(_ outputMode: AudioSessionOutputMode, where 
         line += " MISSED: the loudspeaker was requested but the route is not on it"
     }
     managedAudioSessionLog(line)
+}
+
+/// A call's output selection applied to the session CallKit activated (`applyVoiceChatOutputModeInCurrentAudioSession`),
+/// for both session implementations. Some devices leave the audio on the receiver after an override to the loudspeaker
+/// (owner report: iPhone 14, 1:1 call, no Bluetooth), so a loudspeaker request is applied once more 0.3 s later if it is
+/// still the latest one and still missed (533570d40).
+final class VoiceChatOutputModeRequests {
+    private let generation = Atomic<Int>(value: 0)
+
+    func apply(_ outputMode: AudioSessionOutputMode) {
+        let generation = self.generation.modify { $0 + 1 }
+        self.apply(outputMode, generation: generation, attempt: 0)
+    }
+
+    private func apply(_ outputMode: AudioSessionOutputMode, generation: Int, attempt: Int) {
+        if attempt != 0 {
+            managedAudioSessionLog("applyVoiceChatOutputModeInCurrentAudioSession \(outputMode) attempt \(attempt)")
+        }
+        applyVoiceChatOutputModeToAudioSession(outputMode: outputMode)
+        logOutputRequestResult(outputMode, where: "CallKit session")
+
+        if case .custom(.speaker) = outputMode {
+            let outputTypes = AVAudioSession.sharedInstance().currentRoute.outputs.map { $0.portType.rawValue }
+            let isLatest = self.generation.with { $0 } == generation
+            if loudspeakerRequestShouldBeRetried(outputPortTypes: outputTypes, attempt: attempt, isLatestRequest: isLatest) {
+                managedAudioSessionLog("ManagedAudioSession loudspeaker request missed, applying it again in 0.3 s")
+                Queue.mainQueue().after(0.3, { [weak self] in
+                    guard let self, self.generation.with({ $0 }) == generation else {
+                        return
+                    }
+                    self.apply(outputMode, generation: generation, attempt: attempt + 1)
+                })
+            }
+        }
+    }
 }
 
 // Nanogram additions to the shared value types (upstream 13.5 moved the types to `ManagedAudioSessionTypes.swift`).
@@ -359,7 +394,7 @@ public final class ManagedAudioSessionImpl: NSObject, ManagedAudioSession {
     private let hasLoudspeaker: Bool
     private var holders: [HolderRecord] = []
     private let isRecordingActiveSync = Atomic<Bool>(value: false)
-    private let voiceChatOutputRequestGeneration = Atomic<Int>(value: 0)
+    private let voiceChatOutputRequests = VoiceChatOutputModeRequests()
     private var currentTypeAndOutputMode: (ManagedAudioSessionType, AudioSessionOutputMode)? {
         didSet {
             let _ = self.isRecordingActiveSync.swap(self.currentTypeAndOutputMode?.0.isRecord ?? false)
@@ -1006,32 +1041,7 @@ public final class ManagedAudioSessionImpl: NSObject, ManagedAudioSession {
     }
     
     public func applyVoiceChatOutputModeInCurrentAudioSession(outputMode: AudioSessionOutputMode) {
-        let generation = self.voiceChatOutputRequestGeneration.modify { $0 + 1 }
-        self.applyVoiceChatOutputMode(outputMode: outputMode, generation: generation, attempt: 0)
-    }
-    
-    // Some devices leave the audio on the receiver after an override to the loudspeaker (owner report: iPhone 14, 1:1
-    // call, no Bluetooth). The request is applied once more 0.3 s later if it is still the latest one and still missed.
-    private func applyVoiceChatOutputMode(outputMode: AudioSessionOutputMode, generation: Int, attempt: Int) {
-        if attempt != 0 {
-            managedAudioSessionLog("applyVoiceChatOutputModeInCurrentAudioSession \(outputMode) attempt \(attempt)")
-        }
-        applyVoiceChatOutputModeToAudioSession(outputMode: outputMode)
-        logOutputRequestResult(outputMode, where: "CallKit session")
-        
-        if case .custom(.speaker) = outputMode {
-            let outputTypes = AVAudioSession.sharedInstance().currentRoute.outputs.map { $0.portType.rawValue }
-            let isLatest = self.voiceChatOutputRequestGeneration.with { $0 } == generation
-            if loudspeakerRequestShouldBeRetried(outputPortTypes: outputTypes, attempt: attempt, isLatestRequest: isLatest) {
-                managedAudioSessionLog("ManagedAudioSession loudspeaker request missed, applying it again in 0.3 s")
-                Queue.mainQueue().after(0.3, { [weak self] in
-                    guard let self, self.voiceChatOutputRequestGeneration.with({ $0 }) == generation else {
-                        return
-                    }
-                    self.applyVoiceChatOutputMode(outputMode: outputMode, generation: generation, attempt: attempt + 1)
-                })
-            }
-        }
+        self.voiceChatOutputRequests.apply(outputMode)
     }
     
     private func setupOutputMode(_ outputMode: AudioSessionOutputMode, type: ManagedAudioSessionType) throws {

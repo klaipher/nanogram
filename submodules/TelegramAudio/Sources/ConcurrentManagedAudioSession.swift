@@ -107,7 +107,11 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
     /// Release at once rather than after a second, as the stack does after a call or a recording.
     private var releasesImmediately: Bool = false
     private var deactivateTimer: SwiftSignalKit.Timer?
+    /// A failed release is tried again 2 s later on the queue, not by blocking it (Nanogram, iOS-CONC-4); the retry runs
+    /// only if nothing wrote, activated or released the session since (`ManagedAudioSessionDeactivationRetryGate`).
+    private var deactivationRetryGate = ManagedAudioSessionDeactivationRetryGate()
     private var callKitAudioSessionIsActive: Bool = false
+    private let voiceChatOutputRequests = VoiceChatOutputModeRequests()
 
     private let isHeadsetPluggedInSync = Atomic<Bool>(value: false)
     private var isHeadsetPluggedInValue: Bool = false {
@@ -276,13 +280,14 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
     }
 
     public func applyVoiceChatOutputModeInCurrentAudioSession(outputMode: AudioSessionOutputMode) {
-        applyVoiceChatOutputModeToAudioSession(outputMode: outputMode)
+        self.voiceChatOutputRequests.apply(outputMode)
     }
 
     public func callKitActivatedAudioSession() {
         self.queue.async {
             managedAudioSessionLog("ConcurrentManagedAudioSession callKitActivatedAudioSession")
             self.callKitAudioSessionIsActive = true
+            self.deactivationRetryGate.advance()
             self.isConfigurationStale = true
             self.isSessionActive = true
             self.update()
@@ -629,6 +634,7 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
             return
         }
         managedAudioSessionLog("ConcurrentManagedAudioSession configuration \(configuration) (was \(String(describing: previous)))")
+        self.deactivationRetryGate.advance()
 
         if canBounce && configuration.bouncesBeforeApplying {
             do {
@@ -663,6 +669,7 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
         guard self.appliedConfiguration != nil else {
             return
         }
+        self.deactivationRetryGate.advance()
         let startTime = CFAbsoluteTimeGetCurrent()
         do {
             try self.backend.setActive(true, notifyOthersOnDeactivation: false)
@@ -741,19 +748,30 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
         self.isConfigurationStale = false
         self.releasesImmediately = false
 
+        let retryToken = self.deactivationRetryGate.advance()
         managedAudioSessionLog("ConcurrentManagedAudioSession setting active false")
         do {
             try self.backend.setActive(false, notifyOthersOnDeactivation: true)
             try self.backend.clearRouteSelection()
         } catch let error {
-            managedAudioSessionLog("ConcurrentManagedAudioSession applyNone error \(error), waiting")
-            Thread.sleep(forTimeInterval: 2.0)
-            do {
-                try self.backend.setActive(false, notifyOthersOnDeactivation: true)
-                try self.backend.clearRouteSelection()
-            } catch let error {
-                managedAudioSessionLog("ConcurrentManagedAudioSession applyNone repeated error \(error), giving up")
-            }
+            // Upstream slept 2 s here, on the session's queue: every push, removal and route change waited behind it.
+            managedAudioSessionLog("ConcurrentManagedAudioSession applyNone error \(error), retrying in 2.0 s")
+            self.queue.after(2.0, { [weak self] in
+                guard let self else {
+                    return
+                }
+                let sessionIsIdle = self.holders.isEmpty && self.appliedConfiguration == nil && !self.callKitAudioSessionIsActive
+                guard self.deactivationRetryGate.allowsRetry(token: retryToken, sessionIsIdle: sessionIsIdle) else {
+                    managedAudioSessionLog("ConcurrentManagedAudioSession applyNone retry dropped, the session was used in the meantime")
+                    return
+                }
+                do {
+                    try self.backend.setActive(false, notifyOthersOnDeactivation: true)
+                    try self.backend.clearRouteSelection()
+                } catch let error {
+                    managedAudioSessionLog("ConcurrentManagedAudioSession applyNone repeated error \(error), giving up")
+                }
+            })
         }
         self.isSessionActive = false
         self.updateDerivedState()
