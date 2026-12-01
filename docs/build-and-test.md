@@ -37,7 +37,25 @@ instead of serving stale ones from the disk cache. Project-generation builds (`M
 linker prunes the directory itself (see `docs/cache-cleanup.md`). `.bazelrc` also turns on rules_rust pipelined compilation.
 Measure all of this with `tools/dev/tg profile` (`docs/bazel-build-profiling.md`).
 
-**Running tests.** `Make.py test` runs Bazel test targets (same config + codesigning as `build`, forced `debug_sim_arm64`). It accepts `--target <label>` (added 2026-06-19; default `Tests/AllTests`) so a single `ios_unit_test` can run in isolation, e.g.:
+**Running tests.** `Make.py test` runs Bazel tests (same config + codesigning as `build`, forced `debug_sim_arm64`), iOS
+and host (macOS) tests in one bazel run that builds only tests (`--build_tests_only`) and runs every one even after
+another failed (`--keep_going`). Since Telegram-iOS 13.5 it takes a suite (`TEST_SUITES` in `Make.py`):
+
+- `--suite all` (the default): every test of the workspace, `//...` minus what `.bazelignore` leaves out (vendored
+  trees with Bazel files of their own, symlinked second copies of packages); wildcards skip `manual` tests. About 80
+  minutes on a warm cache, 40 of them `ComposerHarnessTests`. A submodule or vendored tree that brings Bazel files that
+  do not load here goes into `.bazelignore`.
+- `--suite sync`: state sync's tests. Both TelegramCore targets (`TelegramCoreTests`, the old path, and
+  `TelegramCoreTestsLeanSyncCore`), the Lean sync core's proofs (which every app build checks too) and `#guard`s
+  (`//submodules/TelegramCore/SyncCore/...`) and the Lean runtime's tests (`//third-party/lean-runtime/...`), about 30
+  minutes, mostly the two TelegramCore targets side by side. **Every change to state sync or the Lean core runs it**
+  (`TelegramCore/Sources/State/`, `TelegramCore/SyncCore/`, `Tests/StateSync/`, `third-party/lean-runtime/`); no CI job
+  does.
+
+A suite runs four tests at a time (`TEST_SUITE_JOBS`): each iOS test boots a simulator of its own, and more at once
+timed tests out and filled the disk. Tests tagged `exclusive` (timed checks that broke beside other tests) run alone
+after the rest. `--target <label>` runs one test instead (or one package's, `//<package>:all`); repeated, it runs
+several side by side in one bazel run. `--testFilter Class` or `Class/testMethod` narrows an `ios_unit_test`. E.g.:
 
 ```sh
 source ~/.zshrc 2>/dev/null; python3 build-system/Make/Make.py --overrideXcodeVersion --cacheDir ~/telegram-bazel-cache \
@@ -46,7 +64,40 @@ source ~/.zshrc 2>/dev/null; python3 build-system/Make/Make.py --overrideXcodeVe
  --gitCodesigningType development --gitCodesigningUseCurrent --target //submodules/TextFormat:TextFormatTests
 ```
 
-The first app-side `ios_unit_test` is `//submodules/TextFormat:TextFormatTests` (the mention/date link codecs). An `ios_unit_test` here needs an `ios_test_runner` pinned to a real device/OS — the default runner picks an invalid device and the test process exits 15. Every runner takes `device_type = TEST_SIMULATOR_DEVICE, os_version = TEST_SIMULATOR_OS` from `//build-system/bazel-utils:test_simulator.bzl` (iPhone 17 / iOS 27.2, the only simulator runtime installed); update the pair there, not per BUILD file, after an Xcode update. **Run new targets via `--target`, not the default suite:** `Tests/AllTests` currently references a dangling `//submodules/TgVoipWebrtc:TgCallsTests`, so the default would fail to build until that suite is repaired.
+`Make.py build` and `test` first run `PostboxImportCheck.py` and `QuickJSImportCheck.py` (13.5: QuickJS stays inside
+the widget runtime's backend, `WidgetRuntime/Sources/Engine/QuickJS/`); after a build, `ICUImportCheck.py` and
+`JSCImportCheck.py` check the built `.ipa`.
+
+An `ios_unit_test` here needs an `ios_test_runner` pinned to a real device/OS — the default runner picks an invalid
+device and the test process exits 15. Every runner takes `device_type = TEST_SIMULATOR_DEVICE, os_version =
+TEST_SIMULATOR_OS` from `//build-system/bazel-utils:test_simulator.bzl` (iPhone 17 / iOS 27.2, the only simulator
+runtime installed); update the pair there, not per BUILD file, after an Xcode update. Upstream's BUILD files pin
+`"iPhone 17"` / `"26.5"` literally: after every upstream sync run `tools/dev/set-test-simulator.py` (and
+`tools/dev/set-min-os.py` for `minimum_os_version`); `tools/dev/tests/test_test_simulator.py` and `test_min_os.py` fail
+until they have run. The old default suite
+`Tests/AllTests` (with its dangling `TgCallsTests`) is gone. What each app-side target pins, and what app code can and
+cannot do in a test process: [`app-unit-tests.md`](app-unit-tests.md).
+
+**Verification runs take minutes, and no release build only for compiler crashes** (13.5's rule). A change is verified
+with the debug build and the tests, not with a local `release_sim_arm64`, `-Osize`/WMO or `release_arm64` build whose
+only purpose is to catch a release-only compiler crash: the owner's combined build catches those, and a local one costs
+15-25 minutes. Build release when the change is itself release-only: the framework export lists (a new extension, app
+library or framework; `Telegram/CLAUDE.md`), per-module `-O` code or anything measured at release optimization (size,
+timing), or a signed build for a device. Gates are sized to finish in minutes (seed counts of hundreds, not thousands;
+a 20-run loop only for an ordering change), and anything that needs no iOS runs natively on the Mac. (Agents do not
+build at all; see `AGENTS.md`.)
+
+**Simulators slow down with use.** After hours of installs, test runs and recordings a simulator's input path gets
+slow (every `axe` event about a second, so a scripted 60 Hz drag arrives as one move a second) while nothing on screen
+looks wrong. Restart it (`xcrun simctl shutdown <udid>; xcrun simctl boot <udid>`, after checking nobody uses it)
+before gesture or timing checks and whenever one `axe touch` takes more than a fraction of a second, and read a
+gesture check's recorded frames, not only where the content came to rest.
+
+**A connected device's log.** The app's log files are in the app group container, which `xcrun devicectl device copy
+from` cannot read. A debug build launched with `TG_LOG_TO_CONSOLE=1` writes the app log to stdout, line-buffered
+(`AppDelegate`), which `devicectl` streams:
+`xcrun devicectl device process launch --console --terminate-existing --device <udid> -e '{"TG_LOG_TO_CONSOLE":"1"}'
+<bundle id> > log.txt` (the bundle id of the build you installed; debug builds only).
 
 Pure C++ units have host `cc_test`s that bypass Make.py entirely (macOS build, no codesigning):
 `./build-input/bazel-9.3.2-darwin-arm64 test //submodules/TgVoipWebrtc:streaming_audio_renderer_test --test_output=all`
@@ -93,3 +144,53 @@ written), shows the address without the login part, and accepting a prompt recor
 (`noteLoginPartConfirmed`) so the opener does not ask a second time. The check stays out of `parseUrl`,
 whose `concealed` flag also makes the shared-links list title a link with its whole address instead of
 its host.
+
+**Host tests that Telegram-iOS 13.5 added**, run the same way (`./build-input/bazel-9.3.2-darwin-arm64 test <label>`;
+`Make.py test --suite all` runs them too). C++ (`cc_test`) in `//submodules/TgVoipWebrtc`: the broadcast audio core
+`:broadcast_audio_core_test`, `:mtproto_dtls_transport_test`, AV1 (`:svt_av1_encoder_test`, `:av1_round_trip_test`,
+`:av1_videotoolbox_decoder_test`, `:av1_platform_factories_test`, `:av1_send_codec_test`,
+`:av1_encoder_fallback_test`), the 1:1 call's `:video_stats_log_test`, the debug playout recording's
+`:call_playout_recorder_test` (`TG_CALL_PLAYOUT_WAV=1`), the camera capturer's `:camera_frame_rotation_test`, group
+AV1 (`:group_video_payload_types_test`, `:av1_top_stream_encoder_test`, `:av1_top_layer_factory_test`,
+`:group_av1_decision_test`) and Opus DRED in group calls (`:group_opus_dred_test`, `:group_opus_dred_unavailable_test`,
+against a build without DRED); `//third-party/svt-av1:svt_av1_api_test`; `//third-party/opus:opus_dred_smoke_test`,
+`//third-party/webrtc:opus_dred_encoder_test`, `:opus_dred_decoder_test`, `:neteq_dred_test` (libopus is built without
+its neural weights, which these read from `//third-party/opus:opus_dnn_weights`; the quality report is
+`bazel run //third-party/webrtc:opus_dred_quality`). Swift (`swift_test`): `//submodules/MosaicLayout:MosaicLayoutTests`
+(the album mosaic), `//submodules/TelegramUI/Components/Chat/ChatInputDictationEngine:ChatInputDictationEngineTests`
+(tinyasr and tinylid with their real models), `//submodules/TelegramUI/Components/StreamingTextReveal:StreamingTextRevealTests`,
+`//Tests/WatchAppModel:WatchAppModelTests` (the watch app's message model, `Telegram/CLAUDE.md`),
+`//submodules/TelegramUI/Components/ChatList/ChatListV2Model:ChatListV2ModelTests`,
+`//submodules/TelegramUI/Components/MediaEditor/StoryCaptionsModel:StoryCaptionsModelTests`,
+`//submodules/TelegramAudio:AudioSessionConcurrencyPolicyTests`. The Lean core's and runtime's tests are in
+`--suite sync` (above); `build-system/lean/tests/` and `tools/launch_sync_timeline_test.py` are plain Python.
+
+**App-side `ios_unit_test` targets that 13.5 added** (each via `--target`): `//submodules/TelegramVoip:TelegramVoipTests`,
+`//Telegram:IntentsExtensionTests`, `//Telegram:WidgetExtensionTests`,
+`//submodules/TelegramUI/Components/Chat/ChatMessageTextBubbleContentNode:ChatMessageTextBubbleContentNodeTests`,
+`//submodules/TelegramUI/Components/PeerInfo/ProfileModel:ProfileModelTests`,
+`//submodules/TelegramUI/Components/PeerInfo/ProfileMotion:ProfileMotionTests`, `//submodules/GalleryUI:GalleryUITests`,
+`//submodules/SearchBarNode:SearchBarNodeTests`, `//submodules/AttachmentUI:AttachmentUITests`,
+`//submodules/WebUI:WebUITests`, `//submodules/UrlHandling:UrlHandlingTests`,
+`//submodules/ListSectionHeaderNode:ListSectionHeaderNodeTests`, `//submodules/ShareItems:ShareItemsTests`,
+`//submodules/ContactListUI:ContactListUITests`, `//submodules/PeerInfoUI:PeerInfoUITests`,
+`//submodules/TelegramUI/Components/ContextControllerImpl:ContextControllerImplTests`,
+`//submodules/ItemListPeerActionItem:ItemListPeerActionItemTests`,
+`//submodules/TelegramUI/Components/Chat/ChatEmptyNode:ChatEmptyNodeTests`,
+`//submodules/TelegramUI/Components/Chat/ChatHistoryListViewBackend:ChatHistoryListViewBackendTests`,
+`//submodules/TelegramUI/Components/Stories/StoryContainerScreen:StoryContainerScreenTests`,
+`//submodules/TelegramUI/Components/PeerAllowedReactionsScreen:PeerAllowedReactionsScreenTests`,
+`//submodules/TelegramUI/Components/PeerInfo/PeerInfoRatingComponent:PeerInfoRatingComponentTests`,
+`//submodules/TelegramUI/Components/MediaGrid:MediaGridAccessibilityTests`, `//submodules/SparseItemGrid:SparseItemGridTests`,
+`//submodules/TelegramUI/Components/DCTMultiAnimationRendererImpl:DCTMultiAnimationRendererImplTests`,
+`//submodules/TelegramUI/Components/TextProcessingScreen:TextProcessingScreenTests`,
+`//submodules/TelegramUI/Components/ShareScreen:ShareScreenTests`,
+`//submodules/TelegramUI/Components/Chat/ChatCompanion:ChatCompanionTests`,
+`//submodules/TelegramUI/Components/GlassBackgroundComponent:GlassBackgroundComponentTests`,
+`//submodules/TelegramUI/Components/Chat/ChatSideListPanel:ChatSideListPanelTests`,
+`//submodules/TelegramUI/Components/PeerInfo/AccountPeerContextItem:AccountPeerContextItemTests`,
+`//submodules/TelegramUI/Components/Stories/StoryFooterPanelComponent:StoryFooterPanelComponentTests`,
+`//submodules/TelegramUI/Components/MediaScrubberComponent:MediaScrubberComponentTests`,
+`//submodules/TelegramUI/Components/ChatList/ChatListV2ListHost:ChatListV2ListHostTests`,
+`//submodules/TelegramUI/Components/MotionBake:MotionBakeTests`,
+`//submodules/TelegramUI/Components/ListViewItemCoreListHost:ListViewItemCoreListHostTests`.
