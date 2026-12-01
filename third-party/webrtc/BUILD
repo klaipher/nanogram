@@ -3684,6 +3684,11 @@ opus_dred_test_copts = [
 opus_dred_test_data = ["//third-party/opus:opus_dnn_weights"]
 opus_dred_test_env = {"OPUS_DNN_WEIGHTS": "$(rootpath //third-party/opus:opus_dnn_weights)"}
 
+# Manual here, as //third-party/opus:opus_dred_smoke_test: our libopus is built from the shared options with
+# OPUS_DRED=OFF (shared/opus/opus-options.sh), so the encoder writes no DRED and these tests fail by design. Clear the
+# tag when the shared options turn DRED on (with TGCALLS_OPUS_DRED in submodules/TgVoipWebrtc/BUILD).
+opus_dred_test_tags = ["manual"]
+
 cc_test(
     name = "opus_dred_encoder_test",
     srcs = ["tests/OpusDredEncoderTest.cpp", "tests/OpusDredTestSignal.h"],
@@ -3691,6 +3696,7 @@ cc_test(
     cxxopts = ["-std=c++20"],
     data = opus_dred_test_data,
     env = opus_dred_test_env,
+    tags = opus_dred_test_tags,
     deps = [":webrtc"],
 )
 
@@ -3701,6 +3707,7 @@ cc_test(
     cxxopts = ["-std=c++20"],
     data = opus_dred_test_data,
     env = opus_dred_test_env,
+    tags = opus_dred_test_tags,
     deps = [":webrtc"],
 )
 
@@ -3711,6 +3718,7 @@ cc_test(
     cxxopts = ["-std=c++20"],
     data = opus_dred_test_data,
     env = opus_dred_test_env,
+    tags = opus_dred_test_tags,
     deps = [":webrtc"],
 )
 

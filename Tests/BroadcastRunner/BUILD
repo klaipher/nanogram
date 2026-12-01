@@ -12,8 +12,8 @@ RUNNER_CXX_COPTS = [
     "-Isubmodules/TgVoipWebrtc/BroadcastAudio",
     "-Isubmodules/TgVoipWebrtc/BroadcastMedia",
     "-Ithird-party/webrtc/webrtc",
-    "-Ithird-party/webrtc/dependencies",
-    "-Ithird-party/webrtc/absl",
+    # Abseil is the official module (MODULE.bazel, //third-party/webrtc:absl); tgcalls uses #include <absl/...>.
+    "-Iexternal/abseil-cpp+",
     "-Ithird-party/libyuv",
     "-DRTC_ENABLE_VP9",
     "-DNDEBUG",
@@ -54,6 +54,7 @@ cc_library(
         "//submodules/TgVoipWebrtc/tgcalls/tools/cli:broadcast_signals",
         "//submodules/TgVoipWebrtc/tgcalls/tools/cli:group_participant",
         "//submodules/TgVoipWebrtc/tgcalls/tools/go_sfu",
+        "//third-party/webrtc:absl",
     ],
 )
 
@@ -71,6 +72,7 @@ cc_test(
         "//submodules/TgVoipWebrtc/tgcalls/tools/cli:broadcast_signals",
         "//submodules/TgVoipWebrtc/tgcalls/tools/go_sfu",
         "//third-party/opus:opus",
+        "//third-party/webrtc:absl",
     ],
 )
 

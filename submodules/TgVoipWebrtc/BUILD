@@ -269,7 +269,9 @@ sources = glob([
     # Host-test mains: they have a main() and belong to the policy_cc_test targets, never to the app library.
     "tgcalls/tgcalls/**/*PolicyTest.cpp",
     "tgcalls/tgcalls/VideoPlaneLayoutTest.cpp",
-    "tgcalls/tgcalls/platform/darwin/iOS/CallPlayoutRecorderTest.cpp",
+    # Host tests under platform/darwin (H265RoundTripTest, iOS/CallPlayoutRecorderTest) have a main() of their own; the
+    # glob above would compile them into the app library.
+    "tgcalls/tgcalls/platform/darwin/**/*Test.cpp",
 ]) + [
     "tgcalls/tgcalls/AudioDeviceHelper.cpp",
     "tgcalls/tgcalls/ChannelManager.cpp",
@@ -646,17 +648,12 @@ cc_test(
 )
 
 # The rotation the iOS camera capturer tags its frames with (platform/darwin/CameraFrameRotation.h, header-only and
-# UIKit-free). The test sits in tgcalls/Tests: the objc_library compiles every source under platform/darwin.
-cc_test(
+# UIKit-free). Upstream keeps the test in tgcalls/Tests, which is our tgcalls/tests on case-insensitive APFS; the fork
+# moved it to tests/camera_frame_rotation (tests/camera_frame_rotation/run.sh runs the same file on the Mac).
+policy_cc_test(
     name = "camera_frame_rotation_test",
-    srcs = [
-        "tgcalls/Tests/CameraFrameRotationTest.cpp",
-        "tgcalls/tgcalls/platform/darwin/CameraFrameRotation.h",
-    ],
-    copts = [
-        "-I{}/tgcalls/tgcalls".format("submodules/TgVoipWebrtc"),
-        "-std=c++17",
-    ],
+    src = "tgcalls/tests/camera_frame_rotation/CameraFrameRotationTest.cpp",
+    headers = ["platform/darwin/CameraFrameRotation.h"],
 )
 
 cc_test(

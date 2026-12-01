@@ -164,16 +164,17 @@ cc_library(
 # It is written from the 1.6.1 RELEASE tarball, not from our pin plus the model archive (opus_models_tar_gz): the
 # archive's dnn/*_data.c tables are a different export (the blob from them is 8,785,408 bytes), so only the release
 # tables give the server's blob (sha256 f4aed08a74ad36089194989e17514f0d9cd17ecde4d5c866470ea764387a84c8, checked
-# 2026-12-01). The tarball (sha256 6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1) is test input
-# only; libopus never builds from it.
+# 2026-12-01). The tarball (@opus_release_tar_gz, pinned in MODULE.bazel; sha256
+# 6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1) is test input only; libopus never builds from it,
+# and nothing in the app depends on this target.
 genrule(
     name = "opus_dnn_weights",
-    srcs = ["opus-1.6.1.tar.gz"],
+    srcs = ["@opus_release_tar_gz//file"],
     outs = ["opus_dnn_weights.bin"],
     cmd_bash = """
     set -e
     WORK="$$(mktemp -d)"
-    tar -xzf $(location :opus-1.6.1.tar.gz) -C "$$WORK"
+    tar -xzf $(location @opus_release_tar_gz//file) -C "$$WORK"
     SRC="$$WORK/opus-1.6.1"
     cc -O1 -w -DENABLE_DRED -I"$$SRC/include" -I"$$SRC/celt" -I"$$SRC/silk" -I"$$SRC/dnn" \
         "$$SRC/dnn/write_lpcnet_weights.c" "$$SRC/dnn/parse_lpcnet_weights.c" -lm -o "$$WORK/write_weights"
