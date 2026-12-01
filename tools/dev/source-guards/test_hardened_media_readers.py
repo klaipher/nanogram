@@ -22,6 +22,8 @@ POLICY_HOME = {
 # Readers that only show or edit the stored choice, or use it for something that is not a download decision.
 DISPLAY_ONLY = {
     "submodules/ChatListUI/Sources/ChatListControllerNode.swift": "chat-list preload switch",
+    # Upstream 13.5's chat list v2 (the default screen): the same preload switch, energyUsageSettings.autodownloadInBackground.
+    "submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2Screen.swift": "chat-list v2 preload switch",
     "submodules/PasscodeUI/Sources/PasscodeEntryControllerNode.swift": "energy settings on the passcode screen",
     "submodules/TelegramUI/Sources/StoreDownloadedMedia.swift": "saves files that are already downloaded",
     "submodules/TelegramUI/Components/StorageUsageScreen/Sources/DataUsageScreen.swift": "shows the stored choice",
