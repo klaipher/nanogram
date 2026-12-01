@@ -18,7 +18,7 @@ swift_binary(
     visibility = ["//submodules/TelegramUI/Components/MessageWidget/WidgetRuntime:__pkg__"],
 )
 
-# ./build-input/bazel-9.2.0-darwin-arm64 test //build-system/WidgetIDL:WidgetIDLTests
+# ./build-input/bazel-9.3.2-darwin-arm64 test //build-system/WidgetIDL:WidgetIDLTests
 swift_test(
     name = "WidgetIDLTests",
     srcs = glob(["Tests/WidgetIDLTests/*.swift"]),
