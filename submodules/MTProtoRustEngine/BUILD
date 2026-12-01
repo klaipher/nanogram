@@ -41,7 +41,5 @@ swift_test(
     copts = [
         "-warnings-as-errors",
     ],
-    # testEveryBridgeQueueIsRecognized reads the bridge's sources (`#filePath` resolves in the runfiles).
-    data = glob(["Sources/MTProtoRustEngine/**/*.swift"]),
     deps = [":MTProtoRustEngineMapping"],
 )

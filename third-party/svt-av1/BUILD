@@ -26,7 +26,11 @@ genrule(
     srcs = [
         "build-svt-av1-bazel.sh",
         ":svt_av1_sources",
-        "@cmake_tar_gz//file",
+    ],
+    # Nanogram: CMake comes from the shared @cmake repository (MODULE.bazel), extracted once, not untarred per action.
+    tools = [
+        "@cmake//:all",
+        "@cmake//:cmake",
     ],
     cmd_bash =
     """
@@ -57,10 +61,8 @@ genrule(
     if [ "$${BUILD_ARCH}" = "linux_x86_64" ] || [ "$${BUILD_ARCH}" = "linux_arm64" ]; then
         sh $$BUILD_DIR/build-svt-av1-bazel.sh $$BUILD_ARCH "$$BUILD_DIR/SVT-AV1" "$$BUILD_DIR"
     else
-        CMAKE_DIR="$$(pwd)/$$BUILD_DIR/cmake"
-        mkdir -p "$$CMAKE_DIR"
-        tar -xzf "$(location @cmake_tar_gz//file)" -C "$$CMAKE_DIR"
-        PATH="$$CMAKE_DIR/cmake-4.1.2-macos-universal/CMake.app/Contents/bin:$$PATH" sh $$BUILD_DIR/build-svt-av1-bazel.sh $$BUILD_ARCH "$$BUILD_DIR/SVT-AV1" "$$BUILD_DIR"
+        CMAKE_BIN_DIR="$$(pwd)/$$(dirname $(execpath @cmake//:cmake))"
+        PATH="$$CMAKE_BIN_DIR:$$PATH" sh $$BUILD_DIR/build-svt-av1-bazel.sh $$BUILD_ARCH "$$BUILD_DIR/SVT-AV1" "$$BUILD_DIR"
     fi
     """ +
     "\n".join([

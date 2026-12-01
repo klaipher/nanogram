@@ -173,7 +173,6 @@ swift_library(
         "//submodules/TelegramCore:TelegramCore",
         "//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit",
         "//submodules/MediaPlayer:UniversalMediaPlayer",
-        "//submodules/TelegramVoip:TelegramVoip",
     ],
 )
 

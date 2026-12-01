@@ -1736,7 +1736,7 @@ public final class InstantPage: PostboxCoding, Equatable {
         self.rtl = flatBuffersObject.rtl
         self.url = flatBuffersObject.url
         self.views = flatBuffersObject.views == Int32.min ? nil : flatBuffersObject.views
-        self.noAnimatePaths = instantPagePaths(coded: flatBuffersObject.noAnimatePaths)
+        self.noAnimatePaths = instantPagePaths(coded: Array(flatBuffersObject.noAnimatePaths))
     }
     
     public func encodeToFlatBuffers(builder: inout FlatBufferBuilder) -> Offset {

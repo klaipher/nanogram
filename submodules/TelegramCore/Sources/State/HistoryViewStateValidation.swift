@@ -1257,7 +1257,8 @@ func historyValidationRestoredMessage(_ currentMessage: Message, id: MessageId, 
         attributes.append(ChannelMessageStateVersionAttribute(pts: channelPts))
         attributesChanged = !versionIsCurrent
     }
-    if !attributesChanged && !currentMessage.tags.contains(.unseenReaction) && !currentMessage.tags.contains(.unseenPollVote) {
+    // Upstream 13.5 dropped the unseenReaction/unseenPollVote tags; the unseen state lives on the attribute and the poll.
+    if !attributesChanged && !currentMessage.attributes.contains(where: { ($0 as? ReactionsMessageAttribute)?.hasUnseen == true }) && !currentMessage.media.contains(where: { ($0 as? TelegramMediaPoll)?.results.hasUnseenVotes == true }) {
         return nil
     }
     
