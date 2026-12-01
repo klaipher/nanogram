@@ -54,7 +54,7 @@ class XcodeIdentityTest(unittest.TestCase):
             command_line.set_build_number('1')
             command_line.set_configuration('debug_sim_arm64')
             command_line.invoke_build()
-            command_line.invoke_test(test_target='//foo:bar')
+            command_line.invoke_test(test_patterns=['//foo:bar'])
         for call in calls:
             self.assertIn('--action_env=NANOGRAM_XCODE_ID=xcode-X.iphoneos-A.iphonesimulator-B', call)
 

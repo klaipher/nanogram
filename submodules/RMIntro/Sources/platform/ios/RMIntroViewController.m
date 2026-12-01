@@ -346,7 +346,7 @@ typedef enum {
         _glkView.userInteractionEnabled = false;
 
         UIImageView *sphereView = [[UIImageView alloc] initWithFrame:_glkView.bounds];
-        sphereView.image = [UIImage imageNamed:@"telegram_sphere.png"];
+        sphereView.image = [UIImage imageNamed:@"nanogram_sphere.png"];
         sphereView.contentMode = UIViewContentModeScaleAspectFit;
         sphereView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         [_glkView addSubview:sphereView];
@@ -354,7 +354,7 @@ typedef enum {
         CGFloat planeWidth = floor(size * 0.41);
         CGFloat planeHeight = floor(planeWidth * 74.0 / 82.0);
         UIImageView *planeView = [[UIImageView alloc] initWithFrame:CGRectMake(floor((size - planeWidth) / 2.0), floor((size - planeHeight) / 2.0), planeWidth, planeHeight)];
-        planeView.image = [UIImage imageNamed:@"telegram_plane1.png"];
+        planeView.image = [UIImage imageNamed:@"nanogram_comet.png"];  // Nanogram: the Comet, as in the GL intro
         planeView.contentMode = UIViewContentModeScaleAspectFit;
         planeView.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin | UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
         [_glkView addSubview:planeView];
