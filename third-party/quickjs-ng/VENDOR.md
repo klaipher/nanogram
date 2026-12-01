@@ -2,9 +2,10 @@
 
 The engine is no longer a vendored copy. `quickjs/` is the submodule https://github.com/klaipher/quickjs.git, branch
 `nanogram`: TelegramMessenger/quickjs `b526a817` (quickjs-ng v0.17.0 plus the tdesktop memory-safety fixes the Mac app
-already ran) plus the host API of the widget runtime, one commit per change. One engine for Nanogram on iOS, macOS and
-Android (the shared codebase plan, W3.1). What is ours here is the glue: `BUILD`, `shim/` (the C layer for Swift),
-`include/qjs_shim.h` and `tests/`.
+already ran) plus the host API of the widget runtime, one commit per change. Pinned at `5c5b5d89` (Telegram-iOS 13.5's
+engine: `quickjs.c` equals 13.5's but for change 12's guard, `quickjs.h` equals 13.5's `include/quickjs.h`). One engine
+for Nanogram on iOS, macOS and Android (the shared codebase plan, W3.1). What is ours here is the glue: `BUILD`, `shim/`
+(the C layer for Swift), `include/qjs_shim.h` and `tests/`.
 
 The fork's own record, which says what differs from Telegram's and why, is `quickjs/NANOGRAM-CHANGES.md`. The numbered
 changes of the retired copy of this file map as follows. The long text of each is in git history:
@@ -15,9 +16,9 @@ changes of the retired copy of this file map as follows. The long text of each i
 | 1 (interrupt poll every 100 operations), 2 (work counter), 11 (charged module walks) | gone before the move (2026-10-30), as before |
 | 3 host auto-init, 4 class prototypes on first use, 5 string access, 6 host-class global, 7 host time and randomness, 9 memory-limit hook, 12 no dumps without `TELEGRAM_QJS_ENABLE_DUMPS` | the fork's commits of the same names |
 | 8 uncatchable error through a Promise executor | in b526a817 already (its `uncatchable_pending` model) |
-| 10 the host's stop (`JS_SetStopped`) | re-expressed on b526a817's `uncatchable_pending`: after the stop every poll throws the uncatchable "interrupted" error itself and the interrupt handler is not asked again |
+| 10 the host's stop (`JS_SetStopped`) | as Telegram-iOS 13.5 ports it (fork `5c5b5d8`): the stop sets the runtime's `stopped` flag and asks for a poll; every later poll throws the uncatchable "interrupted" error itself and the interrupt handler is not asked again (`test_stopped_next_poll`) |
 | 13, 14 (the 21 security and crash fixes from b526a81) | in the base |
-| 13 of Telegram-iOS 13.5 (a class constructor patched only into reserved bytecode, below; not the old 13) | **not yet in the fork**: port it to `nanogram` and move the pin (iOS, Mac, Android); `:QuickJSHostTests`' `test_parser_out_of_memory` fails until then |
+| 13 of Telegram-iOS 13.5 (a class constructor patched only into reserved bytecode, below; not the old 13) | the fork's `91c6bb0` (`test_parser_out_of_memory`) |
 
 ## What changed for this app
 
@@ -38,9 +39,10 @@ same base as the fork). What it added beyond the base, and where it lives here:
 - `BUILD` defines `QJS_DISABLE_DUMPS` in `quickjs_copts` (upstream's change 12): the fork already needs
   `TELEGRAM_QJS_ENABLE_DUMPS` for the dumps, so this only makes the opt-out explicit. `test_dumps_never_follow_ndebug`
   pins it.
-- The host tests are upstream's 13.5 suite (`tests/quickjs_host_test.c`), with its expectations for the fork's host
-  API: the out-of-memory error reaches the host as `InternalError: out of memory`, a stop's error is the uncatchable
-  `interrupted`. Run `:QuickJSHostTests` against the fork's pin after every pin move.
+- The host tests are upstream's 13.5 suite (`tests/quickjs_host_test.c`, unedited), with its expectations for the
+  fork's host API: the out-of-memory error reaches the host as `InternalError: out of memory`, a stop's error is the
+  uncatchable `interrupted` and the handler is not asked again after a stop. The fork's `5c5b5d8` passes it under
+  AddressSanitizer on the host. Run `:QuickJSHostTests` against the fork's pin after every pin move.
 - `tests/upstream/` holds upstream's regression programs for the memory-safety fixes it pins, verbatim from its `tests/`
 (with its `assert.js`): `:QuickJSHostTests` runs each as upstream does, as a module, and fails on a thrown or rejected
 one (`test_upstream_regressions`). Each aborts under AddressSanitizer on the engine before its fix

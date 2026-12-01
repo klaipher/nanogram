@@ -60,8 +60,8 @@ cc_test(
 # The fork's host API (klaipher/quickjs `nanogram`, its NANOGRAM-CHANGES.md; the numbered changes 3-10, 12 and 13 of
 # VENDOR.md): host auto-init properties, class prototypes on first use, string access, a host-class global object, host
 # time and randomness, a host hook at the memory limit, the host's stop, no dumps without an explicit opt-in, a class
-# constructor patched only into reserved bytecode (change 13: upstream 13.5's, to be carried by the fork); and upstream's
-# regression programs (tests/upstream/, run as modules from the runfiles).
+# constructor patched only into reserved bytecode (change 13, Telegram-iOS 13.5's, in the fork since 91c6bb0); and
+# upstream's regression programs (tests/upstream/, run as modules from the runfiles). The test file is Telegram-iOS 13.5's.
 cc_test(
     name = "QuickJSHostTests",
     srcs = ["tests/quickjs_host_test.c"],

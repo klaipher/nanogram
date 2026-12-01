@@ -69,7 +69,8 @@ WR_TEST(testTheParseLimitsStillHold) {
 
 /// widget-sandbox's attacks/render-nested-flex: forty nested display:flex boxes, each container measuring its children
 /// several times, ask for about 2^40 box layouts on the layout thread, outside every JS quota. The layout budget (100,000
-/// + 50 per element, twidget's) stops the widget at the boot, in bounded time, with upstream's reason.
+/// + 50 per element: RenderTree::layOut over twidget's layouts_fresh / layout_over_budget) stops the widget at the boot,
+/// in bounded time, with upstream's reason (Runtime::stopForLayout, diagnostic `layout-limit`).
 WR_TEST(testNestedFlexPastTheLayoutBudgetStopsTheWidget) {
     std::string html = "<!doctype html><p id=\"p\">drawn</p>";
     for (int i = 0; i < 40; i++) {
@@ -84,8 +85,8 @@ WR_TEST(testNestedFlexPastTheLayoutBudgetStopsTheWidget) {
     const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start);
     CHECK(env.env().runtime().stopReason() == wr::StopReason::Limit);
     const std::string& detail = env.env().runtime().stopDetail();
-    CHECK(detail.rfind("Layout limit exceeded: more than ", 0) == 0);
-    CHECK(detail.find(" boxes in one layout") != std::string::npos);
+    CHECK(detail.rfind("Layout limit exceeded: one layout laid out more than ", 0) == 0);
+    CHECK(detail.find(" per element)") != std::string::npos);
     // Bounded: a debug build lays out the 100,000-box budget in seconds at worst; 2^40 passes would never finish.
     CHECK(elapsed.count() < 30000);
 }

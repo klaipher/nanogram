@@ -2074,8 +2074,12 @@ apple_prebuilt_watchos_application(
 )
 
 # The message widget runtime extension (Enhanced Security; docs/superpowers/specs/2026-11-12-message-widgets-enhanced-
-# security-extension-design.md). Embedded only when the build configuration has its profile
-# (`telegram_has_widget_runtime_extension`, Make.py); widgets run in the app either way until the server's switch.
+# security-extension-design.md). Nanogram: defined (its code still builds, `manual`) but not embedded in the app, with
+# or without its profile (`telegram_has_widget_runtime_extension`, Make.py): Nanogram ships message widgets off
+# (MessageWidgetLocalSettings.widgetsRun(), App Review 5.6), so an extra process with Enhanced Security entitlements, its
+# extension point and its provisioning profile would add size and signing work for code that never runs. Without the
+# extension MessageWidgetIsolation finds no `Extensions/*.appex`, so the placement is `.app` or `.disabled`, never
+# `.extension`. Upstream embeds it here when the profile exists.
 widget_runtime_extension(
     name = "WidgetRuntimeExtension",
     host_bundle_id = telegram_bundle_id,
@@ -2121,7 +2125,7 @@ ios_application(
         ":LaunchScreen",
         #":DefaultAppIcon",
         "Telegram-iOS/PrivacyInfo.xcprivacy",
-    ] + ([":WidgetRuntimeExtension_ExtensionPoint"] if telegram_has_widget_runtime_extension else []),
+    ],
     frameworks = [
         ":MtProtoKitFramework",
         ":SwiftSignalKitFramework",
@@ -2141,7 +2145,7 @@ ios_application(
             ":IntentsExtension",
             ":WidgetExtension",
             ":BroadcastUploadExtension",
-        ] + ([":WidgetRuntimeExtension"] if telegram_has_widget_runtime_extension else []),
+        ],
     }),
     # Embed the in-repo tgwatch watch app (Telegram/WatchApp) under Watch/ only when
     # --//Telegram:embedWatchApp is set (Make.py sets it for device configs when

@@ -513,14 +513,11 @@ WR_TEST(testDeclarationAmplificationIsMeasured) {
                 for (const std::string& limit : env.render().renderLimits()) {
                     posts += limit == "style-bytes" ? 1 : 0;
                 }
-                // The doubling chain is cut by twidget's var() token limit (max_var_substitution_tokens) before it
-                // reaches the style-byte budget, so it may post nothing (upstream 13.5's vendored twidget always does;
-                // the klaipher/twidget pin may not); every other var() case posts the budget once.
-                const bool tokenLimited = std::string(c.name) == "var: 10-level doubling chain";
-                if (posts != 1 && !(tokenLimited && posts == 0)) {
-                    std::printf("  %s: style-bytes posted %zu times\n", c.name, posts);
-                }
-                CHECK(posts == 1 || (tokenLimited && posts == 0));
+                // The doubling chain is cut by twidget's var() token limit (16,384 tokens) before it reaches the
+                // style-byte budget, so it posts nothing (upstream 13.5's check; the klaipher/twidget pin a23d978 does
+                // the same); every other var() case posts the budget once.
+                const bool chain = std::string(c.name) == "var: 10-level doubling chain";
+                CHECK_EQ(posts, size_t(chain ? 0 : 1));
             }
             if (grown > baseline) {
                 CHECK(double(grown - baseline) < 2.0 * double(litehtml::document::max_style_bytes));
