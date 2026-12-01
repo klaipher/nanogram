@@ -1,6 +1,7 @@
 load("@build_bazel_rules_swift//swift:swift.bzl", "swift_library")
 load("@build_bazel_rules_apple//apple:ios.bzl", "ios_unit_test")
 load("@build_bazel_rules_apple//apple/testing/default_runner:ios_test_runner.bzl", "ios_test_runner")
+load("//build-system/bazel-utils:test_simulator.bzl", "TEST_SIMULATOR_DEVICE", "TEST_SIMULATOR_OS")
 
 # Chat list v2's list host on CoreList and its header bake (docs/superpowers/specs/2026-11-18-chat-list-v2-design.md,
 # sections 8 and 9): UIKit and CoreList only, so a logic test links it.
@@ -37,8 +38,8 @@ swift_library(
 
 ios_test_runner(
     name = "ChatListV2ListHostTestRunner",
-    device_type = "iPhone 17",
-    os_version = "26.5",
+    device_type = TEST_SIMULATOR_DEVICE,
+    os_version = TEST_SIMULATOR_OS,
 )
 
 ios_unit_test(
