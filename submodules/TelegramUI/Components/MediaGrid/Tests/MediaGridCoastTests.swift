@@ -14,8 +14,8 @@ final class MediaGridCoastTests: XCTestCase {
         let view = MediaGridView(dataSource: dataSource, cellFactory: {
             return MediaGridCellLayer()
         })
-        view.motionClock = { [unowned self] in
-            return self.time
+        view.motionClock = { [weak self] in
+            return self?.time ?? 0.0
         }
         view.scaleOverride = 3.0
         view.frame = CGRect(x: 0.0, y: 0.0, width: 390.0, height: 844.0)
