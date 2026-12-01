@@ -26,6 +26,8 @@ final class WidgetHarnessWalletTests: XCTestCase {
     override func setUp() {
         super.setUp()
         // Nanogram: the wallet is off for widgets until the local switch is on (default off), so these cases turn it on.
+        // The harness's process runs widgets (its SceneDelegate says so too), which the app never does.
+        MessageWidgetLocalSettings.runWidgetsInThisProcess()
         self.savedWalletEnabled = MessageWidgetLocalSettings.walletEnabled()
         MessageWidgetLocalSettings.setWalletEnabled(true)
         self.savedRequestAnswer = MessageWidgetNetwork.requestAnswer

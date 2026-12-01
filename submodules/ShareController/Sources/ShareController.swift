@@ -380,8 +380,6 @@ public final class ShareController: ViewController {
         }
     }
 
-    public var debugAction: (() -> Void)?
-    
     public var onMediaTimestampLinkCopied: ((Int32?) -> Void)?
     
     public var parentNavigationController: NavigationController?
@@ -1203,9 +1201,6 @@ public final class ShareController: ViewController {
                 return
             }
             self.onMediaTimestampLinkCopied?(timestamp)
-        }
-        self.controllerNode.debugAction = { [weak self] in
-            self?.debugAction?()
         }
         self.displayNodeDidLoad()
         

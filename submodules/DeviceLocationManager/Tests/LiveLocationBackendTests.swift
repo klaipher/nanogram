@@ -3,7 +3,8 @@ import CoreLocation
 @testable import DeviceLocationManager
 
 /// Stationary-aware live updates serve live location alone; a screen that needs the compass keeps the
-/// CLLocationManager path. On by default since 2026-12-01; `NanogramStationaryLocation` set to false opts out.
+/// CLLocationManager path. On by default since 2026-12-01; in debug builds `NanogramStationaryLocation` set to false opts
+/// out, release builds read no defaults key.
 final class LiveLocationBackendTests: XCTestCase {
     private func configuration(_ modes: [DeviceLocationMode]) throws -> DeviceLocationConfiguration {
         return try XCTUnwrap(deviceLocationConfiguration(modes: modes))
@@ -38,7 +39,32 @@ final class LiveLocationBackendTests: XCTestCase {
         XCTAssertTrue(shouldDeliverLiveUpdate(previous: origin, next: origin, distanceFilter: kCLDistanceFilterNone))
     }
 
-    func testLiveUpdatesAreOnByDefaultAndTheKeyOptsOut() {
+    /// Baked in: every distributed build runs live location on `liveUpdates`.
+    func testShippedDefaultIsOn() {
+        XCTAssertTrue(deviceLocationStationaryUpdatesShippedDefault)
+    }
+
+    func testTheOverrideReadsTheStoredValue() {
+        let suiteName = "DeviceLocationTests-\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suiteName) else {
+            XCTFail("no defaults suite")
+            return
+        }
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        XCTAssertNil(deviceLocationStationaryUpdatesOverride(defaults: defaults), "nothing stored")
+        defaults.set(false, forKey: deviceLocationStationaryUpdatesDefaultsKey)
+        XCTAssertEqual(deviceLocationStationaryUpdatesOverride(defaults: defaults), false)
+        defaults.set(true, forKey: deviceLocationStationaryUpdatesDefaultsKey)
+        XCTAssertEqual(deviceLocationStationaryUpdatesOverride(defaults: defaults), true)
+        // A launch argument (`-NanogramStationaryLocation NO`) arrives as a string.
+        defaults.set("NO", forKey: deviceLocationStationaryUpdatesDefaultsKey)
+        XCTAssertEqual(deviceLocationStationaryUpdatesOverride(defaults: defaults), false)
+        defaults.set("YES", forKey: deviceLocationStationaryUpdatesDefaultsKey)
+        XCTAssertEqual(deviceLocationStationaryUpdatesOverride(defaults: defaults), true)
+    }
+
+    /// Debug builds honour the stored opt-out; release builds ignore it and use the shipped default.
+    func testOnlyDebugBuildsHonourTheStoredOptOut() {
         let suiteName = "DeviceLocationTests-\(UUID().uuidString)"
         guard let defaults = UserDefaults(suiteName: suiteName) else {
             XCTFail("no defaults suite")
@@ -47,14 +73,11 @@ final class LiveLocationBackendTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suiteName) }
         XCTAssertTrue(deviceLocationStationaryUpdatesEnabled(defaults: defaults), "nothing stored: on")
         defaults.set(false, forKey: deviceLocationStationaryUpdatesDefaultsKey)
-        XCTAssertFalse(deviceLocationStationaryUpdatesEnabled(defaults: defaults), "stored false: the CLLocationManager path")
-        defaults.set(true, forKey: deviceLocationStationaryUpdatesDefaultsKey)
-        XCTAssertTrue(deviceLocationStationaryUpdatesEnabled(defaults: defaults))
-        // A launch argument (`-NanogramStationaryLocation NO`) arrives as a string.
-        defaults.set("NO", forKey: deviceLocationStationaryUpdatesDefaultsKey)
-        XCTAssertFalse(deviceLocationStationaryUpdatesEnabled(defaults: defaults))
-        defaults.set("YES", forKey: deviceLocationStationaryUpdatesDefaultsKey)
-        XCTAssertTrue(deviceLocationStationaryUpdatesEnabled(defaults: defaults))
+        #if DEBUG
+        XCTAssertFalse(deviceLocationStationaryUpdatesEnabled(defaults: defaults), "debug, stored false: the CLLocationManager path")
+        #else
+        XCTAssertTrue(deviceLocationStationaryUpdatesEnabled(defaults: defaults), "release ignores the key")
+        #endif
     }
 
     /// Live location asked `CLLocationManager` for 10 m accuracy with `activityType = .other`; the live updates

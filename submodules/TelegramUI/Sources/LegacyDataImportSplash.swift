@@ -13,7 +13,6 @@ public enum AccountImportProgressType {
 
 public protocol LegacyDataImportSplash: WindowCoveringView {
     var progress: (AccountImportProgressType, Float) { get set }
-    var serviceAction: (() -> Void)? { get set }
 }
 
 private final class LegacyDataImportSplashImpl: WindowCoveringView, LegacyDataImportSplash {
@@ -39,8 +38,6 @@ private final class LegacyDataImportSplashImpl: WindowCoveringView, LegacyDataIm
         }
     }
     
-    public var serviceAction: (() -> Void)?
-    
     private let progressNode: RadialStatusNode
     private let textNode: ImmediateTextNode
     
@@ -64,8 +61,6 @@ private final class LegacyDataImportSplashImpl: WindowCoveringView, LegacyDataIm
         self.progressNode.isUserInteractionEnabled = false
         self.addSubnode(self.textNode)
         self.textNode.isUserInteractionEnabled = false
-        
-        self.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(self.longPressGesture(_:))))
     }
     
     required public init?(coder aDecoder: NSCoder) {
@@ -82,12 +77,6 @@ private final class LegacyDataImportSplashImpl: WindowCoveringView, LegacyDataIm
         let progressFrame = CGRect(origin: CGPoint(x: floor((size.width - progressSize.width) / 2.0), y: floor((size.height - progressSize.height - 15.0 - textSize.height) / 2.0)), size: progressSize)
         self.progressNode.frame = progressFrame
         self.textNode.frame = CGRect(origin: CGPoint(x: floor((size.width - textSize.width) / 2.0), y: progressFrame.maxY + 15.0), size: textSize)
-    }
-    
-    @objc private func longPressGesture(_ recognizer: UILongPressGestureRecognizer) {
-        if case .began = recognizer.state {
-            self.serviceAction?()
-        }
     }
 }
 

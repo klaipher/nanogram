@@ -24,15 +24,23 @@ import UndoUI
 /// default since 2026-10-22, when the debug flag went). Off, a widget message shows as unsupported media with its
 /// caption.
 ///
-/// Nanogram adds two more offs: this device's switch for message widgets (Debug Settings, off by default since 2026-11-11;
-/// `MessageWidgetLocalSettings`) and the hardened media policy (Lockdown Mode, `HardenedMediaPolicy.allowsMessageWidgets`),
-/// since a widget is code from the sender that runs in the app's process.
+/// Nanogram adds two more offs: the app's own switch for message widgets (`MessageWidgetLocalSettings.widgetsRun()`, off
+/// in every build since 2026-12-01 whatever an earlier build stored: App Review 5.6, and tg-widget-rce before it) and the
+/// hardened media policy (Lockdown Mode, `HardenedMediaPolicy.allowsMessageWidgets`), since a widget is code from the
+/// sender that runs in the app's process.
 public func chatMessageWidgetRenderingEnabled() -> Bool {
-    return chatMessageWidgetRenderingEnabled(serverKillSwitchEngaged: MessageWidgetKillSwitch.isEngaged, localSwitchOn: MessageWidgetLocalSettings.widgetsEnabled(), policy: HardenedMediaPolicy.current)
+    return chatMessageWidgetRenderingEnabled(serverKillSwitchEngaged: MessageWidgetKillSwitch.isEngaged, localSwitchOn: MessageWidgetLocalSettings.widgetsRun(), policy: HardenedMediaPolicy.current)
 }
 
 public func chatMessageWidgetRenderingEnabled(serverKillSwitchEngaged: Bool, localSwitchOn: Bool, policy: HardenedMediaPolicy) -> Bool {
     return !serverKillSwitchEngaged && localSwitchOn && policy.allowsMessageWidgets
+}
+
+/// The words of the pill a widget message shows instead of its widget. Not upstream's "Update Nanogram to view this
+/// message" with an Update button: no version of Nanogram shows widgets, and the button opened the App Store page of
+/// `appstore_id`, which is official Telegram's (App Review 5.6, 3.1). The button only acknowledges; tapping it does nothing.
+public func chatMessageWidgetPillStrings(title: String, buttonTitle: String) -> UnsupportedContentPillStrings {
+    return UnsupportedContentPillStrings(title: title, text: "Nanogram doesn't show bot widgets.", action: buttonTitle)
 }
 
 /// One subscription for the whole process, started by the first pass that lays a widget out (on main): every widget
@@ -137,12 +145,8 @@ public final class ChatMessageWidgetBubbleContentNode: ChatMessageBubbleContentN
 
         super.init()
 
-        self.pillView.action = { [weak self] in
-            guard let item = self?.item else {
-                return
-            }
-            item.controllerInteraction.openAppStorePage()
-        }
+        // No App Store page: see `chatMessageWidgetPillStrings`.
+        self.pillView.action = nil
 
         // Both arrive on the main queue after a widget's snapshot is applied (MessageWidgetInstance), so neither can
         // re-enter a widget mid-apply.
@@ -528,7 +532,7 @@ public final class ChatMessageWidgetBubbleContentNode: ChatMessageBubbleContentN
                     statusApply = nil
                 }
                 let presentationData = item.presentationData
-                let pillStrings = UnsupportedContentPillStrings(strings: presentationData.strings)
+                let pillStrings = chatMessageWidgetPillStrings(title: presentationData.strings.Conversation_UnsupportedMedia_Title, buttonTitle: presentationData.strings.Common_OK)
                 let pillColors = UnsupportedContentPillColors(
                     fill: selectDateFillStaticColor(theme: presentationData.theme.theme, wallpaper: presentationData.theme.wallpaper),
                     primaryText: serviceMessageColorComponents(theme: presentationData.theme.theme, wallpaper: presentationData.theme.wallpaper).primaryText,

@@ -10,8 +10,7 @@ import TelegramUIPreferences
 final class RetiredPerformanceExperimentsTests: XCTestCase {
     func testTheSectionAndItsIdsAreGone() {
         for isMainApp in [true, false] {
-            var environment = DebugControllerEntriesEnvironment(isMainApp: isMainApp, hasAccount: false, isDevAccount: true, modernVideoMessagePipelineKilled: false, networkEngineKind: nil, useBetaFeatures: false)
-            environment.messageWidgetsEnabled = true
+            let environment = DebugControllerEntriesEnvironment(isMainApp: isMainApp, hasAccount: false, isDevAccount: true, modernVideoMessagePipelineKilled: false, networkEngineKind: nil, useBetaFeatures: false)
             let ids = debugControllerEntries(environment: environment, theme: defaultPresentationTheme, loggingSettings: LoggingSettings.defaultSettings, experimentalSettings: .defaultSettings, networkSettings: nil, networkEngineSettings: NetworkEngineSettings.defaultSettings).map(\.stableId)
             for retired in 160 ... 164 {
                 XCTAssertFalse(ids.contains(retired), "retired id \(retired) is not reused")

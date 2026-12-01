@@ -15,6 +15,19 @@ final class CoreAudioRoutePolicyTests: XCTestCase {
         }
     }
 
+    /// With nothing stored every flag reads its baked-in default (the only value a release build ever reads).
+    func testEmptyStoreReadsTheShippedDefaults() throws {
+        let suite = "nanogram.watch.tests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let flags = WatchFeatureFlags(store: defaults)
+        for feature in WatchFeature.allCases {
+            XCTAssertEqual(flags.isEnabled(feature), feature.defaultValue, feature.rawValue)
+        }
+    }
+
+#if DEBUG
+    /// The defaults / launch-argument override exists only in DEBUG builds (App Review 5.6).
     func testFlagReadsTheDefaultsKeyAndLaunchArgumentStyleStrings() throws {
         let suite = "nanogram.watch.tests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -26,6 +39,7 @@ final class CoreAudioRoutePolicyTests: XCTestCase {
         defaults.set(false, forKey: "nanogram.watch.longFormAudio")
         XCTAssertFalse(flags.isEnabled(.longFormAudio))
     }
+#endif
 
     // MARK: configuration
 
@@ -113,10 +127,11 @@ final class CoreAudioRoutePolicyTests: XCTestCase {
 
     // MARK: Info.plist
 
-    /// The app is built from project.yml; playback with the wrist down needs the audio background mode.
-    func testAudioBackgroundModeIsDeclared() {
-        let modes = Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes") as? [String]
-        XCTAssertEqual(modes, ["audio"])
+    /// The app is built from project.yml. Playback with the wrist down needs the audio background mode, but App Review
+    /// (2.5.4) rejects a declared mode the app does not use: `audio` is declared exactly when long-form audio ships on.
+    func testAudioBackgroundModeIsDeclaredOnlyWhenLongFormAudioShips() {
+        let modes = Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes") as? [String] ?? []
+        XCTAssertEqual(modes.contains("audio"), WatchFeature.shippedOn.contains(.longFormAudio))
     }
 
     // MARK: Now Playing

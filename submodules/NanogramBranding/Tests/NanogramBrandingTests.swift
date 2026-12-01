@@ -115,7 +115,7 @@ final class NanogramBrandingTests: XCTestCase {
         XCTAssertEqual(identity.count, NanogramIdentityKeys.identityKeys.count, "duplicate identity key")
         XCTAssertEqual(rewriteOnly.count, NanogramIdentityKeys.rewriteOnlyKeys.count, "duplicate rewrite-only key")
         XCTAssertTrue(identity.isDisjoint(with: rewriteOnly))
-        for key in ["Tour.Text2", "EnterPasscode.TouchId", "Share.AuthTitle", "Watch.AuthRequired", "AccessDenied.Camera"] {
+        for key in ["Tour.Text2", "EnterPasscode.TouchId", "Share.AuthTitle", "Watch.AuthRequired", "AccessDenied.Camera", "Calls.RatingTitle"] {
             XCTAssertTrue(identity.contains(key), key)
         }
         // Network products and the network's own strings stay Telegram's.

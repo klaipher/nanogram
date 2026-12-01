@@ -18,6 +18,7 @@ enum AccountSwitcherLogoutAffordance {
 private struct AccountSwitcherSheetModifier: ViewModifier {
     let presentation: AccountSwitcherPresentation
     let logoutAffordance: AccountSwitcherLogoutAffordance
+    let showsToolbarButton: Bool
 
     @Environment(AccountManager.self) private var manager
     @State private var showActionSheet = false
@@ -25,16 +26,23 @@ private struct AccountSwitcherSheetModifier: ViewModifier {
     @State private var showAccountsList = false
 
     func body(content: Content) -> some View {
+        // The visible entry point is the toolbar "Accounts" button (App Review 5.6: nothing reachable only by a
+        // hidden gesture). The whole-screen long press below is only an extra shortcut to the same dialog.
         // `.simultaneousGesture(LongPressGesture(...))` instead of
         // `.onLongPressGesture { ... }` so taps on interactive children
         // (e.g. `SecureField` in `PasswordEntryView`, the row buttons in
         // `ChatListView`'s List) keep working. The `.onLongPressGesture`
         // form swallows tap delivery to descendants; the simultaneous
         // form lets both gestures fire independently.
-        content
+        withAccountsButton(content)
             .simultaneousGesture(
                 LongPressGesture(minimumDuration: 0.6)
-                    .onEnded { _ in showActionSheet = true }
+                    .onEnded { _ in
+                        // Only a shortcut to a dialog that also has a visible button on this screen.
+                        if hasVisibleButton {
+                            showActionSheet = true
+                        }
+                    }
             )
             .confirmationDialog(
                 "Accounts",
@@ -68,6 +76,47 @@ private struct AccountSwitcherSheetModifier: ViewModifier {
                 )
             )
     }
+
+    /// Sign-in screens have no navigation bar: there the button sits at the bottom, and only when another account
+    /// exists to switch to (with one account the dialog has nothing to offer, so there is no button and no gesture).
+    private var showsBottomButton: Bool {
+        return !showsToolbarButton && manager.accounts.count > 1
+    }
+
+    private var hasVisibleButton: Bool {
+        return showsToolbarButton || showsBottomButton
+    }
+
+    /// The button that opens the accounts dialog: in the toolbar for callers inside a `NavigationStack` with a
+    /// visible bar, otherwise at the bottom of the screen (see `showsBottomButton`).
+    @ViewBuilder
+    private func withAccountsButton(_ content: Content) -> some View {
+        if showsBottomButton {
+            content.safeAreaInset(edge: .bottom) {
+                Button {
+                    showActionSheet = true
+                } label: {
+                    Label("Accounts", systemImage: "person.2")
+                        .font(.footnote)
+                }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("accountsBottomButton")
+            }
+        } else if showsToolbarButton {
+            content.toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        showActionSheet = true
+                    } label: {
+                        Label("Accounts", systemImage: "person.2")
+                    }
+                    .accessibilityIdentifier("accountsToolbarButton")
+                }
+            }
+        } else {
+            content
+        }
+    }
 }
 
 /// Inner modifier whose job is to pick `.sheet` vs. `.navigationDestination`.
@@ -93,15 +142,19 @@ private struct AccountsListPresenter: ViewModifier {
 }
 
 extension View {
-    /// Adds the multi-account long-press affordance. Pass `.suppressed` for
-    /// `logoutAffordance` on any view where no signed-in session exists yet.
+    /// Adds the accounts dialog (switch account, log out): a visible toolbar
+    /// "Accounts" button when `toolbarButton` is true, plus a whole-screen long
+    /// press as an extra shortcut. Pass `.suppressed` for `logoutAffordance` on
+    /// any view where no signed-in session exists yet.
     func accountSwitcherSheet(
         presentation: AccountSwitcherPresentation,
-        logoutAffordance: AccountSwitcherLogoutAffordance
+        logoutAffordance: AccountSwitcherLogoutAffordance,
+        toolbarButton: Bool = false
     ) -> some View {
         modifier(AccountSwitcherSheetModifier(
             presentation: presentation,
-            logoutAffordance: logoutAffordance
+            logoutAffordance: logoutAffordance,
+            showsToolbarButton: toolbarButton
         ))
     }
 }

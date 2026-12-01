@@ -58,11 +58,11 @@ PRIVATE BY DESIGN
 NANOGRAM FEATURES
 - Search operators for finding messages quickly
 - Options for calls, links and on-device language tools in one place: Settings > Nanogram Features
-- Rich text composer, InstantView pages and message widgets (can be switched off)
+- Rich text composer and InstantView pages
 
 MADE FOR APPLE DEVICES
 - Apple Watch app with chats, voice messages and an unread widget
-- Home Screen and Lock Screen widgets, Live Activities, Siri and Shortcuts
+- Home Screen and Lock Screen widgets, Live Activities and Shortcuts: turn them on in Settings > Nanogram Features
 - iPhone and iPad, including resizable windows and Split View on iPad
 
 EVERYTHING YOU EXPECT
@@ -81,10 +81,20 @@ Privacy policy: https://klaipher.github.io/nanogram-releases/privacy/
 
 Keep the opening paragraph (API terms 2.2).
 
-Feature claims and where they are true: performance and cache work (NANOGRAM-CHANGES "Storage, media, performance"); on-device transcription/translation switches (Settings > Nanogram Features > ON-DEVICE, default off); Send Report; Apple Watch app and unread widget (CHANGELOG IOS-WATCH-WIDGET-1); calls switches. Drop any line the build does not ship (watch and widget lines if the submitted build lacks them; the Apple Watch app is embedded only with `--//Telegram:embedWatchApp`, so without that flag also remove "watch" from the keywords and "and the Apple Watch app" from the TestFlight beta description, and the Mac edition drops both; Mac edition: remove the Apple Watch and iPad lines).
+Feature claims and where they are true (App Review 2.3 and 5.6: claim only what the reviewer can reach): message widgets are off in every build since 2026-12-01, so the listing does not mention them; Siri is not claimed while `enable_siri` is off (docs/release/apple-capabilities.md item 3), add "Siri" back to the widgets line once it is on; widgets, Live Activities and Shortcuts are off until Settings > Nanogram Features > "Widgets, Live Activities, Shortcuts" is on (the "widgets" keyword means these Home Screen widgets); performance and cache work (NANOGRAM-CHANGES "Storage, media, performance"); on-device transcription/translation switches (Settings > Nanogram Features > ON-DEVICE, default off); Send Report; Apple Watch app and unread widget (CHANGELOG IOS-WATCH-WIDGET-1); calls switches. Drop any line the build does not ship (watch and widget lines if the submitted build lacks them; the Apple Watch app is embedded only with `--//Telegram:embedWatchApp`, so without that flag also remove "watch" from the keywords and "and the Apple Watch app" from the TestFlight beta description, and the Mac edition drops both; Mac edition: remove the Apple Watch and iPad lines).
 
 ## What's New (first release)
 
 ```
 First App Store release of Nanogram, an unofficial client for the Telegram network.
 ```
+
+## App Store Connect state (set through the API, 2026-12-01)
+
+- App info (en-US): subtitle and privacy policy URL from the table above; categories Social Networking / Productivity; content rights: does not use third-party content.
+- Age rating: the age-rating.md answers plus the 2026 questions (social media: yes, shared location: yes, dating and relationships: no, social media age-restricted: no); override 18+. Apple computes 17+ (App Store), 18 (Brazil, France).
+- Price: free (base territory USA). Availability: every territory except mainland China (messaging apps need an ICP licence there), new territories on.
+- Version 13.2 (en-US): description, keywords, promotional text, support and marketing URLs, copyright. "What's New" is not editable for a first release.
+- TestFlight: beta description, marketing and privacy URLs; beta review: no demo account (reviewers sign in with their own number), notes as in review-notes.md.
+- The site (index, /support/, /privacy/) is published from klaipher/nanogram-releases with GitHub Pages; the {{SUPPORT_EMAIL}} placeholders became the repository's Issues page.
+- Owner, in the App Store Connect web UI (no API): App Privacy answers (app-privacy-answers.md) and the screenshots (6.9" iPhone and 13" iPad sets at least).

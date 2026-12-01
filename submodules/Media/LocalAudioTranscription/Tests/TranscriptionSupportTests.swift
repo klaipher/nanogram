@@ -12,17 +12,29 @@ final class TranscriptionSupportTests: XCTestCase {
         XCTAssertEqual(averageTranscriptionConfidence([0.5, 1.0, 0.75]), 0.75, accuracy: 0.0001)
     }
 
-    func testSpeechAnalyzerIsOnByDefaultAndCanBeSwitchedOff() {
+    /// Baked in: every distributed build transcribes with SpeechAnalyzer first.
+    func testSpeechAnalyzerShipsOn() {
+        XCTAssertTrue(speechAnalyzerShippedDefault)
+    }
+
+    func testSpeechAnalyzerIsOnByDefaultAndOnlyDebugBuildsCanSwitchItOff() {
         let suiteName = "LocalAudioTranscriptionTests-\(UUID().uuidString)"
         guard let defaults = UserDefaults(suiteName: suiteName) else {
             XCTFail("no defaults suite")
             return
         }
         defer { defaults.removePersistentDomain(forName: suiteName) }
+        XCTAssertNil(speechAnalyzerOverride(defaults: defaults))
         XCTAssertTrue(isSpeechAnalyzerEnabled(defaults: defaults))
         defaults.set(false, forKey: speechAnalyzerDefaultsKey)
+        XCTAssertEqual(speechAnalyzerOverride(defaults: defaults), false)
+        #if DEBUG
         XCTAssertFalse(isSpeechAnalyzerEnabled(defaults: defaults))
+        #else
+        XCTAssertTrue(isSpeechAnalyzerEnabled(defaults: defaults), "release ignores the key")
+        #endif
         defaults.set(true, forKey: speechAnalyzerDefaultsKey)
+        XCTAssertEqual(speechAnalyzerOverride(defaults: defaults), true)
         XCTAssertTrue(isSpeechAnalyzerEnabled(defaults: defaults))
     }
 

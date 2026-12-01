@@ -101,7 +101,6 @@ final class SharePeersContainerNode: ASDisplayNode, ShareContentContainerNode {
     private let nameDisplayOrder: PresentationPersonNameOrder
     private let controllerInteraction: ShareControllerInteraction
     private let switchToAnotherAccount: () -> Void
-    private let debugAction: () -> Void
     private let extendedInitialReveal: Bool
     
     let accountPeer: EnginePeer
@@ -146,7 +145,7 @@ final class SharePeersContainerNode: ASDisplayNode, ShareContentContainerNode {
     }
     private let tick = ValuePromise<Int>(0)
     
-    init(environment: ShareControllerEnvironment, context: ShareControllerAccountContext, switchableAccounts: [ShareControllerSwitchableAccount], theme: PresentationTheme, strings: PresentationStrings, nameDisplayOrder: PresentationPersonNameOrder, peers: [(peer: EngineRenderedPeer, presence: EnginePeer.Presence?, requiresPremiumForMessaging: Bool, requiresStars: Int64?)], accountPeer: EnginePeer, controllerInteraction: ShareControllerInteraction, externalShare: Bool, isMainApp: Bool, switchToAnotherAccount: @escaping () -> Void, debugAction: @escaping () -> Void, extendedInitialReveal: Bool, segmentedValues: [ShareControllerSegmentedValue]?, fromPublicChannel: Bool) {
+    init(environment: ShareControllerEnvironment, context: ShareControllerAccountContext, switchableAccounts: [ShareControllerSwitchableAccount], theme: PresentationTheme, strings: PresentationStrings, nameDisplayOrder: PresentationPersonNameOrder, peers: [(peer: EngineRenderedPeer, presence: EnginePeer.Presence?, requiresPremiumForMessaging: Bool, requiresStars: Int64?)], accountPeer: EnginePeer, controllerInteraction: ShareControllerInteraction, externalShare: Bool, isMainApp: Bool, switchToAnotherAccount: @escaping () -> Void, extendedInitialReveal: Bool, segmentedValues: [ShareControllerSegmentedValue]?, fromPublicChannel: Bool) {
         self.environment = environment
         self.context = context
         self.theme = theme
@@ -157,7 +156,6 @@ final class SharePeersContainerNode: ASDisplayNode, ShareContentContainerNode {
         self.controllerInteraction = controllerInteraction
         self.accountPeer = accountPeer
         self.switchToAnotherAccount = switchToAnotherAccount
-        self.debugAction = debugAction
         self.extendedInitialReveal = extendedInitialReveal
         self.segmentedValues = segmentedValues
         
@@ -324,8 +322,6 @@ final class SharePeersContainerNode: ASDisplayNode, ShareContentContainerNode {
         self.segmentedNode.selectedIndexChanged = { [weak self] index in
             self?.segmentedSelectedIndexUpdated?(index)
         }
-
-        self.contentTitleNode.view.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(self.debugTapGesture(_:))))
     }
     
     deinit {
@@ -739,29 +735,6 @@ final class SharePeersContainerNode: ASDisplayNode, ShareContentContainerNode {
     
     @objc private func accountTapGesture(_ recognizer: UITapGestureRecognizer) {
         self.switchToAnotherAccount()
-    }
-
-    private var debugTapCounter: (Double, Int) = (0.0, 0)
-
-    @objc private func debugTapGesture(_ recognizer: UITapGestureRecognizer) {
-        if case .ended = recognizer.state {
-            let timestamp = CACurrentMediaTime()
-            if self.debugTapCounter.0 < timestamp - 0.4 {
-                self.debugTapCounter.0 = timestamp
-                self.debugTapCounter.1 = 0
-            }
-
-            if self.debugTapCounter.0 >= timestamp - 0.4 {
-                self.debugTapCounter.0 = timestamp
-                self.debugTapCounter.1 += 1
-            }
-
-            if self.debugTapCounter.1 >= 10 {
-                self.debugTapCounter.1 = 0
-
-                self.debugAction()
-            }
-        }
     }
 }
 

@@ -3673,16 +3673,10 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
                             } else {
                                 qualityTitle = strongSelf.presentationData.strings.Gallery_VideoSettings_QualityQHD
                             }
+                            // Nanogram: codec/HW/size details only in debug builds, never in a distributed build.
+                            #if DEBUG
                             var qualityDebugText = ""
-                            var displayDebugInfo = false
-                            if strongSelf.context.sharedContext.applicationBindings.appBuildType == .internal {
-                                displayDebugInfo = true
-                            } else {
-                                #if DEBUG
-                                displayDebugInfo = true
-                                #endif
-                            }
-                            if displayDebugInfo, let content = item.content as? HLSVideoContent, let qualitySet = HLSQualitySet(baseFile: content.fileReference, codecConfiguration: HLSCodecConfiguration(context: strongSelf.context)), let qualityFile = qualitySet.qualityFiles[quality] {
+                            if let content = item.content as? HLSVideoContent, let qualitySet = HLSQualitySet(baseFile: content.fileReference, codecConfiguration: HLSCodecConfiguration(context: strongSelf.context)), let qualityFile = qualitySet.qualityFiles[quality] {
                                 for attribute in qualityFile.media.attributes {
                                     if case let .Video(_, _, _, _, _, videoCodec) = attribute, let videoCodec {
                                         qualityDebugText += " \(videoCodec)"
@@ -3695,6 +3689,9 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
                                     qualityDebugText += ", \(dataSizeString(size, formatting: DataSizeStringFormatting(presentationData: strongSelf.presentationData)))"
                                 }
                             }
+                            #else
+                            let qualityDebugText = ""
+                            #endif
                             items.append(.action(ContextMenuActionItem(text: qualityTitle, textLayout: .secondLineWithValue("\(quality)p\(qualityDebugText)"), icon: { _ in
                                 if isSelected {
                                     return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Check"), color: .white)

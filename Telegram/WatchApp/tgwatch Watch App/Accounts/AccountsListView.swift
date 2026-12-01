@@ -4,7 +4,10 @@ struct AccountsListView: View {
     @Environment(AccountManager.self) private var manager
     @Environment(\.dismiss) private var dismiss
 
+#if DEBUG
+    /// The production / test-DC server choice. DEBUG builds only (App Review 5.6: no hidden entry points in release).
     @State private var showAddSheet = false
+#endif
     @State private var pendingRemoval: UUID?
 
     private var rows: [AccountListRow] {
@@ -27,6 +30,18 @@ struct AccountsListView: View {
             ForEach(rows) { row in
                 accountRow(row)
                     .accessibilityIdentifier("accountRow.\(row.id.uuidString)")
+                    // A swipe action (also offered to VoiceOver as a row action) replaces the old row long press.
+                    // Not `role: .destructive`: that role makes List animate the row away at once, before the
+                    // confirmation below.
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        Button {
+                            pendingRemoval = row.id
+                        } label: {
+                            Label("Remove", systemImage: "trash")
+                        }
+                        .tint(.red)
+                        .accessibilityIdentifier("removeAccount.\(row.id.uuidString)")
+                    }
             }
             Section {
                 HStack {
@@ -40,12 +55,16 @@ struct AccountsListView: View {
                         dismiss()
                     }
                 }
+#if DEBUG
+                // Developer builds only: long press picks the server (production or Telegram's test DC).
                 .onLongPressGesture(minimumDuration: 0.5) { showAddSheet = true }
+#endif
                 .accessibilityIdentifier("addAccountButton")
             }
         }
         .navigationTitle("Accounts")
         .navigationBarTitleDisplayMode(.inline)
+#if DEBUG
         .confirmationDialog(
             "Choose server",
             isPresented: $showAddSheet,
@@ -65,6 +84,7 @@ struct AccountsListView: View {
             }
             Button("Cancel", role: .cancel) {}
         }
+#endif
         .confirmationDialog(
             "Remove this account?",
             isPresented: removalBinding,
@@ -95,10 +115,8 @@ struct AccountsListView: View {
 
     @ViewBuilder
     private func accountRow(_ row: AccountListRow) -> some View {
-        // Plain HStack + explicit gestures. A SwiftUI `Button` paired with
-        // `onLongPressGesture` swallows the long press on watchOS — the
-        // button's tap fires on touch-down regardless of duration. Splitting
-        // tap and long-press into peer gestures lets both fire independently.
+        // Plain HStack + tap gesture; removal is the row's swipe action (set in
+        // `body`), so no long press is needed here.
         HStack(spacing: 8) {
             Image(systemName: row.isActive ? "circle.inset.filled" : "circle")
                 .foregroundStyle(row.isActive ? Color.accentColor : .secondary)
@@ -130,9 +148,6 @@ struct AccountsListView: View {
                 await manager.switchTo(accountId: row.id)
                 dismiss()
             }
-        }
-        .onLongPressGesture(minimumDuration: 0.5) {
-            pendingRemoval = row.id
         }
     }
 }

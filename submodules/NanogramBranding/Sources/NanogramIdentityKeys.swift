@@ -110,6 +110,7 @@ enum NanogramIdentityKeys {
         // Other.
         "AuthSessions.AddDeviceIntro.Text1",
         "AuthSessions.AddDeviceIntro.Text2",
+        "Calls.RatingTitle",
         "Login.PhoneGenericEmailSubject",
         "PowerSavingScreen.OptionAutoplayEffectsText",
         // END identity keys

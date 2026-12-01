@@ -1425,7 +1425,7 @@ public final class SharedAccountContextImpl: SharedAccountContext {
         self.callStateDisposable = nil
         
         if case let .call(call) = call {
-            let callController = CallController(sharedContext: self, account: call.context.account, call: call, easyDebugAccess: !GlobalExperimentalSettings.isAppStoreBuild)
+            let callController = CallController(sharedContext: self, account: call.context.account, call: call, easyDebugAccess: false)
             self.callController = callController
             let thisCallIsOnScreenPromise = ValuePromise<Bool>(false, ignoreRepeated: true)
             callController.restoreUIForPictureInPicture = { [weak self, weak callController] completion in
@@ -1923,7 +1923,7 @@ public final class SharedAccountContextImpl: SharedAccountContext {
             }
             
             self.mainWindow?.hostView.containerView.endEditing(true)
-            let callController = CallController(sharedContext: self, account: call.context.account, call: call, easyDebugAccess: !GlobalExperimentalSettings.isAppStoreBuild)
+            let callController = CallController(sharedContext: self, account: call.context.account, call: call, easyDebugAccess: false)
             self.callController = callController
             callController.restoreUIForPictureInPicture = { [weak self, weak callController] completion in
                 guard let self, let callController else {
@@ -5185,7 +5185,6 @@ public final class SharedAccountContextImpl: SharedAccountContext {
         controller.completed = params.completed
         controller.enqueued = params.enqueued
         controller.shareStory = params.shareStory
-        controller.debugAction = params.debugAction
         controller.onMediaTimestampLinkCopied = params.onMediaTimestampLinkCopied
         controller.parentNavigationController = params.parentNavigationController
         controller.canSendInHighQuality = params.canSendInHighQuality

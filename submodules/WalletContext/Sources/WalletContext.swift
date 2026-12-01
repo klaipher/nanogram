@@ -597,8 +597,28 @@ public struct WalletConfiguration: Equatable, Sendable {
         return collections.contains(WalletConfiguration.giftCollection(slug: giftSlug))
     }
 
+    /// Nanogram: whether this build offers the wallet at all. The iOS App Store build does not (App Review 5.6: no feature
+    /// the server can switch on that the reviewed binary does not show), so there `isAvailable` is false whatever the
+    /// server's `wallet_available` says, and every wallet entry point (the Settings row, the attachment menu, `ton:` and
+    /// TON Connect links) stays hidden. A build that ships the wallet defines NANOGRAM_WALLET_ENABLED, like
+    /// `StorePurchasePolicy`'s NANOGRAM_PURCHASES_ENABLED; no iOS build defines it today. The Mac compiles this file
+    /// through its SwiftPM package (`os(macOS)`), which does not see the Mac app's compilation conditions, so it keeps
+    /// following the server; the Mac's App Store edition (NANOGRAM_MAS) has to gate the wallet in the Mac app's own code.
+    public static var buildOffersWallet: Bool {
+        #if NANOGRAM_WALLET_ENABLED || os(macOS)
+        return true
+        #else
+        return false
+        #endif
+    }
+
     public static func with(appConfiguration: AppConfiguration) -> WalletConfiguration {
-        let isAvailable = appConfiguration.data?["wallet_available"] as? Bool ?? self.defaultValue.isAvailable
+        return self.with(appConfiguration: appConfiguration, buildOffersWallet: self.buildOffersWallet)
+    }
+
+    static func with(appConfiguration: AppConfiguration, buildOffersWallet: Bool) -> WalletConfiguration {
+        let serverAllowsWallet = appConfiguration.data?["wallet_available"] as? Bool ?? self.defaultValue.isAvailable
+        let isAvailable = buildOffersWallet && serverAllowsWallet
         var explorerUrl = self.defaultValue.explorerUrl
         if let value = appConfiguration.data?["ton_blockchain_explorer_url"] as? String {
             explorerUrl = value

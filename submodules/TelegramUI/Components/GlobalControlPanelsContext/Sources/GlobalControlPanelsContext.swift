@@ -443,15 +443,8 @@ public final class GlobalControlPanelsContext {
                                 }
                                 return nil
                             } else {
-                                if !GlobalExperimentalSettings.isAppStoreBuild {
-                                    if suggestions.contains(.restorePremium) {
-                                        return .premiumRestore(discount: 0)
-                                    } else if suggestions.contains(.annualPremium) {
-                                        return .premiumAnnualDiscount(discount: 0)
-                                    } else if suggestions.contains(.upgradePremium) {
-                                        return .premiumUpgrade(discount: 0)
-                                    }
-                                }
+                                // Nanogram: fewer than two StoreKit products (no discount to compute) means no
+                                // Premium upsell panel; the upstream non-App-Store-build branch showed one with discount 0.
                                 return nil
                             }
                         }

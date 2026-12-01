@@ -26,7 +26,7 @@ Repo: `klaipher/nanogram` (local `~/Projects/nanogram-ios`). Base for all new br
 - **Risk:** low for step 1; medium for step 2 (transcript text changes, model download).
 - **Measurement:** tmp file count after 20 transcriptions stays 0; WER and latency on 20 notes in two languages.
 - **Effort:** small (step 1) + medium (step 2)
-- **Status:** step 1 done (no temp copy, NaN guard; branch mod/ios-platform); step 2 done behind `-NanogramSpeechAnalyzer YES` (default off), awaiting device check
+- **Status:** step 1 done (no temp copy, NaN guard; branch mod/ios-platform); step 2 done behind `-NanogramSpeechAnalyzer YES` (default off), awaiting device check; since then the analyzer is on by default and `-NanogramSpeechAnalyzer NO` works only in DEBUG builds (2026-12-01, App Review 5.6)
 
 ### IOS-SIMD-1: Multi-threaded software AV1 decode is Mac-only
 - **Severity:** low (owner deferred it pending measurement)
@@ -114,7 +114,7 @@ Repo: `klaipher/nanogram` (local `~/Projects/nanogram-ios`). Base for all new br
 - **Risk:** medium (latency when movement starts; Swift concurrency inside a SwiftSignalKit queue).
 - **Measurement:** Location Energy over a 1-hour stationary session; time to first update after walking.
 - **Effort:** medium
-- **Status:** on by default since 2026-12-01 (owner decision: battery first, without the measurement), configuration `.default` (the manager path's `activityType = .other` counterpart) instead of `.otherNavigation`, falls back to CLLocationManager if the stream ends by itself; opt-out `-NanogramStationaryLocation NO`. Still to confirm on a device: the 1-hour Energy Log vs the opt-out, the energy while moving, and the first-update-after-movement latency
+- **Status:** on by default since 2026-12-01 (owner decision: battery first, without the measurement), configuration `.default` (the manager path's `activityType = .other` counterpart) instead of `.otherNavigation`, falls back to CLLocationManager if the stream ends by itself; opt-out `-NanogramStationaryLocation NO` (DEBUG builds only since 2026-12-01, App Review 5.6). Still to confirm on a device: the 1-hour Energy Log vs the opt-out, the energy while moving, and the first-update-after-movement latency
 
 ### IOS-DEPR-1: Dead UIWebView and UILocalNotification branches; legacy Telegram/Watch not built
 - **Severity:** low

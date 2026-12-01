@@ -362,6 +362,10 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
     items[.support, default: []].append(PeerInfoScreenDisclosureItem(id: 3, text: "Send Report", icon: PresentationResourcesSettings.support, action: {
         interaction.openSettings(.sendReport)
     }))
+    // Visible entry to Debug Settings (App Review 5.6: no hidden entry points).
+    items[.support, default: []].append(PeerInfoScreenDisclosureItem(id: 4, text: "Debug Settings", icon: PresentationResourcesSettings.support, action: {
+        interaction.openSettings(.debugSettings)
+    }))
     
     var result: [(AnyHashable, [PeerInfoScreenItem])] = []
     for section in SettingsSection.allCases {

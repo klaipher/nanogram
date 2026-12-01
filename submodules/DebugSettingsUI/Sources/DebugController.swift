@@ -25,7 +25,6 @@ import WalletContext
 import CpuProfiler
 import CrashReporting
 import ContextUI
-import MessageWidget
 
 private final class DebugControllerArguments {
     let sharedContext: SharedAccountContext
@@ -286,6 +285,7 @@ enum DebugControllerEntry: ItemListNodeEntry {
     case logsInfo(PresentationTheme)
     case resetAppHeader(PresentationTheme)
     case experimentsHeader(PresentationTheme)
+    case experimentsInfo
     case sendReport
     case sendLogs(PresentationTheme)
     case logToFile(PresentationTheme, Bool)
@@ -322,8 +322,6 @@ enum DebugControllerEntry: ItemListNodeEntry {
     case storyLegacyVideoWriter(Bool)
     case chatLegacyVideoWriter(Bool)
     case chatSideListLegacy(Bool)
-    case messageWidgets(Bool)
-    case messageWidgetWallet(Bool)
     case respectSystemMicrophone(Bool)
     case videoMessageCameraMode(ExperimentalUISettings.VideoMessageCameraMode)
     case videoMessageCloseFocus(Bool)
@@ -359,7 +357,7 @@ enum DebugControllerEntry: ItemListNodeEntry {
             return DebugControllerSection.resetApp.rawValue
         case .resetWebViewCache:
             return DebugControllerSection.web.rawValue
-        case .experimentsHeader, .keepChatNavigationStack, .skipReadHistory, .alwaysDisplayTyping, .crashOnSlowQueries, .crashOnMemoryPressure:
+        case .experimentsHeader, .experimentsInfo, .keepChatNavigationStack, .skipReadHistory, .alwaysDisplayTyping, .crashOnSlowQueries, .crashOnMemoryPressure:
             return DebugControllerSection.experiments.rawValue
         case .compressedEmojiCache, .checkSerializedData, .enableQuickReactionSwitch, .fakeGlass, .inputDecEngineEditor, .forceListViewImplChatBackend, .coreListScrollTrace, .respectSystemMicrophone, .videoMessageCameraMode, .videoMessageCloseFocus, .videoMessageCameraMatrix, .liveStreamV2, .groupCallReferenceEngine:
             return DebugControllerSection.experiments.rawValue
@@ -367,7 +365,7 @@ enum DebugControllerEntry: ItemListNodeEntry {
             return DebugControllerSection.streamsAndCalls.rawValue
         case .performanceHeader, .frameHitchLog:
             return DebugControllerSection.performance.rawValue
-        case .springSendAnimation, .fakeWalletTransfers, .stickerRendererMode, .disableImageContentAnalysis, .disableLanguageRecognition, .enableVoipTcp, .chatMediaEditorLegacy, .mediaGridLegacy, .sharedMediaGridLegacy, .storyLegacyVideoWriter, .chatLegacyVideoWriter, .chatSideListLegacy, .messageWidgets, .messageWidgetWallet:
+        case .springSendAnimation, .fakeWalletTransfers, .stickerRendererMode, .disableImageContentAnalysis, .disableLanguageRecognition, .enableVoipTcp, .chatMediaEditorLegacy, .mediaGridLegacy, .sharedMediaGridLegacy, .storyLegacyVideoWriter, .chatLegacyVideoWriter, .chatSideListLegacy:
             return DebugControllerSection.experiments.rawValue
         case .enableNetworkFramework, .enableNetworkExperiments, .rustMTProtoEngine, .networkEngineInfo:
             return DebugControllerSection.videoExperiments2.rawValue
@@ -479,12 +477,12 @@ enum DebugControllerEntry: ItemListNodeEntry {
         case .chatSideListLegacy:
             // Appended right after `enableVoipTcp` (81, retired, was the iPad display-link cap), in this order; see the ordering note at `springSendAnimation`.
             return 87
-        case .messageWidgets:
-            // Appended right after `chatSideListLegacy`; see the ordering note at `springSendAnimation`.
-            return 88
-        case .messageWidgetWallet:
-            // 150 and 151 (retired 2026-12-01, were "Stickers: parallel queues" and "GIF grid: parallel decode") followed it.
-            return 89
+        // 88 and 89 (retired 2026-12-01, were "Message widgets" and "Message widgets: wallet": widgets are off in every
+        // build, App Review 5.6) followed `chatSideListLegacy`, then 150 and 151 (retired 2026-12-01, were "Stickers:
+        // parallel queues" and "GIF grid: parallel decode").
+        case .experimentsInfo:
+            // The experiments section's footer, after its last row (`chatSideListLegacy`, 87).
+            return 166
         case .checkSerializedData:
             return 58
         case .enableQuickReactionSwitch:
@@ -572,6 +570,8 @@ enum DebugControllerEntry: ItemListNodeEntry {
             return ItemListSectionHeaderItem(presentationData: presentationData, text: "RESET APP", sectionId: self.section)
         case .experimentsHeader:
             return ItemListSectionHeaderItem(presentationData: presentationData, text: "EXPERIMENTAL SETTINGS", sectionId: self.section)
+        case .experimentsInfo:
+            return ItemListTextItem(presentationData: presentationData, text: .plain("Developer diagnostics. Leave these at their defaults unless asked by support."), sectionId: self.section)
         case .callsHeader:
             return ItemListSectionHeaderItem(presentationData: presentationData, text: "STREAMS & CALLS", sectionId: self.section)
         case .performanceHeader:
@@ -1005,14 +1005,6 @@ enum DebugControllerEntry: ItemListNodeEntry {
                     return settings
                 }).start()
             })
-        case let .messageWidgets(value):
-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "Message widgets", text: "A bot's widget in a message runs its own script in this app as soon as the chat shows it. Off by default: Telegram 13.2's widget engine has a published remote code execution (tg-widget-rce). Off (or in Lockdown Mode) a widget message shows the unsupported-content pill and runs nothing. Turning it on forgets widgets stopped after a crash.", value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { value in
-                MessageWidgetLocalSettings.setWidgetsEnabled(value)
-            })
-        case let .messageWidgetWallet(value):
-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "Message widgets: wallet", text: "Lets a widget ask the wallet to pay or sign. Off until the path has been tested on a device with a funded test wallet.", value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { value in
-                MessageWidgetLocalSettings.setWalletEnabled(value)
-            })
         case let .chatMediaEditorLegacy(value):
             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "Chat: legacy media editor", value: value, sectionId: self.section, style: .blocks, updated: { value in
                 let _ = updateExperimentalUISettingsInteractively(accountManager: arguments.sharedContext.accountManager, { settings in
@@ -1223,9 +1215,6 @@ struct DebugControllerEntriesEnvironment {
     var modernVideoMessagePipelineKilled: Bool
     var networkEngineKind: String?
     var useBetaFeatures: Bool
-    /// This device's switches for message widgets (`MessageWidgetLocalSettings`): widgets on by default, the wallet off.
-    var messageWidgetsEnabled: Bool = false
-    var messageWidgetWalletEnabled: Bool = false
 }
 
 /// The marketing name and chip for the A15/A16 iPhones (the Send Report info names them); any other device shows its identifier.
@@ -1307,7 +1296,10 @@ func debugControllerEntries(environment: DebugControllerEntriesEnvironment, them
     entries.append(.videoMessageCameraMode(useModernVideoMessagePipeline ? experimentalSettings.videoMessageCameraMode : .legacy))
     entries.append(.videoMessageCloseFocus(experimentalSettings.videoMessageCloseFocus))
     entries.append(.videoMessageCameraMatrix(experimentalSettings.videoMessageCameraMatrix))
+    #if DEBUG
+    // Debug builds only (App Review 5.6): it crashes the app on purpose when a chat loads slowly.
     entries.append(.crashOnSlowQueries(theme, experimentalSettings.crashOnLongQueries))
+    #endif
     entries.append(.crashOnMemoryPressure(theme, experimentalSettings.crashOnMemoryPressure))
     if isMainApp {
         entries.append(.fakeGlass(experimentalSettings.fakeGlass))
@@ -1317,9 +1309,13 @@ func debugControllerEntries(environment: DebugControllerEntriesEnvironment, them
         entries.append(.liveStreamV2(experimentalSettings.liveStreamV2))
         entries.append(.groupCallReferenceEngine(experimentalSettings.groupCallReferenceEngine))
         entries.append(.springSendAnimation(experimentalSettings.springSendAnimation))
+        #if DEBUG
+        // Debug builds only (App Review 5.6): it shows a made-up balance and sends nothing
+        // (`walletFakesTransfers`, which also reads it only in debug builds).
         if environment.isDevAccount {
             entries.append(.fakeWalletTransfers(experimentalSettings.fakeWalletTransfers))
         }
+        #endif
         entries.append(.stickerRendererMode(experimentalSettings.stickerRendererMode))
         entries.append(.compressedEmojiCache(experimentalSettings.compressedEmojiCache))
         entries.append(.disableImageContentAnalysis(experimentalSettings.disableImageContentAnalysis))
@@ -1331,9 +1327,9 @@ func debugControllerEntries(environment: DebugControllerEntriesEnvironment, them
         entries.append(.storyLegacyVideoWriter(experimentalSettings.storyLegacyVideoWriter))
         entries.append(.chatLegacyVideoWriter(experimentalSettings.chatLegacyVideoWriter))
         entries.append(.chatSideListLegacy(experimentalSettings.chatSideListLegacy))
-        entries.append(.messageWidgets(environment.messageWidgetsEnabled))
-        entries.append(.messageWidgetWallet(environment.messageWidgetWalletEnabled))
+        // The message widgets rows are gone: widgets are off in every build (`MessageWidgetLocalSettings.shipsEnabled`).
     }
+    entries.append(.experimentsInfo)
 
     if isMainApp {
         // The user-facing call switches (noise suppression, ducking, thermal limits) and the glanceables switch moved to Settings > Nanogram Features.
@@ -1423,9 +1419,7 @@ public func debugController(sharedContext: SharedAccountContext, context: Accoun
             isDevAccount: isDevAccount,
             modernVideoMessagePipelineKilled: context?.getAppConfigValue("ios_killswitch_disable_neo_round_camera_v2") != nil,
             networkEngineKind: context?.account.network.engineKind.rawValue,
-            useBetaFeatures: useBetaFeatures,
-            messageWidgetsEnabled: MessageWidgetLocalSettings.widgetsEnabled(),
-            messageWidgetWalletEnabled: MessageWidgetLocalSettings.walletEnabled()
+            useBetaFeatures: useBetaFeatures
         )
         
         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text("Debug Settings"), leftNavigationButton: leftNavigationButton, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))

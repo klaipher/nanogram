@@ -4,11 +4,6 @@ import XCTest
 /// widget-sandbox v0.5.0 (the final review's #6): an account's wallet availability belongs to the host object that set it
 /// last, so an older account context released after a newer one took over does not take the wallet away from widgets.
 final class WalletAvailabilityTests: XCTestCase {
-    override func setUp() {
-        super.setUp()
-        MessageWidgetLocalSettings.setWalletEnabled(true)
-    }
-
     override func tearDown() {
         UserDefaults.standard.removeObject(forKey: MessageWidgetLocalSettings.walletEnabledKey)
         super.tearDown()
@@ -19,8 +14,20 @@ final class WalletAvailabilityTests: XCTestCase {
         let accountId: Int64 = 9_000_003
         let owner = NSObject()
         MessageWidgetWalletAvailability.set(true, accountId: accountId, owner: ObjectIdentifier(owner))
-        XCTAssertTrue(MessageWidgetWalletAvailability.isReady(accountId: accountId))
-        MessageWidgetLocalSettings.setWalletEnabled(false)
+        XCTAssertTrue(MessageWidgetWalletAvailability.isReady(accountId: accountId, walletRuns: true))
+        XCTAssertFalse(MessageWidgetWalletAvailability.isReady(accountId: accountId, walletRuns: false))
+        MessageWidgetWalletAvailability.release(accountId: accountId, owner: ObjectIdentifier(owner))
+    }
+
+    /// App Review 5.6 (2026-12-01): the app never gives widgets the wallet, even with the old stored switch on and the host
+    /// saying the account has one. (This test process never calls `runWidgetsInThisProcess()`.)
+    func testTheAppNeverGivesWidgetsTheWalletWhateverIsStored() {
+        let accountId: Int64 = 9_000_004
+        let owner = NSObject()
+        MessageWidgetLocalSettings.setWalletEnabled(true)
+        MessageWidgetWalletAvailability.set(true, accountId: accountId, owner: ObjectIdentifier(owner))
+        XCTAssertFalse(MessageWidgetLocalSettings.shipsEnabled)
+        XCTAssertFalse(MessageWidgetLocalSettings.walletRuns())
         XCTAssertFalse(MessageWidgetWalletAvailability.isReady(accountId: accountId))
         MessageWidgetWalletAvailability.release(accountId: accountId, owner: ObjectIdentifier(owner))
     }
@@ -37,9 +44,9 @@ final class WalletAvailabilityTests: XCTestCase {
         MessageWidgetWalletAvailability.set(true, accountId: accountId, owner: ObjectIdentifier(old))
         MessageWidgetWalletAvailability.set(true, accountId: accountId, owner: ObjectIdentifier(new))
         MessageWidgetWalletAvailability.release(accountId: accountId, owner: ObjectIdentifier(old))
-        XCTAssertTrue(MessageWidgetWalletAvailability.isReady(accountId: accountId))
+        XCTAssertTrue(MessageWidgetWalletAvailability.isReady(accountId: accountId, walletRuns: true))
         MessageWidgetWalletAvailability.release(accountId: accountId, owner: ObjectIdentifier(new))
-        XCTAssertFalse(MessageWidgetWalletAvailability.isReady(accountId: accountId))
+        XCTAssertFalse(MessageWidgetWalletAvailability.isReady(accountId: accountId, walletRuns: true))
     }
 
     /// Only a change posts: the bubbles lay out again once.

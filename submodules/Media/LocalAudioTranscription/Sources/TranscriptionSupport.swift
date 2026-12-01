@@ -1,14 +1,28 @@
 import Foundation
 import SwiftSignalKit
 
+/// What every distributed build uses: SpeechAnalyzer (iOS 26) is the engine, with the legacy recognizer as its fallback.
+/// A release build reads no defaults key.
+let speechAnalyzerShippedDefault = true
+
+/// Debug builds only: `-NanogramSpeechAnalyzer NO` (or the default set to false) turns SpeechAnalyzer off.
 let speechAnalyzerDefaultsKey = "NanogramSpeechAnalyzer"
 
-/// SpeechAnalyzer (iOS 26) is the default engine; `-NanogramSpeechAnalyzer NO` (or the default set to false) turns it off.
-func isSpeechAnalyzerEnabled(defaults: UserDefaults = .standard) -> Bool {
+/// The value stored under `speechAnalyzerDefaultsKey`, or nil when nothing is stored.
+func speechAnalyzerOverride(defaults: UserDefaults) -> Bool? {
     if defaults.object(forKey: speechAnalyzerDefaultsKey) == nil {
-        return true
+        return nil
     }
     return defaults.bool(forKey: speechAnalyzerDefaultsKey)
+}
+
+/// Release: the shipped default. Debug: the stored override, if any.
+func isSpeechAnalyzerEnabled(defaults: UserDefaults = .standard) -> Bool {
+    #if DEBUG
+    return speechAnalyzerOverride(defaults: defaults) ?? speechAnalyzerShippedDefault
+    #else
+    return speechAnalyzerShippedDefault
+    #endif
 }
 
 /// What the locale's model needs before the analyzer can run.

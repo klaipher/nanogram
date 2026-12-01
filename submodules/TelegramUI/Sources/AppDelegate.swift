@@ -759,6 +759,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         
         LoggingSettings.defaultSettings = LoggingSettings(logToFile: logToFileByDefault, logToConsole: false, redactSensitiveData: true)
         
+        // The `--ui-test` and `--delete-test-account` launch arguments exist for UI tests, which run debug builds.
+        // A release build ignores launch arguments (App Review 5.6: no hidden switches).
+        #if DEBUG
         let isUITest = CommandLine.arguments.contains("--ui-test")
 
         let rootPath: String
@@ -772,6 +775,11 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         if !isUITest {
             performAppGroupUpgrades(appGroupPath: appGroupUrl.path, rootPath: rootPath)
         }
+        #else
+        let isUITest = false
+        let rootPath = rootPathForBasePath(appGroupUrl.path)
+        performAppGroupUpgrades(appGroupPath: appGroupUrl.path, rootPath: rootPath)
+        #endif
         
         let deviceSpecificEncryptionParameters = BuildConfig.deviceSpecificEncryptionParameters(rootPath, baseAppBundleId: baseAppBundleId)
         guard let encryptionKey = ValueBoxEncryptionParameters.Key(data: deviceSpecificEncryptionParameters.key), let encryptionSalt = ValueBoxEncryptionParameters.Salt(data: deviceSpecificEncryptionParameters.salt) else {
@@ -1123,6 +1131,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         telegramUIDeclareEncodables()
         initializeAccountManagement()
 
+        #if DEBUG
         if isUITest,
            let deleteIdx = CommandLine.arguments.firstIndex(of: "--delete-test-account"),
            deleteIdx + 1 < CommandLine.arguments.count
@@ -1157,6 +1166,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
 
             return true
         }
+        #endif
 
         let pushRegistry = PKPushRegistry(queue: .main)
         if #available(iOS 9.0, *) {
@@ -1202,9 +1212,6 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 if let progress = progress {
                     if self.dataImportSplash == nil {
                         self.dataImportSplash = makeLegacyDataImportSplash(theme: initialPresentationDataAndSettings.presentationData.theme, strings: initialPresentationDataAndSettings.presentationData.strings)
-                        self.dataImportSplash?.serviceAction = {
-                            self.debugPressed()
-                        }
                         self.mainWindow.coveringView = self.dataImportSplash
                     }
                     self.dataImportSplash?.progress = (.generic, progress)
@@ -1496,7 +1503,6 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                     }
                     print("Launch to ready took \((CFAbsoluteTimeGetCurrent() - launchStartTime) * 1000.0) ms")
 
-                    self.mainWindow.debugAction = nil
                     self.mainWindow.viewController = context.rootController
                     // The launch ends at the first committed frame of the root controller, not when it is assigned.
                     SignpostCommit.afterNextCommit {
@@ -1866,10 +1872,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             guard let context = context?.context else {
                 return
             }
-            var defaultAutoBenchmarkReflectors = false
-            if case .internal = context.sharedContext.applicationBindings.appBuildType {
-                defaultAutoBenchmarkReflectors = true
-            }
+            // Off unless switched on in Debug Settings; no build flavour turns it on by itself.
+            let defaultAutoBenchmarkReflectors = false
             if context.sharedContext.immediateExperimentalUISettings.autoBenchmarkReflectors ?? defaultAutoBenchmarkReflectors {
                 reflectorBenchmarkDisposable.set((context.sharedContext.applicationBindings.applicationInForeground
                 |> distinctUntilChanged
@@ -3928,24 +3932,6 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             return controller
         }
         return super.next
-    }
-    
-    @objc func debugPressed() {
-        let _ = (Logger.shared.collectShortLogFiles()
-        |> deliverOnMainQueue).start(next: { logs in
-            var activityItems: [Any] = []
-            for (_, path) in logs {
-                activityItems.append(URL(fileURLWithPath: path))
-            }
-            
-            let activityController = UIActivityViewController(activityItems: activityItems, applicationActivities: nil)
-            // On iPad a popover without an anchor raises an exception.
-            if let window = self.window {
-                anchorNativePopover(activityController, window: window, sourceView: nil)
-            }
-            
-            self.window?.rootViewController?.present(activityController, animated: true, completion: nil)
-        })
     }
     
     private func resetIntentsIfNeeded(context: AccountContextImpl) {

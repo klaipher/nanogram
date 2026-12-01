@@ -40,8 +40,9 @@ struct ChatListView: View {
                 // only has to morph content, not allocate a new glass surface.
                 .toolbar(.visible, for: .navigationBar)
                 // Must live INSIDE the NavigationStack so the modifier's
-                // .navigationDestination(isPresented:) attaches to it.
-                .accountSwitcherSheet(presentation: .push, logoutAffordance: .allowed)
+                // .navigationDestination(isPresented:) attaches to it and the
+                // visible "Accounts" toolbar button lands in this nav bar.
+                .accountSwitcherSheet(presentation: .push, logoutAffordance: .allowed, toolbarButton: true)
             }
         }
         .accessibilityIdentifier("chatListView")

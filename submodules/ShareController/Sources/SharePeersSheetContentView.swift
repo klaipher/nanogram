@@ -144,8 +144,6 @@
 //            isMainApp: self.environment.isMainApp,
 //            switchToAnotherAccount: {
 //            },
-//            debugAction: {
-//            },
 //            extendedInitialReveal: false,
 //            segmentedValues: nil,
 //            fromPublicChannel: false

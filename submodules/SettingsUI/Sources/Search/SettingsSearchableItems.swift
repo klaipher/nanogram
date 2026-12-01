@@ -4391,15 +4391,7 @@ func settingsSearchableItems(
         
         var allItems: [SettingsSearchableItem] = []
 
-        allItems.append(SettingsSearchableItem(
-            id: "debug/crash_reports",
-            title: "Crash Logs",
-            icon: .support,
-            breadcrumbs: ["Debug Settings"],
-            present: { context, _, present in
-                present(.push, crashReportsController(sharedContext: context.sharedContext, context: context))
-            }
-        ))
+        allItems.append(contentsOf: supportDiagnosticsSearchableItems())
         
         let profileItems = profileSearchableItems(context: context, canAddAccount: canAddAccount)
         allItems.append(contentsOf: profileItems)
@@ -4546,8 +4538,54 @@ private func matchStringTokens(_ tokens: [EngineDataBuffer], with other: [Engine
     return false
 }
 
-func searchSettingsItems(items: [SettingsSearchableItem], query: String) -> [SettingsSearchableItem] {
-    let showAll = query == "#all"
+/// The visible Settings rows "Send Report" and "Debug Settings" (bottom of Settings) and the Crash Logs screen inside
+/// Debug Settings. Every item here matches a row the user can see (App Review 5.6: no hidden entry points).
+func supportDiagnosticsSearchableItems() -> [SettingsSearchableItem] {
+    return [
+        SettingsSearchableItem(
+            id: "send_report",
+            title: "Send Report",
+            alternate: ["Logs", "Bug", "Feedback"],
+            icon: .support,
+            present: { context, _, present in
+                context.sharedContext.presentSendReport(context: context, pushController: { controller in
+                    present(.push, controller)
+                })
+            }
+        ),
+        SettingsSearchableItem(
+            id: "debug",
+            title: "Debug Settings",
+            alternate: ["Diagnostics", "Developer"],
+            icon: .support,
+            present: { context, _, present in
+                if let controller = context.sharedContext.makeDebugSettingsController(context: context) {
+                    present(.push, controller)
+                }
+            }
+        ),
+        SettingsSearchableItem(
+            id: "debug/crash_reports",
+            title: "Crash Logs",
+            icon: .support,
+            breadcrumbs: ["Debug Settings"],
+            present: { context, _, present in
+                present(.push, crashReportsController(sharedContext: context.sharedContext, context: context))
+            }
+        )
+    ]
+}
+
+/// Whether the `#all` query lists every searchable item, hidden ones included. Debug builds only: a release build
+/// must not reveal entries that have no visible row (App Review 5.6).
+#if DEBUG
+let settingsSearchAllowsShowAll = true
+#else
+let settingsSearchAllowsShowAll = false
+#endif
+
+func searchSettingsItems(items: [SettingsSearchableItem], query: String, allowShowAll: Bool = settingsSearchAllowsShowAll) -> [SettingsSearchableItem] {
+    let showAll = allowShowAll && query == "#all"
 
     let queryTokens = stringTokens(query.lowercased())
     

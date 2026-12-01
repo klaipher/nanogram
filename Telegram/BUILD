@@ -464,6 +464,10 @@ plist_fragment(
     defaults = {"buildNumber": "1"},
 )
 
+# Nanogram: no `ton`, `tonsite` or `tc` schemes (upstream claims them for the wallet, TON sites and TON Connect). The App
+# Store build has no wallet (`WalletConfiguration.buildOffersWallet`, App Review 5.6), so it does not claim the wallet's and
+# TON Connect's links from other apps; `tonsite` goes with them (a TON site link inside the app still opens in the in-app
+# browser, `OpenUrl.swift`). A build that defines NANOGRAM_WALLET_ENABLED should add them back.
 plist_fragment(
     name = "UrlTypesInfoPlist",
     extension = "plist",
@@ -489,9 +493,6 @@ plist_fragment(
             <key>CFBundleURLSchemes</key>
             <array>
                 <string>tg</string>
-                <string>tonsite</string>
-                <string>ton</string>
-                <string>tc</string>
             </array>
         </dict>
         <dict>

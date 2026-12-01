@@ -888,6 +888,8 @@ extension ChatControllerImpl {
         
         self.reloadCachedData()
         
+        #if DEBUG
+        // Developer switch ("Crash when slow", Debug Settings in debug builds only; App Review 5.6).
         if self.context.sharedContext.immediateExperimentalUISettings.crashOnLongQueries {
             let _ = (self.ready.get()
             |> filter({ $0 })
@@ -896,6 +898,7 @@ extension ChatControllerImpl {
                 preconditionFailure()
             })).startStandalone()
         }
+        #endif
         
         self.setupChatHistoryNode(historyNode: self.chatDisplayNode.historyNode)
         

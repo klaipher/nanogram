@@ -8,6 +8,8 @@ US BIS EAR 740.17 (mass market) and 742.15.
 
 MTProto 2.0 (AES-256 in IGE mode, RSA, Diffie-Hellman, SHA-256/SHA-1), TLS and HTTPS through the system, SRTP/DTLS in calls (WebRTC), end-to-end secret chats, local database encryption (SQLCipher-style key), passcode hashing. All of it serves messaging between users and protecting the user's data; the app has no other cryptographic function (no VPN, no crypto API for third parties).
 
+The TON wallet (`submodules/WalletContext`: transfers signed by the wallet engine, the stored wallet state sealed with AES-GCM) is in the binary, but nobody can reach it in the App Store build: `WalletConfiguration.buildOffersWallet` is false unless the build defines NANOGRAM_WALLET_ENABLED (no iOS build does), so `isAvailable` stays false whatever the server's `wallet_available` says, no wallet screen, menu item or link opens, and `Telegram/BUILD` claims no `ton`/`tonsite`/`tc` URL schemes. If a store build ever ships the wallet, redo this analysis first: transaction signing and key storage for a cryptocurrency wallet are a cryptographic function beyond messaging.
+
 ## What the official Telegram app does
 
 `Telegram/BUILD` (Info.plist fragment, line ~1761), `Telegram/Telegram-iOS/Info.plist` and `InfoBazel.plist` set `ITSAppUsesNonExemptEncryption` to `false`. Nanogram inherits the same value.

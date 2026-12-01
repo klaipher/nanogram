@@ -403,10 +403,10 @@
 
 // Tour
 "Tour.Title1" = "Nanogram";
-"Tour.Text1" = "The world's **fastest** messaging app.\nIt is **free** and **secure**.";
+"Tour.Text1" = "An **unofficial** app for the Telegram\nnetwork. It is **free** and **secure**.";
 
 "Tour.Title2" = "Fast";
-"Tour.Text2" = "**Nanogram** delivers messages\nfaster than any other application.";
+"Tour.Text2" = "**Nanogram** is tuned for speed\nand low battery use.";
 
 "Tour.Title3" = "Powerful";
 "Tour.Text3" = "**Nanogram** has no limits on\nthe size of your media and chats.";
@@ -418,7 +418,7 @@
 "Tour.Text5" = "**Nanogram** lets you access your\nmessages from multiple devices.";
 
 "Tour.Title6" = "Free";
-"Tour.Text6" = "**Nanogram** provides free unlimited\ncloud storage for chats and media.";
+"Tour.Text6" = "**Nanogram** keeps your chats and media\nin the free Telegram cloud.";
 
 "Tour.StartButton" = "Start Messaging";
 
@@ -2342,7 +2342,7 @@ Unused sets are archived when you add more.";
 "Calls.AddTab" = "Add Tab";
 "Calls.NewCall" = "New Call";
 
-"Calls.RatingTitle" = "Please rate the quality\nof your Telegram call";
+"Calls.RatingTitle" = "Please rate the quality\nof your Nanogram call";
 "Calls.SubmitRating" = "Submit";
 
 "Call.Seconds_1" = "%@ second";

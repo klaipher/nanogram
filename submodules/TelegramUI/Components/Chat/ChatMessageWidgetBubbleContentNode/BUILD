@@ -56,6 +56,7 @@ swift_library(
         "//submodules/TelegramUIPreferences",
         "//submodules/TelegramUI/Components/Chat/ChatMessageItemCommon",
         "//submodules/TelegramUI/Components/MessageWidget/MessageWidget",
+        "//submodules/TelegramUI/Components/UnsupportedContentPill",
     ],
 )
 

@@ -129,12 +129,17 @@ public protocol WalletSendTransferAnimationController: AnyObject {
 
 /// Debug Settings ▸ "Wallet: fake transfers", which only a dev account is offered and only a dev account is held to: the
 /// form shows a fixed balance (`walletFakeTransferBalance`), and a send closes it as a registered transfer would, with
-/// nothing sent.
+/// nothing sent. Debug builds only (App Review 5.6): a release build never fakes a transfer, whatever an earlier build
+/// stored, and Debug Settings offers the switch only in debug builds.
 private func walletFakesTransfers(context: AccountContext) -> Bool {
+    #if DEBUG
     guard context.sharedContext.immediateExperimentalUISettings.fakeWalletTransfers, let data = context.currentAppConfiguration.with({ $0 }).data, let isDev = data["dev"] as? Double, isDev == 1.0 else {
         return false
     }
     return true
+    #else
+    return false
+    #endif
 }
 
 /// The balance a form shows while transfers are faked: 5 041.36 Grams, in nanograms.

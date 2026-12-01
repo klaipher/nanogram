@@ -70,10 +70,9 @@ targets:
         # Intentional: keeps the watch app independently installable on the watch
         # while still shipping inside the Nanogram IPA. Do not change to false.
         WKRunsIndependentlyOfCompanionApp: true
-        # Long-form music playback keeps going with the wrist down (WATCH-AUDIO-1). Only a session with the
-        # long-form route policy uses it, which stays behind WatchFeature.longFormAudio.
-        UIBackgroundModes:
-          - audio
+        # No UIBackgroundModes: `audio` (long-form music with the wrist down, WATCH-AUDIO-1) is used only by
+        # WatchFeature.longFormAudio, which ships off, and App Review (2.5.4) rejects an unused background mode.
+        # Add `UIBackgroundModes: [audio]` back here and in Info.plist when longFormAudio joins shippedOn.
         TG_API_ID: $(TG_API_ID)
         TG_API_HASH: $(TG_API_HASH)
         # TDLib's watchOS build talks MTProto over plain HTTP to data-centre IP addresses (http://<ip>:80/api) through

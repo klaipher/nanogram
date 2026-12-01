@@ -200,6 +200,10 @@ extension PeerInfoScreenNode {
                 })]), in: .window(.root))
         case .sendReport:
             self.context.sharedContext.presentSendReport(context: self.context, pushController: push)
+        case .debugSettings:
+            if let controller = self.context.sharedContext.makeDebugSettingsController(context: self.context) {
+                push(controller)
+            }
         case .faq:
             self.openFaq()
         case .tips:

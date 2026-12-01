@@ -49,7 +49,7 @@ final class CoreMessageWindowTrimTests: XCTestCase {
         let pending = CachedMessage(
             id: 900, date: 1_700_000_000, editDate: 0, isOutgoing: true,
             senderId: .messageSenderUser(MessageSenderUser(userId: 1)),
-            content: try CachedMessage(try CoreFixtures.message(id: 1)).content,
+            content: CachedMessage(try CoreFixtures.message(id: 1)).content,
             sendingState: .pending, replyTo: nil
         )
         w.applySendSucceeded(oldId: 999, message: pending)   // inserts it
@@ -66,7 +66,7 @@ final class CoreMessageWindowTrimTests: XCTestCase {
         let failed = CachedMessage(
             id: 900, date: 1_700_000_000, editDate: 0, isOutgoing: true,
             senderId: .messageSenderUser(MessageSenderUser(userId: 1)),
-            content: try CachedMessage(try CoreFixtures.message(id: 1)).content,
+            content: CachedMessage(try CoreFixtures.message(id: 1)).content,
             sendingState: .failed, replyTo: nil
         )
         w.applySendFailed(oldId: 999, message: failed)

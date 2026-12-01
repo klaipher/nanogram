@@ -33,7 +33,8 @@ ad hoc with the group (good for a TestFlight export, not installable on a device
    interval (about 30 minutes, within the system budget), or at once after opening the app.
 4. If the widget stays empty: the app logs "widget snapshot enabled but the App Group is missing from the entitlements"
    when the group did not reach the app's signature (check the profile with `security cms -D -i`).
-5. Turn either flag off without a rebuild: launch argument `-nanogram.watch.widgetSnapshot NO` or
+5. Turn either flag off without a rebuild (Debug configuration only: in Xcode set the scheme's Run configuration
+   to Debug, since the generated scheme runs Release; a Release or TestFlight build reads only the shipped defaults): launch argument `-nanogram.watch.widgetSnapshot NO` or
    `-nanogram.watch.backgroundRefresh NO`.
 
 ## Xcode device runs

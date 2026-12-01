@@ -98,20 +98,47 @@ final class DebugControllerEntriesTests: XCTestCase {
         }
     }
 
-    /// The message widgets rows are in the main app's list; both switches are off by default.
-    func testMessageWidgetRowsFollowTheLocalSwitches() {
-        let environment = DebugControllerEntriesEnvironment(isMainApp: true, hasAccount: false, isDevAccount: false, modernVideoMessagePipelineKilled: false, networkEngineKind: nil, useBetaFeatures: false)
-        XCTAssertFalse(environment.messageWidgetsEnabled)
-        XCTAssertFalse(environment.messageWidgetWalletEnabled)
-        let entries = debugControllerEntries(environment: environment, theme: defaultPresentationTheme, loggingSettings: LoggingSettings.defaultSettings, experimentalSettings: .defaultSettings, networkSettings: nil, networkEngineSettings: NetworkEngineSettings.defaultSettings)
-        XCTAssertTrue(entries.contains(DebugControllerEntry.messageWidgets(false)))
-        XCTAssertTrue(entries.contains(DebugControllerEntry.messageWidgetWallet(false)))
-        var on = environment
-        on.messageWidgetsEnabled = true
-        on.messageWidgetWalletEnabled = true
-        let onEntries = debugControllerEntries(environment: on, theme: defaultPresentationTheme, loggingSettings: LoggingSettings.defaultSettings, experimentalSettings: .defaultSettings, networkSettings: nil, networkEngineSettings: NetworkEngineSettings.defaultSettings)
-        XCTAssertTrue(onEntries.contains(DebugControllerEntry.messageWidgets(true)))
-        XCTAssertTrue(onEntries.contains(DebugControllerEntry.messageWidgetWallet(true)))
+    /// App Review 5.6 (2026-12-01): Debug Settings is a visible row in Settings, so the message widgets rows (88, 89) are
+    /// gone (widgets are off in every build) and their ids are not reused.
+    func testMessageWidgetRowsAreGone() {
+        for isMainApp in [true, false] {
+            for isDevAccount in [true, false] {
+                for on in [true, false] {
+                    let ids = self.entries(isMainApp: isMainApp, isDevAccount: isDevAccount, engineKind: "mtproto", settings: self.allSettings(on)).map(\.stableId)
+                    XCTAssertFalse(ids.contains(88), "the retired message widgets switch's id is not reused")
+                    XCTAssertFalse(ids.contains(89), "the retired widget wallet switch's id is not reused")
+                }
+            }
+        }
+    }
+
+    /// "Crash when slow" crashes the app on purpose and "Wallet: fake transfers" shows a made-up balance: debug builds
+    /// only, even for a dev account with both stored on.
+    func testCrashAndFakeTransferRowsAreDebugOnly() {
+        let crash = DebugControllerEntry.crashOnSlowQueries(defaultPresentationTheme, true).stableId
+        let fakeTransfers = DebugControllerEntry.fakeWalletTransfers(true).stableId
+        let ids = self.entries(isMainApp: true, isDevAccount: true, engineKind: "mtproto", settings: self.allSettings(true)).map(\.stableId)
+        #if DEBUG
+        XCTAssertTrue(ids.contains(crash))
+        XCTAssertTrue(ids.contains(fakeTransfers))
+        #else
+        XCTAssertFalse(ids.contains(crash))
+        XCTAssertFalse(ids.contains(fakeTransfers))
+        #endif
+        let notDev = self.entries(isMainApp: true, isDevAccount: false, engineKind: "mtproto", settings: self.allSettings(true)).map(\.stableId)
+        XCTAssertFalse(notDev.contains(fakeTransfers), "only a dev account is offered fake transfers")
+    }
+
+    /// The experiments section ends with a footer that tells users to leave the switches alone, in every configuration.
+    func testExperimentsSectionEndsWithTheDiagnosticsFooter() {
+        let header = DebugControllerEntry.experimentsHeader(defaultPresentationTheme)
+        for isMainApp in [true, false] {
+            for on in [true, false] {
+                let section = self.entries(isMainApp: isMainApp, isDevAccount: false, engineKind: nil, settings: self.allSettings(on)).filter { $0.section == header.section }
+                XCTAssertEqual(section.first?.stableId, header.stableId)
+                XCTAssertEqual(section.last?.stableId, DebugControllerEntry.experimentsInfo.stableId, "main app \(isMainApp)")
+            }
+        }
     }
 
     func testCircleCloseFocusSwitchFollowsTheVideoMessageCameraRow() {

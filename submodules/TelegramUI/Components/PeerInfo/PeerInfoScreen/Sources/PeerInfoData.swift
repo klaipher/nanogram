@@ -1525,7 +1525,7 @@ func peerInfoScreenData(
                 )
                 |> mapToSignal { peer, canViewRevenue -> Signal<(StarsRevenueStatsContext?, StarsRevenueStats?), NoError> in
                     var canViewStarsRevenue = canViewRevenue
-                    if let peer, case let .user(user) = peer, let botInfo = user.botInfo, botInfo.flags.contains(.canEdit) || context.sharedContext.applicationBindings.appBuildType == .internal {
+                    if let peer, case let .user(user) = peer, let botInfo = user.botInfo, botInfo.flags.contains(.canEdit) {
                         canViewStarsRevenue = true
                     }
                     #if DEBUG
@@ -1548,13 +1548,9 @@ func peerInfoScreenData(
                     context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.CanViewRevenue(id: peerId))
                     |> distinctUntilChanged
                 )
-                |> mapToSignal { peer, canViewRevenue -> Signal<(StarsRevenueStatsContext?, StarsRevenueStats?), NoError> in
-                    var canViewRevenue = canViewRevenue
-                    if let peer, case let .user(user) = peer, let _ = user.botInfo, context.sharedContext.applicationBindings.appBuildType == .internal {
-                        canViewRevenue = true
-                    }
+                |> mapToSignal { _, canViewRevenue -> Signal<(StarsRevenueStatsContext?, StarsRevenueStats?), NoError> in
                     #if DEBUG
-                    canViewRevenue = peerId != context.account.peerId
+                    let canViewRevenue = peerId != context.account.peerId
                     #endif
                     guard canViewRevenue else {
                         return .single((nil, nil))

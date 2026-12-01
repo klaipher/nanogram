@@ -18,14 +18,20 @@ state, the message context, requests) is `docs/superpowers/specs/2026-10-26-mess
 `submodules/TelegramUI/Components/MessageWidget/{MessageWidget,MessageWidgetRendering,WidgetRuntimeIOS,WidgetRuntime}`
 and `…/Chat/ChatMessageWidgetBubbleContentNode`.
 
-**Off by default in Nanogram since 2026-11-11** (the owner, after tg-widget-rce: Telegram 13.2's engine has a published
-zero-click remote code execution): Debug Settings ▸ "Message widgets" (`MessageWidgetLocalSettings`, key
-`nanogram.messageWidgets.enabled.2`) turns them on, Lockdown Mode keeps them off. The widget harness turns them on at
-launch (`SceneDelegate`). Upstream's own gate: `chatMessageWidgetRenderingEnabled()` is also false
+**Off in every Nanogram build since 2026-12-01** (App Review 5.6: Debug Settings became a visible screen, and a switch
+there that lets bots run scripts in the app is a hidden feature; before that, off by default since 2026-11-11 after
+tg-widget-rce, Telegram 13.2's engine having a published zero-click remote code execution). The Debug Settings rows
+"Message widgets" and "Message widgets: wallet" are gone; `chatMessageWidgetRenderingEnabled()` reads
+`MessageWidgetLocalSettings.widgetsRun()`, which is false while `MessageWidgetLocalSettings.shipsEnabled` is false,
+whatever an earlier build stored under `nanogram.messageWidgets.enabled.2`. Lockdown Mode keeps them off too. The widget
+harness runs them in its own process (`SceneDelegate`: `runWidgetsInThisProcess()`, then the stored switch on); the app
+never calls it. The pill a widget message shows says "Nanogram doesn't show bot widgets." under the unsupported title,
+with an OK button that does nothing (`chatMessageWidgetPillStrings`; no App Store page: `appstore_id` is official
+Telegram's). Upstream's own gate: `chatMessageWidgetRenderingEnabled()` is also false
 while the app config carries `ios_killswitch_disable_message_widgets` (`MessageWidgetKillSwitch.isEngaged`, set once
 per app configuration by `AccountContextImpl`, because `getAppConfigValue` is expensive). Then, or when the payload
-does not decode or the widget fails to start, the bubble shows the shared "please update" pill
-(`UnsupportedContentPill`) inside a normal bubble (so the caption keeps its bubble) and no date. When the kill switch
+does not decode or the widget fails to start, the bubble shows the shared unsupported-content pill
+(`UnsupportedContentPill`, with Nanogram's words above) inside a normal bubble (so the caption keeps its bubble) and no date. When the kill switch
 flips with a chat open, its setter posts `MessageWidgetAvailability`'s change and a bubble whose last pass answered
 the gate differently asks for its own relayout, because nothing else lays out a widget whose size never changes
 (`WidgetHarnessAvailabilityTests`). The chat list and forward panels show the caption, or "Widget" when there is none
@@ -423,8 +429,10 @@ the gate differently asks for its own relayout, because nothing else lays out a 
   - **Who has it.** The context's `wallet` (`MessageWidgetWalletAvailability`, per account and per owner, set by
     `AccountContextImpl`, whose release clears only its own answer: an older context of the account released after a
     newer one answered leaves the newer answer) is
-    the app configuration's `wallet_available` ∧ a wallet context (the main app) ∧ a wallet this device can sign for
-    (`WalletContext.widgetWalletReady`). The last is the user's call and a divergence from §5.13: without a signing
+    the app configuration's `wallet_available` (false in the iOS App Store build whatever the server says:
+    `WalletConfiguration.buildOffersWallet`, NANOGRAM_WALLET_ENABLED) ∧ a wallet context (the main app) ∧ a wallet this
+    device can sign for (`WalletContext.widgetWalletReady`) ∧ `MessageWidgetLocalSettings.walletRuns()` (Nanogram: false
+    in the app, the widget harness's process only). The last is the user's call and a divergence from §5.13: without a signing
     wallet here `TelegramWidget.wallet` is null, so a widget never makes the server create a wallet. The context is
     part of a widget's key: the wallet set up or removed re-boots the widgets on screen once (the bubble's availability
     observer compares `laidOutWallet`; `testTheWalletSetUpReachesAWidgetOnScreen`).

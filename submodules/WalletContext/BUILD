@@ -87,3 +87,17 @@ ios_unit_test(
     runner = ":WalletCardStickersTestRunner",
     deps = [":WalletRequestMemoryTestsLib"],
 )
+
+swift_library(
+    name = "WalletConfigurationTestsLib",
+    testonly = True,
+    srcs = ["Tests/WalletConfigurationTests.swift"],
+    deps = [":WalletContext", "//submodules/TelegramCore"],
+)
+
+ios_unit_test(
+    name = "WalletConfigurationTests",
+    minimum_os_version = "26.0",
+    runner = ":WalletCardStickersTestRunner",
+    deps = [":WalletConfigurationTestsLib"],
+)

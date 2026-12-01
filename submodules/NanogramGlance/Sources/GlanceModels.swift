@@ -35,9 +35,9 @@ public struct GlancePeerRef: Codable, Equatable, Hashable, Sendable {
     }
 }
 
-/// What the app shares with its widgets and intents through the app group. `enabled` is the Debug switch: while it is
-/// off the app writes no peers and every surface shows its empty state or refuses. `peers` is empty while the app is
-/// passcode-locked.
+/// What the app shares with its widgets and intents through the app group. `enabled` is the "Widgets, Live Activities,
+/// Shortcuts" switch in Settings > Nanogram Features: while it is off the app writes no peers and every surface shows its
+/// empty state or refuses. `peers` is empty while the app is passcode-locked.
 public struct GlanceSnapshot: Codable, Equatable, Sendable {
     public static let currentVersion: Int = 1
 

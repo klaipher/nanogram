@@ -178,7 +178,6 @@ public final class ShareControllerParams {
     public let completed: (([EnginePeer.Id]) -> Void)?
     public let enqueued: (([EnginePeer.Id], [Int64]) -> Void)?
     public let shareStory: (() -> Void)?
-    public let debugAction: (() -> Void)?
     public let onMediaTimestampLinkCopied: ((Int32?) -> Void)?
     public weak var parentNavigationController: NavigationController?
     public let canSendInHighQuality: Bool
@@ -203,7 +202,6 @@ public final class ShareControllerParams {
         completed: (([EnginePeer.Id]) -> Void)? = nil,
         enqueued: (([EnginePeer.Id], [Int64]) -> Void)? = nil,
         shareStory: (() -> Void)? = nil,
-        debugAction: (() -> Void)? = nil,
         onMediaTimestampLinkCopied: ((Int32?) -> Void)? = nil,
         parentNavigationController: NavigationController? = nil,
         canSendInHighQuality: Bool = false
@@ -227,7 +225,6 @@ public final class ShareControllerParams {
         self.completed = completed
         self.enqueued = enqueued
         self.shareStory = shareStory
-        self.debugAction = debugAction
         self.onMediaTimestampLinkCopied = onMediaTimestampLinkCopied
         self.parentNavigationController = parentNavigationController
         self.canSendInHighQuality = canSendInHighQuality

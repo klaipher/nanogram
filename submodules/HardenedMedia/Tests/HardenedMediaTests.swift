@@ -48,6 +48,13 @@ final class LockdownModeDetectionTests: XCTestCase {
     func testMissingEntitlementFallsBackWithoutAborting() {
         XCTAssertFalse(LockdownMode.current && !LockdownMode.isEnabled(sources: .system))
     }
+
+    #if !os(macOS)
+    /// iOS reads only the public `LDMGlobalEnabled` default; the symbol lookup exists on macOS alone.
+    func testIOSUsesOnlyTheDefaultsFlag() {
+        XCTAssertNil(LockdownModeSources.system.officialState)
+    }
+    #endif
 }
 
 final class HardenedMediaPolicyTests: XCTestCase {

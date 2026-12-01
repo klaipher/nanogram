@@ -184,6 +184,7 @@ enum PeerInfoSettingsSection {
     case watch
     case support
     case sendReport
+    case debugSettings
     case faq
     case tips
     case phoneNumber
@@ -1580,6 +1581,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
         }
 
         self.headerNode.openWallet = { [weak self] in
+            guard WalletConfiguration.buildOffersWallet else { return }
             guard let self, let controller = self.controller, let peer = self.data?.peer else { return }
             let screen = PeerWalletScreen(context: self.context, updatedPresentationData: controller.updatedPresentationData, peer: peer, card: (self.data?.cachedData as? CachedUserData)?.walletCard, sourceView: self.headerNode.walletBalance?.view, sendMoney: { [weak self] peerWalletScreen in
                 guard let self, let controller = self.controller else { return }

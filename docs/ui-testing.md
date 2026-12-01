@@ -13,7 +13,7 @@ Pick any available simulator. List them with `xcrun simctl list devices availabl
 
 ## Test Environment
 
-Tests launch the app with the `--ui-test` argument. When the app detects this flag:
+Tests launch the app with the `--ui-test` argument. The app reads it (and `--delete-test-account`, below) only in DEBUG builds (App Review 5.6, 2026-12-01), so run UI tests against a Debug build; a release build ignores both. When the app detects this flag:
 
 - It uses an isolated data directory (`telegram-ui-tests-data/` inside the app group container), completely separate from production data.
 - That directory is wiped on every launch, so each test run starts with a clean slate.

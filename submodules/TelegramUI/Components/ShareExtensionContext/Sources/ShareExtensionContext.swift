@@ -675,17 +675,6 @@ public class ShareRootControllerImpl {
                                 }
                             }
                         }
-                        /*shareController.debugAction = {
-                            guard let strongSelf = self else {
-                                return
-                            }
-                            let presentationData = environment.presentationData
-                            let navigationController = NavigationController(mode: .single, theme: NavigationControllerTheme(presentationTheme: presentationData.theme))
-                            strongSelf.navigationController = navigationController
-                            navigationController.viewControllers = [debugController(sharedContext: context.sharedContext, context: context)]
-                            strongSelf.mainWindow?.present(navigationController, on: .root)
-                        }*/
-                        
                         cancelImpl = { [weak shareController] in
                             let controller: ViewController? = shareController
                             controller?.dismiss(completion: { [weak self] in

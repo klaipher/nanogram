@@ -11,7 +11,7 @@ public enum NanogramIntentError: Error, CustomLocalizedStringResourceConvertible
     public var localizedStringResource: LocalizedStringResource {
         switch self {
         case .notEnabled:
-            return "Shortcuts are switched off in Nanogram's Debug settings."
+            return "Turn on 'Widgets, Live Activities, Shortcuts' in Nanogram: Settings > Nanogram Features."
         case .notReady:
             return "Open Nanogram once, then try again."
         case .locked:
