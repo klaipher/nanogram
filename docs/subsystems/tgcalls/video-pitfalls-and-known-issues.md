@@ -1,5 +1,7 @@
 # tgcalls: video support pitfalls and known issues
 
+Source: Telegram-iOS release-13.5's `submodules/TgVoipWebrtc/CLAUDE.md`, moved here in the 13.5 sync with Nanogram's differences marked **Nanogram**. Upstream's `Sources/`, `PublicHeaders/` and `tests/` of `submodules/TgVoipWebrtc` are the tgcalls fork's `ios/` directory here (`submodules/TgVoipWebrtc/tgcalls/ios/`).
+
 ## Video Support Pitfalls
 
 Critical findings from implementing video in the test SFU — relevant for anyone working on group video:
@@ -31,8 +33,12 @@ PeerConnection's API doesn't support SSRC-based simulcast (only RID-based). With
 ### MID RTP Header Extension Causes Wrong Channel Routing in SFU
 The SFU forwards raw RTP packets including all header extensions. If the sender's video RTP includes a MID extension (e.g., MID="1"), the receiver's PeerConnection BUNDLE demuxer routes the packet to its own mid=1 channel — which is the outgoing video, not the incoming video transceiver. Fix: exclude `urn:ietf:params:rtp-hdrext:sdes:mid` from ALL m-lines in `buildRemoteAnswer()`. Without MID negotiated, PeerConnection falls back to SSRC/PT-based routing. This must be done for ALL m-lines (including audio) because the BUNDLE transport shares the extension map across all channels.
 
-### `DiscardPacketsWithUnknownSsrc` Is Process-Wide
-CustomImpl calls `field_trial::InitFieldTrialsFromString(...)` which sets `WebRTC-Video-DiscardPacketsWithUnknownSsrc/Enabled/` globally for the process. In mixed groups, this prevents ReferenceImpl's PeerConnection from creating unsignaled receive streams for incoming video. Fix: include explicit remote video SSRCs in the `buildRemoteAnswer()` for incoming video m-lines, so PeerConnection registers SSRC-based demux entries instead of relying on unsignaled stream handling.
+### `DiscardPacketsWithUnknownSsrc` in Both Engines
+CustomImpl sets `WebRTC-Video-DiscardPacketsWithUnknownSsrc/Enabled/` in the process-wide trial string
+(`webrtc::DeprecatedGlobalFieldTrials::Set` in its `start()`); ReferenceImpl's PeerConnection factory enables it in
+its own field trials (`GroupReferenceFieldTrials`), which never read the process-wide string. Either way no unsignaled
+receive stream is created for incoming video, so `buildRemoteAnswer()` includes explicit remote video SSRCs in the
+incoming video m-lines and PeerConnection registers SSRC-based demux entries.
 
 ### `OnTrack` Doesn't Fire for Locally-Created Recvonly Transceivers
 When you call `AddTransceiver(MEDIA_TYPE_VIDEO, {direction=recvonly})`, PeerConnection creates the transceiver and its receiver track immediately. `OnTrack` only fires when a REMOTE-initiated track is added. For locally-created recvonly transceivers, you must wire sinks explicitly after `SetRemoteDescription` completes — don't wait for `OnTrack`.

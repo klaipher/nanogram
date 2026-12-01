@@ -1,10 +1,12 @@
 # tgcalls: GroupInstanceReferenceImpl
 
+Source: Telegram-iOS release-13.5's `submodules/TgVoipWebrtc/CLAUDE.md`, moved here in the 13.5 sync with Nanogram's differences marked **Nanogram**. Upstream's `Sources/`, `PublicHeaders/` and `tests/` of `submodules/TgVoipWebrtc` are the tgcalls fork's `ios/` directory here (`submodules/TgVoipWebrtc/tgcalls/ios/`).
+
 ## GroupInstanceReferenceImpl (PeerConnection-based Group Calls)
 
-An alternative group call implementation that uses standard WebRTC PeerConnection instead of the manual ICE/DTLS/SRTP management in `GroupInstanceCustomImpl`. Supports both audio and video (H264 simulcast). Implements the same `GroupInstanceInterface`.
+The app's default group call implementation, which uses standard WebRTC PeerConnection instead of the manual ICE/DTLS/SRTP management in `GroupInstanceCustomImpl`. Supports both audio and video (H264 simulcast). Implements the same `GroupInstanceInterface`.
 
-**Selection in the app:** opt-in in any build through Debug Settings ▸ "Group calls: reference engine" (`ExperimentalUISettings.groupCallReferenceEngine`, read in `PresentationGroupCall.swift` when the call context is created — a running call keeps its engine), or from the server via the `ios_calls_group_reference_impl` app-config flag (non-zero turns it on; it cannot turn the debug switch off). Live streams always use the custom engine: the reference engine has no broadcast mode. Before 2026-09-04 the reference engine was the default of every DEBUG build, which is what the fixed real-call bugs above were found under.
+**Selection in the app:** the default, decided by `GroupCallEngineSelection` when `PresentationGroupCall.swift` creates the call context (a running call keeps its engine). The `ios_calls_group_custom_impl` app-config killswitch (non-zero) and Debug Settings ▸ "Group calls: custom engine" (`ExperimentalUISettings.groupCallCustomEngine`) go back to `GroupInstanceCustomImpl`; "screen share as camera" keeps the reference engine whatever they say. A share fed by the ReplayKit extension alone stays on the custom engine. Stream-audio calls (an RTC live story's viewer; RTMP streams have no engine) always use the custom engine: the reference engine has no connection modes (its `setConnectionMode` does nothing), and a stream's viewer is always a broadcast listener. A large voice chat's listener on the reference engine plays broadcast through the app's listener session all the same; that pairing has not been run on a real call.
 
 **Reference-engine calls wrote EMPTY log files until 2026-09-08.** The constructor built its
 `LogSinkImpl` and the destructor called `RemoveLogToStream` on it, but nothing ever called
@@ -116,8 +118,8 @@ that answer itself, so the Opus `ptime` written there is the frame duration we s
 encoder used WebRTC's 20 ms default: ~50 packets/s, three times the iOS CustomImpl (which requests
 120 but is clamped to 60 because this build no longer defines `WEBRTC_OPUS_SUPPORT_120MS_PTIME` —
 active from 2021-06 until the 2024-03-15 Opus 1.5.1 upgrade commented it out, for no stated reason
-and in exchange for `WEBRTC_OPUS_SUPPORT_DRED`/`WEBRTC_OPUS_USE_CODEC_PLC`, which no source consumes
-and whose libopus is built without `--enable-dred`) and six times Android and desktop, whose builds
+and in exchange for `WEBRTC_OPUS_SUPPORT_DRED`/`WEBRTC_OPUS_USE_CODEC_PLC`, which no source consumed;
+the Opus DRED patch removed both on 2026-11-26 and builds libopus 1.6.1 with `--enable-dred`) and six times Android and desktop, whose builds
 keep the define and really send 120 ms frames. The answer now carries `ptime=60; maxptime=120`,
 standard RFC 7587 SDP that a server-produced answer can take over verbatim. 60 rather than 120: it
 is what iOS custom participants have shipped since 2024, needs no build flag, and keeps small
@@ -143,7 +145,7 @@ The **discovery tap** is installed once on mid=0's receiver only. Each recvonly 
 
 Before the fix, `AudioDeviceIOS::StartPlayout` returned -1 *before* `playing_.store(1)` when
 `audio_unit_->Start()` failed, and nothing above it retried: the app's shared device
-(`WrappedAudioDeviceModuleIOS::Start()` in `Sources/OngoingCallThreadLocalContext.mm`) latched
+(`WrappedAudioDeviceModuleIOS::Start()` in `tgcalls/ios/Sources/OngoingCallThreadLocalContext.mm`) latched
 `_isStarted` before knowing the outcome and ignored the StartPlayout/StartRecording results,
 `AudioDeviceModuleIOS::StartPlayout` reported `Playing() == true` after the failure so every later
 attempt skipped the device, and `UpdateAudioUnit` (route changes, interruption recovery) only
@@ -238,9 +240,8 @@ and re-applies from `SetSsrc`.
 
 **`isConference` is NOT read by this engine, and must not be.** It is unrelated to encryption
 (CustomImpl gates every transformer install on the callback too; `_isConference` there controls
-only the simulcast layer count). Setting it drops outgoing video to one layer, which removes the
-`SIM` ssrc-group that the SFU resolves a sender's video through — in the CLI that silently took
-video from 2/2 to 0/2.
+only the simulcast layer count). Setting it drops outgoing video to one layer, without the `SIM`
+ssrc-group.
 
 **`ssrc → userId` comes from a shared registry, not a constructor argument.** CustomImpl creates
 an incoming channel *from* the `requestMediaChannelDescriptions` response, so it knows the id up
@@ -269,7 +270,18 @@ we are speaking (it sets `takeAudioLevelFromNetwork = false`). CustomImpl's RNNo
 `AudioCapturePostProcessor` — extracted to `group/GroupAudioCapturePostProcessor.{h,cpp}` — is
 installed on this engine's APM. Two side effects reach non-conference calls: `pollAudioLevels`
 now emits the **ssrc-0 self level** this engine never reported, and `setIsNoiseSuppressionEnabled`
-does something (both it and its outer forwarder were no-ops).
+does something (both it and its outer forwarder were no-ops). A screen share connection has no such
+processor (its audio is the app's): in both engines its own level is its app audio's, measured where
+`ExternalAudioRecorder` records it (the microphone's measure, peak / 4000 over ~100 ms; voice never
+set), or an encrypted call's CustomImpl peers never see the screen audio at all
+(`group_external_audio_test`; the CLI's `av1-e2e`, `av1-ref-e2e`).
+
+**Levels from the start, connected or not.** `pollAudioLevels` runs every 100 ms from the end of `start()`, as
+CustomImpl's levels timer does (its own level at least): the app's group call state waits for the engine's first levels
+report (`PresentationGroupCall`'s speaking participants feed the handler that applies the participant list and the own
+entry), and a voice chat's stream listener never connects (its join answers with a stream, so no join response reaches
+the engine). Polling only once ICE connected left such a call's member list, speaking indicators and Raise Hand never
+updated (`group_reference_levels_test`).
 
 **Testing.** `--e2e` on the CLI installs a reversible per-participant keyed transform. Note the
 CLI's pass counters do **not** discriminate decrypted media from garbage: the tap used to forward
@@ -294,6 +306,40 @@ Group calls never negotiate payload types per pair: every client sends with the 
 
 `mungeVideoCodecsInOffer()` therefore rewrites the codec list of EVERY video m-line in every local offer (initial and renegotiation, outgoing and recvonly) to that table, copying each entry from the engine's own codec list (so feedback params stay what the engine supports; H264 = the constrained-baseline packetization-mode 1 entry, VP9 = profile 0) and dropping red/ulpfec/flexfec. The synthesized answer (`buildRemoteAnswer`) already speaks 104/105. Do not "clean this up" by removing the munge or by trusting `SetCodecPreferences` — preferences reorder but never renumber. The CLI reproduces the failure because `FakeInterface` now advertises formats in the iOS order (`--builtin-codec-order` restores the raw one): with the munge removed, `--participants 1 --reference-participants 1 --video` fails 1/2 pairs.
 
+### The in-app screen share (`iosInAppScreencast`)
+
+The iOS in-app capture's share connection runs on this engine when the call's main connection does (app side:
+`submodules/TelegramCallsUI/CLAUDE.md`, "Engines"), and it encodes it as CustomImpl does:
+
+- **Encoder**: `makeVideoEncoderFactory(_iosInAppScreencast, …)`, i.e. VideoToolbox H264 offered as constrained high
+  5.2 (`640c34`) only, with screen-content rate control. The synthesized answer must name **the profile the local
+  offer has** on our outgoing m-line (`offeredH264ProfileLevelId`): an answer with another H264 profile negotiates no
+  H264, and the old hard-coded `42e01f` would also have held the hardware encoder near 27 fps at screen size. Incoming
+  m-lines keep `42e01f`. With the AV1 switch a `Screencast` connection uses the AV1 screen-share factory instead and may
+  send AV1 (tgcalls `CLAUDE.md`, "AV1 in group calls", its `GroupInstanceReferenceImpl` bullet: the answer's codec
+  order, L1T3, and the descriptor's ID).
+- **Layers**: two for a `Screencast` connection (as CustomImpl; one for an AV1 share in Single), three otherwise. `applyScreencastEncodingIfNeeded`
+  sets `iosScreencastLayerParameters` for the outgoing track's frame size through `sender()->SetParameters`, after the
+  first local description (the sender has its SIM encodings only then), after every renegotiation, when a track is
+  attached and once a second (folding and rotation change the frame size); it writes only when the sender's
+  encodings differ and logs `GroupRef: Screencast send parameters for WxH, applied: …`. Transport caps:
+  `PeerConnection::SetBitrate` with CustomImpl's min, 400 kbit/s start and `iosScreencastTotalMaxBitrateBps()`.
+- **Audio**: a `Screencast` connection starts unmuted, takes `addExternalAudioSamples` into a `FakeAudioDeviceModule`
+  with `ExternalAudioRecorder` (`group/GroupExternalAudio.{h,cpp}`, shared with CustomImpl, pinned by
+  `//submodules/TgVoipWebrtc:group_external_audio_test`) when no audio device hook is set, and turns voice processing
+  off (echo cancellation, noise suppression, AGC, high-pass; no RNNoise post-processor), since it carries app audio.
+- **A `Generic` connection with the flag** (CustomImpl ignores it there) is the app's debug "screen share as camera":
+  its camera transceiver carries the screen capture with the same encoder, three layers and caps.
+- **Probing**: `RTCConfiguration::media_config.video.periodic_alr_bandwidth_probing` (CustomImpl: the outgoing
+  video channel's `cricket::MediaConfig`), and `GroupReferenceFieldTrials` answers `iosScreencastFieldTrial`'s
+  `WebRTC-Bwe-ProbingConfiguration` (`skip_if_est_larger_than_fraction_of_max:0.9`) for this factory only. Those
+  field trials answer nothing else: never the process-wide trial string, which the custom group engine of a ReplayKit
+  share started mid-call and the 1:1 engines other than `InstanceV2ReferenceImpl` rewrite
+  (`group_reference_field_trials_test`). Logged as
+  `GroupRef: in-app screen capture, periodic bandwidth probing on …`. Why, and what it costs:
+  `submodules/TelegramCallsUI/CLAUDE.md`, "Periodic bandwidth probes"; pinned against WebRTC's `ProbeController` by
+  `//submodules/TgVoipWebrtc:screencast_probing_test` (a misspelled trial is otherwise ignored silently).
+
 ### Receiver video constraints must be CustomImpl's, byte for byte in shape (2026-09-22)
 
 `sendReceiverVideoConstraints` used to send `minHeight = maxHeight` = 90/180/360, derived from
@@ -312,7 +358,7 @@ below 180) fails reference receivers on the old mapping and passes on the new.
 
 ### Incoming Video: SSRC-Based Demux
 
-The answer for incoming video m-lines includes remote SSRCs from `VideoChannelDescription.ssrcGroups`. This is required because CustomImpl sets the `WebRTC-Video-DiscardPacketsWithUnknownSsrc` field trial process-wide, which disables unsignaled stream creation. Without explicit SSRCs, PeerConnection drops incoming video packets in mixed groups.
+The answer for incoming video m-lines includes remote SSRCs from `VideoChannelDescription.ssrcGroups`. This is required because ReferenceImpl's own field trials enable `WebRTC-Video-DiscardPacketsWithUnknownSsrc` (`GroupReferenceFieldTrials`), which disables unsignaled stream creation. Without explicit SSRCs, PeerConnection drops incoming video packets.
 
 ### Key Implementation Details
 

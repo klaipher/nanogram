@@ -1,8 +1,10 @@
 # tgcalls: GroupInstanceCustomImpl
 
+Source: Telegram-iOS release-13.5's `submodules/TgVoipWebrtc/CLAUDE.md`, moved here in the 13.5 sync with Nanogram's differences marked **Nanogram**. Upstream's `Sources/`, `PublicHeaders/` and `tests/` of `submodules/TgVoipWebrtc` are the tgcalls fork's `ios/` directory here (`submodules/TgVoipWebrtc/tgcalls/ios/`).
+
 ## GroupInstanceCustomImpl (Group Calls)
 
-The group call implementation in `tgcalls/group/GroupInstanceCustomImpl.cpp` (~4700 lines). Uses a client-server model with an SFU, unlike 1:1 calls which are peer-to-peer.
+The other group call implementation, in `tgcalls/group/GroupInstanceCustomImpl.cpp` (~4700 lines): the app's fallback, and the engine of stream calls and ReplayKit shares (see "Selection in the app" below). Uses a client-server model with an SFU, unlike 1:1 calls which are peer-to-peer.
 
 ### Protocol Stack
 - **Join signaling**: JSON over application layer (`emitJoinPayload` → app sends to SFU → `setJoinResponsePayload`)
