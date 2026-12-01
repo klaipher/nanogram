@@ -6,7 +6,7 @@ import XCTest
 /// (`WidgetIntentHandler.init`) reads the account list with. It ran `preconditionFailure()` when
 /// `<basePath>/atomic-state` was missing or unreadable, which crashed the extension (Nanogram 13.1.1
 /// (202611020509), MetricKit SIGTRAP in `AccountManagerImpl.getCurrentRecords`). Such state now reads
-/// as no accounts.
+/// as nil (upstream 13.5's optional result), which the handler answers as no accounts.
 final class AccountManagerCurrentRecordsTests: XCTestCase {
     private typealias Types = TelegramAccountManagerTypes
 
@@ -22,26 +22,23 @@ final class AccountManagerCurrentRecordsTests: XCTestCase {
         }
     }
 
-    func testMissingMetadataDirectoryReadsAsNoAccounts() {
+    func testMissingMetadataDirectoryReadsAsNil() {
         // The app has never opened its account manager: there is no accounts-metadata directory.
         let view = AccountManager<Types>.getCurrentRecords(basePath: directory.appendingPathComponent("accounts-metadata").path)
-        XCTAssertTrue(view.records.isEmpty)
-        XCTAssertNil(view.currentId)
+        XCTAssertNil(view)
     }
 
-    func testMissingAtomicStateReadsAsNoAccounts() throws {
+    func testMissingAtomicStateReadsAsNil() throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let view = AccountManager<Types>.getCurrentRecords(basePath: directory.path)
-        XCTAssertTrue(view.records.isEmpty)
-        XCTAssertNil(view.currentId)
+        XCTAssertNil(view)
     }
 
-    func testUndecodableAtomicStateReadsAsNoAccounts() throws {
+    func testUndecodableAtomicStateReadsAsNil() throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try Data("not json".utf8).write(to: directory.appendingPathComponent("atomic-state"))
         let view = AccountManager<Types>.getCurrentRecords(basePath: directory.path)
-        XCTAssertTrue(view.records.isEmpty)
-        XCTAssertNil(view.currentId)
+        XCTAssertNil(view)
     }
 
     func testValidAtomicStateReturnsRecordsInIdOrderAndCurrentRecord() throws {
@@ -54,7 +51,7 @@ final class AccountManagerCurrentRecordsTests: XCTestCase {
         ], currentRecordId: second)
         try JSONEncoder().encode(state).write(to: directory.appendingPathComponent("atomic-state"))
 
-        let view = AccountManager<Types>.getCurrentRecords(basePath: directory.path)
+        let view = try XCTUnwrap(AccountManager<Types>.getCurrentRecords(basePath: directory.path))
         XCTAssertEqual(view.records.map(\.id), [first, second])
         XCTAssertEqual(view.currentId, second)
     }
