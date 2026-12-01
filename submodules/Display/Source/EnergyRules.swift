@@ -72,7 +72,9 @@ public func automaticEnergySavingIsOn(activationThreshold: Int32, batteryLevel: 
     return automaticEnergySavingBatteryConditionIsOn(activationThreshold: activationThreshold, batteryLevel: batteryLevel)
 }
 
-/// Upstream's battery rule alone: what the "Power Saving is on at N% battery" alert describes.
+/// Upstream's battery rule alone: what the "Power Saving is on at N% battery" alert describes. Upstream 13.5's rounded
+/// form (`TelegramPresentationData.automaticEnergyUsageShouldBeOn`, which the app runs): the reported level as a whole
+/// percentage, rounded, at or below the threshold. The older `level <= threshold / 100` read 0.153 as above 15 %.
 public func automaticEnergySavingBatteryConditionIsOn(activationThreshold: Int32, batteryLevel: Float) -> Bool {
     if activationThreshold <= 4 {
         return false
@@ -81,7 +83,7 @@ public func automaticEnergySavingBatteryConditionIsOn(activationThreshold: Int32
     } else if batteryLevel < 0.0 {
         return false
     } else {
-        return batteryLevel <= Float(activationThreshold) / 100.0
+        return Int((batteryLevel * 100.0).rounded()) <= Int(activationThreshold)
     }
 }
 

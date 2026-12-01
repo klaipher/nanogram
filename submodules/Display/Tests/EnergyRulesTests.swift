@@ -187,4 +187,18 @@ final class EnergyRulesTests: XCTestCase {
         XCTAssertFalse(automaticEnergySavingBatteryConditionIsOn(activationThreshold: 15, batteryLevel: 0.8))
         XCTAssertTrue(automaticEnergySavingBatteryConditionIsOn(activationThreshold: 15, batteryLevel: 0.1))
     }
+
+    /// Upstream 13.5's rounded battery rule, as `TelegramPresentationData.automaticEnergyUsageShouldBeOn`: the reported
+    /// level as a whole percentage, rounded, at or below the threshold (0.153 is 15 %, which the older
+    /// `level <= threshold / 100` read as above it).
+    func test_batteryRule_roundsTheReportedLevel() {
+        XCTAssertTrue(automaticEnergySavingBatteryConditionIsOn(activationThreshold: 15, batteryLevel: 0.153))
+        XCTAssertTrue(automaticEnergySavingBatteryConditionIsOn(activationThreshold: 15, batteryLevel: 0.15))
+        XCTAssertFalse(automaticEnergySavingBatteryConditionIsOn(activationThreshold: 15, batteryLevel: 0.156))
+        XCTAssertFalse(automaticEnergySavingBatteryConditionIsOn(activationThreshold: 15, batteryLevel: 0.2))
+        XCTAssertFalse(automaticEnergySavingBatteryConditionIsOn(activationThreshold: 15, batteryLevel: -1.0))
+        XCTAssertTrue(automaticEnergySavingBatteryConditionIsOn(activationThreshold: 50, batteryLevel: 0.504))
+        XCTAssertFalse(automaticEnergySavingIsOn(activationThreshold: 15, batteryLevel: 0.156, systemRequests: false))
+        XCTAssertTrue(automaticEnergySavingIsOn(activationThreshold: 15, batteryLevel: 0.153, systemRequests: false))
+    }
 }
