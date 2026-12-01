@@ -38,7 +38,8 @@ tap zoom, prefetch neighbours and rotation step through; default all five; setti
 nearest available one); `compactLevelsRequestSharpImages` (15 and 31 request sharp images and prefetch like 3 and 5;
 compact detail is otherwise unchanged); `visibleIndexRange` / `onVisibleRangeChanged` (indices intersecting the
 viewport, reported once per change from every binding pass); `transferVelocity(_:)` (a grid-owned display-link decay
-with SparseItemGrid's formula, not a CoreList fling, since `PhysicsScrollEngine` has no public launch); and
+with SparseItemGrid's formula, not a CoreList fling, since `PhysicsScrollEngine` has no public launch; Nanogram scales
+each step to the tick's length, `mediaGridTransferVelocityStep`, so 120 Hz coasts as far as 60 Hz: MediaGridCoastTests); and
 `isScrollingLockedAtTop` (offset 0 and the pan off; zoom endings and the selection pan respect it; under the page's
 scroll chain, `ScrollFlightLink.sharesDrag`, the lock only zeroes the offset: the page's pan drives the grid, the
 chain keeps it at its top below the pin, and the grid's `isScrollEnabled` is a wish the chain reads, which its pinch,

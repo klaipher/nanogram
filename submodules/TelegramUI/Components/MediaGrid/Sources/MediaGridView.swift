@@ -799,7 +799,7 @@ public final class MediaGridView: UIView {
 
     private var scrollAnimation: (from: CGFloat, start: CFTimeInterval)?
     private var scrollAnimationLink: CADisplayLink?
-    private var velocityTransfer: (velocity: CGFloat, start: CFTimeInterval)?
+    private var velocityTransfer: (velocity: CGFloat, start: CFTimeInterval, previousTick: CFTimeInterval)?
     var _testAllowsWindowlessScrollAnimation = false
 
     public var isAnimatingScroll: Bool {
@@ -836,7 +836,8 @@ public final class MediaGridView: UIView {
         self.stopScrollAnimation()
         self.endInteraction()
         self.engine.haltMotionInPlace()
-        self.velocityTransfer = (velocity, self.motionClock())
+        let now = self.motionClock()
+        self.velocityTransfer = (velocity, now, now)
         if self.window != nil {
             let link = CADisplayLink(target: MediaGridDisplayLinkTarget(self), selector: #selector(MediaGridDisplayLinkTarget.tick))
             link.add(to: .main, forMode: .common)
@@ -848,11 +849,14 @@ public final class MediaGridView: UIView {
         guard let transfer = self.velocityTransfer else {
             return
         }
-        let t = max(0.0, self.motionClock() - transfer.start)
-        let velocity = transfer.velocity * 15.0 * CGFloat(pow(MediaGridView.velocityTransferDecelerationRate, 1000.0 * t))
+        // Nanogram (bddf28dbe): the step is scaled to the tick's length, so the coast keeps its speed and distance at
+        // any display rate; upstream adds the 60 fps step on every tick, twice as fast and far on a 120 Hz screen.
+        let now = self.motionClock()
+        let step = mediaGridTransferVelocityStep(velocity: transfer.velocity, elapsed: now - transfer.start, sincePreviousTick: now - transfer.previousTick)
+        self.velocityTransfer = (transfer.velocity, transfer.start, now)
         let maxOffset = max(0.0, self.contentHeight - self.bounds.height)
-        var offset = self.engine.offset + velocity
-        var ended = abs(velocity) < 0.1
+        var offset = self.engine.offset + step.offset
+        var ended = step.isFinished
         if offset >= maxOffset {
             offset = maxOffset
             ended = true
@@ -863,8 +867,6 @@ public final class MediaGridView: UIView {
         self.engine.setOffset(offset)
         self.scrolled(to: offset)
     }
-
-    private static let velocityTransferDecelerationRate: Double = 0.998
 
     func _testStepTransferredVelocity() {
         self.stepVelocityTransfer()
@@ -2497,6 +2499,15 @@ public final class MediaGridView: UIView {
         }
         return self.isMovingFast ? 0.0 : self.bounds.height * 0.25
     }
+}
+
+/// One tick of `MediaGridView.transferVelocity`'s coast (Nanogram; Display's `listViewTransferVelocityStep`, which
+/// this module cannot import). `velocity` is the step per 60 fps frame, `offset` that step scaled to the tick's real
+/// length. A tick longer than two 60 fps frames counts as two, so a stalled frame does not jump.
+func mediaGridTransferVelocityStep(velocity: CGFloat, elapsed: Double, sincePreviousTick: Double) -> (velocity: CGFloat, offset: CGFloat, isFinished: Bool) {
+    let frameVelocity = velocity * 15.0 * CGFloat(pow(0.998, 1000.0 * max(0.0, elapsed)))
+    let frames = min(2.0, max(0.0, sincePreviousTick) * 60.0)
+    return (frameVelocity, frameVelocity * CGFloat(frames), abs(frameVelocity) < 0.1)
 }
 
 private final class MediaGridDisplayLinkTarget: NSObject {
