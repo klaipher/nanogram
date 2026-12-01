@@ -15,10 +15,16 @@ no longer matches the patch fails the build rather than quietly bringing the sta
 patch is not in effect; killing that process is safe (it only collects logs) and the run returns at once with its real
 result. Scripts that call xcodebuild themselves pass `-collect-test-diagnostics never`, as two arguments.
 
-## `xctestrunner-expected-failures.patch`
+## `xctestrunner-xcresult-expected-failures.patch`
 
 After the tests, xctestrunner copies the attachments of every test with a failure out of the result bundle
 (`xcresult_util._ExposeAttachments`). A test whose failures were all expected (`XCTExpectFailure`) is among them, and its
-`activitySummaries` can have no `_values`: the runner raised `KeyError: '_values'` and the target FAILED although every
-test passed ("Executed N tests, with 0 failures"). The patch reads an absent list as empty. Without it, no Bazel-run
-iOS test can use `XCTExpectFailure` (the composer harness's `HarnessLegacyCrossBlockEditUndoTests` do).
+`activitySummaries`, or an activity's `attachments`, can have no `_values`: the runner raised `KeyError: '_values'` and
+the target FAILED although every test passed ("Executed N tests, with 0 failures"). The patch reads an absent list as
+empty in both places. Without it, no Bazel-run iOS test can use `XCTExpectFailure` (the composer harness's
+`HarnessLegacyCrossBlockEditUndoTests` do).
+
+Telegram-iOS 13.5 added its own `xctestrunner-expected-failures.patch` for the same bug, covering only
+`activitySummaries`. Ours covers both lists and replaces it; the 13.5 merge deleted upstream's file (MODULE.bazel never
+applied it). If an upstream release brings it back, delete it again: the two patches edit the same hunk, so applying
+both fails.
