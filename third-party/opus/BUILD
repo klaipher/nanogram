@@ -14,8 +14,9 @@ libs = [
 ]
 
 # libopus v1.6.1 (tag commit 22244de5a79bd1d6d623c32e72bf1954b56235be) from the xiph/opus submodule in opus/,
-# the same commit Android pins. Built with the shared options (shared/opus/opus-options.sh): OSCE speech enhancement
-# (LACE + NoLACE + bandwidth extension, no deep PLC) compiled in and off until a caller raises the decoder complexity.
+# the same commit Android pins. Built with the shared options (shared/opus/opus-options.sh): deep PLC (calls raise the
+# decoder complexity to 5 for lost-packet concealment, tgcalls AudioLossPolicy.h) and OSCE speech enhancement (LACE +
+# NoLACE + bandwidth extension, opt-in voice-message playback) compiled in; complexity 0 decoders are unchanged.
 filegroup(
     name = "opus_sources",
     srcs = glob(
@@ -81,7 +82,7 @@ genrule(
 
     cp -R "$$SOURCE_PATH" "$$BUILD_DIR/"
 
-    # The OSCE speech enhancer (opt-in "Enhance voice messages") compiles the model weights into libopus: verify the pinned
+    # Deep PLC and the OSCE speech enhancer compile the model weights into libopus: verify the pinned
     # archive, check it matches the opus pin (autogen.sh) and extract only the needed files into this build COPY, never
     # into the submodule. The Watch app does not use this target.
     rm -rf "$$BUILD_DIR/opus/.git"

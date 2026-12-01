@@ -491,6 +491,13 @@ policy_cc_test(
     headers = ["AudioCallPolicy.h", "CallsRuntimeSwitches.h"],
 )
 
+# 1:1 audio on lossy networks: 20 ms Opus packets and the neural-concealment field trial.
+policy_cc_test(
+    name = "audio_loss_policy_test",
+    src = "tgcalls/tests/audio_loss_policy/AudioLossPolicyTest.cpp",
+    headers = ["AudioLossPolicy.h"],
+)
+
 policy_cc_test(
     name = "stream_render_policy_test",
     src = "tgcalls/tests/stream_render_policy/StreamRenderPolicyTests.cpp",
