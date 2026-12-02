@@ -42,6 +42,24 @@ final class FeedReadStateTests: XCTestCase {
         XCTAssertNil(addedFeedSnapshotReadMark(cached: nil, readState: nil))
     }
 
+    // Nanogram (owner decision 2026-12-02): Added's reads gather for 3 s into one read commit (`feed.readFeed`).
+    func testAddedReadsGatherForThreeSecondsPerCommit() {
+        XCTAssertEqual(addedFeedReadCommitInterval, 3.0)
+    }
+
+    func testAReadCommitSendsTheHighestMarkReadSinceTheLast() {
+        let pending = EngineFeedPosition(date: 200, peerId: self.channel, id: 2)
+        XCTAssertEqual(addedFeedReadCommitPosition(pending: pending, current: nil), pending)
+        XCTAssertEqual(addedFeedReadCommitPosition(pending: pending, current: pending), pending)
+    }
+
+    // Another session (or the server's first page) moved the mark past the pending one: nothing older is sent back.
+    func testAReadCommitSendsNothingOnceTheMarkMovedPastItFromElsewhere() {
+        let pending = EngineFeedPosition(date: 200, peerId: self.channel, id: 2)
+        let later = EngineFeedPosition(date: 300, peerId: self.channel, id: 3)
+        XCTAssertNil(addedFeedReadCommitPosition(pending: pending, current: later))
+    }
+
     func testCachedAddedFeedRoundTripsThroughCodableEntry() {
         let entry = EngineFeedEntry(position: EngineFeedPosition(date: 100, peerId: self.channel, id: 3), messageIds: [MessageId(peerId: self.channel, namespace: Namespaces.Message.Cloud, id: 3)], groupingKey: nil)
         let cached = CachedAddedFeed(entries: [entry], readMaxPosition: entry.position)

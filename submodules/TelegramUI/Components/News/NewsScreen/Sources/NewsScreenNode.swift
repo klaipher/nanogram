@@ -1100,6 +1100,11 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         self.forYouList.readMetrics?.setState(isActive: isActive, isShown: !self.isSearchActive && self.selectedSegment == 0)
         self.addedList.readMetrics?.setState(isActive: isActive, isShown: !self.isSearchActive && self.selectedSegment == 1)
         self.searchContentNode?.setReadMetricsActive(isActive && self.isSearchActive)
+        // Nanogram (owner decision 2026-12-02): Added's read mark goes out at most every 3 s while it is read; once it is
+        // not (the other page, the search, News left or covered, the app in the background) what is pending goes now.
+        if !newsAddedIsBeingRead(isActive: isActive, isSearchActive: self.isSearchActive, selectedPage: self.selectedSegment) {
+            self.added.feed.flushRead()
+        }
     }
 
     private func feedAction(_ action: EngineFeedAction, messageId: EngineMessage.Id, analytics: NewsListAnalytics) -> NewsFeedAction {

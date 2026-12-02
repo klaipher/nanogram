@@ -77,6 +77,16 @@ func addedFeedSnapshotReadMark(cached: EngineFeedPosition?, readState: EngineFee
     return advancedFeedReadPosition(current: cached, candidate: readState) ?? cached
 }
 
+/// What a read commit of Added sends (Nanogram): `pending`, the highest mark read since the last commit, unless the
+/// feed's mark (`current`) has meanwhile moved past it from elsewhere (another session's `updateReadFeed`, the server's
+/// first page). Then nil: sending it would only repeat an older mark to the server, and the stored one never moves back.
+func addedFeedReadCommitPosition(pending: EngineFeedPosition, current: EngineFeedPosition?) -> EngineFeedPosition? {
+    if let current, current > pending {
+        return nil
+    }
+    return pending
+}
+
 func applyFeedReadState(transaction: Transaction, filterId: Int32, maxPosition: EngineFeedPosition) {
     let entryId = feedReadStateEntryId(filterId: filterId)
     let current = transaction.retrieveItemCacheEntry(id: entryId)?.get(FeedReadState.self)

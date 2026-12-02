@@ -8,6 +8,11 @@ private let addedFeedPageLimit: Int32 = 40
 /// The first page, around the read mark, is larger so the feed opens with plenty to scroll.
 private let addedFeedInitialPageLimit: Int32 = 100
 private let addedFeedSnapshotLimit = 200
+/// Nanogram (owner decision 2026-12-02): while the user reads Added, its read mark goes out (`feed.readFeed`, and the
+/// stored read state) at most once every 3 s, as the highest mark read meanwhile. Upstream sent it every 0.5 s. The screen
+/// sends what is pending at once when the reading stops (`flushRead`: another page, News left or covered, the app in
+/// the background), so leaving never waits for the timer.
+let addedFeedReadCommitInterval: Double = 3.0
 
 private struct AddedFeedPage {
     let entries: [EngineFeedEntry]
@@ -35,6 +40,31 @@ struct AddedFeedServices {
             account.stateManager.addUpdates(updates)
         })
     }
+}
+
+/// Stores `position` as the feed's read state, then sends it (`feed.readFeed`); the answer's updates (the channels' read
+/// states) go to the account. Returns the commit's own subscription: a later commit never cancels it.
+private func sendAddedFeedRead(services: AddedFeedServices, filterId: Int32, position: EngineFeedPosition) -> Disposable {
+    let applyLocally = services.postbox.transaction { transaction -> Void in
+        applyFeedReadState(transaction: transaction, filterId: filterId, maxPosition: position)
+    }
+#if TELEGRAM_NEWS_FEED_API
+    return (applyLocally
+    |> mapToSignal { _ -> Signal<Api.Updates?, NoError> in
+        return services.network.request(Api.functions.feed.readFeed(filterId: filterId, maxPosition: position.apiPosition))
+        |> map(Optional.init)
+        |> `catch` { _ -> Signal<Api.Updates?, NoError> in
+            return .single(nil)
+        }
+    }).start(next: { updates in
+        if let updates {
+            services.addUpdates(updates)
+        }
+    })
+#else
+    // Parked (TELEGRAM_NEWS_FEED_API off): the read mark stays local.
+    return applyLocally.start()
+#endif
 }
 
 /// One `feed.getFeed` page, stored and grouped (newest first). nil on a network error.
@@ -94,7 +124,9 @@ final class AddedFeedContextImpl {
     // updates that request's Updates carry are lost.
     private let readRequestDisposables = DisposableSet()
     private var readTimer: SwiftSignalKit.Timer?
+    /// The highest mark read since the last commit, sent when `readTimer` fires or at `flushRead`.
     private var pendingReadPosition: EngineFeedPosition?
+    private let readCommitInterval: Double
     /// News loaded before it is shown: no request leaves until `releaseRequests()`.
     private let hold: FeedRequestHold
 
@@ -102,10 +134,12 @@ final class AddedFeedContextImpl {
         return self.statePromise.get()
     }
 
-    init(queue: Queue, services: AddedFeedServices, filterId: Int32, requestsHeld: Bool) {
+    /// `readCommitInterval`: how long reads gather into one commit (`addedFeedReadCommitInterval`; tests shorten it).
+    init(queue: Queue, services: AddedFeedServices, filterId: Int32, requestsHeld: Bool, readCommitInterval: Double = addedFeedReadCommitInterval) {
         self.queue = queue
         self.services = services
         self.filterId = filterId
+        self.readCommitInterval = readCommitInterval
         self.hold = FeedRequestHold(isHeld: requestsHeld)
         self.state = AddedFeedContext.State(entries: [], hasNewer: false, hasOlder: true, readMaxPosition: nil, newestKnownPosition: nil, isLoadingInitial: true, isLoadingNewer: false, isLoadingOlder: false, hasError: false, windowGeneration: 0, windowAnchor: .readMark, windowReadMarkPosition: nil, didLoadSnapshot: false)
         self.pushState()
@@ -164,6 +198,11 @@ final class AddedFeedContextImpl {
         self.readStateDisposable.dispose()
         self.readRequestDisposables.dispose()
         self.readTimer?.invalidate()
+        // Nanogram: a mark still waiting for its commit (reads gather for up to 3 s) goes out now, on its own
+        // subscription, rather than being lost with the feed (an account switch, a logout).
+        if let pending = self.pendingReadPosition, let position = addedFeedReadCommitPosition(pending: pending, current: self.state.readMaxPosition) {
+            let _ = sendAddedFeedRead(services: self.services, filterId: self.filterId, position: position)
+        }
     }
 
     private func pushState() {
@@ -362,7 +401,8 @@ final class AddedFeedContextImpl {
         self.pushState()
         self.pendingReadPosition = advanced
         if self.readTimer == nil {
-            let timer = SwiftSignalKit.Timer(timeout: 0.5, repeat: false, completion: { [weak self] in
+            // Not shown to the user: the default leeway lets the system fire it with other wake-ups.
+            let timer = SwiftSignalKit.Timer(timeout: self.readCommitInterval, repeat: false, completion: { [weak self] in
                 guard let self else {
                     return
                 }
@@ -380,7 +420,17 @@ final class AddedFeedContextImpl {
         }
         if let position = self.state.newestKnownPosition ?? self.state.entries.first?.position {
             self.markRead(upTo: position)
+            // The user's own action: it goes out now, not with the reads' next commit.
+            self.flushRead()
         }
+    }
+
+    /// Nanogram: commits the pending read mark now, if any (the reading stopped). Not held: nothing is pending while
+    /// the feed is, as its reads are held too.
+    func flushRead() {
+        self.readTimer?.invalidate()
+        self.readTimer = nil
+        self.commitRead()
     }
 
     func releaseRequests() {
@@ -388,32 +438,15 @@ final class AddedFeedContextImpl {
     }
 
     private func commitRead() {
-        guard let position = self.pendingReadPosition else {
+        guard let pending = self.pendingReadPosition else {
             return
         }
         self.pendingReadPosition = nil
-        let services = self.services
-        let filterId = self.filterId
-        let applyLocally = services.postbox.transaction { transaction -> Void in
-            applyFeedReadState(transaction: transaction, filterId: filterId, maxPosition: position)
+        // The mark moved past it from elsewhere meanwhile (another session, the server's first page): nothing to send.
+        guard let position = addedFeedReadCommitPosition(pending: pending, current: self.state.readMaxPosition) else {
+            return
         }
-#if TELEGRAM_NEWS_FEED_API
-        self.readRequestDisposables.add((applyLocally
-        |> mapToSignal { _ -> Signal<Api.Updates?, NoError> in
-            return services.network.request(Api.functions.feed.readFeed(filterId: filterId, maxPosition: position.apiPosition))
-            |> map(Optional.init)
-            |> `catch` { _ -> Signal<Api.Updates?, NoError> in
-                return .single(nil)
-            }
-        }).start(next: { updates in
-            if let updates {
-                services.addUpdates(updates)
-            }
-        }))
-#else
-        // Parked (TELEGRAM_NEWS_FEED_API off): the read mark stays local.
-        self.readRequestDisposables.add(applyLocally.start())
-#endif
+        self.readRequestDisposables.add(sendAddedFeedRead(services: self.services, filterId: self.filterId, position: position))
         // Nanogram: the window is not stored again here. Upstream rewrote it (up to 200 entries, about 30 KB of WAL) at
         // every commit, up to twice a second while the user read Added, only to move its mark; the read state above
         // keeps the mark, and the window's read folds it in (`addedFeedSnapshotReadMark`).
@@ -530,6 +563,14 @@ public final class AddedFeedContext {
     public func markAllRead() {
         self.impl.with { impl in
             impl.markAllRead()
+        }
+    }
+
+    /// Sends the read mark still waiting for its commit, if any (`markRead` gathers reads for up to 3 s): the user
+    /// stopped reading Added (another page, News left or covered, the app in the background).
+    public func flushRead() {
+        self.impl.with { impl in
+            impl.flushRead()
         }
     }
 
