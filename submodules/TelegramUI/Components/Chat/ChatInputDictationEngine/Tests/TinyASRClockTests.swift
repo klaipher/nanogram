@@ -6,16 +6,24 @@ import XCTest
 /// re-decode took on it, so `.paced` (twice the wall clock's rate) halves how often it re-decodes, for Low Power Mode
 /// and a hot phone (`DictationDeviceCapability.streamClock`).
 final class TinyASRClockTests: XCTestCase {
-    func testThePacedClockRunsAtTwiceTheWallClock() throws {
+    /// The paced clock is the clock tinyasr times itself by (`Instant`: CLOCK_UPTIME_RAW on Darwin) doubled: read between
+    /// two readings of that clock it lies between their doubles, exactly (doubling is exact in floating point). No
+    /// sleep and no ratio of two intervals the machine timed, so nothing here depends on how busy it is.
+    func testThePacedClockIsTwiceTinyASRsOwnClock() throws {
         let paced = try XCTUnwrap(TinyASRClock.paced.function)
         let frozen = try XCTUnwrap(TinyASRClock.frozen.function)
         XCTAssertNil(TinyASRClock.wall.function)
-        let start = paced()
-        let wallStart = ProcessInfo.processInfo.systemUptime
-        usleep(100_000)
-        let elapsed = paced() - start
-        let wallElapsed = ProcessInfo.processInfo.systemUptime - wallStart
-        XCTAssertEqual(elapsed / wallElapsed, 2.0, accuracy: 0.05)
+        let seconds = { Double(clock_gettime_nsec_np(CLOCK_UPTIME_RAW)) * 1.0e-9 }
+        var previous = -Double.infinity
+        for _ in 0 ..< 1000 {
+            let before = seconds()
+            let value = paced()
+            let after = seconds()
+            XCTAssertGreaterThanOrEqual(value, 2.0 * before)
+            XCTAssertLessThanOrEqual(value, 2.0 * after)
+            XCTAssertGreaterThanOrEqual(value, previous)
+            previous = value
+        }
         XCTAssertEqual(frozen(), 0.0)
     }
 
@@ -29,9 +37,12 @@ final class TinyASRClockTests: XCTestCase {
         XCTAssertEqual(DictationDeviceCapability.streamClock(lowPowerMode: false, thermalState: .critical), .paced)
     }
 
-    /// A paced stream writes the words a wall-clock one does (ru-long, one language); only how often the open sentence
-    /// is re-decoded, so how its partials change and when words turn final, differs.
-    func testAPacedStreamWritesTheSameWords() throws {
+    /// A paced stream writes the clip (ru-long, one language). Only what holds however fast the machine is, is checked:
+    /// a stream on the wall clock or the paced one times its re-decodes by how long the last took, so its partials and
+    /// where it commits depend on the machine (streams are compared only on `.frozen`, `third-party/tinyasr/CLAUDE.md`).
+    /// That the paced stream committed the wall clock's very text on this clip is a measurement of 2026-12-02 (the
+    /// engine's `CLAUDE.md`), not something a test can hold.
+    func testAPacedStreamWritesTheClip() throws {
         let models = try TinyASRModels(asr: try Data(contentsOf: TestResources.modelURL("en-ru-uk.tzf")), vad: try Data(contentsOf: TestResources.voiceActivityModelURL))
         let samples = TestResources.clip("ru-long.wav")
         let write: (TinyASRClock) throws -> String = { clock in
@@ -50,8 +61,7 @@ final class TinyASRClockTests: XCTestCase {
             }
             return TinyASRWord.joinedText(words)
         }
-        let wall = try write(.wall)
-        XCTAssertTrue(wall.contains("Москве"), wall)
-        XCTAssertEqual(try write(.paced), wall)
+        let paced = try write(.paced)
+        XCTAssertTrue(paced.contains("Москве"), paced)
     }
 }
