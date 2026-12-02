@@ -173,8 +173,14 @@ on M4 / A18 class): at tinylid's shapes 14-17x the NEON panel kernel, single-thr
   100 ms); the same transcripts, load time and memory unchanged. tinylid ("Accelerate" in its CLAUDE.md): a pass 5-6x
   faster. Phones not measured: an A13-A17's AMX is slower than the M4's SME, the NEON it replaces is too.
 - **Results** agree with the NEON kernels to float rounding (tinylid: max |dp| 2.4e-7 over 8 clips, the same top
-  language). On the M4 tinyasr's came out bit-identical; that is not guaranteed elsewhere. Thread count still changes
-  nothing (one call on the calling thread).
+  language). On the M4 tinyasr's came out bit-identical; that is not guaranteed elsewhere.
+- **Thread count is no longer bit-exact** (found 2026-12-03 by the engine's host suite against the fork build): a
+  threaded step splits the f32 products by rows, and `cblas_sgemm` rounds a smaller product differently from the whole
+  one (the NEON kernel computed each row the same either way). On ru.wav (en-ru-uk, frozen clock) a stream's
+  end-of-utterance probability came out 0.853 / 0.855 / 0.856 on 4 / 2 / 6 threads against 0.857 on one; every word,
+  time and other event was the same, and files wrote the same words. A `p` within rounding of 0.5 could end a sentence
+  on one thread count and not another. `TinyLibrariesTests.testAStreamOnThreadsWritesAsOnOne` now compares `p` to 0.01
+  and its decision exactly (the rest byte for byte); without the feature it is still the same to the bit.
 - **Tests** (host cargo, run with and without the feature): tinyasr `kernels::tests::gemm_matches_the_reference`,
   tinylid `kernels::gemm_tests`. The engine's host suite (`ChatInputDictationEngineTests`) against the fork builds:
   the engine's `CLAUDE.md`.

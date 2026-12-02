@@ -528,7 +528,9 @@ there is no ru/uk double pass.
   `testAtMostThreadsTasksRunAtOnce`). Per step: two sessions of a pack stepping at once (a stand-in's catch-up beside
   the live stream, a file pass) each run theirs. GCD still picks the cores, so one of the two may be an efficiency
   core; its worker then takes fewer tasks (they are taken one at a time). The app's models count nothing; tests ask
-  for the counters (`countsTasks`). A file is written the same to the bit as on one thread; a live stream's partials
+  for the counters (`countsTasks`). A file is written with the same words as on one thread (to the bit before Accelerate; since, the f32 products
+  round per row split: a stream's end-of-utterance probability differs in the third decimal, `third-party/tinyasr/
+  CLAUDE.md` "Thread count is no longer bit-exact"); a live stream's partials
   depend on how long its re-decodes take on the wall clock, threads or not (`TinyASRClock`; tests use `.frozen`).
   Details and why GCD: `third-party/tinyasr/CLAUDE.md`. The recognizer's ready line and the message line log the
   count. On the host, capped at 6: file mode (the stop's pass, messages) about 1.45–1.5x, streaming (the live
