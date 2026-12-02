@@ -332,6 +332,9 @@ public final class AccountContextImpl: AccountContext {
         self.sharedContextImpl = sharedContext
         self.account = account
         self.engine = TelegramEngine(account: account)
+        // Open polls are refreshed only while a chat shows them (owner decision 2026-12-02): every chat history list
+        // reports the polls on screen, and the history views no longer register those of their whole loaded window.
+        account.viewTracker.setPollRefreshFollowsVisibility(true)
         
         self.imageCache = DirectMediaImageCache(account: account)
         
