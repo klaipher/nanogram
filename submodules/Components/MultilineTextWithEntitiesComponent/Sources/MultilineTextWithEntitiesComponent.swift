@@ -49,6 +49,9 @@ public final class MultilineTextWithEntitiesComponent: Component {
     public let manualVisibilityControl: Bool
     public let resetAnimationsOnVisibilityChange: Bool
     public let enableLooping: Bool
+    /// The loops each custom emoji plays before it stops (`TextNodeWithEntities.Arguments.emojiLoopCount`); nil (the
+    /// default) loops while visible.
+    public let emojiLoopCount: Int?
     public let displaysAsynchronously: Bool
     public let maxWidth: CGFloat?
     public let highlightAction: (([NSAttributedString.Key: Any]) -> NSAttributedString.Key?)?
@@ -87,6 +90,7 @@ public final class MultilineTextWithEntitiesComponent: Component {
         manualVisibilityControl: Bool = false,
         resetAnimationsOnVisibilityChange: Bool = false,
         enableLooping: Bool = true,
+        emojiLoopCount: Int? = nil,
         displaysAsynchronously: Bool = true,
         maxWidth: CGFloat? = nil,
         highlightAction: (([NSAttributedString.Key: Any]) -> NSAttributedString.Key?)? = nil,
@@ -118,6 +122,7 @@ public final class MultilineTextWithEntitiesComponent: Component {
         self.manualVisibilityControl = manualVisibilityControl
         self.resetAnimationsOnVisibilityChange = resetAnimationsOnVisibilityChange
         self.enableLooping = enableLooping
+        self.emojiLoopCount = emojiLoopCount
         self.displaysAsynchronously = displaysAsynchronously
         self.maxWidth = maxWidth
         self.tapAction = tapAction
@@ -166,6 +171,9 @@ public final class MultilineTextWithEntitiesComponent: Component {
             return false
         }
         if lhs.enableLooping != rhs.enableLooping {
+            return false
+        }
+        if lhs.emojiLoopCount != rhs.emojiLoopCount {
             return false
         }
         if lhs.displaysAsynchronously != rhs.displaysAsynchronously {
@@ -335,7 +343,8 @@ public final class MultilineTextWithEntitiesComponent: Component {
                     cache: animationCache,
                     renderer: animationRenderer,
                     placeholderColor: placeholderColor,
-                    attemptSynchronous: false
+                    attemptSynchronous: false,
+                    emojiLoopCount: component.emojiLoopCount
                 )
             }
             
