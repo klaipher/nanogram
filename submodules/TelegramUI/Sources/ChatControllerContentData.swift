@@ -1167,16 +1167,16 @@ extension ChatControllerImpl {
                                 })
                             }
                         } else if isRegularChat, strongSelf.nextChannelToReadDisposable == nil {
-                            //TODO:loc optimize
                             let accountPeerId = context.account.peerId
-                            strongSelf.nextChannelToReadDisposable = (combineLatest(queue: .mainQueue(),
-                                context.engine.peers.getNextUnreadChannel(peerId: channel.id, chatListFilterId: currentChatListFilter, getFilterPredicate: { data in
-                                    return chatListFilterPredicate(filter: data, accountPeerId: accountPeerId)
-                                }),
-                                ApplicationSpecificNotice.getNextChatSuggestionTip(accountManager: context.sharedContext.accountManager)
-                            )
-                            |> then(.complete() |> delay(1.0, queue: .mainQueue()))
-                            |> restart).startStrict(next: { [weak strongSelf] nextPeer, nextChatSuggestionTip in
+                            let channelId = channel.id
+                            strongSelf.nextChannelToReadDisposable = nextChatToReadRefresh(context: context, changes: nextUnreadChannelChanges(context: context), compute: {
+                                return combineLatest(queue: .mainQueue(),
+                                    context.engine.peers.getNextUnreadChannel(peerId: channelId, chatListFilterId: currentChatListFilter, getFilterPredicate: { data in
+                                        return chatListFilterPredicate(filter: data, accountPeerId: accountPeerId)
+                                    }),
+                                    ApplicationSpecificNotice.getNextChatSuggestionTip(accountManager: context.sharedContext.accountManager)
+                                )
+                            }).startStrict(next: { [weak strongSelf] nextPeer, nextChatSuggestionTip in
                                 guard let strongSelf else {
                                     return
                                 }
@@ -1821,12 +1821,13 @@ extension ChatControllerImpl {
                         strongSelf.state.disallowedGifts = disallowedGifts
                         
                         if let replyThreadId, let channel = renderedPeer?.peer as? TelegramChannel, channel.isForumOrMonoForum, strongSelf.nextChannelToReadDisposable == nil {
-                            strongSelf.nextChannelToReadDisposable = (combineLatest(queue: .mainQueue(),
-                            context.engine.peers.getNextUnreadForumTopic(peerId: channel.id, topicId: Int32(clamping: replyThreadId)),
-                                ApplicationSpecificNotice.getNextChatSuggestionTip(accountManager: context.sharedContext.accountManager)
-                            )
-                            |> then(.complete() |> delay(1.0, queue: .mainQueue()))
-                            |> restart).startStrict(next: { nextThreadData, nextChatSuggestionTip in
+                            let channelId = channel.id
+                            strongSelf.nextChannelToReadDisposable = nextChatToReadRefresh(context: context, changes: nextUnreadTopicChanges(context: context, peerId: channelId, isMonoforum: channel.isMonoForum), compute: {
+                                return combineLatest(queue: .mainQueue(),
+                                    context.engine.peers.getNextUnreadForumTopic(peerId: channelId, topicId: Int32(clamping: replyThreadId)),
+                                    ApplicationSpecificNotice.getNextChatSuggestionTip(accountManager: context.sharedContext.accountManager)
+                                )
+                            }).startStrict(next: { nextThreadData, nextChatSuggestionTip in
                                 guard let strongSelf = self else {
                                     return
                                 }
@@ -2590,5 +2591,53 @@ extension ChatControllerImpl {
             self.translationStateDisposable?.dispose()
             self.inviteRequestsDisposable?.dispose()
         }
+    }
+}
+
+// The next unread channel (or topic) offered at the bottom of a chat was recomputed every second for as long as the chat
+// existed, covered or in the background included: a Postbox transaction scanning the unread chat list (or the forum's
+// thread index), an account-manager transaction and main-thread turns, each second, in every channel. It is now
+// recomputed when what it reads changes (at most once a second, as before), every 10 s for what the trigger cannot see
+// (pinning, folder edits, a renamed channel), and not at all while the app is in the background; the first value after
+// a return to the foreground is computed at once.
+private func nextChatToReadRefresh<T>(context: AccountContext, changes: Signal<Void, NoError>, compute: @escaping () -> Signal<T, NoError>) -> Signal<T, NoError> {
+    return context.sharedContext.applicationBindings.applicationInForeground
+    |> distinctUntilChanged
+    |> mapToSignal { inForeground -> Signal<T, NoError> in
+        if !inForeground {
+            return .never()
+        }
+        return changeDrivenRefresh(changes: changes, minimumInterval: 1.0, heartbeat: 10.0, queue: .mainQueue(), compute: compute)
+    }
+}
+
+// Which channel is the next unread one depends on the unread chats of the main list and the archive; their totals
+// change with every unread message, read and archive move.
+private func nextUnreadChannelChanges(context: AccountContext) -> Signal<Void, NoError> {
+    let key: PostboxViewKey = .unreadCounts(items: [.totalInGroup(.root), .totalInGroup(Namespaces.PeerGroup.archive)])
+    return context.account.postbox.combinedView(keys: [key])
+    |> map { views -> [ChatListTotalUnreadState] in
+        guard let view = views.views[key] as? UnreadMessageCountsView else {
+            return []
+        }
+        return view.entries.compactMap { entry -> ChatListTotalUnreadState? in
+            if case let .totalInGroup(_, state) = entry {
+                return state
+            }
+            return nil
+        }
+    }
+    |> distinctUntilChanged
+    |> map { _ -> Void in
+        return Void()
+    }
+}
+
+// The next unread topic is read from the forum's thread index; its view emits when a topic changes.
+private func nextUnreadTopicChanges(context: AccountContext, peerId: EnginePeer.Id, isMonoforum: Bool) -> Signal<Void, NoError> {
+    let key: PostboxViewKey = isMonoforum ? .savedMessagesIndex(peerId: peerId) : .messageHistoryThreadIndex(id: peerId, summaryComponents: ChatListEntrySummaryComponents())
+    return context.account.postbox.combinedView(keys: [key])
+    |> map { _ -> Void in
+        return Void()
     }
 }
