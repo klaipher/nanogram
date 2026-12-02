@@ -342,6 +342,11 @@ public final class NavigationContainer: ASDisplayNode, ASGestureRecognizerDelega
         topController.viewWillDisappear(true)
         let topNode = topController.displayNode
         let bottomControllerLayout = self.bottomControllerLayout(layout, bottomController: bottomController)
+        // A preparation still waiting (a content change inside `contentRefreshInterval`) is completed here: the layout
+        // and the synchronous display below draw what changed under the covered screen.
+        self.popPreparationWork?.cancel()
+        self.popPreparationWork = nil
+        self.popPreparationDeadline = nil
         self.popPreparation.reset()
         self.preparedPopController = nil
         // Always laid out as upstream does: skipping it for a prepared screen saved little and could leave its state
@@ -401,6 +406,8 @@ public final class NavigationContainer: ASDisplayNode, ASGestureRecognizerDelega
 
     private var popPreparation = NavigationPopPreparation<ContainerViewLayout>()
     private var popPreparationWork: DispatchWorkItem?
+    /// When the armed `popPreparationWork` runs (media time).
+    private var popPreparationDeadline: Double?
     private weak var preparedPopController: ViewController?
     /// Debug Settings "Frame hitches": the window of the transition running now (`navPush:`, `navPop:`, `backSwipe:` and
     /// the type of the screen that appears).
@@ -413,28 +420,43 @@ public final class NavigationContainer: ASDisplayNode, ASGestureRecognizerDelega
     }
 
     /// Arms the preparation of the screen beneath the top one after the top screen has been idle for a moment. Cheap to
-    /// call on every update: it does nothing while one is armed or the screen is already prepared.
+    /// call on every update: it does nothing while one is armed as soon or the screen is already prepared. A content
+    /// change of the prepared screen waits out `NavigationPopPreparation.contentRefreshInterval` from its last
+    /// preparation; a sooner need (a new layout) moves the armed work up.
     private func schedulePopPreparation() {
         if self.controllers.count <= 1 {
             self.releasePreparedPopController()
             return
         }
-        guard self.popPreparationWork == nil, self.canPreparePop(), let layout = self.state.layout else {
+        guard self.canPreparePop(), let layout = self.state.layout else {
             return
         }
         let bottomController = self.controllers[self.controllers.count - 2]
-        if self.isStillPrepared(bottomController, layout: self.bottomControllerLayout(layout, bottomController: bottomController)) {
+        let bottomLayout = self.bottomControllerLayout(layout, bottomController: bottomController)
+        if self.isStillPrepared(bottomController, layout: bottomLayout) {
             return
         }
+        let now = CACurrentMediaTime()
+        var delay = NavigationPopPreparation<ContainerViewLayout>.idleDelay
+        // Only the very controller prepared, still out of every hierarchy, waits: not a new one at a reused address.
+        if self.preparedPopController === bottomController, bottomController.isNodeLoaded, bottomController.displayNode.supernode == nil {
+            delay = self.popPreparation.preparationDelay(controller: ObjectIdentifier(bottomController), layout: bottomLayout, now: now)
+        }
+        if self.popPreparationWork != nil, !NavigationPopPreparation<ContainerViewLayout>.shouldRearm(armedDeadline: self.popPreparationDeadline, deadline: now + delay) {
+            return
+        }
+        self.popPreparationWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self else {
                 return
             }
             self.popPreparationWork = nil
+            self.popPreparationDeadline = nil
             self.preparePopController()
         }
         self.popPreparationWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + NavigationPopPreparation<ContainerViewLayout>.idleDelay, execute: work)
+        self.popPreparationDeadline = now + delay
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
     /// Lays the screen beneath out for the current layout and starts its display, off the hierarchy (invisible), so the
@@ -462,7 +484,7 @@ public final class NavigationContainer: ASDisplayNode, ASGestureRecognizerDelega
         }
         bottomNode.recursivelyEnsureDisplaySynchronously(false)
         self.preparedPopController = bottomController
-        self.popPreparation.markPrepared(controller: ObjectIdentifier(bottomController), layout: bottomLayout)
+        self.popPreparation.markPrepared(controller: ObjectIdentifier(bottomController), layout: bottomLayout, at: CACurrentMediaTime())
     }
 
     /// The marker holds only while it names this very controller (not a new one at a reused address) and that controller
@@ -480,6 +502,7 @@ public final class NavigationContainer: ASDisplayNode, ASGestureRecognizerDelega
     private func releasePreparedPopController() {
         self.popPreparationWork?.cancel()
         self.popPreparationWork = nil
+        self.popPreparationDeadline = nil
         self.popPreparation.reset()
         if let controller = self.preparedPopController {
             self.preparedPopController = nil
