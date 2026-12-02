@@ -360,6 +360,12 @@ pack downloads (step 6 above), and never send audio off the phone:
 
 ## Voice and video messages (`MessageTranscriber`, guide §7.2)
 
+**The audio (Nanogram, 2026-12-02):** a voice message's Ogg Opus is decoded by libopus straight at 16 kHz
+(`OggOpusPCMDecoder` in OpusBinding, `VoiceMessageAudio` in ChatMessageLocalTranscription); anything else sent as a
+voice message (a bot's MP3 or M4A) and video messages go the old way (`convertOpusToAAC`, then `MessageAudioDecoder`).
+On the host M4 a 58 s message: 30 ms of CPU and 3.9 MB at the peak, against 206 ms and 20.5 MB through AAC; tinyasr
+wrote the same words from both on six clips. The level for the log is vDSP's, on the decoding queue.
+
 The first 90 s cut to speech; tinylid on the first 30 s of it (waited for up to 30 s the first time); at least 0.5 s
 of speech for a verdict. Sure at 0.60 → `route(for:)`; `other` on top at 0.60 → an unknown language; otherwise unsure
 → `routeAmong` (`other` under the bar too, since 2026-11-25); no verdict or `nospeech` → the starting route. Someone
@@ -497,6 +503,18 @@ there is no ru/uk double pass.
   the recording stops before its last sentence seems finished; kept as is in dictation and messages (the user,
   2026-11-21: "Keep tinyasr's '...'").
 - **Beam:** 4 with `dotprod`, 2 without (`DictationDeviceCapability.beamWidth`); iOS has no device tiering.
+- **The live stream's clock (Nanogram, 2026-12-02):** in Low Power Mode or at thermal state serious/critical a
+  dictation's stream gets `TinyASRClock.paced` (the wall clock at twice its rate: tinyasr's gap rule then spaces its
+  re-decodes of the open sentence twice as far apart, as on a phone half as fast), else the wall clock
+  (`DictationDeviceCapability.streamClock`, read when the recognizer is made, logged on its ready line). The live
+  stream is dictation's biggest cost: 256 ms of CPU per second of audio on the host M4 (one thread, en-ru-uk, 63 s of
+  Russian in 100 ms pushes) against 17 ms in file mode; paced, 177-208 (load ~10 / 30-45), words final 0.02-0.09 s
+  later, the same text (`TinyASRClockTests`).
+- **Loaded models and the background (Nanogram, 2026-12-02):** `ChatInputDictationModels` releases what is loaded when
+  the app goes to the background, unless a dictation, the message queue or a story's captions hold it, and a use that
+  ends in the background releases at once (the idle timer doesn't fire in a suspended app); nothing is loaded ahead
+  there. On the host: tinylid 34 MB (its 4-bit file unpacked to floats), en-ru-uk with the VAD 55.5 MB; reloading
+  takes 17-38 ms and 118-302 ms (a busy host).
 - **Threads:** the store loads every pack with the performance cores' count (`DictationDeviceCapability.tinyASRThreads`,
   2 on an iPhone). tinyasr splits its bigger steps into about four tasks a thread, which run on GCD at the caller's
   QoS, **at most that many of a step's at once** (`TinyASRParallelism.capped`; the review of the threads change, I1,
@@ -554,6 +572,38 @@ there is no ru/uk double pass.
   `DictationReplayTests` case. The live card's sessions of one recording (a language change, a resume after a pause)
   keep one slot, each session's WAV and note in it: a later session hears what the tap still keeps (the last 150 s, cut
   by a trim), not always all an earlier one heard. Off, nothing more is kept and what was kept stays, to be sent.
+
+## Hardware paths (measured on the host M4, 2026-12-02; the probes were scratch, not kept)
+
+Where tinyasr's time goes (one thread, beam 4, 291 s file pass, `sample`): its int8 kernel (`smmla` on the M4) 50%, its
+f32 GEMM 14%, element-wise layers (Swoosh, attention weights, convolutions, activation packing) about 16%, the beam
+search the rest; greedy instead of beam 4 is 27% less CPU, beam 2 20% less (58 s: 1374, 1095, 1007 ms). Silero VAD
+over a whole file runs first, on the caller's thread: 78 ms per 58 s.
+
+One Zipformer-sized layer (k 384-1536, n 384-2048), per call:
+
+| rows | tinyasr int4 on `smmla` | Accelerate `cblas_sgemm` (SME), f32 | GPU, MPS f16, one buffer / 24 chained |
+|---|---|---|---|
+| 8 (a live step) | 34-42 µs, 112-140 GMAC/s | 44-54 µs | 246-247 µs / 73-77 µs |
+| 64-500 (a file pass) | 0.29-3.6 ms, 119-145 GMAC/s | 0.08-0.72 ms, 480-730 GMAC/s | 0.30-0.56 ms / 0.09-0.32 ms |
+
+- **Live dictation:** nothing beats the CPU kernel at 8 rows; dispatch costs more than the layer. The lever is how
+  often the stream re-decodes (the paced clock above; a re-decode policy is tinyasr's).
+- **AMX/SME through Accelerate:** 3.7-6.1x per matrix product in file mode, but public BLAS is f32 (8x the int4 bytes:
+  a 55 MB pack would hold ~0.4 GB) or f16 (4x); matrix products are about two thirds of the pass, so at most about 2x
+  overall. The M4's SME has int8 outer products (`SME_I8I32`) that could keep int4 weights, but that is a hand-written
+  streaming-mode kernel inside tinyasr (Rust's SME support is unstable), only on chips with SME (the M4; which iPhones
+  have it is unverified here).
+- **GPU (Metal/MPSGraph):** 3-11x per layer (64-500 rows) when a whole pass is chained, but it means the whole encoder
+  as Metal (every element-wise op, f16 weights or dequantizing kernels), the beam search stays on the CPU, and the GPU's
+  power ramp on a phone is unmeasured here. Not worth it for the live stream.
+- **Neural Engine (Core ML):** needs the Zipformer2 encoder converted to Core ML from its training checkpoint (the app
+  has only TZF files) and served beside them per pack; int4/palettized weights keep memory near TZF's; a stream needs
+  stateful models (iOS 18 `MLState`); the decoder, joiner, beam search and VAD stay on the CPU. Likely the biggest
+  energy win for file passes, unmeasured: a project for tinyasr's author and the server, not app code.
+- **Memory the libraries could save:** tinylid unpacks its 4-bit weights to f32 (4.4 MB file, 34 MB loaded); tinyasr
+  copies the pack into the heap (55.5 MB dirty) and every file's samples (`tinyasr_file_new`: 3.84 MB a minute beside the
+  app's own). Both are tinyasr/tinylid changes.
 
 ## Tunables
 

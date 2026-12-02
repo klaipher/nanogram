@@ -376,6 +376,31 @@ Merge d1da73746 of `release-13.5` (91a390571), follow-ups up to 8b64e8b2f; detai
 - Upstream: 13.5 transcribes on the device with tinyasr only, never asks the server for a message while on-device is on, gates it with `speech_to_text`, and leaves it off for Premium by default.
 - Sync: `MessageTranscriber.run` hands over to `runNanogram` after upstream's `decide`; keep the tinyasr pass as `writeWithTinyASR`. `LocalMessageTranscription.isEnabled` uses `NanogramOnDeviceGate`. Re-apply the file node's suffix lines (search "Nanogram: under a finished on-device transcription") and the two bubble taps. tinyasr stays at upstream's pin.
 
+### On-device speech pipeline: lighter decode, fewer re-checks, release in the background (2026-12-02)
+- What: (1) a voice message's Ogg Opus is decoded by libopus straight at 16 kHz for on-device transcription
+  (`OggOpusPCMDecoder`, new in OpusBinding; `VoiceMessageAudio` in ChatMessageLocalTranscription) instead of
+  upstream's Opus -> AAC .m4a (`convertOpusToAAC`) -> `MessageAudioDecoder`, which stays the fallback for anything that
+  isn't one Ogg Opus stream and for video messages; the log's level is vDSP's, off the main queue. (2) `SpeechTrim`
+  keeps its frame energies sorted (same answers, no full sort per query). (3) `DictationCoordinator` runs no pause
+  verdict once one has heard the whole `languageWindow` (upstream re-runs tinylid on the same first 30 s at every
+  pause). (4) In Low Power Mode or at thermal state serious/critical a dictation's tinyasr stream gets
+  `TinyASRClock.paced` (twice the wall clock's rate: half as many re-decodes of the open sentence;
+  `DictationDeviceCapability.streamClock`, passed by `ChatInputDictationSession` to `TinyASRRecognizer.make(clock:)`).
+  (5) `ChatInputDictationModels` releases the loaded models when the app goes to the background unless in use, and at
+  once when a use ends there (upstream: a 60 s main-queue timer, which doesn't fire while suspended).
+- Why: the owner (2026-12-02): speech recognition fast and light on battery, CPU and memory. Numbers (host M4): 58 s
+  voice message 206 -> 30 ms CPU and +20.5 -> +3.9 MB peak; 300 s dictation's trim 1412 -> 96 ms; a 30 s tinylid
+  re-check 450 ms each; live stream 256 ms CPU per second of audio, paced 177-208; loaded models 34 + 55.5 MB.
+- Upstream: 13.5's engine has none of these; tinyasr and tinylid stay at upstream's pins, no library code changed.
+- Sync: keep `VoiceMessageAudio.decodeOggOpus` first for `file.isVoice` in `LocalMessageTranscription.work` (search
+  "Telegram's voice messages are Ogg Opus"); `SpeechTrim.sortedEnergies`; `heardWholeWindow` in `DictationCoordinator`
+  (`scheduleVerdict`, `runVerdict`); `TinyASRClock.paced`/`function` and the `clock:` argument of
+  `TinyASRRecognizer.make`; `appDidEnterBackground`/`appWillEnterForeground`/`releaseLoadedModels` in
+  `ChatInputDictationModels`. Tests: `OggOpusPCMDecoderTests`, `SpeechTrimTests
+  .testEveryAnswerAfterEachAppendIsTheWholeRecordingsSoFar`, `DictationCoordinatorTests
+  .testNoPauseVerdictOnceAVerdictHeardTheWholeWindow`, `TinyASRClockTests`, `ChatInputDictationModelsTests
+  .testEnteringTheBackgroundReleasesWhatNothingUses`. Details and the hardware assessment: the engine's `CLAUDE.md`.
+
 ### Live location: stationary-aware updates
 - What: live location alone (Always access, no compass) runs on `CLLocationUpdate.liveUpdates(.default)` with a
   `CLBackgroundActivitySession` (and `CLServiceSession` on iOS 18) instead of `CLLocationManager`; the 10 m filter is

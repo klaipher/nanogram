@@ -4,6 +4,32 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- **On-device speech, lighter on CPU, memory and battery (branch perf/speech-pipeline; app code only, no library or
+  pin change; measured on the host M4, a phone may differ)**.
+  (1) 7a7c4da27 Voice messages decode straight from Ogg Opus at 16 kHz. Why: transcription took a voice message
+  through FFmpeg/libopus at 48 kHz, an AAC encoder into a temporary .m4a, AVAudioFile and a 48 -> 16 kHz converter.
+  How: `OggOpusPCMDecoder` (OpusBinding, shared with the Mac, additive) decodes the one Opus stream with libopus at
+  16 kHz into the transcriber's array (pre-skip, end trim by the last granule, output gain, stereo averaged; at 48 kHz
+  equal to opusfile's float output to the bit); anything else falls back to the old path. 58 s message: 206 -> 30 ms
+  CPU, +20.5 -> +3.9 MB peak; 291 s: 994 -> 151 ms, +80.4 -> +19.0 MB; tinyasr's text unchanged on six clips.
+  AudioToolbox's own Opus decoder was 2.3-2.5x libopus's cost. The level for the log moved off the main queue to vDSP
+  (20 min message: 10.6 ms on main -> 1.1 ms off it). Tests: `OggOpusPCMDecoderTests` (6, run on the host with
+  swiftc + xctest against host-built libopus/libogg/opusfile with the 6 existing OpusBinding tests).
+  (2) 7052d6df6 The dictation's speech trim keeps its frame energies sorted instead of sorting them all for every
+  query (two per audio buffer, on the main queue): a 300 s dictation 1412 -> 96 ms of CPU, same answers
+  (`testEveryAnswerAfterEachAppendIsTheWholeRecordingsSoFar`).
+  (3) 21ecf2d4e No tinylid pause re-check once a verdict has heard the whole 30 s window (tinylid reads the first
+  30 s of speech, so each later pause re-ran 450 ms of tinylid on the same audio).
+  (4) 661a33ba4 In Low Power Mode or at thermal state serious/critical the live stream gets a clock at twice the wall
+  clock's rate, so tinyasr re-decodes the open sentence half as often: 16-31% less CPU (live costs 256 ms per second
+  of audio against 17 ms in file mode), words final under 0.1 s later, the same text (`TinyASRClockTests`).
+  (5) 3c4bc8612 The loaded models (tinylid 34 MB, a pack with the VAD 55.5 MB) are released when the app goes to the
+  background unless in use, and at once when a use ends there; a suspended app's 60 s timer never fired. Reloading
+  costs 17-38 ms and 118-302 ms. Test written, not run (iOS unit test).
+  The engine's whole host suite ran with swiftc + xctest (tinyasr and tinylid from cargo, the real models): 370 tests,
+  0 failures. Rejected with numbers: Apple's Compression for the model gunzip (160 ms against zlib's 92 ms for 33 MB),
+  GPU/AMX/Neural Engine for tinyasr in the app (the engine guide's "Hardware paths").
+
 ## 13.5 (202612022013) — 2026-12-02 — a4694ba23 (TestFlight; since 202612021030 / 9f85847ba)
 
 Built from sync/13.5 a4694ba23 (= main). Still no WidgetRuntime extension (its App ID is not registered yet).
