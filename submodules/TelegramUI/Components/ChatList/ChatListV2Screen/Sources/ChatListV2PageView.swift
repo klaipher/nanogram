@@ -23,8 +23,10 @@ final class ChatListV2PageView: UIView {
 
     /// The first rows were applied.
     let contentsReady = ValuePromise<Bool>(false, ignoreRepeated: true)
-    /// The history preload's items (`ChatListNode.preloadItems`).
-    let preloadItems = Promise<[ChatHistoryPreloadItem]>([])
+    /// The history preload's items (`ChatListNode.preloadItems`). A page made again for data that has rows starts with
+    /// theirs: starting empty made the account's preload drop all of its chats (cancelling their loads) and take them
+    /// again a moment later, each time All's page came back after a switch two folders away.
+    let preloadItems: Promise<[ChatHistoryPreloadItem]>
     private var lastVisibleRange: ClosedRange<Int>?
     private lazy var messageCounterContext: Int = ObjectIdentifier(self).hashValue
 
@@ -72,6 +74,7 @@ final class ChatListV2PageView: UIView {
     init(data: ChatListV2PageData, preloadMargin: CGFloat) {
         self.listView = ChatListV2ListView(preloadMargin: preloadMargin)
         self.data = data
+        self.preloadItems = Promise(data.current?.preloadItems ?? [])
         self.selectionRecognizer = ListViewItemCoreListSelectionRecognizer(list: self.listView.coreList)
 
         super.init(frame: CGRect())
@@ -131,6 +134,24 @@ final class ChatListV2PageView: UIView {
         self.data.interactionHost.context.account.viewTracker.updateMessageCounterContextShown(context: self.messageCounterContext, isShown: isShown)
     }
 
+    /// The loaded rows' display indices and presented frames: what each scroll frame reads (the indicator, the visible
+    /// range), without copying an entry per row as `loadedRows` does.
+    private func loadedRowFrames() -> [(index: Int, frame: CGRect)] {
+        guard let current = self.data.current, let range = self.listView.loadedRange else {
+            return []
+        }
+        let coreList = self.listView.coreList
+        var result: [(index: Int, frame: CGRect)] = []
+        result.reserveCapacity(range.count)
+        for index in range where index < current.entries.count {
+            guard let view = coreList.loadedItemView(at: index) else {
+                continue
+            }
+            result.append((index, coreList.presentedFrame(of: view)))
+        }
+        return result
+    }
+
     /// The loaded rows' entries, hosted nodes and presented frames.
     private func loadedRows() -> [(index: Int, entry: ChatListNodeEntry, itemNode: ChatListItemNode?, frame: CGRect)] {
         guard let current = self.data.current, let range = self.listView.loadedRange else {
@@ -150,16 +171,17 @@ final class ChatListV2PageView: UIView {
 
     /// The rows on screen changed (a scroll frame, a pass): as `ChatListNode.displayedItemRangeChanged` does over them,
     /// confirm their unread counters, refresh non-contacts' story stats, and hide a revealed hidden row once none is on
-    /// screen. Runs when the visible range changes.
+    /// screen. Runs when the visible range changes. Each scroll frame calls it: until the range changes it reads only the
+    /// rows' frames (once, shared with the indicator), not their entries.
     func visibleRowsMaybeChanged(force: Bool = false) {
-        self.updateScrollIndicator()
-        guard let layout = self.layout else {
+        let rowFrames = self.loadedRowFrames()
+        self.updateScrollIndicator(rowFrames: rowFrames)
+        guard let layout = self.layout, let current = self.data.current else {
             return
         }
         let viewport = CGRect(x: 0.0, y: layout.insets.top, width: layout.size.width, height: max(0.0, layout.size.height - layout.insets.top - layout.insets.bottom))
-        let rows = self.loadedRows()
-        let visible = rows.filter { $0.frame.height > 0.0 && $0.frame.intersects(viewport) }
-        guard let first = visible.first?.index, let last = visible.last?.index else {
+        let visibleIndices = rowFrames.filter { $0.frame.height > 0.0 && $0.frame.intersects(viewport) }.map { $0.index }
+        guard let first = visibleIndices.first, let last = visibleIndices.last else {
             return
         }
         let range = first ... last
@@ -167,6 +189,7 @@ final class ChatListV2PageView: UIView {
             return
         }
         self.lastVisibleRange = range
+        let visible = visibleIndices.map { (index: $0, entry: current.entries[$0]) }
         let host = self.data.interactionHost
         var refreshStoryPeerIds: [EnginePeer.Id] = []
         var isHiddenItemVisible = false
@@ -189,8 +212,8 @@ final class ChatListV2PageView: UIView {
         // A hidden row counts from the row just above the first visible one, collapsed too, as the old list counted it: it
         // has no height until the page's data catches up with its reveal, and a pass in between undid the reveal
         // (`chatListV2CountsHiddenRow`).
-        for row in rows where chatListV2CountsHiddenRow(index: row.index, firstVisible: first, lastVisible: last) {
-            switch row.entry {
+        for row in rowFrames where chatListV2CountsHiddenRow(index: row.index, firstVisible: first, lastVisible: last) {
+            switch current.entries[row.index] {
             case let .PeerEntry(peerEntry):
                 if let threadInfo = peerEntry.threadInfo, threadInfo.isHidden {
                     isHiddenItemVisible = true
@@ -357,7 +380,7 @@ final class ChatListV2PageView: UIView {
     }
 
     /// The indicator (ListView.swift:4594-4712, 920-945), from the visible rows' presented frames.
-    func updateScrollIndicator() {
+    func updateScrollIndicator(rowFrames: [(index: Int, frame: CGRect)]? = nil) {
         guard let layout = self.layout else {
             return
         }
@@ -366,7 +389,7 @@ final class ChatListV2PageView: UIView {
             self.scrollIndicatorColor = theme.list.scrollIndicatorColor
             self.scrollIndicator.image = generateStretchableFilledCircleImage(diameter: 3.0, color: theme.list.scrollIndicatorColor)
         }
-        let rows = self.loadedRows().filter { $0.frame.height > 0.0 }
+        let rows = (rowFrames ?? self.loadedRowFrames()).filter { $0.frame.height > 0.0 }
         let top = rows.first(where: { $0.frame.maxY >= layout.insets.top })
         let bottom = rows.last(where: { $0.frame.minY <= layout.size.height - layout.insets.bottom })
         var frame: CGRect?
