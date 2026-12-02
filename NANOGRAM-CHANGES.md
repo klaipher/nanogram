@@ -627,7 +627,10 @@ Patches to upstream bugs and one fix of our own code, found by the server-switch
   on every transaction (`if true || hadRemovals`) and re-sends identical views; it never decides a folder's chats again on
   a rename or a contact change (they stay as they were until the folder is reopened), puts a hidden chat back on its next
   read or message, drops from a fill a hole whose index names a hidden chat, and sends a chat its fill loaded only with
-  the next change.
+  the next change. A folder's pinned chats (the `.peers` space, from every group) are replayed chat by chat from the
+  table (`replayPeersSpace`): upstream replays each group's operations in dictionary order, so a pinned chat moved
+  between groups (archived, unarchived) is inserted onto its own row (the existing-index assertion in debug builds) and
+  then removed, and only a chat below the lowest pinned row comes back with the refill.
 - Why: the chat-list round's P1-P3 (owner decision 2026-12-02): a folder that matches fewer chats than it shows scanned
   its whole group per read and message, once per folder space.
 - Where: `submodules/Postbox/Sources/ChatListViewState.swift`, `ChatListView.swift` (`MutableChatListView.replay`); the
@@ -636,6 +639,7 @@ Patches to upstream bugs and one fix of our own code, found by the server-switch
 - Upstream: no. A candidate for a PR (the staleness fixes are upstream bugs).
 - Sync: every entry path into a space goes through `insert(entry:)` and decides with `groupPredicate`; anything a folder's
   filter starts to read must be named in `chatListFilterChangedPeerIds` or rebuild the view in `MutableChatListView.replay`.
+  A `.peers` space never replays chat list operations one at a time (`replayPeersSpace`).
   Keep the fresh-view comparison of `testRandomTransactionsGiveTheSameViewsAsRefillingEveryTime` passing after an import.
 
 ### Postbox: write volume of 13.5's thread holes, transaction CPU time, cleanup-task reindex (iOS and Mac where shared core, 2026-12-02)
