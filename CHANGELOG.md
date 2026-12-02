@@ -4,6 +4,21 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- **Speech libraries: compiler flags measured, matrix multiplies prepared for the CPU's matrix unit** (branch
+  perf/speech-build-flags; BUILD unbuilt by the agent; crate tests run with host cargo, the app's Swift tests not run).
+  - Flags: tinyasr and tinylid stay at `-Copt-level=3 -Ccodegen-units=1 -Cpanic=abort`, no LTO, `apple-a12`. Measured
+    on an M4 with the app's rustc 1.99.1 (`third-party/tinyasr/CLAUDE.md` "Build flags, measured"): `apple-a13` /
+    static dotprod, thin and fat LTO all within noise (the kernels are runtime-picked inline asm); opt-level 2 is
+    8-12% slower, s 2.5-4x slower; fat LTO makes model loading 19% slower and breaks the iOS link of tinyasr beside
+    tinylid (duplicate `_rust_eh_personality`, `std::panicking::EMPTY_PANIC`), which is what the BUILD's "one std"
+    comment meant; rules_rust already passes `-Cembed-bitcode=no`. PGO not measured (needs the toolchain's own
+    llvm-profdata; unlikely to pay with the time in SIMD kernels).
+  - Accelerate: a cargo feature `accelerate` in both crates (local submodule branches `nanogram/accelerate-gemm`:
+    tinyasr 901eb45, tinylid 3e258cf; not published, needs klaipher forks) runs f32 products on `cblas_sgemm`
+    (AMX / SME). M4, one thread: tinyasr 28.7 s file 632 -> 527 ms (sdot path 615 -> 503), stream 3413 -> 3158 ms,
+    same transcripts; tinylid 5 s check 54 -> 9.2 ms, 28.7 s 475 -> 99 ms, max |dp| 2.4e-7. `BUILD` enables the
+    feature and links `Accelerate.framework` now; at the upstream pins that is a no-op (byte-identical archives).
+
 ## 13.5 (202612022013) — 2026-12-02 — a4694ba23 (TestFlight; since 202612021030 / 9f85847ba)
 
 Built from sync/13.5 a4694ba23 (= main). Still no WidgetRuntime extension (its App ID is not registered yet).

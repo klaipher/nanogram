@@ -732,3 +732,21 @@ Entries below were in the code and CHANGELOG.md but not here; each was checked a
 ### Chat stickers follow Power Saving (iOS)
 - What: visible chat stickers re-read the loop setting live and on foreground (`Chat/StickerPlaybackPolicy`, 1db5dcc6d).
 - Upstream: no.
+
+### Speech libraries on the matrix unit (tinyasr, tinylid; iOS)
+- What: `third-party/tinyasr/BUILD` and `third-party/tinylid/BUILD` build the crates with the cargo feature
+  `accelerate` and link `Accelerate.framework` (`sdk_frameworks` on `TinyASR` / `TinyLID`). With it, tinyasr's f32
+  products and every tinylid multiply run on `cblas_sgemm` (AMX / SME) instead of the crates' NEON panel kernels. The
+  feature exists only on the local submodule branches `nanogram/accelerate-gemm` (tinyasr 901eb45, tinylid 3e258cf); at
+  the upstream pins (58acbfd, dc720ee) it is a no-op and the archives are byte-identical. The BUILD comments also record
+  why there is no LTO, no `apple-a13` and no other opt-level (measured).
+- Why: battery and speed. M4 host, one thread: tinyasr file -17%, stream -8%; tinylid a pass ~5x faster (54 -> 9.2 ms
+  for 5 s). Results agree to float rounding.
+- Where: `third-party/tinyasr/BUILD`, `third-party/tinylid/BUILD`, their `CLAUDE.md` ("Accelerate", "Build flags,
+  measured"); branch `perf/speech-build-flags`.
+- Upstream: partly. The crates' feature could go to dkaraush/tinyasr and tinylid as is; publishing it here needs klaipher
+  forks first (owner decision). Upstream's BUILD files have neither the feature nor the framework.
+- Sync: an upstream BUILD change conflicts in `crate_features` / the objc targets: keep `accelerate` and
+  `sdk_frameworks`. When the pins move to the fork, check `nm --no-llvm-bc -u` of the archives lists `_cblas_sgemm` and
+  the engine's host tests (`ChatInputDictationEngineTests`) pass; crate tests: `cargo test --release --lib --features
+  accelerate` in each submodule.
