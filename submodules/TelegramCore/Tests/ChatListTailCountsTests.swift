@@ -17,7 +17,7 @@ final class ChatListTailCountsTests: XCTestCase {
         initializeAccountManagement()
         self.directory = FileManager.default.temporaryDirectory.appendingPathComponent("chat-list-tail-counts-" + UUID().uuidString)
         let encryption = ValueBoxEncryptionParameters(forceEncryptionIfNoSet: false, key: try XCTUnwrap(.init(data: Data(count: 32))), salt: try XCTUnwrap(.init(data: Data(count: 16))))
-        let opened = try self.value(openPostbox(basePath: self.directory.path, seedConfiguration: telegramPostboxSeedConfiguration, encryptionParameters: encryption, timestampForAbsoluteTimeBasedOperations: Int32(Date().timeIntervalSince1970), isMainProcess: true, isTemporary: false, isReadOnly: false, useCopy: false, useCaches: true, removeDatabaseOnError: false)
+        let opened = try self.value(openPostbox(basePath: self.directory.path, seedConfiguration: telegramPostboxSeedConfiguration, encryptionParameters: encryption, timestampForAbsoluteTimeBasedOperations: 1_800_000_000, isMainProcess: true, isTemporary: false, isReadOnly: false, useCopy: false, useCaches: true, removeDatabaseOnError: false)
             |> filter { result in
                 if case .upgrading = result {
                     return false
@@ -80,6 +80,14 @@ final class ChatListTailCountsTests: XCTestCase {
 
         let _ = try self.value(self.postbox.transaction { transaction -> Void in
             transaction.updatePeersInternal((0 ..< peerCount).map { self.user($0) }, update: { _, updated in updated })
+            // The seed starts each list with a hole at its top (nothing known yet), as a login removes the main
+            // list's; the steps add their own.
+            if let hole = self.postbox.seedConfiguration.initializeChatListWithHole.topLevel {
+                transaction.replaceChatListHole(groupId: .root, index: hole.index, hole: nil)
+            }
+            if let hole = self.postbox.seedConfiguration.initializeChatListWithHole.groups {
+                transaction.replaceChatListHole(groupId: Namespaces.PeerGroup.archive, index: hole.index, hole: nil)
+            }
         })
 
         // The windows the two screens used, and smaller ones.
@@ -106,7 +114,7 @@ final class ChatListTailCountsTests: XCTestCase {
                         transaction.addChatListHole(groupId: .root, hole: ChatListHole(index: index))
                     }
                 case 5:
-                    transaction.setPinnedItemIds(groupId: .root, itemIds: (0 ..< random.int(3)).map { _ in .peer(self.peerId(random.int(peerCount))) }.reduce(into: [PinnedItemId]()) { result, item in
+                    transaction.setPinnedItemIds(groupId: .root, itemIds: (0 ..< random.int(3)).map { _ in PinnedItemId.peer(self.peerId(random.int(peerCount))) }.reduce(into: [PinnedItemId]()) { result, item in
                         if !result.contains(item) {
                             result.append(item)
                         }
