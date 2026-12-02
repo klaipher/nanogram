@@ -362,6 +362,25 @@ final class DebugLogExportTests: XCTestCase {
         }
     }
 
+    /// TestFlight 13.1.1 (202611012239) crashed with SIGABRT in -[UIViewController _presentViewController:...] from
+    /// DebugLogAction.perform: it presented an MFMailComposeViewController without a Mail account, straight from the
+    /// window's root controller. The composer is only made after `canSendMail()` said yes, and UIKit controllers are
+    /// only presented from the topmost controller that is not being dismissed.
+    func testMailComposerNeedsAMailAccountAndTheTopmostPresenter() throws {
+        let sources = try self.moduleSources()
+        let export = try XCTUnwrap(sources["DebugLogExport.swift"])
+        let guardRange = try XCTUnwrap(export.range(of: "guard MFMailComposeViewController.canSendMail() else {"))
+        let composerRange = try XCTUnwrap(export.range(of: "MFMailComposeViewController()"))
+        XCTAssertLessThan(guardRange.lowerBound, composerRange.lowerBound, "the composer is made before canSendMail() is checked")
+        XCTAssertNil(export.range(of: "MFMailComposeViewController()", range: composerRange.upperBound ..< export.endIndex), "a second composer bypasses the canSendMail() guard")
+        XCTAssertTrue(export.contains("while let presented = presenter.presentedViewController, !presented.isBeingDismissed {"))
+        for (name, text) in sources {
+            for direct in ["rootViewController()?.present(", "getRootController()?.present(", "rootViewController?.present("] {
+                XCTAssertFalse(text.contains(direct), "\(name) presents from the root controller (\(direct)); use topmostPresenter")
+            }
+        }
+    }
+
     private func moduleSources() throws -> [String: String] {
         let bundle = Bundle(for: DebugLogExportTests.self)
         let root = try XCTUnwrap(bundle.resourceURL)

@@ -1350,7 +1350,31 @@ public final class SqliteValueBox: ValueBox {
         }
     }
     
-    private func createTable(database: Database, table: ValueBoxTable) -> Bool {
+    /// Creates `table` if it does not exist yet and reports whether it exists now. `set` records a table whose
+    /// CREATE failed and then traps preparing its INSERT ("no such table"); here a failure is logged with SQLite's
+    /// error and not recorded, so the caller can recover. openPostbox writes a fresh database's first row through it.
+    func createTableIfNeeded(_ table: ValueBoxTable) -> Bool {
+        precondition(self.queue.isCurrent())
+        if let currentTable = self.tables[table.id] {
+            precondition(currentTable.table.keyType == table.keyType)
+            return true
+        }
+        if !self.createTable(database: self.database, table: table, mayFail: true) {
+            let handle = self.database.handle
+            let message: String
+            if let error = sqlite3_errmsg(handle), let str = NSString(utf8String: error) {
+                message = str as String
+            } else {
+                message = "unknown error"
+            }
+            postboxLog("SqliteValueBox: could not create t\(table.id) (\(sqlite3_extended_errcode(handle))): \(message) [\(self.databasePath)]")
+            return false
+        }
+        self.tables[table.id] = SqliteValueBoxTable(table: table, hasPrimaryKey: true)
+        return true
+    }
+
+    private func createTable(database: Database, table: ValueBoxTable, mayFail: Bool = false) -> Bool {
         let resultCode: Bool
         switch table.keyType {
             case .binary:
@@ -1362,7 +1386,7 @@ public final class SqliteValueBox: ValueBox {
             case .int64:
                 resultCode = database.execute("CREATE TABLE IF NOT EXISTS t\(table.id) (key INTEGER PRIMARY KEY, value BLOB)")
         }
-        assert(resultCode || self.isDisposable)
+        assert(resultCode || self.isDisposable || mayFail)
         return resultCode
     }
     

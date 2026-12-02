@@ -1921,6 +1921,21 @@ func postboxMediaEncryptionKey(metadataTable: MetadataTable, valueBox: SqliteVal
     return stored
 }
 
+/// How many times openPostbox tries to write a fresh database's user version, reopening the database in between.
+let openPostboxFreshWriteAttempts = 3
+/// The wait before each reopen, multiplied by the number of failed attempts so far (0.2 s, then 0.4 s).
+let openPostboxFreshWriteRetryDelay: Double = 0.2
+
+/// Writes the user version of a database that has none, its first write. Reports false, without trapping, when the
+/// metadata table cannot be created (`SqliteValueBox.createTableIfNeeded`); nothing is written then.
+func writeFreshDatabaseUserVersion(_ version: Int32, metadataTable: MetadataTable, valueBox: SqliteValueBox) -> Bool {
+    if !valueBox.createTableIfNeeded(metadataTable.table) {
+        return false
+    }
+    metadataTable.setUserVersion(version)
+    return true
+}
+
 public func openPostbox(basePath: String, seedConfiguration: SeedConfiguration, encryptionParameters: ValueBoxEncryptionParameters, timestampForAbsoluteTimeBasedOperations: Int32, isMainProcess: Bool, isTemporary: Bool, isReadOnly: Bool, useCopy: Bool, useCaches: Bool, removeDatabaseOnError: Bool, cacheSizePages: Int? = nil) -> Signal<PostboxResult, NoError> {
     let queue = Postbox.sharedQueue
     return Signal { subscriber in
@@ -1974,6 +1989,7 @@ public func openPostbox(basePath: String, seedConfiguration: SeedConfiguration, 
                 return
             }
             
+            var freshDatabaseWriteFailures = 0
             loop: while true {
                 let metadataTable = MetadataTable(valueBox: valueBox, table: MetadataTable.tableSpec(0), useCaches: useCaches)
                 
@@ -2042,8 +2058,31 @@ public func openPostbox(basePath: String, seedConfiguration: SeedConfiguration, 
                             }
                         }
                     }
-                } else {
-                    metadataTable.setUserVersion(currentUserVersion)
+                } else if !writeFreshDatabaseUserVersion(currentUserVersion, metadataTable: metadataTable, valueBox: valueBox) {
+                    // The database opened but its first write failed: the files were removed under the open
+                    // connection, the disk is full, or another connection held the write lock past the busy
+                    // timeout. The open's own setup ignores such failures, so this used to trap preparing the
+                    // INSERT into the missing metadata table (TestFlight 202611152047, at sign-up). Reopen from
+                    // the files, a little later; if the write keeps failing, report the open as failed.
+                    freshDatabaseWriteFailures += 1
+                    valueBox.internalClose()
+                    if freshDatabaseWriteFailures >= openPostboxFreshWriteAttempts {
+                        postboxLog("openPostbox, could not write the user version of a fresh database \(freshDatabaseWriteFailures) times, reporting an error")
+                        postboxLogSync()
+                        subscriber.putNext(.error)
+                        return
+                    }
+                    postboxLog("openPostbox, could not write the user version of a fresh database, reopening (attempt \(freshDatabaseWriteFailures))")
+                    Thread.sleep(forTimeInterval: openPostboxFreshWriteRetryDelay * Double(freshDatabaseWriteFailures))
+                    guard let reopenedValueBox = SqliteValueBox(basePath: dbBasePath, queue: queue, isTemporary: isTemporary, isReadOnly: isReadOnly, useCaches: useCaches, removeDatabaseOnError: removeDatabaseOnError, encryptionParameters: encryptionParameters, cacheSizePages: cacheSizePages, upgradeProgress: { progress in
+                        subscriber.putNext(.upgrading(progress))
+                    }) else {
+                        postboxLog("openPostbox, SqliteValueBox reopen error")
+                        subscriber.putNext(.error)
+                        return
+                    }
+                    valueBox = reopenedValueBox
+                    continue loop
                 }
                 
                 let endTime = CFAbsoluteTimeGetCurrent()
