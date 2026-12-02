@@ -43,13 +43,15 @@ struct AddedFeedServices {
 }
 
 /// Stores `position` as the feed's read state, then sends it (`feed.readFeed`); the answer's updates (the channels' read
-/// states) go to the account. Returns the commit's own subscription: a later commit never cancels it.
-private func sendAddedFeedRead(services: AddedFeedServices, filterId: Int32, position: EngineFeedPosition) -> Disposable {
+/// states) go to the account. Nanogram: nothing disposes the commit, neither a later commit nor the feed's end (an account
+/// switch, a logout), so a read still waiting for the connection when the feed goes reaches the server later. Leaving
+/// Added flushes the mark, so a feed usually ends with its last mark in flight rather than pending.
+private func sendAddedFeedRead(services: AddedFeedServices, filterId: Int32, position: EngineFeedPosition) {
     let applyLocally = services.postbox.transaction { transaction -> Void in
         applyFeedReadState(transaction: transaction, filterId: filterId, maxPosition: position)
     }
 #if TELEGRAM_NEWS_FEED_API
-    return (applyLocally
+    let _ = (applyLocally
     |> mapToSignal { _ -> Signal<Api.Updates?, NoError> in
         return services.network.request(Api.functions.feed.readFeed(filterId: filterId, maxPosition: position.apiPosition))
         |> map(Optional.init)
@@ -63,7 +65,7 @@ private func sendAddedFeedRead(services: AddedFeedServices, filterId: Int32, pos
     })
 #else
     // Parked (TELEGRAM_NEWS_FEED_API off): the read mark stays local.
-    return applyLocally.start()
+    let _ = applyLocally.start()
 #endif
 }
 
@@ -120,9 +122,9 @@ final class AddedFeedContextImpl {
     private let newerDisposable = MetaDisposable()
     private let olderDisposable = MetaDisposable()
     private let readStateDisposable = MetaDisposable()
-    // A set, not a MetaDisposable: a newer read must not cancel one in flight, or the per-channel read
-    // updates that request's Updates carry are lost.
-    private let readRequestDisposables = DisposableSet()
+    // Nanogram: no disposable for the read commits (`sendAddedFeedRead`). Upstream kept them in a set that only the
+    // deinit disposed, which cancelled a read still in flight (waiting for the connection): its mark never reached the
+    // server and the channels' read states its answer carries were lost.
     private var readTimer: SwiftSignalKit.Timer?
     /// The highest mark read since the last commit, sent when `readTimer` fires or at `flushRead`.
     private var pendingReadPosition: EngineFeedPosition?
@@ -196,12 +198,11 @@ final class AddedFeedContextImpl {
         self.newerDisposable.dispose()
         self.olderDisposable.dispose()
         self.readStateDisposable.dispose()
-        self.readRequestDisposables.dispose()
         self.readTimer?.invalidate()
-        // Nanogram: a mark still waiting for its commit (reads gather for up to 3 s) goes out now, on its own
-        // subscription, rather than being lost with the feed (an account switch, a logout).
+        // Nanogram: a mark still waiting for its commit (reads gather for up to 3 s) goes out now rather than being lost
+        // with the feed (an account switch, a logout); a commit already under way runs on.
         if let pending = self.pendingReadPosition, let position = addedFeedReadCommitPosition(pending: pending, current: self.state.readMaxPosition) {
-            let _ = sendAddedFeedRead(services: self.services, filterId: self.filterId, position: position)
+            sendAddedFeedRead(services: self.services, filterId: self.filterId, position: position)
         }
     }
 
@@ -260,6 +261,12 @@ final class AddedFeedContextImpl {
             self.state.windowReadMarkPosition = page.readMaxPosition ?? self.state.readMaxPosition
             if let readMaxPosition = page.readMaxPosition, let advanced = advancedFeedReadPosition(current: self.state.readMaxPosition, candidate: readMaxPosition) {
                 self.state.readMaxPosition = advanced
+            }
+            // Nanogram: the local mark is ahead of the server's, so a commit never reached it (the window stored by a
+            // page's answer carries the mark before its commit, then a kill or a crash; a `feed.readFeed` that failed).
+            // It goes out now: re-reading those posts would send nothing, as the local mark never moves back.
+            if let position = addedFeedReadMarkToResend(local: self.state.readMaxPosition, server: page.readMaxPosition, isCommitPending: self.pendingReadPosition != nil) {
+                sendAddedFeedRead(services: self.services, filterId: self.filterId, position: position)
             }
             self.state.hasOlder = !page.entries.isEmpty
             self.state.hasNewer = self.computeHasNewer()
@@ -446,7 +453,7 @@ final class AddedFeedContextImpl {
         guard let position = addedFeedReadCommitPosition(pending: pending, current: self.state.readMaxPosition) else {
             return
         }
-        self.readRequestDisposables.add(sendAddedFeedRead(services: self.services, filterId: self.filterId, position: position))
+        sendAddedFeedRead(services: self.services, filterId: self.filterId, position: position)
         // Nanogram: the window is not stored again here. Upstream rewrote it (up to 200 entries, about 30 KB of WAL) at
         // every commit, up to twice a second while the user read Added, only to move its mark; the read state above
         // keeps the mark, and the window's read folds it in (`addedFeedSnapshotReadMark`).
