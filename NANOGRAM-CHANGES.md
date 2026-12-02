@@ -85,6 +85,12 @@ marked (check) were not re-verified against the code; correct them on the next c
 - Where: `submodules/MtProtoKit`, `submodules/MTProtoRustEngine/Sources/MTProtoRustEngineMapping/RustEngineMapping.swift`,
   `submodules/TelegramCore/Sources/Network/`, docs/subsystems/mtproto-rust-engine.md, docs/subsystems/network-telemetry-and-web-proxy.md.
 - Upstream: no for the items above. Sync: tests `RustEngineMappingTests` and the MtProtoKit tests for the session window, availability poll and timer leeway.
+- Transfer sessions stay offline (2026-12-02, iOS and Mac, shared core): `Download` (downloads, uploads, `background()`) no
+  longer forwards `Network.isUserOnline` to its session; only the main session follows the user. Upstream forwards it to
+  every worker, and on the Rust engine an idle online worker pings about every 2 s until its 60 s idle close. A transfer in
+  progress keeps the engine's fast liveness through `was_busy`; MtProtoKit ignores the flag. Where: `Download.swift` (init
+  without `isUserOnline`), `Network.makeWorker`. Upstream: yes, forwards it. Sync: keep `Download.init` free of
+  `isUserOnline` and its `setOnline` subscription when merging `Download.swift`/`Network.swift`; test `WorkerSessionOnlineTests`.
 
 ### Composer and rich text
 - What: the rich-text editor (`RichTextEditor`), the InputDec engine, InstantPage V2 and message widgets are Telegram's (all in
