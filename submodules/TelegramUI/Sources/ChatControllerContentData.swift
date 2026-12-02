@@ -1822,7 +1822,7 @@ extension ChatControllerImpl {
                         
                         if let replyThreadId, let channel = renderedPeer?.peer as? TelegramChannel, channel.isForumOrMonoForum, strongSelf.nextChannelToReadDisposable == nil {
                             let channelId = channel.id
-                            strongSelf.nextChannelToReadDisposable = nextChatToReadRefresh(context: context, changes: nextUnreadTopicChanges(context: context, peerId: channelId, isMonoforum: channel.isMonoForum), compute: {
+                            strongSelf.nextChannelToReadDisposable = nextChatToReadRefresh(context: context, changes: nextUnreadTopicChanges(context: context, peerId: channelId), compute: {
                                 return combineLatest(queue: .mainQueue(),
                                     context.engine.peers.getNextUnreadForumTopic(peerId: channelId, topicId: Int32(clamping: replyThreadId)),
                                     ApplicationSpecificNotice.getNextChatSuggestionTip(accountManager: context.sharedContext.accountManager)
@@ -2595,8 +2595,8 @@ extension ChatControllerImpl {
 }
 
 // The next unread channel (or topic) offered at the bottom of a chat was recomputed every second for as long as the chat
-// existed, covered or in the background included: a Postbox transaction scanning the unread chat list (or the forum's
-// thread index), an account-manager transaction and main-thread turns, each second, in every channel. It is now
+// existed, covered or in the background included: a Postbox transaction scanning the unread chat list (or up to 100 of
+// the forum's topics), an account-manager transaction and main-thread turns, each second, in every channel. It is now
 // recomputed when what it reads changes (at most once a second, as before), every 10 s for what the trigger cannot see
 // (pinning, folder edits, a renamed channel), and not at all while the app is in the background; the first value after
 // a return to the foreground is computed at once.
@@ -2633,10 +2633,24 @@ private func nextUnreadChannelChanges(context: AccountContext) -> Signal<Void, N
     }
 }
 
-// The next unread topic is read from the forum's thread index; its view emits when a topic changes.
-private func nextUnreadTopicChanges(context: AccountContext, peerId: EnginePeer.Id, isMonoforum: Bool) -> Signal<Void, NoError> {
-    let key: PostboxViewKey = isMonoforum ? .savedMessagesIndex(peerId: peerId) : .messageHistoryThreadIndex(id: peerId, summaryComponents: ChatListEntrySummaryComponents())
+// The next unread topic is the latest topic with unread messages; the forum's unread state (for a forum the total
+// unread count of its topics, from the threads summary) changes with each unread message and read in any topic. A view
+// of the thread index would reload every topic on each such transaction.
+private func nextUnreadTopicChanges(context: AccountContext, peerId: EnginePeer.Id) -> Signal<Void, NoError> {
+    let key: PostboxViewKey = .unreadCounts(items: [.peer(id: peerId, handleThreads: true)])
     return context.account.postbox.combinedView(keys: [key])
+    |> map { views -> CombinedPeerReadState? in
+        guard let view = views.views[key] as? UnreadMessageCountsView else {
+            return nil
+        }
+        for entry in view.entries {
+            if case let .peer(_, state) = entry {
+                return state
+            }
+        }
+        return nil
+    }
+    |> distinctUntilChanged
     |> map { _ -> Void in
         return Void()
     }
