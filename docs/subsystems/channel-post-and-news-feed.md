@@ -116,3 +116,12 @@ written again (`feedStoredMessageIsCurrent`), and Added's read commit writes onl
 call site). The batch sizes (`forYouRefreshBatchLimit` 100 on every open after 10 minutes, load-more 40, search 50) are
 what moves the total.
 
+**Owner decisions 2026-12-02** (details in `submodules/TelegramUI/Components/News/CLAUDE.md`, "What opening News costs").
+The For you refresh batch stays at 100. Added's read commit (the read state row and `feed.readFeed`) runs at most once
+every 3 s while Added is read, with the highest mark of that time, and at once when the reading stops
+(`addedFeedReadCommitInterval`, `AddedFeedContext.flushRead`); it ran every 0.5 s. Added's revalidation (two
+`feed.getFeed`, whose posts are stored like any page's) runs only while Added is shown and at most every 30 s
+(`newsAddedRevalidates`). News loaded beside Chats at launch builds only the page it opens
+on and asks for no posts' media until it is first opened (`NewsPreload`), so a launch that never opens News fetches no
+feed thumbnails.
+
