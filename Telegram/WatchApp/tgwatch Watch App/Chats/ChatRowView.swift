@@ -68,11 +68,11 @@ struct ChatRowView: View {
     private var previewText: Text {
         let draftPrefix = "Draft: "
         if row.preview.hasPrefix(draftPrefix) {
-            return Text("Draft: ").foregroundStyle(.red) + Text(row.preview.dropFirst(draftPrefix.count))
+            return Text("\(Text("Draft: ").foregroundStyle(.red))\(String(row.preview.dropFirst(draftPrefix.count)))")
         }
         if isGroup, let range = row.preview.range(of: ": ") {
             let name = row.preview[row.preview.startIndex..<range.upperBound]
-            return Text(String(name)).foregroundStyle(.primary) + Text(row.preview[range.upperBound...])
+            return Text("\(Text(String(name)).foregroundStyle(.primary))\(String(row.preview[range.upperBound...]))")
         }
         return Text(row.preview.isEmpty ? " " : row.preview)
     }
