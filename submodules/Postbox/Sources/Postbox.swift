@@ -91,7 +91,8 @@ public final class Transaction {
     }
 
     /// A range the client does not know (the no-hidden-gap design's R1: a too-long answer's, a reset's, a new anchor's):
-    /// holed in the main history, every tag space and every thread of the chat with a message stored.
+    /// holed in the main history, every tag space and every thread of the chat with a message stored (a thread nothing has
+    /// read keeps no hole index: its first read makes it one hole, this range included).
     public func addHoleInEverySpace(peerId: PeerId, namespace: MessageId.Namespace, range: ClosedRange<MessageId.Id>) {
         assert(!self.disposed)
         self.postbox?.addHoleInEverySpace(peerId: peerId, namespace: namespace, range: range)
@@ -2895,6 +2896,14 @@ final class PostboxImpl {
                     // Every space is complete there, so the threads it delivers to lose their holes there too (a comment
                     // thread's view reads them: a stale one above what it loaded would hold a comment back).
                     for threadId in Set(stored.compactMap { $0.message.threadId }).sorted() where self.seedConfiguration.messageThreadHoles(peerId.namespace, threadId)?.contains(namespace) ?? false {
+                        // Nanogram: a comment thread nothing has read (no hole index, no topic record) is left as it is:
+                        // no view holds a stale hole of it, and it starts as one hole when first read (as before 13.5;
+                        // one fetch more when it is opened, never a hidden gap). Initializing it here wrote a hole index
+                        // for every comment thread a busy group's updates reach. A forum topic is still cleared: its
+                        // read-state updates zero its unread count only when no hole lies at its top.
+                        if !self.messageHistoryThreadHoleIndexTable.isInitialized(peerId: peerId, threadId: threadId) && self.messageHistoryThreadIndexTable.get(peerId: peerId, threadId: threadId) == nil {
+                            continue
+                        }
                         self.messageHistoryThreadHoleIndexTable.remove(peerId: peerId, threadId: threadId, namespace: namespace, space: .everywhere, range: (a + 1) ... highest, operations: &self.currentPeerHoleOperations)
                     }
                 }
@@ -3046,9 +3055,12 @@ final class PostboxImpl {
 
     fileprivate func addHoleInEverySpace(peerId: PeerId, namespace: MessageId.Namespace, range: ClosedRange<MessageId.Id>) {
         self.addHole(peerId: peerId, threadId: nil, namespace: namespace, space: .everywhere, range: range)
-        // Every thread with stored history, and every thread whose hole index is initialized with nothing stored (an empty
-        // thread filled to its end); a thread with neither starts as one hole when first read.
-        let threadIds = self.messageHistoryThreadsTable.threadIds(peerId: peerId, namespace: namespace).union(self.messageHistoryMetadataTable.threadIdsWithInitializedHoleIndex(peerId: peerId))
+        // Every thread whose hole index is initialized, with stored history or with nothing stored (an empty thread filled
+        // to its end). Nanogram: a thread whose index is not initialized, stored history or not, is left as it is: it
+        // starts as one hole over every id when first read, this range included (`MessageHistoryThreadHoleIndexTable.add`
+        // writes nothing for it either). Upstream 13.5 also walked every thread with stored history and initialized each
+        // one: 2,943 comment threads in one channel-reset transaction on the tester's device, a hole row and a flag each.
+        let threadIds = self.messageHistoryMetadataTable.threadIdsWithInitializedHoleIndex(peerId: peerId)
         // A thread's hole starts above its fill mark: every message of it made after that fill has a higher id, and every
         // one at or below it is stored or under a hole of the thread (a too-long answer just after a comments open asks
         // the opened thread nothing again).

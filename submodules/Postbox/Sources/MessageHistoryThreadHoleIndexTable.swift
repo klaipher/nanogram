@@ -266,9 +266,33 @@ final class MessageHistoryThreadHoleIndexTable: Table {
         return result
     }
     
+    func isInitialized(peerId: PeerId, threadId: Int64) -> Bool {
+        return self.metadataTable.isThreadHoleIndexInitialized(peerId: peerId, threadId: threadId)
+    }
+
+    /// Nanogram: whether a hole over `namespace` in `space` would change nothing anyone can read: the thread's hole index
+    /// is not initialized, so its first read (`ensureInitialized`) makes it one hole over every id of each namespace the
+    /// seed gives threads, in `.everywhere`. Initializing it to add the hole only writes that state early: a hole row and
+    /// a flag for every comment thread a channel reset, a too-long answer or a store reaches (thousands per transaction
+    /// since 13.5's every-space holes). Nothing a reader sees changes: an add right after the initialization finds the
+    /// range already a hole and reports no hole operation either, and every reader initializes the thread first (its
+    /// holes view reads nil, which `ReplyThreadHoleTracker` takes as one hole).
+    private func isCoveredByInitialHole(peerId: PeerId, threadId: Int64, namespace: MessageId.Namespace, space: MessageHistoryHoleSpace) -> Bool {
+        guard case .everywhere = space else {
+            return false
+        }
+        guard !self.isInitialized(peerId: peerId, threadId: threadId) else {
+            return false
+        }
+        return self.seedConfiguration.messageThreadHoles(peerId.namespace, threadId)?.contains(namespace) ?? false
+    }
+
     func add(peerId: PeerId, threadId: Int64, namespace: MessageId.Namespace, space: MessageHistoryHoleSpace, range: ClosedRange<MessageId.Id>, operations: inout [MessageHistoryIndexHoleOperationKey: [MessageHistoryIndexHoleOperation]]) {
+        if self.isCoveredByInitialHole(peerId: peerId, threadId: threadId, namespace: namespace, space: space) {
+            return
+        }
         self.ensureInitialized(peerId: peerId, threadId: threadId)
-        
+
         self.addInternal(peerId: peerId, threadId: threadId, namespace: namespace, space: space, range: range, operations: &operations)
         
         /*switch space {

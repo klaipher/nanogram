@@ -474,6 +474,64 @@ final class MessageHistoryAnchorTests: XCTestCase {
         XCTAssertEqual(self.holes(threadId: 6), self.range(4 ... 9))
     }
 
+    // MARK: - A thread nothing has read: no hole index is written for it
+
+    /// Whether `threadId`'s hole index is initialized: its holes view reads nil until something has (the view itself
+    /// never initializes it). An uninitialized thread is one hole over every id when first read.
+    private func isHoleIndexInitialized(threadId: Int64) -> Bool {
+        let key = PostboxViewKey.messageHistoryThreadHoles(peerId: self.peer, threadId: threadId, namespace: self.namespace)
+        let views = self.fixture.observe(key, as: MessageHistoryThreadHolesView.self)
+        return views.waitForValues(count: 1).last?.holes != nil
+    }
+
+    /// A hole in every space (a channel reset, a too-long answer) leaves a stored thread nothing has read as it was: its
+    /// first read makes it one hole, the new range included, so writing its index now (a hole row and a flag per comment
+    /// thread ever stored: 2,943 in one transaction on the tester's device, 13.5) changes nothing anyone reads. An
+    /// initialized thread still gets the hole.
+    func testAHoleInEverySpaceWritesNothingForAThreadNothingHasRead() {
+        self.clean(self.peer, anchor: .id(3))
+        self.store([4], threadId: 7, location: .Random)
+        XCTAssertFalse(self.isHoleIndexInitialized(threadId: 7), "precondition: a store just above the anchor holes nothing")
+        let (peer, namespace) = (self.peer, self.namespace)
+        self.fixture.transaction { transaction -> Void in
+            transaction.addHoleInEverySpace(peerId: peer, namespace: namespace, range: 5 ... 9)
+        }
+        XCTAssertFalse(self.isHoleIndexInitialized(threadId: 7), "the hole initialized a thread nothing has read")
+        XCTAssertEqual(self.holes(threadId: 5), self.range(5 ... 9), "an initialized thread lost the hole")
+        XCTAssertEqual(self.holes(threadId: 7), self.range(1 ... 60), "the thread's first read is not one hole")
+    }
+
+    /// R2's hole below a stored message, in a thread nothing has read, is written nowhere in that thread: its first read
+    /// makes it one hole anyway (a For you feed page's, a story's or a comment preview's message of a channel). The main
+    /// history keeps its hole.
+    func testAStoresHoleBelowWritesNothingForAThreadNothingHasRead() {
+        self.clean(self.peer, anchor: .id(10))
+        self.store([20], threadId: 7, location: .Random)
+        XCTAssertFalse(self.isHoleIndexInitialized(threadId: 7), "the store initialized a thread nothing has read")
+        XCTAssertEqual(self.holes(), self.range(11 ... 19))
+        XCTAssertEqual(self.holes(threadId: 7), self.range(1 ... 60), "the thread's first read is not one hole")
+    }
+
+    /// In-order delivery to a comment thread nothing has read (no hole index, no topic record) writes nothing for it: the
+    /// thread starts as one hole when first read, as before 13.5 (one fetch more when it is opened; never a hidden gap).
+    /// A read thread and a forum topic (a stored thread record: its read-state updates zero its unread count only when no
+    /// hole lies at its top) still lose their holes over the batch.
+    func testInOrderDeliveryWritesNothingForAThreadNothingHasRead() {
+        self.clean(self.peer, anchor: .id(3))
+        let (peer, namespace) = (self.peer, self.namespace)
+        self.fixture.transaction { transaction -> Void in
+            transaction.addHole(peerId: peer, threadId: 5, namespace: namespace, space: .everywhere, range: 4 ... 60)
+            transaction.setMessageHistoryThreadInfo(peerId: peer, threadId: 8, info: StoredMessageHistoryThreadInfo(data: CodableEntry(data: Data("topic".utf8)), summary: StoredMessageHistoryThreadInfo.Summary(totalUnreadCount: 0, isMarkedUnread: false, mutedUntil: nil, maxOutgoingReadId: 0)))
+            let batch: [(Int32, Int64)] = [(4, 5), (5, 7), (6, 8)]
+            let _ = transaction.addMessages(batch.map { MessageHistoryTableFixture.storeMessage(id: MessageId(peerId: peer, namespace: namespace, id: $0.0), timestamp: $0.0, threadId: $0.1) }, location: .InOrder)
+        }
+        XCTAssertFalse(self.isHoleIndexInitialized(threadId: 7), "in-order delivery initialized a thread nothing has read")
+        XCTAssertEqual(self.holes(threadId: 5), self.range(7 ... 60))
+        XCTAssertEqual(self.holes(threadId: 8), self.range(1 ... 3).union(self.range(7 ... 60)), "a topic kept its hole over the batch")
+        XCTAssertEqual(self.holes(threadId: 7), self.range(1 ... 60), "the thread's first read is not one hole")
+        XCTAssertEqual(self.anchor(self.peer), .id(6))
+    }
+
     // MARK: - A thread's fill mark
 
     private func fillMark(threadId: Int64) -> MessageId.Id? {
