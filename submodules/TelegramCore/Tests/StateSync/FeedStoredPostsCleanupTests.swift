@@ -2,6 +2,7 @@ import Foundation
 import XCTest
 import SwiftSignalKit
 import Postbox
+import TelegramApi
 @testable import TelegramCore
 
 /// The stored feed post cleanup (Nanogram, owner decision 2026-12-02, B2): only posts the feed added for channels the
@@ -230,6 +231,39 @@ final class FeedStoredPostsCleanupTests: XCTestCase {
         let second = self.runCleanup()
         XCTAssertEqual(second?.evicted, 3)
         XCTAssertEqual(self.recordedIds(), [])
+    }
+
+    /// The feed's store records a post it adds for a broadcast channel the user is not in; not one stored before (by the
+    /// feed or anything else), and not a joined channel's. An evicted post a later page brings back is stored and
+    /// recorded again.
+    func testTheFeedsStoreRecordsOnlyThePostsItAdds() {
+        let joined = StateSyncFixture.channelPeerId(503)
+        let storedAt = self.storedAt
+        let later = self.later
+        func store(_ posts: [Api.Message], chats: [Api.Chat], now: Int64) {
+            self.fixture.transaction { transaction -> Void in
+                let _ = storeFeedMessages(transaction: transaction, accountPeerId: StateSyncFixture.accountPeerId, messages: posts, chats: chats, users: [], now: now)
+            }
+        }
+        let channel = StateSyncApi.broadcastChannel(id: 501, title: "Left", left: true)
+        let joinedChannel = StateSyncApi.broadcastChannel(id: 503, title: "Joined", left: false)
+        let date = Int32(clamping: storedAt)
+        // Stored before the feed saw it, by something else.
+        self.seedChannel()
+        self.fixture.storeMessage(peerId: self.channel, id: 30, timestamp: date, authorId: nil, text: "elsewhere", location: .Random)
+
+        store([StateSyncApi.channelPost(id: 10, channelId: 501, date: date), StateSyncApi.channelPost(id: 30, channelId: 501, date: date), StateSyncApi.channelPost(id: 20, channelId: 503, date: date)], chats: [channel, joinedChannel], now: storedAt)
+        XCTAssertEqual(self.recordedIds(), [self.id(10)])
+        XCTAssertTrue(self.isStored(self.id(20, peerId: joined)))
+        store([StateSyncApi.channelPost(id: 10, channelId: 501, date: date)], chats: [channel], now: storedAt)
+        XCTAssertEqual(self.recordedIds(), [self.id(10)])
+
+        XCTAssertEqual(self.runCleanup()?.evicted, 1)
+        XCTAssertFalse(self.isStored(self.id(10)))
+        XCTAssertTrue(self.isStored(self.id(30)))
+        store([StateSyncApi.channelPost(id: 10, channelId: 501, date: date)], chats: [channel], now: later)
+        XCTAssertTrue(self.isStored(self.id(10)))
+        XCTAssertEqual(self.recordedIds(), [self.id(10)])
     }
 
     /// Only a cloud post of a broadcast channel the user is not in is recorded, once; very old records go unexamined.
