@@ -1,6 +1,6 @@
 import Foundation
 
-/// Decides which MTProto and Postbox lines reach the short log (`critlog-*.txt`, written in every build, 1 MB per file,
+/// Decides which MTProto (both engines) and Postbox lines reach the short log (`critlog-*.txt`, written in every build, 1 MB per file,
 /// 20 files). On a tester's device a file filled in as little as 55 minutes, so the hours before a kill were often
 /// gone. Replaying that device's short logs, the rules below drop ~37% of the bytes (MTProto lines as a whole were
 /// ~60%, but containers and file parts stay on purpose). Left out of the short log (the full log, when on, still has
@@ -13,6 +13,10 @@ import Foundation
 /// - The second and later tag spaces of one hole removal (`MessageHistoryHoleIndexTable: removeInternal`), which
 ///   differ only in `space:`: up to 17 lines per removal. The first one stays.
 /// - `TimeBasedCleanup in-memory size`: ~470 lines a minute during the daily scan. Its start and end lines stay.
+/// - `MessageHistoryThreadHoleIndexTable: Initializing`: once per thread when its hole index is first used; since 13.5
+///   channels' comment threads made it 46% of a file's bytes (4850 lines, TestFlight 202612021030).
+/// - The MTProto Rust engine's `pause` and `resume` of a session other than the main one (media, worker, transfer, CDN
+///   sessions follow transfers: 6.5% of that file). The main session's follow the app's foreground and stay.
 ///
 /// What is left out is counted, and `takeSummary(now:)` gives one line with the counts every `summaryInterval`. That
 /// call comes with the next MTProto or Postbox line, so the logger also writes the counts so far with `force` when it
@@ -33,6 +37,8 @@ final class ShortLogFilter: @unchecked Sendable {
         var fastTransactions: Int = 0
         var holeSpaces: Int = 0
         var cleanupSizeReports: Int = 0
+        var threadHoleInits: Int = 0
+        var workerSessionPauses: Int = 0
 
         var isEmpty: Bool {
             return self == Counts()
@@ -47,6 +53,9 @@ final class ShortLogFilter: @unchecked Sendable {
     private static let holeSpaceMarker = " space: "
     private static let holeRangeMarker = " range: "
     private static let cleanupSizePrefix = "TimeBasedCleanup in-memory size: "
+    private static let threadHoleInitPrefix = "MessageHistoryThreadHoleIndexTable: Initializing "
+    private static let rustEnginePrefix = "[MTProtoRust#"
+    private static let rustMainSessionMarker = " main] "
 
     private let lock = NSLock()
     private var countsValue = Counts()
@@ -113,6 +122,7 @@ final class ShortLogFilter: @unchecked Sendable {
         var admit = true
         var isFastTransaction = false
         var isCleanupSize = false
+        var isThreadHoleInit = false
         if line.hasPrefix(ShortLogFilter.transactionPrefix) {
             if let milliseconds = ShortLogFilter.transactionMilliseconds(line), milliseconds < ShortLogFilter.transactionThresholdMilliseconds {
                 admit = false
@@ -121,6 +131,9 @@ final class ShortLogFilter: @unchecked Sendable {
         } else if line.hasPrefix(ShortLogFilter.cleanupSizePrefix) {
             admit = false
             isCleanupSize = true
+        } else if line.hasPrefix(ShortLogFilter.threadHoleInitPrefix) {
+            admit = false
+            isThreadHoleInit = true
         }
 
         self.lock.lock()
@@ -132,8 +145,26 @@ final class ShortLogFilter: @unchecked Sendable {
         if isCleanupSize {
             self.countsValue.cleanupSizeReports += 1
         }
+        if isThreadHoleInit {
+            self.countsValue.threadHoleInits += 1
+        }
         self.lock.unlock()
         return admit
+    }
+
+    /// Whether an MTProto Rust engine short-log line goes to the short log: not a session's `pause` or `resume` unless
+    /// it is the main session's.
+    func admitRustEngine(_ line: String) -> Bool {
+        guard line.hasPrefix(ShortLogFilter.rustEnginePrefix), line.hasSuffix("] pause") || line.hasSuffix("] resume") else {
+            return true
+        }
+        if line.range(of: ShortLogFilter.rustMainSessionMarker) != nil {
+            return true
+        }
+        self.lock.lock()
+        self.countsValue.workerSessionPauses += 1
+        self.lock.unlock()
+        return false
     }
 
     /// One line with what was left out, once `summaryInterval` has passed since the last call that started an
@@ -171,7 +202,7 @@ final class ShortLogFilter: @unchecked Sendable {
     }
 
     private static func summaryLine(counts: Counts, elapsed: Double) -> String {
-        return "Short log left out in the last \(String(format: "%.0f", elapsed)) s: msgsAck \(counts.msgsAck), ping \(counts.ping), transactions under \(String(format: "%.0f", ShortLogFilter.transactionThresholdMilliseconds)) ms \(counts.fastTransactions), extra hole spaces \(counts.holeSpaces), cleanup size reports \(counts.cleanupSizeReports)"
+        return "Short log left out in the last \(String(format: "%.0f", elapsed)) s: msgsAck \(counts.msgsAck), ping \(counts.ping), transactions under \(String(format: "%.0f", ShortLogFilter.transactionThresholdMilliseconds)) ms \(counts.fastTransactions), extra hole spaces \(counts.holeSpaces), cleanup size reports \(counts.cleanupSizeReports), thread hole inits \(counts.threadHoleInits), worker session pauses \(counts.workerSessionPauses)"
     }
 
     /// The duration in a `Postbox transaction took <ms> ms, from: ...` line, or nil when it is not one.

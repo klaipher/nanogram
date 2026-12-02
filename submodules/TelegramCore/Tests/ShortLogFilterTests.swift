@@ -87,6 +87,48 @@ final class ShortLogFilterTests: XCTestCase {
         XCTAssertEqual(filter.counts, ShortLogFilter.Counts(cleanupSizeReports: 1))
     }
 
+    /// 13.5 (TestFlight 202612021030, the owner's report of 2026-12-02): a thread's hole index logs once when it is
+    /// first used, and channels' comment threads made that 4850 lines in one short-log file, 46% of its bytes.
+    func testThreadHoleIndexInitializationsAreLeftOutAndCounted() {
+        let filter = ShortLogFilter()
+        XCTAssertFalse(filter.admitPostbox("MessageHistoryThreadHoleIndexTable: Initializing 2:Id(rawValue: 1617210709) 1", now: 1000.0))
+        XCTAssertFalse(filter.admitPostbox("MessageHistoryThreadHoleIndexTable: Initializing 2:Id(rawValue: 4454351978) 3138", now: 1000.0))
+        // The thread table's other lines and the history hole table's stay.
+        XCTAssertTrue(filter.admitPostbox("MessageHistoryThreadHoleIndexTable: removeInternal peerId: 2:Id(rawValue: 5) threadId: 7", now: 1000.0))
+        XCTAssertEqual(filter.counts, ShortLogFilter.Counts(threadHoleInits: 2))
+    }
+
+    /// The MTProto Rust engine's media, worker, transfer and CDN sessions pause and resume as transfers come and go:
+    /// 860 lines in that file (6.5%). The main session's pause and resume follow the app's foreground and stay.
+    func testOnlyTheMainRustSessionsPauseAndResumeStay() {
+        let filter = ShortLogFilter()
+        XCTAssertFalse(filter.admitRustEngine("[MTProtoRust#1537 dc2 media] pause"))
+        XCTAssertFalse(filter.admitRustEngine("[MTProtoRust#1537 dc2 media] resume"))
+        XCTAssertFalse(filter.admitRustEngine("[MTProtoRust#12 dc4 worker] resume"))
+        XCTAssertFalse(filter.admitRustEngine("[MTProtoRust#12 dc4 transfer] pause"))
+        XCTAssertFalse(filter.admitRustEngine("[MTProtoRust#12 dc5 cdn] pause"))
+        let kept = [
+            "[MTProtoRust#3 dc2 main] pause",
+            "[MTProtoRust#3 dc2 main] resume",
+            "[MTProtoRust#1537 dc2 media] connection failed: timeout",
+            "[MTProtoRust#1537 dc2 media] resume after 3 s",
+            "pause",
+        ]
+        for line in kept {
+            XCTAssertTrue(filter.admitRustEngine(line), line)
+        }
+        XCTAssertEqual(filter.counts, ShortLogFilter.Counts(workerSessionPauses: 5))
+    }
+
+    func testTheSummaryCountsTheNewKinds() {
+        let filter = ShortLogFilter()
+        XCTAssertNil(filter.takeSummary(now: 1000.0))
+        XCTAssertFalse(filter.admitPostbox("MessageHistoryThreadHoleIndexTable: Initializing 2:Id(rawValue: 1) 1", now: 1000.0))
+        XCTAssertFalse(filter.admitRustEngine("[MTProtoRust#1 dc2 media] pause"))
+        XCTAssertFalse(filter.admitRustEngine("[MTProtoRust#1 dc2 media] resume"))
+        XCTAssertEqual(filter.takeSummary(now: 1060.0, force: true), "Short log left out in the last 60 s: msgsAck 0, ping 0, transactions under 50 ms 0, extra hole spaces 0, cleanup size reports 0, thread hole inits 1, worker session pauses 2")
+    }
+
     func testTheSummaryComesEveryIntervalOnlyWhenSomethingWasLeftOut() {
         let filter = ShortLogFilter()
         // The first call starts the interval.
@@ -97,13 +139,13 @@ final class ShortLogFilterTests: XCTestCase {
         XCTAssertFalse(filter.admitPostbox("Postbox transaction took 11.0 ms, from: a.swift:8", now: 1001.0))
         XCTAssertFalse(filter.admitPostbox("TimeBasedCleanup in-memory size: 0 MB", now: 1001.0))
         XCTAssertNil(filter.takeSummary(now: 1000.0 + ShortLogFilter.summaryInterval - 1.0))
-        XCTAssertEqual(filter.takeSummary(now: 1000.0 + ShortLogFilter.summaryInterval), "Short log left out in the last 300 s: msgsAck 2, ping 1, transactions under 50 ms 1, extra hole spaces 0, cleanup size reports 1")
+        XCTAssertEqual(filter.takeSummary(now: 1000.0 + ShortLogFilter.summaryInterval), "Short log left out in the last 300 s: msgsAck 2, ping 1, transactions under 50 ms 1, extra hole spaces 0, cleanup size reports 1, thread hole inits 0, worker session pauses 0")
         XCTAssertEqual(filter.counts, ShortLogFilter.Counts())
         // Nothing left out since: no line, but the interval starts again.
         XCTAssertNil(filter.takeSummary(now: 1000.0 + 2.0 * ShortLogFilter.summaryInterval))
         XCTAssertFalse(filter.admitMTProto("[MTProto#0x1@0x2 preparing ping (4/0)]"))
         XCTAssertNil(filter.takeSummary(now: 1000.0 + 2.5 * ShortLogFilter.summaryInterval))
-        XCTAssertEqual(filter.takeSummary(now: 1000.0 + 3.0 * ShortLogFilter.summaryInterval), "Short log left out in the last 300 s: msgsAck 0, ping 1, transactions under 50 ms 0, extra hole spaces 0, cleanup size reports 0")
+        XCTAssertEqual(filter.takeSummary(now: 1000.0 + 3.0 * ShortLogFilter.summaryInterval), "Short log left out in the last 300 s: msgsAck 0, ping 1, transactions under 50 ms 0, extra hole spaces 0, cleanup size reports 0, thread hole inits 0, worker session pauses 0")
     }
 
     func testTheSummaryCoversTheWholeTimeSinceTheLastOne() {
@@ -111,7 +153,7 @@ final class ShortLogFilterTests: XCTestCase {
         XCTAssertNil(filter.takeSummary(now: 1000.0))
         XCTAssertFalse(filter.admitMTProto("[MTProto#0x1@0x2 preparing ping (4/0)]"))
         // The app was suspended: the next line comes long after the interval.
-        XCTAssertEqual(filter.takeSummary(now: 1000.0 + 3600.0), "Short log left out in the last 3600 s: msgsAck 0, ping 1, transactions under 50 ms 0, extra hole spaces 0, cleanup size reports 0")
+        XCTAssertEqual(filter.takeSummary(now: 1000.0 + 3600.0), "Short log left out in the last 3600 s: msgsAck 0, ping 1, transactions under 50 ms 0, extra hole spaces 0, cleanup size reports 0, thread hole inits 0, worker session pauses 0")
     }
 
     func testAFlushWritesTheCountsSoFar() {
@@ -121,12 +163,12 @@ final class ShortLogFilterTests: XCTestCase {
         XCTAssertNil(filter.takeSummary(now: 1010.0, force: true))
         XCTAssertFalse(filter.admitMTProto("[MTProto#0x1@0x2 preparing ping (4/0)]"))
         // The app is about to be suspended, long before the interval ends: the counts go out now.
-        XCTAssertEqual(filter.takeSummary(now: 1060.0, force: true), "Short log left out in the last 60 s: msgsAck 0, ping 1, transactions under 50 ms 0, extra hole spaces 0, cleanup size reports 0")
+        XCTAssertEqual(filter.takeSummary(now: 1060.0, force: true), "Short log left out in the last 60 s: msgsAck 0, ping 1, transactions under 50 ms 0, extra hole spaces 0, cleanup size reports 0, thread hole inits 0, worker session pauses 0")
         XCTAssertEqual(filter.counts, ShortLogFilter.Counts())
         // The next interval starts at the flush.
         XCTAssertFalse(filter.admitMTProto("[MTProto#0x1@0x2 preparing ping (5/0)]"))
         XCTAssertNil(filter.takeSummary(now: 1060.0 + ShortLogFilter.summaryInterval - 1.0))
-        XCTAssertEqual(filter.takeSummary(now: 1060.0 + ShortLogFilter.summaryInterval), "Short log left out in the last 300 s: msgsAck 0, ping 1, transactions under 50 ms 0, extra hole spaces 0, cleanup size reports 0")
+        XCTAssertEqual(filter.takeSummary(now: 1060.0 + ShortLogFilter.summaryInterval), "Short log left out in the last 300 s: msgsAck 0, ping 1, transactions under 50 ms 0, extra hole spaces 0, cleanup size reports 0, thread hole inits 0, worker session pauses 0")
     }
 
     func testAClockThatGoesBackStartsTheIntervalAgain() {
@@ -135,7 +177,7 @@ final class ShortLogFilterTests: XCTestCase {
         XCTAssertFalse(filter.admitMTProto("[MTProto#0x1@0x2 preparing ping (4/0)]"))
         // An hour back: no wait for the clock to catch up, and the counts are kept.
         XCTAssertNil(filter.takeSummary(now: 1400.0))
-        XCTAssertEqual(filter.takeSummary(now: 1400.0 + ShortLogFilter.summaryInterval), "Short log left out in the last 300 s: msgsAck 0, ping 1, transactions under 50 ms 0, extra hole spaces 0, cleanup size reports 0")
+        XCTAssertEqual(filter.takeSummary(now: 1400.0 + ShortLogFilter.summaryInterval), "Short log left out in the last 300 s: msgsAck 0, ping 1, transactions under 50 ms 0, extra hole spaces 0, cleanup size reports 0, thread hole inits 0, worker session pauses 0")
     }
 
     func testTheClockDoesNotGoBack() {

@@ -386,6 +386,39 @@ public enum TranscribeButtonRoute: Equatable {
     }
 }
 
+/// What a tap on Transcribe does to the shown transcription of a voice or video message, decided from what the bubble
+/// showed when the tap came (`atTap`), not from what it shows after the tap's own work (`now`). Starting a transcription
+/// lays the message out at once (`requestMessageUpdate` is synchronous), and that layout opens a transcription that is
+/// already there, such as the "No words recognized" a new attempt replaces: read afterwards, the open bubble was taken
+/// for a tap that closes it (the owner's recording of 2026-12-02: the text flashed for a frame on every tap).
+public enum TranscribeTapExpansion: Equatable {
+    /// The transcription's display, as the bubble's button shows it (`AudioTranscriptionButtonComponent`'s states).
+    public enum State: Equatable {
+        case collapsed
+        case inProgress
+        case expanded
+        case locked
+    }
+
+    /// Close it.
+    case collapse
+    /// Show progress; the layout opens it once it finds the text.
+    case showProgress
+    /// Leave it as the tap's work left it.
+    case keep
+
+    public static func decide(atTap: State, now: State) -> TranscribeTapExpansion {
+        switch atTap {
+        case .expanded:
+            return .collapse
+        case .collapsed:
+            return now == .collapsed ? .showProgress : .keep
+        case .inProgress, .locked:
+            return .keep
+        }
+    }
+}
+
 /// Whether a message is transcribed on the device (Nanogram's gate). Upstream's gate plus the owner's decision of
 /// 2026-12-02: the `speech_to_text` app config (enabled / premium / disabled) is not read for messages, since writing
 /// them on the device costs Telegram nothing; the dictation killswitch, the model list and the device still are.

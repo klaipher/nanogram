@@ -744,6 +744,15 @@ public final class Logger {
         }
     }
     
+    /// Nanogram: a short-log line of the MTProto Rust engine, through `ShortLogFilter` (a session's pause and resume
+    /// other than the main one's stay out, counted). The caller writes the full log itself.
+    public func shortLogRustEngine(_ tag: String, _ text: String) {
+        if ShortLogFilter.shared.admitRustEngine(text) {
+            self.shortLog(tag, text)
+        }
+        shortLogFilterSummary()
+    }
+    
     public func shortLog(_ tag: String, _ what: @autoclosure () -> String) {
         let string = what()
         

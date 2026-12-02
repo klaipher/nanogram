@@ -31,6 +31,7 @@ import TelegramStringFormatting
 import InvisibleInkDustNode
 import StaticGlassBackground
 import ChatMessageLocalTranscription
+import ChatInputDictationEngine
 
 public struct ChatMessageInstantVideoItemLayoutResult {
     public let contentSize: CGSize
@@ -1934,7 +1935,10 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
         if !item.context.isPremium, case .inProgress = self.audioTranscriptionState {
             return
         }
-        
+        // Nanogram: what the tap opens or closes is decided from this, not from the state after starting a transcription
+        // (its layout runs at once and may already open the old text: `TranscribeTapExpansion`).
+        let stateAtTap = self.audioTranscriptionState
+
         let transcriptionText = transcribedText(message: EngineMessage(item.message))
         // Nanogram: where Transcribe goes (`TranscribeButtonRoute`): on the device no trial is needed, nor when it can't
         // run here now (the bubble says so, with the server line under it: never the server by itself). Only the
@@ -2020,19 +2024,19 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
         }
         
         if shouldExpandNow {
-            switch self.audioTranscriptionState {
-            case .expanded:
+            switch TranscribeTapExpansion.decide(atTap: stateAtTap.tapExpansionState, now: self.audioTranscriptionState.tapExpansionState) {
+            case .collapse:
                 self.audioTranscriptionState = .collapsed
                 self.isWaitingForCollapse = true
                 self.requestUpdateLayout(true)
-            case .collapsed:
+            case .showProgress:
                 self.audioTranscriptionState = .inProgress
                 self.requestUpdateLayout(true)
-            default:
+            case .keep:
                 break
             }
         }
-        
+
         self.updateTranscriptionExpanded?(self.audioTranscriptionState)
     }
     
@@ -2353,5 +2357,21 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
             }
         }
         return nil
+    }
+}
+
+private extension AudioTranscriptionButtonComponent.TranscriptionState {
+    /// Nanogram: the state as `TranscribeTapExpansion` reads it.
+    var tapExpansionState: TranscribeTapExpansion.State {
+        switch self {
+        case .collapsed:
+            return .collapsed
+        case .inProgress:
+            return .inProgress
+        case .expanded:
+            return .expanded
+        case .locked:
+            return .locked
+        }
     }
 }

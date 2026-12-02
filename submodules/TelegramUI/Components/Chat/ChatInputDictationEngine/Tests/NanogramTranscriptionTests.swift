@@ -284,4 +284,29 @@ final class NanogramTranscriptionTests: XCTestCase {
         // An Apple row whose model is in waits for tinylid: its download's progress shows there.
         XCTAssertEqual(TranscriptionLanguageState.state(engine: .apple(.dictationTranscriber), tinyasrReady: false, appleInstalled: true, languageIdentifierReady: false, progress: nil, identifierProgress: 0.5, limitReached: false), .downloading(0.5))
     }
+
+    // MARK: - A tap on Transcribe
+
+    /// The owner's recording of 2026-12-02: Transcribe on a round video whose device transcription found no words. The
+    /// tap starts the transcription again, and starting it lays the message out at once (`requestMessageUpdate` is
+    /// synchronous); that layout found the old "No words recognized" and opened it. The tap then read the bubble as open
+    /// and closed it: the text flashed for a frame, and every tap toggled the button with nothing shown.
+    func testATapOnAClosedTranscriptionNeverClosesIt() {
+        // The layout the tap's own work ran already opened it: keep it open.
+        XCTAssertEqual(TranscribeTapExpansion.decide(atTap: .collapsed, now: .expanded), .keep)
+        // The transcription it started is running: its progress shows until the text comes.
+        XCTAssertEqual(TranscribeTapExpansion.decide(atTap: .collapsed, now: .inProgress), .keep)
+        // Nothing started (the text is there): the bubble shows progress until its layout opens it.
+        XCTAssertEqual(TranscribeTapExpansion.decide(atTap: .collapsed, now: .collapsed), .showProgress)
+    }
+
+    func testATapOnAnOpenTranscriptionClosesIt() {
+        XCTAssertEqual(TranscribeTapExpansion.decide(atTap: .expanded, now: .expanded), .collapse)
+    }
+
+    func testATapWhileItRunsOrIsLockedChangesNothing() {
+        XCTAssertEqual(TranscribeTapExpansion.decide(atTap: .inProgress, now: .inProgress), .keep)
+        XCTAssertEqual(TranscribeTapExpansion.decide(atTap: .inProgress, now: .expanded), .keep)
+        XCTAssertEqual(TranscribeTapExpansion.decide(atTap: .locked, now: .locked), .keep)
+    }
 }

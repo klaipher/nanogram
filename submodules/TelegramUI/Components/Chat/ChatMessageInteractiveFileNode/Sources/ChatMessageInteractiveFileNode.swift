@@ -473,7 +473,10 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
         if !context.isPremium, case .inProgress = self.audioTranscriptionState {
             return
         }
-        
+        // Nanogram: what the tap opens or closes is decided from this, not from the state after starting a transcription
+        // (its layout runs at once and may already open the old text: `TranscribeTapExpansion`).
+        let stateAtTap = self.audioTranscriptionState
+
         let transcriptionText = self.forcedAudioTranscriptionText ?? transcribedText(message: EngineMessage(message))
         // Nanogram: where Transcribe goes (`TranscribeButtonRoute`). On the device (the speech settings, on by default;
         // with Premium too) no trial is needed, nor when the device can't run it now (the bubble says so, with the
@@ -568,16 +571,16 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
         }
         
         if shouldExpandNow {
-            switch self.audioTranscriptionState {
-            case .expanded:
+            switch TranscribeTapExpansion.decide(atTap: stateAtTap.tapExpansionState, now: self.audioTranscriptionState.tapExpansionState) {
+            case .collapse:
                 self.audioTranscriptionState = .collapsed
                 self.isWaitingForCollapse = true
                 self.requestUpdateLayout(true)
                 self.updateTranscriptionExpanded?(self.audioTranscriptionState)
-            case .collapsed:
+            case .showProgress:
                 self.audioTranscriptionState = .inProgress
                 self.requestUpdateLayout(true)
-            default:
+            case .keep:
                 break
             }
         }
@@ -2777,5 +2780,21 @@ public final class FileMessageSelectionNode: ASDisplayNode {
                 checkOrigin = CGPoint(x: 29.0, y: 23.0)
         }
         self.checkNode.frame = CGRect(origin: checkOrigin, size: checkSize)
+    }
+}
+
+private extension AudioTranscriptionButtonComponent.TranscriptionState {
+    /// Nanogram: the state as `TranscribeTapExpansion` reads it.
+    var tapExpansionState: TranscribeTapExpansion.State {
+        switch self {
+        case .collapsed:
+            return .collapsed
+        case .inProgress:
+            return .inProgress
+        case .expanded:
+            return .expanded
+        case .locked:
+            return .locked
+        }
     }
 }

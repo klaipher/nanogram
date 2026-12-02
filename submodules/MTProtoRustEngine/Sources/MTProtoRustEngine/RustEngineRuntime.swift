@@ -18,7 +18,8 @@ func rustEngineLog(_ text: @autoclosure () -> String) {
 
 func rustEngineImportantLog(_ text: String) {
     Logger.shared.log(rustEngineLogTag, text)
-    Logger.shared.shortLog(rustEngineLogTag, text)
+    // The short log leaves out a non-main session's pause and resume (`ShortLogFilter.admitRustEngine`).
+    Logger.shared.shortLogRustEngine(rustEngineLogTag, text)
 }
 
 final class RustEngineLock {

@@ -274,18 +274,25 @@ public struct RecognizedContent: Codable {
     }
 }
 
-private func recognizeContent(in image: UIImage?) -> Signal<[RecognizedContent], NoError> {
-    if #available(iOS 11.0, *) {
-        guard let cgImage = image?.cgImage else {
-            return .complete()
-        }
-        return Signal { subscriber in
-            var requests: [VNRequest] = []
-        
+/// Nanogram: one recognition at a time on `ImageRecognitionQueue`, the image made only when its turn comes, and a
+/// recognition cancelled (the photo swiped past) neither runs nor reports, so nothing empty is cached for it. Upstream
+/// ran `perform` synchronously on a global queue before the disposable existed, so it could not be cancelled.
+private func recognizeContent(in makeImage: @escaping () -> UIImage?) -> Signal<[RecognizedContent], NoError> {
+    return Signal { subscriber in
+        let requests = Atomic<[VNRequest]>(value: [])
+        let cancel = ImageRecognitionQueue.shared.enqueue { isCancelled in
+            guard let cgImage = makeImage()?.cgImage, !isCancelled() else {
+                subscriber.putCompletion()
+                return
+            }
+            
             let barcodeResult = Atomic<[RecognizedContent]?>(value: nil)
             let textResult = Atomic<[RecognizedContent]?>(value: nil)
             
             let completion = {
+                if isCancelled() {
+                    return
+                }
                 let barcode = barcodeResult.with { $0 }
                 let text = textResult.with { $0 }
                 
@@ -301,34 +308,29 @@ private func recognizeContent(in image: UIImage?) -> Signal<[RecognizedContent],
                 completion()
             }
             barcodeRequest.preferBackgroundProcessing = true
-            requests.append(barcodeRequest)
             
-            if #available(iOS 13.0, *) {
-                let textRequest = VNRecognizeTextRequest { request, error in
-                    let mappedResults = request.results?.compactMap { RecognizedContent(observation: $0) } ?? []
-                    let _ = textResult.swap(mappedResults)
-                    completion()
-                }
-                textRequest.preferBackgroundProcessing = true
-                textRequest.usesLanguageCorrection = true
-                requests.append(textRequest)
-            } else {
-                let _ = textResult.swap([])
+            let textRequest = VNRecognizeTextRequest { request, error in
+                let mappedResults = request.results?.compactMap { RecognizedContent(observation: $0) } ?? []
+                let _ = textResult.swap(mappedResults)
+                completion()
             }
+            textRequest.preferBackgroundProcessing = true
+            textRequest.usesLanguageCorrection = true
             
+            let _ = requests.swap([barcodeRequest, textRequest])
+            if isCancelled() {
+                return
+            }
             let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
-            try? handler.perform(requests)
-            
-            return ActionDisposable {
-                if #available(iOS 13.0, *) {
-                    for request in requests {
-                        request.cancel()
-                    }
-                }
+            try? handler.perform([barcodeRequest, textRequest])
+        }
+        
+        return ActionDisposable {
+            cancel()
+            for request in requests.with({ $0 }) {
+                request.cancel()
             }
         }
-    } else {
-        return .single([])
     }
 }
 
@@ -344,7 +346,7 @@ public func recognizedContent(context: AccountContext, image: @escaping () -> UI
             return (.complete()
             |> delay(0.3, queue: Queue.concurrentDefaultQueue()))
             |> then(
-                recognizeContent(in: image())
+                recognizeContent(in: image)
                 |> beforeNext { results in
                     let _ = updateCachedImageRecognizedContent(engine: context.engine, messageId: messageId, content: CachedImageRecognizedContent(results: results)).start()
                 }
