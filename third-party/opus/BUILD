@@ -14,10 +14,12 @@ libs = [
     "opus",
 ]
 
-# libopus v1.6.1 (tag commit 22244de5a79bd1d6d623c32e72bf1954b56235be) from the xiph/opus submodule in opus/,
-# the same commit Android pins. Built with the shared options (shared/opus/opus-options.sh): deep PLC (calls raise the
-# decoder complexity to 5 for lost-packet concealment, tgcalls AudioLossPolicy.h) and OSCE speech enhancement (LACE +
-# NoLACE + bandwidth extension, opt-in voice-message playback) compiled in; complexity 0 decoders are unchanged.
+# libopus v1.6.1 (fork klaipher/opus branch nanogram, 677103a42de0601f35b0909fb5c05ff4fa4242f3: official tag v1.6.1
+# 22244de5 plus upstream f1afc422 "Fix celt_sin()", whose only caller is the bandwidth extension in dnn/osce.c) from the
+# submodule in opus/, the same commit Android pins (shared/shared-libraries.json "opus"). Built with the shared options
+# (shared/opus/opus-options.sh): deep PLC (calls raise the decoder complexity to 5 for lost-packet concealment, tgcalls
+# AudioLossPolicy.h) and OSCE speech enhancement (LACE + NoLACE + bandwidth extension, opt-in voice-message playback)
+# compiled in; complexity 0 decoders are unchanged.
 filegroup(
     name = "opus_sources",
     srcs = glob(

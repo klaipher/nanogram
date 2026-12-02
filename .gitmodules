@@ -113,7 +113,8 @@
 	shallow = true
 [submodule "third-party/opus/opus"]
 	path = third-party/opus/opus
-	url = https://github.com/xiph/opus.git
+	url = https://github.com/klaipher/opus.git
+	branch = nanogram
 	shallow = true
 [submodule "third-party/tinyasr/tinyasr"]
 	path = third-party/tinyasr/tinyasr

@@ -4,6 +4,8 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- **libopus moves to the klaipher/opus fork: v1.6.1 plus upstream's celt_sin fix** (owner decision 2026-12-02; branch chore/opus-fork). `third-party/opus/opus` 22244de5 (xiph/opus tag v1.6.1) -> 677103a4 (klaipher/opus `nanogram`: v1.6.1 + cherry-pick of upstream f1afc422 "Fix celt_sin()", xiph/opus issue 507); `.gitmodules` url and branch follow; nanogram-deps 05fff2d8 -> 238d1ca (manifest `opus` is `kind: fork`). Why: 1.6.1's `celt_sin(x)` computed sin(pi^2/4 x) instead of sin(x); its only caller is the activation in BBWENet (dnn/osce.c), the bandwidth extension behind the opt-in "Enhance voice messages" playback (FFmpeg `osce_bwe`). Effect: only that playback changes. Host check (CMake + Ninja with the shared options, no app build): opus ctest 5/5 before and after; SILK-only wideband speech decoded at 48 kHz is bit-identical at complexity 0, with deep PLC at 15% loss and with NoLACE; with the bandwidth extension the 8-24 kHz band now matches a reference with an exact sin() to about 117 dB SNR (bit-identical to upstream main f1afc422), where 1.6.1 was 2.5-5.8 dB off. The Watch (OpusKit symlinks into the same submodule, no OSCE) compiles the changed macro but never calls it. `third-party/opus/BUILD` and `tools/dev/upstream-sync/upstream-sync.json` (opus is a fork pin now) follow. The Mac takes it with its next core pin; Android pins the same commit.
+
 ## 13.5 (202612022013) — 2026-12-02 — a4694ba23 (TestFlight; since 202612021030 / 9f85847ba)
 
 Built from sync/13.5 a4694ba23 (= main). Still no WidgetRuntime extension (its App ID is not registered yet).
