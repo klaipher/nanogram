@@ -44,6 +44,11 @@ private final class FlightMessageItem: ListViewItem {
 /// button's 40 pt) and the scroll path's frame after it "still at the top", so the button flickered before the pin and
 /// went and came back at it (the user, 2026-11-18).
 final class CoreListChatHistoryFlightOffsetTests: XCTestCase {
+    override func setUp() {
+        super.setUp()
+        _ = installTestLogger
+    }
+
     private let viewport = CGSize(width: 400.0, height: 800.0)
     private let insets = UIEdgeInsets(top: 120.0, left: 0.0, bottom: 0.0, right: 0.0)
 

@@ -53,6 +53,11 @@ private final class MessageItem: ListViewItem {
 /// in at the newest edge in a pass that animates its insertions (`.AnimateInsertion`), as `ListViewImpl` animates the
 /// insertion of only those.
 final class CoreListChatHistoryArrivalTests: XCTestCase {
+    override func setUp() {
+        super.setUp()
+        _ = installTestLogger
+    }
+
     private let viewport = CGSize(width: 390.0, height: 800.0)
 
     private func makeBackend() -> CoreListChatHistoryBackend {

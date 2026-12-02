@@ -44,6 +44,11 @@ private final class TopDownMessageItem: ListViewItem {
 /// message sits at the inset and the
 /// history reads as at its top, which the chat's lock rule asks (`ChatControllerNode.updateHistoryScrollLock`).
 final class CoreListChatHistoryTopInsetTests: XCTestCase {
+    override func setUp() {
+        super.setUp()
+        _ = installTestLogger
+    }
+
     private let viewport = CGSize(width: 400.0, height: 800.0)
 
     func testATopDownHistoryRestsAtItsTopBelowItsInset() throws {

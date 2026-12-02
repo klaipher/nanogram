@@ -47,6 +47,11 @@ private final class ApplyingItem: ListViewItem {
 /// poll clears its add-option input from its apply). The backend places it by its stable id, never writing that id
 /// over another row.
 final class CoreListChatHistoryStaleUpdateTests: XCTestCase {
+    override func setUp() {
+        super.setUp()
+        _ = installTestLogger
+    }
+
     private let viewport = CGSize(width: 390.0, height: 800.0)
 
     private func makeBackend() -> CoreListChatHistoryBackend {

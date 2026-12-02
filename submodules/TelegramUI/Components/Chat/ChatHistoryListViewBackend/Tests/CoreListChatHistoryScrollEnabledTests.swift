@@ -7,6 +7,11 @@ import CoreList
 /// its engine's wish, which the profile's lock and the scroll chain read; the rotated chat leaves its engine alone, as
 /// before. Every write of `false` halts the engine, so the wish is written on a change only.
 final class CoreListChatHistoryScrollEnabledTests: XCTestCase {
+    override func setUp() {
+        super.setUp()
+        _ = installTestLogger
+    }
+
     func testATopDownHistoryTakesScrollEnabledAsTheEnginesWish() throws {
         let backend = makeCoreListChatHistoryBackend(rotated: false)
         let engine = try XCTUnwrap(backend.scrollEngine)
