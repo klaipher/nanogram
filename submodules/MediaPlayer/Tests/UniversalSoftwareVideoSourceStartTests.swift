@@ -53,7 +53,10 @@ final class UniversalSoftwareVideoSourceStartTests: XCTestCase {
         mediaBox.dataQueue.sync {}
         XCTAssertFalse(source.hasStartedThread, "no decoding thread waits for bytes nobody is fetching")
 
-        mediaBox.storeResourceData(resource.id, data: data, synchronous: true)
+        // The bytes arrive as a fetch delivers them, through the file context that notifies range subscribers.
+        // (`storeResourceData(_:data:)` writes the complete file past the context: a waiting subscriber, the gate's or
+        // upstream's first header read alike, is not told.)
+        mediaBox.storeResourceData(resource.id, range: 0 ..< Int64(data.count), data: data)
         self.wait(for: [taken], timeout: 10.0)
         XCTAssertTrue(source.hasStartedThread)
         XCTAssertNotNil(image.with({ $0 }), "the frame comes once the bytes arrive")
