@@ -154,6 +154,19 @@ narrow on purpose:
   removing it would leave a gap no hole marks (docs/state-sync.md, the no-hidden-gap rules); a tag summary's range takes
   it in (`feedStoredPostRemovalChangesACount`: Postbox subtracts one per removal but adds one on a store only above the
   range, so the profile's counts would drift); it is unsent, failed or carries custom tags.
+- **Kept for good when another chat names it** (the record goes as soon as that is stored, before any run): a message of
+  another chat replies to the post or a message of its album ("Reply in another chat", by anyone, the user's own sent or
+  unsent reply, an edit that adds one), or a draft of another chat replies to it or forwards it. Nothing fetches a reply
+  target again once it was stored when the reply came (`withResolvedAssociatedMessages` and `resolveAssociatedMessages`
+  skip stored targets), so an evicted target would lose that reply's header for good, and a draft's panel drops a reply or
+  forward whose message is gone. Postbox hands every transaction's references to another chat to the seed
+  (`SeedConfiguration.messagesReferencedFromOtherChats`: the `associatedMessageIds` of every `addMessages` and
+  `updateMessage` input and of every chat or thread interface state set, the only ways new attributes and drafts enter
+  the database); TelegramCore's seed passes them to `feedStoredPostsKeepReferenced`. A forward draft's ids live in the
+  UI's opaque data, so `ChatInterfaceState.update` hands them over in `OpaqueChatInterfaceState.forwardMessageIds`, and
+  `setOpaqueChatInterfaceState` calls the same function. The channel's own fill does not protect the post: the first open
+  of a channel outside the chat list in a launch holes its whole history again (`AccountViewTracker`'s channel history
+  view).
 - **Kept for now** (looked at again next run): the channel is in the chat list, in a chat folder (included, pinned or
   excluded) or open in a view (`Transaction.openViewReferences`: a history view, its profile's media counts); the post or
   a message of its album is in the stored For you snapshot or Added window (filter 0), held by a live feed
@@ -164,7 +177,9 @@ narrow on purpose:
 - **Evicted** otherwise, with `Transaction.evictMessages`: removed as a deletion removes it, but no media file is touched
   (Downloads and saved media keep theirs) and it is not recorded in `RecentlyDeletedMessages`, so a history fill within
   five minutes still stores it and a later feed batch stores it again.
-- Not checked, by design: forwards in other chats (Saved Messages included) carry their own copy; a story's channel-post
-  area asks the server (`getMessagesLoadIfNecessary`, `skipLocal`); a reply from another chat is made from the channel's
-  chat, whose fill takes the post out of its hole.
+- Not checked, by design: sent forwards in other chats (Saved Messages included) carry their own copy; a story's
+  channel-post area asks the server (`getMessagesLoadIfNecessary`, `skipLocal`).
+- Not covered: a reference stored while the post was not stored (its fetch failed for good, or leaving the channel
+  removed its history, as upstream does) is not seen when the feed stores the post again later: that reply's header was
+  missing before, and an eviction leaves it so. Seeing it would take an index of every stored reply by its target.
 
