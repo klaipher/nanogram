@@ -868,6 +868,7 @@ public func updatedPresentationData(accountManager: AccountManager<TelegramAccou
         let contactSettings: ContactSynchronizationSettings = sharedData.entries[ApplicationSpecificSharedDataKeys.contactSynchronizationSettings]?.get(ContactSynchronizationSettings.self) ?? ContactSynchronizationSettings.defaultSettings
         
         if !themeSettings.chatBubbleSettings.bubbleMode {
+            let reuse = PresentationDataReuse()
             return applicationInForeground
             |> mapToSignal { inForeground -> Signal<PresentationData, NoError> in
                 if inForeground {
@@ -875,7 +876,16 @@ public func updatedPresentationData(accountManager: AccountManager<TelegramAccou
                     |> distinctUntilChanged
                     |> map { autoNightModeTriggered in
                         let localizationSettings = sharedData.entries[SharedDataKeys.localizationSettings]?.get(LocalizationSettings.self)
-                        return bubblelessPresentationData(mediaBox: accountManager.mediaBox, themeSettings: themeSettings, autoNightModeTriggered: autoNightModeTriggered, localizationSettings: localizationSettings, nameDisplayOrder: contactSettings.nameDisplayOrder)
+                        let dateTimeFormat = currentDateTimeFormat()
+                        let nameSortOrder = currentPersonNameSortOrder()
+                        let (chatFontSize, listsFontSize) = resolveFontSize(settings: themeSettings)
+                        let inputs = PresentationDataVolatileInputs(autoNightModeTriggered: autoNightModeTriggered, dateTimeFormat: dateTimeFormat, nameSortOrder: nameSortOrder, chatFontSize: chatFontSize, listsFontSize: listsFontSize)
+                        return reuse.data(for: inputs, build: {
+                            let data = bubblelessPresentationData(mediaBox: accountManager.mediaBox, themeSettings: themeSettings, autoNightModeTriggered: autoNightModeTriggered, localizationSettings: localizationSettings, nameDisplayOrder: contactSettings.nameDisplayOrder, dateTimeFormat: dateTimeFormat, nameSortOrder: nameSortOrder, fontSizes: (chatFontSize, listsFontSize))
+                            // A cloud theme whose file is not on disk yet falls back to the default one; build it again
+                            // next time, as before.
+                            return (data, !bubblelessThemeIsCloud(themeSettings: themeSettings, autoNightModeTriggered: autoNightModeTriggered))
+                        })
                     }
                 } else {
                     return .complete()
@@ -900,12 +910,18 @@ public func updatedPresentationData(accountManager: AccountManager<TelegramAccou
         return (.single(defaultServiceBackgroundColor)
         |> then(chatServiceBackgroundColor(wallpaper: currentWallpaper, mediaBox: accountManager.mediaBox)))
         |> mapToSignal { serviceBackgroundColor in
+            let reuse = PresentationDataReuse()
             return applicationInForeground
             |> mapToSignal { inForeground -> Signal<PresentationData, NoError> in
                 if inForeground {
                     return automaticThemeShouldSwitch(themeSettings.automaticThemeSwitchSetting, systemUserInterfaceStyle: systemUserInterfaceStyle)
                     |> distinctUntilChanged
                     |> map { autoNightModeTriggered in
+                        let dateTimeFormat = currentDateTimeFormat()
+                        let nameSortOrder = currentPersonNameSortOrder()
+                        let (chatFontSize, listsFontSize) = resolveFontSize(settings: themeSettings)
+                        let inputs = PresentationDataVolatileInputs(autoNightModeTriggered: autoNightModeTriggered, dateTimeFormat: dateTimeFormat, nameSortOrder: nameSortOrder, chatFontSize: chatFontSize, listsFontSize: listsFontSize)
+                        return reuse.data(for: inputs, build: {
                         var effectiveTheme: PresentationThemeReference
                         var effectiveChatWallpaper = currentWallpaper
                         var effectiveColors = currentColors
@@ -947,7 +963,8 @@ public func updatedPresentationData(accountManager: AccountManager<TelegramAccou
                             effectiveColors = nil
                         }
                         
-                        let themeValue = makePresentationTheme(mediaBox: accountManager.mediaBox, themeReference: effectiveTheme, baseTheme: preferredBaseTheme, accentColor: effectiveColors?.colorFor(baseTheme: preferredBaseTheme ?? .day), bubbleColors: effectiveColors?.customBubbleColors ?? [], wallpaper: effectiveColors?.wallpaper, baseColor: effectiveColors?.baseColor, serviceBackgroundColor: serviceBackgroundColor) ?? defaultPresentationTheme
+                        let builtTheme = makePresentationTheme(mediaBox: accountManager.mediaBox, themeReference: effectiveTheme, baseTheme: preferredBaseTheme, accentColor: effectiveColors?.colorFor(baseTheme: preferredBaseTheme ?? .day), bubbleColors: effectiveColors?.customBubbleColors ?? [], wallpaper: effectiveColors?.wallpaper, baseColor: effectiveColors?.baseColor, serviceBackgroundColor: serviceBackgroundColor)
+                        let themeValue = builtTheme ?? defaultPresentationTheme
                         
                         if autoNightModeTriggered && !switchedToNightModeWallpaper {
                             switch effectiveChatWallpaper {
@@ -969,7 +986,6 @@ public func updatedPresentationData(accountManager: AccountManager<TelegramAccou
                             localizationSettings = nil
                         }
                         
-                        let dateTimeFormat = currentDateTimeFormat()
                         let stringsValue: PresentationStrings
                         if let localizationSettings = localizationSettings {
                             stringsValue = PresentationStrings(primaryComponent: PresentationStrings.Component(languageCode: localizationSettings.primaryComponent.languageCode, localizedName: localizationSettings.primaryComponent.localizedName, pluralizationRulesCode: localizationSettings.primaryComponent.customPluralizationCode, dict: dictFromLocalization(localizationSettings.primaryComponent.localization)), secondaryComponent: localizationSettings.secondaryComponent.flatMap({ PresentationStrings.Component(languageCode: $0.languageCode, localizedName: $0.localizedName, pluralizationRulesCode: $0.customPluralizationCode, dict: dictFromLocalization($0.localization)) }), groupingSeparator: dateTimeFormat.groupingSeparator)
@@ -977,13 +993,14 @@ public func updatedPresentationData(accountManager: AccountManager<TelegramAccou
                             stringsValue = defaultPresentationStrings
                         }
                         let nameDisplayOrder = contactSettings.nameDisplayOrder
-                        let nameSortOrder = currentPersonNameSortOrder()
-                        
-                        let (chatFontSize, listsFontSize) = resolveFontSize(settings: themeSettings)
                         
                         let chatBubbleCorners = PresentationChatBubbleCorners(settings: themeSettings.chatBubbleSettings)
                         
-                        return PresentationData(strings: stringsValue, theme: themeValue, autoNightModeTriggered: autoNightModeTriggered, chatWallpaper: effectiveChatWallpaper, chatFontSize: chatFontSize, chatBubbleCorners: chatBubbleCorners, listsFontSize: listsFontSize, dateTimeFormat: dateTimeFormat, nameDisplayOrder: nameDisplayOrder, nameSortOrder: nameSortOrder, reduceMotion: themeSettings.reduceMotion, largeEmoji: themeSettings.largeEmoji)
+                        let data = PresentationData(strings: stringsValue, theme: themeValue, autoNightModeTriggered: autoNightModeTriggered, chatWallpaper: effectiveChatWallpaper, chatFontSize: chatFontSize, chatBubbleCorners: chatBubbleCorners, listsFontSize: listsFontSize, dateTimeFormat: dateTimeFormat, nameDisplayOrder: nameDisplayOrder, nameSortOrder: nameSortOrder, reduceMotion: themeSettings.reduceMotion, largeEmoji: themeSettings.largeEmoji)
+                        // A theme that fell back to the default (a cloud theme whose file is not on disk yet) is built
+                        // again next time, as before.
+                        return (data, builtTheme != nil)
+                        })
                     }
                 } else {
                     return .complete()
@@ -991,27 +1008,75 @@ public func updatedPresentationData(accountManager: AccountManager<TelegramAccou
             }
         }
     }
+    // Every return to the foreground re-runs the maps above; one whose inputs did not change hands back the same
+    // object, which is not passed on (see `PresentationDataReuse`).
+    |> distinctUntilChanged(isEqual: { lhs, rhs in
+        return lhs === rhs
+    })
 }
 
 // The presentation data with bubble mode off: the bubble-free theme on its plain page. Strings, formats, font sizes and
 // corners as with bubbles; no wallpaper or service colour is read.
-private func bubblelessPresentationData(mediaBox: MediaBox, themeSettings: PresentationThemeSettings, autoNightModeTriggered: Bool, localizationSettings: LocalizationSettings?, nameDisplayOrder: PresentationPersonNameOrder) -> PresentationData {
+private func bubblelessPresentationData(mediaBox: MediaBox, themeSettings: PresentationThemeSettings, autoNightModeTriggered: Bool, localizationSettings: LocalizationSettings?, nameDisplayOrder: PresentationPersonNameOrder, dateTimeFormat: PresentationDateTimeFormat = currentDateTimeFormat(), nameSortOrder: PresentationPersonNameOrder = currentPersonNameSortOrder(), fontSizes: (chat: PresentationFontSize, lists: PresentationFontSize)? = nil) -> PresentationData {
     let theme = makeBubblelessPresentationTheme(mediaBox: mediaBox, themeSettings: themeSettings, autoNightModeTriggered: autoNightModeTriggered)
     
-    let dateTimeFormat = currentDateTimeFormat()
     let stringsValue: PresentationStrings
     if let localizationSettings = localizationSettings {
         stringsValue = PresentationStrings(primaryComponent: PresentationStrings.Component(languageCode: localizationSettings.primaryComponent.languageCode, localizedName: localizationSettings.primaryComponent.localizedName, pluralizationRulesCode: localizationSettings.primaryComponent.customPluralizationCode, dict: dictFromLocalization(localizationSettings.primaryComponent.localization)), secondaryComponent: localizationSettings.secondaryComponent.flatMap({ PresentationStrings.Component(languageCode: $0.languageCode, localizedName: $0.localizedName, pluralizationRulesCode: $0.customPluralizationCode, dict: dictFromLocalization($0.localization)) }), groupingSeparator: dateTimeFormat.groupingSeparator)
     } else {
         stringsValue = defaultPresentationStrings
     }
-    let nameSortOrder = currentPersonNameSortOrder()
     
-    let (chatFontSize, listsFontSize) = resolveFontSize(settings: themeSettings)
+    let (chatFontSize, listsFontSize) = fontSizes ?? resolveFontSize(settings: themeSettings)
     
     let chatBubbleCorners = PresentationChatBubbleCorners(settings: themeSettings.chatBubbleSettings)
     
     return PresentationData(strings: stringsValue, theme: theme, autoNightModeTriggered: autoNightModeTriggered, chatWallpaper: bubblelessChatWallpaper(theme: theme), chatFontSize: chatFontSize, chatBubbleCorners: chatBubbleCorners, listsFontSize: listsFontSize, dateTimeFormat: dateTimeFormat, nameDisplayOrder: nameDisplayOrder, nameSortOrder: nameSortOrder, reduceMotion: themeSettings.reduceMotion, largeEmoji: themeSettings.largeEmoji)
+}
+
+// The bubble-free theme is made from a cloud theme's file when one is picked (see `makeBubblelessPresentationTheme`).
+private func bubblelessThemeIsCloud(themeSettings: PresentationThemeSettings, autoNightModeTriggered: Bool) -> Bool {
+    let reference = autoNightModeTriggered ? themeSettings.currentModeAutomaticThemeSwitchSetting.theme : themeSettings.currentModeTheme
+    if case .cloud = reference {
+        return true
+    }
+    return false
+}
+
+/// What a presentation data reads besides the settings of the scope it is built in (shared data, service colour): the
+/// automatic night switch and the system's date format, contact sort order and text size.
+struct PresentationDataVolatileInputs: Equatable {
+    let autoNightModeTriggered: Bool
+    let dateTimeFormat: PresentationDateTimeFormat
+    let nameSortOrder: PresentationPersonNameOrder
+    let chatFontSize: PresentationFontSize
+    let listsFontSize: PresentationFontSize
+}
+
+/// Hands back the presentation data built last in a scope when its volatile inputs are the same.
+///
+/// Every return to the foreground re-runs `automaticThemeShouldSwitch` and so the build: a new PresentationTheme and,
+/// for any language but English, a new PresentationStrings from the whole localization. Identity is what the app
+/// compares (`theme !==`, `strings !==`), so each resume re-themed every screen (legacy theme and localization, every
+/// chat row with new presentation data, theme resource images made again) with nothing changed. A data whose theme fell
+/// back to the default is not kept, so it is built again next time, as before.
+final class PresentationDataReuse {
+    private let lock = NSLock()
+    private var last: (inputs: PresentationDataVolatileInputs, data: PresentationData)?
+
+    func data(for inputs: PresentationDataVolatileInputs, build: () -> (data: PresentationData, isReusable: Bool)) -> PresentationData {
+        self.lock.lock()
+        let last = self.last
+        self.lock.unlock()
+        if let last, last.inputs == inputs {
+            return last.data
+        }
+        let (data, isReusable) = build()
+        self.lock.lock()
+        self.last = isReusable ? (inputs, data) : nil
+        self.lock.unlock()
+        return data
+    }
 }
 
 private func resolveFontSize(settings: PresentationThemeSettings) -> (chat: PresentationFontSize, lists: PresentationFontSize) {
