@@ -36,7 +36,7 @@
                              @"attacks/render-gradient-zero-period", @"htmlbubbles-ported/02-deploy-bot/01-bot-bare",
                              @"attacks/css-list-style-image", @"attacks/css-mask", @"compat/svg-line-chart", @"attacks/paint-shadow-layers",
                              @"attacks/paint-nested-filters"]) {
-        NSString* path = [bundle pathForResource:[@"corpus/" stringByAppendingString:name] ofType:@"html"];
+        NSString* path = [bundle pathForResource:[@"widget-sandbox/corpus/" stringByAppendingString:name] ofType:@"html"];
         XCTAssertNotNil(path, @"%@", name);
         if (path) {
             [paths addObject:path];

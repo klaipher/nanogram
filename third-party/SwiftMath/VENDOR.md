@@ -119,7 +119,9 @@ with the app's font (`//submodules/TelegramUI:MathFontResources`): the deepest a
 draws its content once and nests in linear time, and change 9's drawn text. `InstantPageMathRenderingTests` renders
 through `instantPageMathAttachment` with that font installed in `MTFontManager` (change 5's inputs, change 7's pixel
 and height limits, changes 10 and 11, change 12's cache returning the font's glyphs and being shared by copies, and
-hang guards for changes 6, 8, 9 and 12 and the longest `\text`). `InstantPageMathFuzzTests` parses, typesets and
-draws 3,000 seeded generated and mutated formulas; it finds change 10's trap without the change. `InstantPageMath.swift`
+hang guards for changes 6, 8, 9 and 12 and the longest `\text`); two of its cases follow Nanogram's parser and render
+bounds: the radical-degree chain is timed through the typesetter and, wider than `maximumRenderedDimension`, gets no
+attachment, and the tall formula is a `matrix` of 8,000 rows, since 8,000 bare `\\` are one line.
+`InstantPageMathFuzzTests` parses, typesets and draws 3,000 seeded generated and mutated formulas; it finds change 10's trap without the change. `InstantPageMath.swift`
 also refuses, before SwiftMath sees it, a source over 16 Ki UTF-16 units or with a cluster of more than 32 scalars
 (`InstantPageMathSourceGuardTests`).

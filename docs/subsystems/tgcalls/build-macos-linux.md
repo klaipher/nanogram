@@ -19,7 +19,11 @@ This repo has been patched to support native macOS arm64 builds (`darwin_arm64` 
   agrees in dbg (neither) and opt (both). A blanket `--per_file_copt=external/abseil-cpp\+/.*@-DNDEBUG` is wrong: the
   iOS debug app would then compile WebRTC without `NDEBUG` against an abseil with it, and WebRTC's swiss-table code
   would need the out-of-line `ReentranceGuard` that abseil then leaves out. Open: give the host test command that
-  flag (only host targets), or build abseil in-package with `optimization_flags`.
+  flag (only host targets), or build abseil in-package with `optimization_flags`. This is why
+  `//Tests/BroadcastRunner:harness_test` dies in `__stack_chk_fail` under `WebRtcVoiceEngine::RegisterSendChannel`
+  (2026-12-02, abseil d9b93ccc). A Starlark transition on `:absl`'s deps that added `-DNDEBUG` for host dbg/fastbuild
+  was tried and dropped: inside an iOS test bundle it still produced an iOS-simulator abseil with `-DNDEBUG` (the
+  out-of-line `ReentranceGuard` went missing at link), although cquery showed it evaluated with `ios_sim_arm64`.
 - **The macOS host builds WebRTC without `WEBRTC_IOS`** (`macos_specific_flags`, the `@platforms//os:macos` branch of
   `arch_specific_cflags` in `third-party/webrtc/BUILD`), as tgcalls' host targets are built (`WEBRTC_MAC`; in tgcalls
   `WEBRTC_IOS` means the iOS app: its audio device and its options). The define changes the layout of WebRTC API types

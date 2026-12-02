@@ -29,10 +29,15 @@ objc_library(
 )
 
 # Host test of the exported looks (no Metal): every figure loads, plays its clips and wears the tuft.
+# Manual: the exported looks it reads (utyan_looks.json, utyan_*.glb, utyan_thumb_*.png, written by
+# Tools/export_utyan.py from the animator's Blender file) are not in the tree. Telegram-iOS release-13.5 (4334a025)
+# ships Resources/ with only the shaders and LTC tables (and deleted the old catalog_classic_*.glb), so `//...` would
+# always fail with "Cannot open component GLB". Export into Resources/ first, then run it by its label.
 cc_test(
     name = "CompanionLooksTests",
     srcs = glob(["Tests/CompanionLooksTests.cpp", "Core/*.cpp", "Core/*.hpp", "ThirdParty/opensubdiv/*/*.cpp", "ThirdParty/opensubdiv/**/*.h", "ThirdParty/cgltf/*.h"]),
     copts = ["-std=c++17", "-fexceptions", "-O1", "-Isubmodules/CompanionRenderer/Core", "-Isubmodules/CompanionRenderer/ThirdParty/cgltf", "-Isubmodules/CompanionRenderer/ThirdParty", "-Isubmodules/CompanionRenderer/ThirdParty/opensubdiv"],
     data = glob(["Resources/*"]),
     args = ["submodules/CompanionRenderer/Resources"],
+    tags = ["manual"],
 )

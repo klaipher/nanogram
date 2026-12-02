@@ -49,12 +49,26 @@ final class InstantPageMathRenderingTests: XCTestCase {
 
     /// A radical's degree was finalized again at every level, and finalizing copies the whole subtree: a chain of
     /// degrees cost the square of its depth in copies of its content.
+    ///
+    /// Nanogram: the chain is typeset and timed directly. Its 15000 letters (at least 6 pt each, the smallest script
+    /// size) make it tens of thousands of points wide, past `MTMathRenderer.maximumRenderedDimension` (8192 pt, the Mac
+    /// port's render bound, `third-party/SwiftMath/VENDOR.md`), so it gets no attachment and draws as its source text.
     func testRadicalDegreeChainRendersInLinearTime() {
+        guard let font = instantPageMathTestFont(size: 17.0 * 1.12) else {
+            XCTFail("latinmodern-math is not in the test bundle")
+            return
+        }
         let depth = MTMathListBuilder.maxNestingDepth
         let latex = String(repeating: "\\sqrt[", count: depth) + String(repeating: "x", count: 15000) + String(repeating: "]y", count: depth)
         let start = CFAbsoluteTimeGetCurrent()
-        XCTAssertNotNil(self.attachment(latex))
+        let display = MTTypesetter.createLineForMathList(MTMathListBuilder.build(fromString: latex), font: font, style: .display)
         XCTAssertLessThan(CFAbsoluteTimeGetCurrent() - start, 2.0)
+        guard let display else {
+            XCTFail("the radical chain did not typeset")
+            return
+        }
+        XCTAssertGreaterThan(display.width, MTMathRenderer.maximumRenderedDimension)
+        XCTAssertNil(self.attachment(latex))
     }
 
     func testRendererRefusesImagesOverThePixelLimit() {
@@ -124,8 +138,15 @@ final class InstantPageMathRenderingTests: XCTestCase {
 
     /// Within the pixel limit a narrow formula can still be hundreds of thousands of points tall, which an inline formula
     /// makes its whole line.
+    ///
+    /// Nanogram: a `\\` outside an environment is an invisible separator, not a row (the Mac port's parser,
+    /// `third-party/SwiftMath/VENDOR.md`), so the tall formula is an environment's 8000 rows, and 8000 bare `\\` are
+    /// one line.
     func testTallFormulaHasNoAttachment() {
-        XCTAssertNil(self.attachment(String(repeating: "\\\\", count: 8000)))
+        XCTAssertNil(self.attachment("\\begin{matrix}" + String(repeating: "\\\\", count: 8000) + "\\end{matrix}"))
+        let bareBreaks = self.attachment(String(repeating: "\\\\", count: 8000))
+        XCTAssertNotNil(bareBreaks)
+        XCTAssertLessThan(bareBreaks?.rendered.size.height ?? 0.0, 100.0)
         let rows = (0 ..< 100).map { "x_{\($0)}" }.joined(separator: " \\\\ ")
         XCTAssertNotNil(self.attachment("\\begin{pmatrix} " + rows + " \\end{pmatrix}"))
     }

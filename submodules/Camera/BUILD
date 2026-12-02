@@ -74,6 +74,7 @@ swift_library(
         "Tests/CameraMultitaskingPolicyTests.swift",
         "Tests/CameraTabletPolicyTests.swift",
         # Compiled with their sources by CameraHostTests (they have no `import Camera`).
+        "Tests/CameraAudioWriterFormatTests.swift",
         "Tests/CameraCaptureModeTests.swift",
         "Tests/CameraCaptureModeChangeTests.swift",
         "Tests/CameraVideoOrientationTests.swift",

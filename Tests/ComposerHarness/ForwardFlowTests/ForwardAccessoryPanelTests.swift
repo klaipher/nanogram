@@ -72,7 +72,8 @@ final class ForwardAccessoryPanelTests: XCTestCase {
         let expected = [
             "title=Forward Message",
             "text=Author 0: Message 0",
-            "accessibility=Forward message. From: Author 0.\nAuthor 0: Message 0",
+            // Telegram-iOS 13.5: the localized title, then the text, which names the senders already.
+            "accessibility=Forward Message.\nAuthor 0: Message 0",
             "titleFrame=(65.0, 7.0, 125.0, 17.0)",
             "textFrame=(65.0, 25.0, 143.0, 17.0)",
             "closeHidden=true"
@@ -87,7 +88,7 @@ final class ForwardAccessoryPanelTests: XCTestCase {
         let expected = self.snapshot(panel)
         XCTAssertEqual(expected[0], "title=Forward 10 Messages")
         XCTAssertEqual(expected[1], "text=From: Author 0, Author 1, Author 2")
-        XCTAssertEqual(expected[2], "accessibility=Forward messages. From: Author 0, Author 1, Author 2.\nFrom: Author 0, Author 1, Author 2")
+        XCTAssertEqual(expected[2], "accessibility=Forward 10 Messages.\nFrom: Author 0, Author 1, Author 2")
         panel.updateState(size: panel.bounds.size, inset: 0.0, interfaceState: state)
         XCTAssertEqual(self.snapshot(panel), expected, "a repeated layout changed the panel")
     }

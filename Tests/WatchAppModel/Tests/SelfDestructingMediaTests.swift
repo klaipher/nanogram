@@ -202,8 +202,9 @@ final class SelfDestructingMediaTests: XCTestCase {
     }
 
     private func decode<T: Decodable>(_ type: T.Type, _ json: String) -> T {
+        // Nanogram's TDShim models carry explicit snake_case CodingKeys and TDLibApi decodes with the default key
+        // strategy (8339f4008); `.convertFromSnakeCase` would camel-case the JSON keys and miss every one of them.
         let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
         do {
             return try decoder.decode(type, from: Data(json.utf8))
         } catch {

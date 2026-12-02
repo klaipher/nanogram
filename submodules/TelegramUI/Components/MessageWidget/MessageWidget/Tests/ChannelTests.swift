@@ -39,7 +39,7 @@ final class ChannelTests: XCTestCase {
     /// widget-sandbox bot-profile (733594c): the profile page's cases (`auto/46`–`48`, a profile message kind) are no
     /// posts: they run on a profile screen, never as a message.
     func testProfileCasesAreNotPosted() throws {
-        let url = try XCTUnwrap(Bundle(for: ChannelTests.self).resourceURL?.appendingPathComponent("conformance/channel.json"))
+        let url = try XCTUnwrap(Bundle(for: ChannelTests.self).resourceURL?.appendingPathComponent("widget-sandbox/packages/conformance/channel.json"))
         let posts = try MessageWidgetChannel.posts(fromJSON: Data(contentsOf: url))
         let raw = try XCTUnwrap(String(data: Data(contentsOf: url), encoding: .utf8))
         XCTAssertTrue(raw.contains("auto/46-profile-safe-area.html"), "the vendored channel has the profile cases")

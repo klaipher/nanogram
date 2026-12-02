@@ -181,6 +181,9 @@ final class FFMpegSeekBoundsTests: XCTestCase {
                 let _ = requestedRanges.modify { $0 + [range] }
                 return mediaBox.internal_resourceDataIsCached(id: resource.id, size: size, in: range)
             },
+            // The reader path, not the complete-file one: every range goes through the closures above.
+            availableRanges: Atomic(value: nil),
+            completedResourcePath: { nil },
             size: size
         )
         lookahead?.updateCurrentTimestamp(timestamp: 0.0)

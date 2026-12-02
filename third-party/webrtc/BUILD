@@ -3686,7 +3686,8 @@ opus_dred_test_env = {"OPUS_DNN_WEIGHTS": "$(rootpath //third-party/opus:opus_dn
 
 # Manual here, as //third-party/opus:opus_dred_smoke_test: our libopus is built from the shared options with
 # OPUS_DRED=OFF (shared/opus/opus-options.sh), so the encoder writes no DRED and these tests fail by design. Clear the
-# tag when the shared options turn DRED on (with TGCALLS_OPUS_DRED in submodules/TgVoipWebrtc/BUILD).
+# tag when the shared options turn DRED on (with TGCALLS_OPUS_DRED in submodules/TgVoipWebrtc/BUILD). They need a
+# DRED libopus; a test-only second libopus (and a second WebRTC linked to it) is what the one-source rule forbids.
 opus_dred_test_tags = ["manual"]
 
 cc_test(

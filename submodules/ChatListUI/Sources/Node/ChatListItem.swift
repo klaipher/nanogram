@@ -6966,6 +6966,21 @@ extension ChatListItemNode {
         self.mediaPreviewNodes = [:]
         self.forwardedIconNode.removeFromSupernode()
         
+        // `ChatListItem.tintsText` (off in the lists that reuse rows, which the next apply would undo anyway): the tints
+        // and emoji twins as `init` left them. Off, `TextNodeTint.apply` puts the text back untinted, at `.all`, and
+        // removes its twin; the forward arrow's layer loses its tint as the apply does when the icon goes.
+        self.titleTint.apply(node: self.titleNode, twin: nil, twinTextNode: nil, enabled: false, tint: nil, size: CGSize(), transition: .immediate)
+        self.textTint.apply(node: self.textNode.textNode, twin: nil, twinTextNode: nil, enabled: false, tint: nil, size: CGSize(), transition: .immediate)
+        self.dateTint.apply(node: self.dateNode, twin: nil, twinTextNode: nil, enabled: false, tint: nil, size: CGSize(), transition: .immediate)
+        self.titleBadgeTint = TextNodeTint()
+        self.pendingTintTransition = nil
+        if self.forwardedIconHasTint {
+            self.forwardedIconHasTint = false
+            self.forwardedIconNode.layer.removeAnimation(forKey: "contentsMultiplyColor")
+            self.forwardedIconNode.layer.layerTintColor = nil
+        }
+        self.forwardedIconWhite = nil
+        
         self.avatarNode.prepareForReuse()
         
         // The fixed subnodes go back to the values `init` left them with. Plain writes: the row is out of the window.
@@ -7054,6 +7069,13 @@ extension ChatListItemNode {
         "dustNode": .removeAndNil,
         "inputActivitiesNode": .restoredDefault,
         "dateNode": .restoredDefault,
+        "titleTint": .reset,
+        "textTint": .reset,
+        "dateTint": .reset,
+        "titleBadgeTint": .reset,
+        "pendingTintTransition": .reset,
+        "forwardedIconWhite": .reset,
+        "forwardedIconHasTint": .reset,
         "dateStatusIconNode": .removeAndNil,
         "dateDisclosureIconView": .removeAndNil,
         "separatorNode": .restoredDefault,
@@ -7137,6 +7159,8 @@ extension ChatListItemNode {
         "suppressGestureEvents": .constant,
         "deliveringAction": .constant,
         "holdsRevealOptionsUntilClosed": .refuse,
+        // Set by an option delivered on an open row; cleared with `holdsRevealOptionsUntilClosed` when the motion closes.
+        "deliveredRevealOptionKey": .refuse,
         "lastSurfaceProgress": .refuse,
         "revealOffset": .refuse,
         "isRevealOptionsActive": .refuse,
@@ -7164,6 +7188,8 @@ extension ChatListItemNode {
         "tapRecognizer": .constant,
         "hapticFeedback": .constant,
         "allowAnyDirection": .constant,
+        // Follows `didEnterHierarchy`/`didExitHierarchy`: false for a pooled row (out of the hierarchy), as after init.
+        "isInRevealHierarchy": .constant,
         "revealOptionsHighlightedBackgroundRestingCornerRadius": .rewrittenByApply,
         "revealOptionsAccessibilityCache": .constant
     ]

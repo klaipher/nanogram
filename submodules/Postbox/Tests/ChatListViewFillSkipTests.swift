@@ -95,7 +95,7 @@ final class ChatListViewFillSkipTests: XCTestCase {
 
     /// A folder whose result depends on every input the predicate is given.
     private func folderPredicate(pinned: [PeerId] = [], include: Set<PeerId> = [], exclude: Set<PeerId> = [], archive: Bool) -> ChatListFilterPredicate {
-        return ChatListFilterPredicate(includePeerIds: include, excludePeerIds: exclude, pinnedPeerIds: pinned, messageTagSummary: nil, includeAdditionalPeerGroupIds: archive ? [self.archive] : [], include: { peer, isRemovedFromTotalUnreadCount, isUnread, isContact, _ in
+        return ChatListFilterPredicate(includePeerIds: include, excludePeerIds: exclude, pinnedPeerIds: pinned, messageCounterKind: nil, includeAdditionalPeerGroupIds: archive ? [self.archive] : [], include: { peer, isRemovedFromTotalUnreadCount, isUnread, isContact, _ in
             let title = (peer as? FixturePeer)?.title ?? ""
             if title.hasSuffix("x") {
                 return false
@@ -356,7 +356,7 @@ final class ChatListViewFillSkipTests: XCTestCase {
 
     /// A folder that matches few chats never fills its 50 rows.
     private func sparseFolder() -> ChatListFilterPredicate {
-        return ChatListFilterPredicate(includePeerIds: [], excludePeerIds: [], pinnedPeerIds: [], messageTagSummary: nil, includeAdditionalPeerGroupIds: [], include: { peer, _, _, _, _ in
+        return ChatListFilterPredicate(includePeerIds: [], excludePeerIds: [], pinnedPeerIds: [], messageCounterKind: nil, includeAdditionalPeerGroupIds: [], include: { peer, _, _, _, _ in
             return !((peer as? FixturePeer)?.title ?? "").hasSuffix("x")
         })
     }

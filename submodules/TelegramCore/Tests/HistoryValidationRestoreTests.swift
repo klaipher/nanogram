@@ -8,8 +8,8 @@ import Postbox
 final class HistoryValidationRestoreTests: XCTestCase {
     private let messageId = MessageId(peerId: PeerId(namespace: Namespaces.Peer.CloudChannel, id: PeerId.Id._internalFromInt64Value(77)), namespace: Namespaces.Message.Cloud, id: 10)
 
-    private func message(attributes: [MessageAttribute], tags: MessageTags = []) -> Message {
-        return Message(stableId: 1, stableVersion: 3, id: self.messageId, globallyUniqueId: nil, groupingKey: nil, groupInfo: nil, threadId: nil, timestamp: 100, flags: [.Incoming], tags: tags, globalTags: [], localTags: [], customTags: [], forwardInfo: nil, author: nil, text: "text", attributes: attributes, media: [], peers: SimpleDictionary(), associatedMessages: SimpleDictionary(), associatedMessageIds: [], associatedMedia: [:], associatedThreadInfo: nil, associatedStories: [:])
+    private func message(attributes: [MessageAttribute], media: [Media] = []) -> Message {
+        return Message(stableId: 1, stableVersion: 3, id: self.messageId, globallyUniqueId: nil, groupingKey: nil, groupInfo: nil, threadId: nil, timestamp: 100, flags: [.Incoming], tags: [], globalTags: [], localTags: [], customTags: [], forwardInfo: nil, author: nil, text: "text", attributes: attributes, media: media, peers: SimpleDictionary(), associatedMessages: SimpleDictionary(), associatedMessageIds: [], associatedMedia: [:], associatedThreadInfo: nil, associatedStories: [:])
     }
 
     private func pts(_ message: StoreMessage?) -> [Int32] {
@@ -50,8 +50,15 @@ final class HistoryValidationRestoreTests: XCTestCase {
     /// Storing such a message is what marks its reactions or poll votes seen while it is on
     /// screen, so it is always stored.
     func testUnseenReactionsAndPollVotesAreAlwaysStored() {
-        XCTAssertNotNil(historyValidationRestoredMessage(self.message(attributes: [], tags: [.unseenReaction]), id: self.messageId, channelPts: nil))
-        XCTAssertNotNil(historyValidationRestoredMessage(self.message(attributes: [ChannelMessageStateVersionAttribute(pts: 0)], tags: [.unseenPollVote]), id: self.messageId, channelPts: 0))
+        // Upstream 13.5 dropped the unseenReaction/unseenPollVote tags: the unseen state is the attribute's and the poll's.
+        let unseenReactions = ReactionsMessageAttribute(canViewList: true, isTags: false, reactions: [], recentPeers: [ReactionsMessageAttribute.RecentPeer(value: .builtin("👍"), isLarge: false, isUnseen: true, isMy: false, peerId: self.messageId.peerId, timestamp: nil)], topPeers: [])
+        XCTAssertNotNil(historyValidationRestoredMessage(self.message(attributes: [unseenReactions]), id: self.messageId, channelPts: nil))
+        XCTAssertNotNil(historyValidationRestoredMessage(self.message(attributes: [ChannelMessageStateVersionAttribute(pts: 0)], media: [self.poll(hasUnseenVotes: true)]), id: self.messageId, channelPts: 0))
+        XCTAssertNil(historyValidationRestoredMessage(self.message(attributes: [ChannelMessageStateVersionAttribute(pts: 0)], media: [self.poll(hasUnseenVotes: false)]), id: self.messageId, channelPts: 0))
+    }
+
+    private func poll(hasUnseenVotes: Bool) -> TelegramMediaPoll {
+        return TelegramMediaPoll(pollId: MediaId(namespace: Namespaces.Media.CloudPoll, id: 1), publicity: .anonymous, kind: .poll(multipleAnswers: false), text: "q", textEntities: [], options: [], correctAnswers: nil, results: TelegramMediaPollResults(voters: nil, totalVoters: nil, recentVoters: [], solution: nil, hasUnseenVotes: hasUnseenVotes, canViewStats: false), isClosed: false, deadlineTimeout: nil, deadlineDate: nil, pollHash: 0)
     }
 
     func testTheExtremeVersionsCompareExactly() {

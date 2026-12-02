@@ -38,10 +38,12 @@ TGCALLS_CUSTOM_P2P_ENGINE = True
 
 # Nanogram: Opus DRED (group/GroupOpusDred.h) needs upstream's WebRTC fork patch ("TGCALLS PATCH: Opus DRED":
 # AudioEncoderOpusConfig::dred_duration_10ms, AudioDecoderOpusConfig::dnn_weights, WebRtcOpus_DnnWeightsAreWellFormed)
-# and a libopus built with DRED. Our klaipher/webrtc pin has neither the patch nor a DRED libopus (shared/opus/
-# opus-options.sh: OPUS_DRED=OFF), so tgcalls builds as upstream builds it against another WebRTC: no
+# and a libopus built with DRED. Our klaipher/webrtc pin has the patch since M159 (645ecea72), but our libopus has no
+# DRED (shared/opus/opus-options.sh: OPUS_DRED=OFF), so tgcalls builds as upstream builds it against another WebRTC: no
 # TGCALLS_ENABLE_OPUS_DRED, the engines send and rebuild no DRED (groupOpusDredAvailable() is false). Turn on together
-# with the webrtc patch, the shared opus options and TelegramCallsUI's NanogramOpusDred.nativeAvailable.
+# with the shared opus options and TelegramCallsUI's NanogramOpusDred.nativeAvailable. A libopus without DRED answers
+# OPUS_UNIMPLEMENTED to every OPUS_SET_DRED_DURATION, 0 included, so the fork's encoder must not RTC_CHECK that call
+# (audio_encoder_opus.cc, RecreateEncoderInstance); with the check every Opus encoder aborts.
 TGCALLS_OPUS_DRED = False
 
 tgcalls_opus_dred_copts = ["-DTGCALLS_ENABLE_OPUS_DRED=1"] if TGCALLS_OPUS_DRED else []
