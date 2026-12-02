@@ -1281,6 +1281,8 @@ public class Account {
 #endif
     var storyViewRefreshContext: StoryViewRefreshContext { self.stateManager.storyViewRefreshContext }
     let storyReactionReconciliationContext = StoryReactionReconciliationContext()
+    /// Nanogram (B2): the posts the account's live feeds hold in memory; the stored-post cleanup leaves them alone.
+    let feedLiveReferences = FeedLiveReferences()
     var storyReactionContext: StoryReactionContext { self.stateManager.storyReactionContext }
     var storyRefreshContext: StoryRefreshContext { self.stateManager.storyRefreshContext }
     private(set) var pendingStoryManager: PendingStoryManager?

@@ -144,19 +144,22 @@ private final class ForYouFeedContextImpl {
         self.cacheDisposable.dispose()
         self.loadMoreDisposable.dispose()
         self.refreshDisposable.dispose()
+        self.account.feedLiveReferences.set(ObjectIdentifier(self), ids: [])
     }
 
     private func pushState() {
         self.statePromise.set(.single(self.state))
     }
 
-    /// The window changed: its items go into the state, which is pushed.
+    /// The window changed: its items go into the state, which is pushed, and the stored-post cleanup learns what the
+    /// feed holds (B2: the items the window dropped are kept for scrolling back, so their posts must stay stored).
     private func windowUpdated() {
         self.state.items = self.window.items
         self.state.itemsAbove = self.window.itemsAbove
         self.state.hasItemsBelow = self.window.hasItemsBelow
         self.state.hasInterestsOutsideWindow = self.window.hasInterestsOutsideWindow
         self.pushState()
+        self.account.feedLiveReferences.set(ObjectIdentifier(self), ids: self.window.allMessageIds)
     }
 
     func loadMore() {

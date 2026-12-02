@@ -115,7 +115,11 @@ func feedMessageShowsAnyPeer(_ message: Message, of peerIds: Set<PeerId>) -> Boo
 /// A post that shows a peer this page changed (a channel's new title, photo or badge) is still written: the feed's
 /// rows read their messages through a `MessagesView`, which takes a message's peers when it reads the message and
 /// re-reads it only when the message is written, never for a peer write alone.
-func storeFeedMessages(transaction: Transaction, accountPeerId: PeerId, messages: [Api.Message], chats: [Api.Chat], users: [Api.User]) -> [FeedPageMessage] {
+///
+/// Nanogram (B2): a post this store adds, of a broadcast channel the user is not a member of, is recorded under the day
+/// `now` falls on (`recordFeedStoredPosts`): the background cleanup may remove it again once nothing needs it. A post that
+/// was already stored is not the feed's and is never recorded.
+func storeFeedMessages(transaction: Transaction, accountPeerId: PeerId, messages: [Api.Message], chats: [Api.Chat], users: [Api.User], now: Int64 = Int64(Date().timeIntervalSince1970)) -> [FeedPageMessage] {
     let parsedPeers = AccumulatedPeers(transaction: transaction, chats: chats, users: users)
     // The page's peers as stored before it: a message's peers below are already the page's, so they cannot tell.
     let pagePeerIds = parsedPeers.allIds.union(parsedPeers.chats.keys)
@@ -156,6 +160,13 @@ func storeFeedMessages(transaction: Transaction, accountPeerId: PeerId, messages
     }
     if !addedMessages.isEmpty {
         let _ = transaction.addMessages(addedMessages, location: .Random)
+        var recorded: [MessageId] = []
+        for message in addedMessages {
+            if case let .Id(id) = message.id, feedStoredPostIsRecorded(id: id, peer: transaction.getPeer(id.peerId)) {
+                recorded.append(id)
+            }
+        }
+        recordFeedStoredPosts(transaction: transaction, ids: recorded, now: now)
     }
     return result
 }

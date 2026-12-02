@@ -2238,7 +2238,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     }
     
     /// `optimizeDatabase`: also VACUUM each account's database when it is fragmented (see
-    /// `Postbox.optimizeStorageIfNeeded`). Only the background processing task passes true: VACUUM
+    /// `Postbox.optimizeStorageIfNeeded`), after the News feed's stored-post cleanup
+    /// (`TelegramEngine.Feed.cleanupStoredPosts`). Only the background processing task passes true: VACUUM
     /// blocks the account's database queue while it rewrites the file. `reindexCache` false skips the media cache
     /// rescan (`Account.cleanupTasks`) and leaves only the optimization.
     private func runCacheReindexTasks(lowImpact: Bool, reindexCache: Bool = true, optimizeDatabase: Bool = false, maintenanceExpired: Atomic<Bool>? = nil, completion: @escaping () -> Void) -> Disposable {
@@ -2259,6 +2260,15 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                         signals = signals |> then(context.account.cleanupTasks(lowImpact: lowImpact))
                     }
                     if optimizeDatabase {
+                        // Nanogram (owner decision 2026-12-02, B2): the posts the News feed stored for channels the user is
+                        // not in, recorded a week ago or more, that nothing needs any more, go first, so the optimization
+                        // below reclaims their pages. Bounded per run; stops when the time is up or the user is back.
+                        signals = signals |> then(context.engine.feed.cleanupStoredPosts(shouldContinue: {
+                            if let maintenanceExpired, maintenanceExpired.with({ $0 }) {
+                                return false
+                            }
+                            return !isActive.with({ $0 }) && !isInForeground.with({ $0 })
+                        }))
                         let postbox = context.account.postbox
                         signals = signals |> then(Signal<Never, NoError>.complete() |> deliverOnMainQueue |> then(Signal<Never, NoError> { subscriber in
                             // Never while the app is on screen.

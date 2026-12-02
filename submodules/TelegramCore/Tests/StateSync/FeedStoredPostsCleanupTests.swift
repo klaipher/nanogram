@@ -1,0 +1,258 @@
+import Foundation
+import XCTest
+import SwiftSignalKit
+import Postbox
+@testable import TelegramCore
+
+/// The stored feed post cleanup (Nanogram, owner decision 2026-12-02, B2): only posts the feed added for channels the
+/// user is not a member of, recorded a week ago or more, and only when nothing needs them; they leave no record of a
+/// deletion, so a fetch stores them again.
+final class FeedStoredPostsCleanupTests: XCTestCase {
+    private var fixture: StateSyncFixture!
+    private let channel = StateSyncFixture.channelPeerId(501)
+    /// The day the feed stored the posts (device clock), and a run 8 days later.
+    private let storedAt: Int64 = 1_700_000_000
+    private var later: Int64 {
+        return self.storedAt + 8 * 24 * 60 * 60
+    }
+
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        self.fixture = try StateSyncFixture(name: "feed-stored-posts")
+        self.fixture.seedAccount(state: nil)
+    }
+
+    override func tearDown() {
+        let _ = self.fixture?.close()
+        self.fixture = nil
+        super.tearDown()
+    }
+
+    // MARK: - Helpers
+
+    private func id(_ id: Int32, peerId: PeerId? = nil) -> MessageId {
+        return MessageId(peerId: peerId ?? self.channel, namespace: Namespaces.Message.Cloud, id: id)
+    }
+
+    private func seedChannel(_ peerId: PeerId? = nil, participationStatus: TelegramChannelParticipationStatus = .left, isBroadcast: Bool = true) {
+        self.fixture.seedPeers([StateSyncFixture.makeChannel(id: peerId ?? self.channel, accessHash: 1, title: "Channel", participationStatus: participationStatus, isBroadcast: isBroadcast)])
+    }
+
+    /// A post stored as the feed stores it (`.Random`, under the channel's holes), recorded on `storedAt`'s day.
+    private func storeFeedPost(_ id: MessageId, tags: MessageTags = [], groupingKey: Int64? = nil, attributes: [MessageAttribute] = []) {
+        let message = StoreMessage(id: id, customStableId: nil, globallyUniqueId: nil, groupingKey: groupingKey, threadId: 1, timestamp: Int32(clamping: self.storedAt), flags: [], tags: tags, globalTags: [], localTags: [], forwardInfo: nil, authorId: nil, text: "post \(id.id)", attributes: attributes, media: [])
+        let storedAt = self.storedAt
+        self.fixture.transaction { transaction -> Void in
+            let _ = transaction.addMessages([message], location: .Random)
+            recordFeedStoredPosts(transaction: transaction, ids: [id], now: storedAt)
+        }
+    }
+
+    @discardableResult
+    private func runCleanup(now: Int64? = nil, live: Set<MessageId> = [], budget: Int = 2000, chunk: Int = 250) -> FeedStoredPostsCleanupResult? {
+        let now = now ?? self.later
+        return self.fixture.wait(_internal_cleanupFeedStoredPosts(postbox: self.fixture.postbox, liveMessageIds: { live }, now: now, budget: budget, chunk: chunk))
+    }
+
+    private func isStored(_ id: MessageId) -> Bool {
+        return self.fixture.message(id) != nil
+    }
+
+    private func recordedIds() -> [MessageId] {
+        return self.fixture.transaction { transaction -> [MessageId] in
+            let index = transaction.retrieveItemCacheEntry(id: feedStoredPostsIndexEntryId())?.get(FeedStoredPostsIndex.self)
+            var result: [MessageId] = []
+            for day in index?.days ?? [] {
+                result.append(contentsOf: transaction.retrieveItemCacheEntry(id: feedStoredPostsDayEntryId(day: day))?.get(FeedStoredPostsDay.self)?.messageIds ?? [])
+            }
+            return result
+        } ?? []
+    }
+
+    // MARK: - Tests
+
+    /// A week on, a post of a channel the user is not in that nothing needs goes, its record with it, and it is no
+    /// recorded deletion: a later fetch stores it again.
+    func testAnUnneededPostIsEvictedAfterAWeekAndCanBeStoredAgain() {
+        self.seedChannel()
+        self.storeFeedPost(self.id(10))
+        XCTAssertEqual(self.recordedIds(), [self.id(10)])
+
+        let result = self.runCleanup()
+        XCTAssertEqual(result?.evicted, 1)
+        XCTAssertFalse(self.isStored(self.id(10)))
+        XCTAssertEqual(self.recordedIds(), [])
+        let recordedAsDeleted = self.fixture.transaction { $0.wasMessageDeletedRecently(self.id(10)) }
+        XCTAssertEqual(recordedAsDeleted, false)
+    }
+
+    func testNothingIsLookedAtBeforeAWeek() {
+        self.seedChannel()
+        self.storeFeedPost(self.id(11))
+        let result = self.runCleanup(now: self.storedAt + 6 * 24 * 60 * 60)
+        XCTAssertEqual(result?.examined, 0)
+        XCTAssertTrue(self.isStored(self.id(11)))
+        XCTAssertEqual(self.recordedIds(), [self.id(11)])
+    }
+
+    /// A channel the user joined since keeps its posts for good: they are its history now.
+    func testAChannelJoinedSinceKeepsItsPosts() {
+        self.seedChannel()
+        self.storeFeedPost(self.id(12))
+        self.seedChannel(participationStatus: .member)
+        let result = self.runCleanup()
+        XCTAssertEqual(result?.forgotten, 1)
+        XCTAssertTrue(self.isStored(self.id(12)))
+        XCTAssertEqual(self.recordedIds(), [])
+    }
+
+    /// Only broadcast channels the user is not in: a group's posts stay.
+    func testAGroupsPostsStay() {
+        self.seedChannel(isBroadcast: false)
+        self.storeFeedPost(self.id(13))
+        self.runCleanup()
+        XCTAssertTrue(self.isStored(self.id(13)))
+    }
+
+    /// A post a fill made part of the channel's history (no hole around it any more) stays for good: removing it would
+    /// leave a gap no hole marks.
+    func testAPostInTheChannelsLoadedHistoryStays() {
+        self.seedChannel()
+        self.storeFeedPost(self.id(14))
+        self.fixture.transaction { transaction -> Void in
+            transaction.removeHole(peerId: self.channel, threadId: nil, namespace: Namespaces.Message.Cloud, space: .everywhere, range: 1 ... 100)
+        }
+        let result = self.runCleanup()
+        XCTAssertEqual(result?.forgotten, 1)
+        XCTAssertTrue(self.isStored(self.id(14)))
+    }
+
+    /// A post the feed holds in memory, one an open view shows, and one in the stored For you snapshot stay for now; once
+    /// nothing holds them they go.
+    func testHeldPostsStayForNowAndGoLater() {
+        self.seedChannel()
+        self.storeFeedPost(self.id(20))
+        self.storeFeedPost(self.id(21))
+        self.storeFeedPost(self.id(22))
+        let snapshot = CachedForYouFeed(items: [.post(EngineFeedEntry(position: EngineFeedPosition(date: 1, peerId: self.channel, id: 22), messageIds: [self.id(22)], groupingKey: nil))])
+        self.fixture.transaction { transaction -> Void in
+            if let entry = CodableEntry(snapshot) {
+                transaction.putItemCacheEntry(id: forYouFeedCacheEntryId(), entry: entry)
+            }
+        }
+        let opened = DispatchSemaphore(value: 0)
+        let view = self.fixture.postbox.combinedView(keys: [.messages([self.id(21)])]).start(next: { _ in
+            opened.signal()
+        })
+        XCTAssertEqual(opened.wait(timeout: .now() + 10.0), .success)
+
+        let first = self.runCleanup(live: [self.id(20)])
+        XCTAssertEqual(first?.keptForNow, 3)
+        XCTAssertTrue(self.isStored(self.id(20)))
+        XCTAssertTrue(self.isStored(self.id(21)))
+        XCTAssertTrue(self.isStored(self.id(22)))
+        XCTAssertEqual(Set(self.recordedIds()), [self.id(20), self.id(21), self.id(22)])
+
+        view.dispose()
+        self.fixture.transaction { transaction -> Void in
+            transaction.removeItemCacheEntry(id: forYouFeedCacheEntryId())
+        }
+        let second = self.runCleanup()
+        XCTAssertEqual(second?.evicted, 3)
+        XCTAssertFalse(self.isStored(self.id(20)))
+        XCTAssertFalse(self.isStored(self.id(21)))
+        XCTAssertFalse(self.isStored(self.id(22)))
+    }
+
+    /// A channel in the chat list, or one whose history is open (a preview), keeps its posts for now.
+    func testAChannelInTheChatListOrOpenStays() {
+        let listed = StateSyncFixture.channelPeerId(502)
+        self.seedChannel()
+        self.seedChannel(listed)
+        self.storeFeedPost(self.id(30))
+        self.storeFeedPost(self.id(31, peerId: listed))
+        self.fixture.seedChat(peerId: listed)
+        let opened = DispatchSemaphore(value: 0)
+        let history = self.fixture.postbox.aroundMessageHistoryViewForLocation(.peer(peerId: self.channel, threadId: nil), ignoreMessagesInTimestampRange: nil, ignoreMessageIds: [], anchor: .upperBound, count: 10, fixedCombinedReadStates: nil, topTaggedMessageIdNamespaces: [], tag: nil, appendMessagesFromTheSameGroup: false, namespaces: .all, orderStatistics: []).start(next: { _ in
+            opened.signal()
+        })
+        XCTAssertEqual(opened.wait(timeout: .now() + 10.0), .success)
+        let result = self.runCleanup()
+        history.dispose()
+        XCTAssertEqual(result?.keptForNow, 2)
+        XCTAssertTrue(self.isStored(self.id(30)))
+        XCTAssertTrue(self.isStored(self.id(31, peerId: listed)))
+    }
+
+    /// A post another stored post of its channel replies to stays; so do a pinned one and one in Downloads.
+    func testRepliedToPinnedAndDownloadedPostsStay() {
+        self.seedChannel()
+        self.storeFeedPost(self.id(40))
+        let reply = StoreMessage(id: self.id(41), customStableId: nil, globallyUniqueId: nil, groupingKey: nil, threadId: 1, timestamp: Int32(clamping: self.storedAt), flags: [], tags: [], globalTags: [], localTags: [], forwardInfo: nil, authorId: nil, text: "reply", attributes: [ReplyMessageAttribute(messageId: self.id(40), threadMessageId: nil, quote: nil, isQuote: false, innerSubject: nil)], media: [])
+        self.fixture.transaction { transaction -> Void in
+            let _ = transaction.addMessages([reply], location: .Random)
+        }
+        self.storeFeedPost(self.id(42), tags: [.pinned])
+        self.storeFeedPost(self.id(43))
+        let download = RecentDownloadItem(messageId: self.id(43), resourceId: "r43", timestamp: 1, isSeen: false)
+        self.fixture.transaction { transaction -> Void in
+            if let entry = CodableEntry(download) {
+                transaction.addOrMoveToFirstPositionOrderedItemListItem(collectionId: Namespaces.OrderedItemList.RecentDownloads, item: OrderedItemListEntry(id: RecentDownloadItem.Id(id: download.messageId, resourceId: download.resourceId).rawValue, contents: entry), removeTailIfCountExceeds: 200)
+            }
+        }
+        let result = self.runCleanup()
+        XCTAssertEqual(result?.keptForNow, 3)
+        XCTAssertTrue(self.isStored(self.id(40)))
+        XCTAssertTrue(self.isStored(self.id(42)))
+        XCTAssertTrue(self.isStored(self.id(43)))
+    }
+
+    /// An album goes or stays as a whole: one of its messages held keeps the other.
+    func testAnAlbumStaysWhenOneOfItsMessagesIsHeld() {
+        self.seedChannel()
+        self.storeFeedPost(self.id(50), groupingKey: 9)
+        self.storeFeedPost(self.id(51), groupingKey: 9)
+        let result = self.runCleanup(live: [self.id(51)])
+        XCTAssertEqual(result?.keptForNow, 2)
+        XCTAssertTrue(self.isStored(self.id(50)))
+        XCTAssertTrue(self.isStored(self.id(51)))
+    }
+
+    /// A run looks at no more than its budget; the next run goes on.
+    func testARunStopsAtItsBudget() {
+        self.seedChannel()
+        for id in Int32(60) ..< Int32(65) {
+            self.storeFeedPost(self.id(id))
+        }
+        let first = self.runCleanup(budget: 2, chunk: 1)
+        XCTAssertEqual(first?.examined, 2)
+        XCTAssertEqual(self.recordedIds().count, 3)
+        let second = self.runCleanup()
+        XCTAssertEqual(second?.evicted, 3)
+        XCTAssertEqual(self.recordedIds(), [])
+    }
+
+    /// Only a cloud post of a broadcast channel the user is not in is recorded, once; very old records go unexamined.
+    func testWhatIsRecorded() {
+        let left = StateSyncFixture.makeChannel(id: self.channel, accessHash: 1, title: "Left", participationStatus: .left)
+        let member = StateSyncFixture.makeChannel(id: self.channel, accessHash: 1, title: "Member", participationStatus: .member)
+        let group = StateSyncFixture.makeChannel(id: self.channel, accessHash: 1, title: "Group", participationStatus: .left, isBroadcast: false)
+        XCTAssertTrue(feedStoredPostIsRecorded(id: self.id(1), peer: left))
+        XCTAssertFalse(feedStoredPostIsRecorded(id: self.id(1), peer: member))
+        XCTAssertFalse(feedStoredPostIsRecorded(id: self.id(1), peer: group))
+        XCTAssertFalse(feedStoredPostIsRecorded(id: MessageId(peerId: self.channel, namespace: Namespaces.Message.Local, id: 1), peer: left))
+        XCTAssertFalse(feedStoredPostIsRecorded(id: self.id(1), peer: nil))
+
+        let storedAt = self.storedAt
+        let muchLater = storedAt + 100 * 24 * 60 * 60
+        self.fixture.transaction { transaction -> Void in
+            recordFeedStoredPosts(transaction: transaction, ids: [self.id(1), self.id(2)], now: storedAt)
+            recordFeedStoredPosts(transaction: transaction, ids: [self.id(2), self.id(3)], now: storedAt)
+        }
+        XCTAssertEqual(self.recordedIds(), [self.id(1), self.id(2), self.id(3)])
+        self.fixture.transaction { transaction -> Void in
+            recordFeedStoredPosts(transaction: transaction, ids: [self.id(4)], now: muchLater)
+        }
+        XCTAssertEqual(self.recordedIds(), [self.id(4)])
+    }
+}
