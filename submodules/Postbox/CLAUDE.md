@@ -251,6 +251,17 @@ every thread open's own, M5b). `isLoading` and the entries do not depend on `tra
   `ChatListViewState.sample` or `ChatListView.init` changes this view too (`ChatListFromScratchEquivalenceTests`
   compares it with a tail view made from scratch; TelegramCore's `ChatListTailCountsTests` with `EngineChatList`).
   Use it, through `TelegramEngine.Messages.chatListTailCounts`, wherever a screen keeps a chat list only to count it.
+  It lives in a combined view, so `ViewTracker.refreshViewsDueToExternalTransaction` refreshes the combined views that
+  hold one (`chatListTailCountsViews`), as it refreshes the chat list views it stands in for
+  (`ChatListTailCountsViewTests`; `PostboxFixture.openAnotherProcess` opens a second Postbox over the same value box).
+- **After another process's write only some views are refreshed.** The app notices it at the start of its next
+  transaction (`PostboxImpl.afterBegin`) and refreshes history, chat list, unsent, read-sync and peer views and the
+  combined views holding tail counts; no other combined view and no unread counts view, and many views'
+  `refreshDueToExternalTransaction` are stubs (`TopChatMessageView`, `MutablePeerView`). A view kept subscribed across
+  updates of another view, instead of being made again (which reads the new state), stays stale after such a write;
+  one kept inner view also lags its outer view inside a transaction, since `updateViews` replays chat list views before
+  unread counts and combined views. Keeping the collapsed communities' summary views across list updates was reverted
+  for both reasons (2026-12-03, CHANGELOG.md).
 - **A live chat list view is not always what a view made from scratch shows** (found 2026-12-02, not fixed): a hidden
   chat comes back into an unfiltered list on the next change of its row; entries keep `isContact` after a contact list
   replace; a folder view with a hole in its window keeps a stale `earlierIndex` after a contacts change and does not
