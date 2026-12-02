@@ -52,6 +52,47 @@ final class ChatInputDictationModelsTests: XCTestCase {
         XCTAssertTrue(ChatInputDictationModels.isIdleReleaseScheduled)
     }
 
+    /// The app going to the background lets go of the loaded models at once (about 90 MB: tinylid and a pack with the
+    /// VAD), unless a dictation, the message queue or a story's captions use them; each of those lets go at once when it
+    /// ends in the background, since a suspended app's idle timer doesn't fire.
+    func testEnteringTheBackgroundReleasesWhatNothingUses() {
+        defer {
+            ChatInputDictationModels.appWillEnterForeground()
+        }
+        ChatInputDictationModels.dictationEnded()
+        ChatInputDictationModels.prepare(leadingLanguage: nil)
+        XCTAssertTrue(ChatInputDictationModels.isIdleReleaseScheduled)
+        var releases = ChatInputDictationModels.releaseCount
+        XCTAssertTrue(ChatInputDictationModels.appDidEnterBackground())
+        XCTAssertFalse(ChatInputDictationModels.isIdleReleaseScheduled)
+        XCTAssertEqual(ChatInputDictationModels.releaseCount, releases + 1)
+        ChatInputDictationModels.appWillEnterForeground()
+
+        ChatInputDictationModels.dictationStarted()
+        releases = ChatInputDictationModels.releaseCount
+        XCTAssertFalse(ChatInputDictationModels.appDidEnterBackground())
+        XCTAssertEqual(ChatInputDictationModels.releaseCount, releases)
+        // The dictation hands over to a message transcription in the background: still held.
+        ChatInputDictationModels.holdModels()
+        ChatInputDictationModels.dictationEnded()
+        XCTAssertEqual(ChatInputDictationModels.releaseCount, releases)
+        // The last use ends in the background: released at once, no timer.
+        ChatInputDictationModels.releaseModelsWhenIdle()
+        XCTAssertFalse(ChatInputDictationModels.isIdleReleaseScheduled)
+        XCTAssertEqual(ChatInputDictationModels.releaseCount, releases + 1)
+
+        // In the foreground again, a use that ends waits `idleRelease` as before.
+        ChatInputDictationModels.appWillEnterForeground()
+        ChatInputDictationModels.holdModelsForStory()
+        XCTAssertFalse(ChatInputDictationModels.appDidEnterBackground())
+        ChatInputDictationModels.appWillEnterForeground()
+        releases = ChatInputDictationModels.releaseCount
+        ChatInputDictationModels.releaseStoryModelsWhenIdle()
+        XCTAssertTrue(ChatInputDictationModels.isIdleReleaseScheduled)
+        XCTAssertEqual(ChatInputDictationModels.releaseCount, releases)
+        ChatInputDictationModels.cancelIdleRelease()
+    }
+
     /// Dictation is offered once the server's list has tinylid and Silero VAD, before they are on the device: they
     /// download when a dictation starts (spec 2026-11-16).
     func testIsAvailableFollowsTheCatalog() {
