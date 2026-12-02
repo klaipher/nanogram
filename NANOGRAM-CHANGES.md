@@ -33,6 +33,10 @@ marked (check) were not re-verified against the code; correct them on the next c
   (fork), `third-party/wallet-engine/BUILD`, `submodules/tlottie/BUILD`, `third-party/tinyasr/BUILD`,
   `third-party/tinylid/BUILD`, `MODULE.bazel` (repin comment), docs/subsystems/mtproto-rust-engine.md,
   `submodules/MTProtoRustEngine/CLAUDE.md`, `third-party/tinyasr/CLAUDE.md`.
+- Pin: `third-party/mtproto-engine` is klaipher/mtproto-engine `nanogram` (was the official TelegramMessenger
+  repository), listed in `shared/shared-libraries.json` as a fork with base official main 39ca2bc4; the fork carries the
+  Nanogram measurement harness (`bench/nanogram-perf.sh`, `bench-stats`) and the iOS build files. Upstream engine bumps
+  merge official main into the fork's `nanogram` and move the manifest commit with the pin.
 - Upstream: partly. Telegram's release build has the same duplicated std across its three Rust archives; the BUILD
   change could go upstream without the speech libraries.
 - Sync: when upstream touches the Rust BUILD files or adds a Rust library, keep each crate a `rust_library` linked through

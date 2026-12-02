@@ -34,7 +34,14 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
     crates' rlibs plus one std, as before. `verify-ios-link.sh` (engine) now also fails on duplicated std functions
     (five fat archives: 100, three-in-one + two: 99, one archive: 0, no LTO: 3); run it on the release build's
     unstripped TelegramUI. Engine performance: unchanged by construction (same fat LTO over the engine and std); the
-    fat-vs-no-LTO gain the baseline measured (-2.1 % instructions on small calls) stays.
+    fat-vs-no-LTO gain the baseline measured (-2.1 % instructions on small calls) stays. Checked again on the final
+    tree (`bench/nanogram-perf.sh --candidate ~/Projects/wt/ios-rust-baseline/third-party/mtproto-engine --rounds 5
+    --parts cpu,gzip`, a = 2feb26f, b = baseline fc25d081, load 23 at start): the two mtproto-bench binaries have
+    byte-identical `__text`, `__TEXT,__const` and `__DATA_CONST,__const` (only LC_UUID and the signature differ), and
+    the medians agree within the noise floor (instructions latency 368.3 vs 373.3 M, small 1M 34548 vs 34718 M, media
+    512K 9965.5 vs 9964.7 M, media 128K 2632.2 vs 2633.1 M, mixed 5008.9 vs 5001.8 M; gunzip 20.61 vs 20.62
+    instructions a byte on difference-2m). Engine tests on the final tree: `cargo test --workspace --no-fail-fast`
+    1066 passed, 0 failed, 2 ignored (99 binaries).
   - **Mac: the engine and wallet-engine ran software AES.** `third-party/nanogram-rust` (the Mac's single Rust archive)
     had no `--cfg aes_armv8`: the Mac's `NanogramRustFFI.xcframework` of 2026-11-14 contains `aes::soft::fixslice` and
     not one `aese`/`aesd` instruction (llvm-nm/llvm-objdump). Cost, measured with the engine bench (5 rounds, median,
@@ -70,8 +77,15 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
       `debug_assertions`, and the archive has no "attempt to add with overflow"); `codegen-units=1` everywhere;
       `-Zshare-generics` is nightly-only.
   - Integration: `.gitmodules` and `tools/dev/upstream-sync/upstream-sync.json` point the engine at
-    klaipher/mtproto-engine `nanogram` (same lines as perf/rust-baseline); `shared/shared-libraries.json` must list the
-    fork. The speech track (perf/speech-build-flags) edits `third-party/tinyasr/BUILD` and `third-party/tinylid/BUILD`
+    klaipher/mtproto-engine `nanogram` (same lines as perf/rust-baseline). `shared/` moves to nanogram-deps 336bade
+    (local branch `perf/rust-build-flags` on `main` 05fff2d): the manifest's mtproto-engine entry is `kind` fork, url
+    klaipher, branch `nanogram`, commit 2feb26fb, base 39ca2bc4. Without it the pre-push hook stopped every push of
+    this branch (`check_shared.py --side ios`: "third-party/mtproto-engine is at 2feb26fb8e, the manifest commit is
+    39ca2bc4f5"); now 0 errors (`--strict` too). Push order: klaipher/mtproto-engine `nanogram` (fast-forward to the
+    engine pin) first, then nanogram-deps `main`, then this repository; before the fork push the hook says "2feb26fb8e
+    is not on origin/nanogram ... push the fork branch first" once the submodule's origin is the fork. If integration
+    merges more engine work (perf/rust-baseline, ping cadence), set the manifest `commit` to the pushed `nanogram` tip
+    in the same push series. The Mac takes the manifest and the engine pin together with its core bump. The speech track (perf/speech-build-flags) edits `third-party/tinyasr/BUILD` and `third-party/tinylid/BUILD`
     too: keep its comments, `accelerate` feature and `sdk_frameworks`, with this branch's `rust_library` names and
     archive dependency, and reword its "NO -Clto ... this archive" paragraph to point at
     `third-party/nanogram-rust/BUILD`. Its finding that fat LTO slows tinyasr's model loading (19 %) applies to today's
