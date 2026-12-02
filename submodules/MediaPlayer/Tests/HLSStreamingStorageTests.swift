@@ -105,10 +105,22 @@ final class HLSStreamingStorageTests: XCTestCase {
         return MediaResourceFetchParameters(tag: nil, info: nil, location: nil, contentType: 2, isRandomAccessAllowed: true)
     }
 
-    /// Data bytes written since `snapshot`: everything except the few bytes of file maps.
+    /// Data bytes written since `snapshot`: everything except the few bytes of file maps and SQLite pages. The SQLite
+    /// pages are MediaBox's StorageBox index: a fetch registers the resource on StorageBox's shared queue, which
+    /// `segment` does not wait for, and the counter is process-wide, so that commit (a few 4120-byte WAL frames) lands
+    /// in whichever window is open when that queue gets to it.
     private func dataBytesWritten(since snapshot: DiskWriteSnapshot) -> Int64 {
         let delta = DiskWriteAccounting.shared.snapshot().subtracting(snapshot)
-        return delta.totalBytes - (delta.bytes[DiskWriteCategory.mediaBoxMap] ?? 0)
+        let walPrefix = DiskWriteCategory.sqliteWal(database: "")
+        let checkpointPrefix = DiskWriteCategory.sqliteCheckpoint(database: "")
+        var total: Int64 = 0
+        for (category, bytes) in delta.bytes {
+            if category == DiskWriteCategory.mediaBoxMap || category.hasPrefix(walPrefix) || category.hasPrefix(checkpointPrefix) {
+                continue
+            }
+            total += bytes
+        }
+        return total
     }
 
     private func segment(_ range: Range<Int64>) throws -> Data {

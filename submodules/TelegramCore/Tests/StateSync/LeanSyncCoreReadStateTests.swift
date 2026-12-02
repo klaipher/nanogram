@@ -107,12 +107,15 @@ final class LeanSyncCoreReadStateTests: StateSyncTestCase {
 
     /// Nanogram's push ledger on the core path: a read mark the server accepted is not sent again when a read of the
     /// chat's top queues a push of the same mark (a stale count: Postbox queues one whenever the count is not 0), as on
-    /// the old path (`PeerReadStatePushDedupTests`). The slot still settles and the count is cleared locally.
+    /// the old path (`PeerReadStatePushDedupTests`). The slot still settles and the count is cleared locally. That push
+    /// is queued to sync after it (Postbox takes a count it cannot account for as a hole), so it is validated once
+    /// (`getPeerDialogs`, the probe left out: a message is stored), as on the old path.
     func testAnAcceptedReadMarkIsNotPushedAgainForAStaleCount() {
         self.launchIdle()
         let peerId = self.chat(205, top: 3)
         self.readLocally(peerId, 3)
         self.server.always(readHistory, { _ in self.readHistoryAnswer() })
+        self.server.always(Name.getPeerDialogs, { _ in .result(StateSyncApi.peerDialogs(dialogs: [StateSyncApi.dialog(peer: StateSyncApi.peerUser(205), topMessage: 3, readInboxMaxId: 3, unreadCount: 0)], state: StateSyncApi.state(pts: 100, date: self.baseDate, seq: 10))) })
 
         self.startManager()
         self.fixture.eventually { self.slot(peerId) == nil }
@@ -125,6 +128,7 @@ final class LeanSyncCoreReadStateTests: StateSyncTestCase {
         Thread.sleep(forTimeInterval: 0.3)
 
         XCTAssertEqual(self.sentMarks(readHistory), [3], "the accepted mark was sent again: \(self.server.requestNames)")
+        XCTAssertEqual(self.count(Name.getPeerDialogs), 1, "the stale count was not validated once: \(self.server.requestNames)")
         guard case let .idBased(maxIncomingReadId, _, _, count, _)? = self.cloudReadState(peerId) else {
             XCTFail("no read state")
             return

@@ -30,7 +30,11 @@ final class PeerReadStatePushDedupTests: StateSyncTestCase {
     }
 
     /// A private chat with messages `1 ... 5` stored, 2 of them unread (read mark 5 left over from a stale count), the
-    /// state manager idle, the synchronizer running and every request it can send answered.
+    /// state manager idle, the synchronizer running and every request it can send answered. The server's dialog reports
+    /// the highest read mark it accepted (5 before any push), as a real server does: a validation after a push (the
+    /// read reached over a hole, so it is queued to sync) finds the server at the pushed mark, not behind it. A server
+    /// stuck behind would make the core path push the mark again (its machine turns a validation that finds the server
+    /// behind into a push), which is right for such a server and not what these tests are about.
     private func startSynchronizer(userId: Int64) -> PeerId {
         let peer = self.seedUserChat(userId)
         for id in 1 ... 5 as ClosedRange<Int32> {
@@ -38,14 +42,22 @@ final class PeerReadStatePushDedupTests: StateSyncTestCase {
         }
         self.fixture.seedReadState(peerId: peer, maxIncomingReadId: 5, maxOutgoingReadId: 0, maxKnownId: 5, count: 2)
         self.launchIdle()
-        self.server.always(self.readHistoryName, { _ in
+        let serverReadMark = Atomic<Int32>(value: 5)
+        self.server.always(self.readHistoryName, { request in
+            // `messages.readHistory`'s last field is `max_id`.
+            let payload = request.payload
+            if payload.count >= 4 {
+                let maxId = payload.suffix(4).withUnsafeBytes { $0.loadUnaligned(as: Int32.self) }
+                let _ = serverReadMark.modify { max($0, maxId) }
+            }
             return .result(Api.messages.AffectedMessages.affectedMessages(.init(pts: 100, ptsCount: 0)))
         })
         self.server.always(self.getHistoryName, { _ in
             return .result(StateSyncApi.messages([StateSyncApi.privateMessage(id: 5, peerUserId: userId, fromUserId: userId, date: Int32(clamping: Int64(self.baseDate) + 5))]))
         })
         self.server.always(StateSyncRequestName.getPeerDialogs, { _ in
-            return .result(StateSyncApi.peerDialogs(dialogs: [StateSyncApi.dialog(peer: StateSyncApi.peerUser(userId), topMessage: 5, readInboxMaxId: 5, unreadCount: 0)], state: StateSyncApi.state(pts: 100, qts: 5, date: self.baseDate, seq: 10)))
+            let readMark = serverReadMark.with { $0 }
+            return .result(StateSyncApi.peerDialogs(dialogs: [StateSyncApi.dialog(peer: StateSyncApi.peerUser(userId), topMessage: max(5, readMark), readInboxMaxId: readMark, unreadCount: 0)], state: StateSyncApi.state(pts: 100, qts: 5, date: self.baseDate, seq: 10)))
         })
         self.syncDisposable = managedSynchronizePeerReadStates(network: self.network, postbox: self.fixture.postbox, stateManager: self.stateManager).start()
         return peer

@@ -113,18 +113,23 @@ final class LiveLocationRevalidationTests: StateSyncTestCase {
         XCTAssertNil(self.fixture.message(self.messageId(peerId, 10)), "a live location the server no longer has stayed")
     }
 
-    /// In a channel (a supergroup's live location) the refetch goes through `channels.getMessages`; a message left
-    /// out of the answer is gone.
+    /// In a channel (a supergroup's live location) the refetch goes through `channels.getMessages`; a message the
+    /// server marks gone (`messageEmpty`) is deleted. Nanogram: an id merely left out of a short answer (fewer entries
+    /// than ids asked) is not taken for deleted and stays (`StoredMessageConfirmation.unconfirmed`, 6ab4ce04d).
     func testAChannelsLiveLocationIsFetchedThroughTheChannel() {
         let channelId = self.seedChannel(700, pts: 10, storedMessageId: nil)
         self.launchIdle()
         let map = TelegramMediaMap(latitude: 55.75, longitude: 37.62, heading: nil, accuracyRadius: nil, venue: nil, liveBroadcastingTimeout: liveLocationIndefinitePeriod)
         self.fixture.storeMessage(peerId: channelId, id: 5, timestamp: self.baseDate, authorId: StateSyncFixture.userPeerId(self.senderId), text: "", media: [map])
         self.server.on("channels.getMessages", .result(StateSyncApi.channelMessages(pts: 10, [])))
+        self.server.on("channels.getMessages", .result(StateSyncApi.channelMessages(pts: 10, StateSyncApi.deletedMessages([5]))))
+
+        let _ = self.fixture.wait(self.refresh([self.messageId(channelId, 5)]))
+        XCTAssertNotNil(self.fixture.message(self.messageId(channelId, 5)), "an id left out of a short answer was deleted")
 
         let _ = self.fixture.wait(self.refresh([self.messageId(channelId, 5)]))
 
-        XCTAssertEqual(self.server.requestNames.filter { $0 == "channels.getMessages" }.count, 1)
+        XCTAssertEqual(self.server.requestNames.filter { $0 == "channels.getMessages" }.count, 2)
         XCTAssertNil(self.fixture.message(self.messageId(channelId, 5)))
     }
 

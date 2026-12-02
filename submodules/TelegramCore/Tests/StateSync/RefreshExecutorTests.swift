@@ -142,17 +142,32 @@ final class RefreshExecutorTests: StateSyncTestCase {
         return self.outcome(synchronizeOrderedListOnce(postbox: self.fixture.postbox, network: self.network, accountPeerId: StateSyncFixture.accountPeerId, list: list, sendsHash: sendsHash))
     }
 
-    func testGreetingStickersSendTheIdsHashWhenSendsHash() {
+    private func stickersAnswer(hash: Int64, ids: [Int64]) -> Api.messages.Stickers {
+        return .stickers(Api.messages.Stickers.Cons_stickers(hash: hash, stickers: ids.map { id -> Api.Document in
+            return Api.Document.document(Api.Document.Cons_document(flags: 0, id: id, accessHash: 1, fileReference: Buffer(data: Data([1])), date: 0, mimeType: "application/x-tgsticker", size: 100, thumbs: nil, videoThumbs: nil, dcId: 2, attributes: []))
+        }))
+    }
+
+    /// Nanogram: the emoticon lists send back the server's own hash (`messages.stickers.hash`, kept with the stored
+    /// list), not upstream's hash of the stored ids, which the server never answers as "not modified" for these
+    /// lists (8d101c0d3, EmoticonStickerListHashTests). A list stored without a kept server hash asks in full.
+    func testGreetingStickersSendTheServersHashWhenSendsHash() {
         self.storeOrderedList(Namespaces.OrderedItemList.CloudGreetingStickers, fileIds: [11, 12])
+        self.server.on("messages.getStickers", .result(self.stickersAnswer(hash: 42, ids: [11, 12])))
         self.server.on("messages.getStickers", .result(Api.messages.Stickers.stickersNotModified))
 
         XCTAssertEqual(self.orderedListOnce(.greetingStickers), .answered(nextMillis: nil))
+        XCTAssertEqual(self.orderedListOnce(.greetingStickers), .answered(nextMillis: nil))
 
-        XCTAssertEqual(self.payloads("messages.getStickers"), [Api.functions.messages.getStickers(emoticon: "👋⭐️", hash: hashForIds([11, 12])).1.makeData()])
+        XCTAssertEqual(self.payloads("messages.getStickers"), [
+            Api.functions.messages.getStickers(emoticon: "👋⭐️", hash: 0).1.makeData(),
+            Api.functions.messages.getStickers(emoticon: "👋⭐️", hash: 42).1.makeData()
+        ])
         XCTAssertEqual(self.orderedListIds(Namespaces.OrderedItemList.CloudGreetingStickers).count, 2, "not modified stores nothing")
     }
 
-    /// The old path's loop keeps asking with hash 0 (a pin of today's request, which the core path's entry changes).
+    /// The old path's loop asks with hash 0 for a list stored without a kept server hash (Nanogram: it sends the kept
+    /// server hash once it has one, EmoticonStickerListHashTests).
     func testTheOldGreetingLoopAsksWithHashZero() {
         self.storeOrderedList(Namespaces.OrderedItemList.CloudGreetingStickers, fileIds: [11, 12])
         self.server.on("messages.getStickers", .result(Api.messages.Stickers.stickersNotModified))
@@ -203,8 +218,9 @@ final class RefreshExecutorTests: StateSyncTestCase {
         XCTAssertEqual(self.payloads("messages.getStickerSet"), [Api.functions.messages.getStickerSet(stickerset: .inputStickerSetAnimatedEmoji, hash: 9).1.makeData()])
     }
 
-    /// The old path's loop keeps asking with hash 0 (a pin of today's request, which the core path's entry changes).
-    func testTheOldStickerSetLoopAsksWithHashZero() {
+    /// Nanogram: the old path's forced refresh of a consistent cached pack asks with the cached hash, so an unchanged
+    /// pack comes back not modified and is not rewritten (77efe17e6, StickerPackRefreshHashTests). Upstream asks with 0.
+    func testTheOldStickerSetLoopAsksWithTheCachedHash() {
         self.storeAnimatedEmojiPack(hash: 9)
         self.server.on("messages.getStickerSet", .result(Api.messages.StickerSet.stickerSetNotModified))
         let disposable = managedAnimatedEmojiUpdates(postbox: self.fixture.postbox, network: self.network).start()
@@ -213,7 +229,7 @@ final class RefreshExecutorTests: StateSyncTestCase {
         }
 
         XCTAssertTrue(self.server.waitForRequest("messages.getStickerSet"))
-        XCTAssertEqual(self.payloads("messages.getStickerSet"), [Api.functions.messages.getStickerSet(stickerset: .inputStickerSetAnimatedEmoji, hash: 0).1.makeData()])
+        XCTAssertEqual(self.payloads("messages.getStickerSet"), [Api.functions.messages.getStickerSet(stickerset: .inputStickerSetAnimatedEmoji, hash: 9).1.makeData()])
     }
 
     /// As the loop always did, an error runs the follow-up over the cached groups (their icons' documents); the core path

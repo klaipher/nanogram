@@ -12,7 +12,9 @@ private let getMessages = "messages.getMessages"
 /// (`AccountStateManager.showHistoryHoles`, which `ManagedMessageHistoryHoles` calls on the core path), which fills them
 /// with one request each, confirms the stored messages an answer leaves out, retries a failure, and commits guarded by
 /// what the host observed. Only on `TelegramCoreTestsLeanSyncCore` (`LEAN_SYNC_CORE=1`). Helpers are in
-/// HistoryFillReconciliationTests.swift.
+/// HistoryFillReconciliationTests.swift. Nanogram: a confirmation that finds the stored messages gone answers with a
+/// `messageEmpty` per id (`StateSyncApi.everythingGone`), as the server does; an empty answer is a short one, whose
+/// left-out ids stay stored (`StoredMessageConfirmation.unconfirmed`, 6ab4ce04d).
 final class LeanSyncCoreHistoryTests: StateSyncTestCase {
     override func setUpWithError() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["LEAN_SYNC_CORE"] == "1", "the core path's tests run on TelegramCoreTestsLeanSyncCore")
@@ -64,7 +66,7 @@ final class LeanSyncCoreHistoryTests: StateSyncTestCase {
         self.addHistoryFillHole(peerId)
         self.launchIdle()
         self.server.always(getHistory, { _ in .result(StateSyncApi.messages([])) })
-        self.server.always(getMessages, { _ in .result(StateSyncApi.messages([])) })
+        self.server.always(getMessages, { _ in .result(StateSyncApi.everythingGone()) })
 
         let views = self.openChat(peerId)
         views.wait { !$0.isEmpty }
@@ -118,7 +120,7 @@ final class LeanSyncCoreHistoryTests: StateSyncTestCase {
         self.launchIdle()
         self.server.always(getHistory, { _ in .result(StateSyncApi.messages([])) })
         self.server.on(getMessages, .error(code: 500, text: "INTERNAL_SERVER_ERROR"))
-        self.server.always(getMessages, { _ in .result(StateSyncApi.messages([])) })
+        self.server.always(getMessages, { _ in .result(StateSyncApi.everythingGone()) })
 
         let views = self.openChat(peerId)
         views.wait { !$0.isEmpty }
@@ -219,7 +221,7 @@ final class LeanSyncCoreHistoryTests: StateSyncTestCase {
         self.addHistoryFillHole(botId)
         self.launchIdle()
         self.server.always(getHistory, { _ in .result(StateSyncApi.messages([])) })
-        self.server.always(getMessages, { _ in .result(StateSyncApi.messages([])) })
+        self.server.always(getMessages, { _ in .result(StateSyncApi.everythingGone()) })
 
         // While the bot has a forum: its hole fills without a confirmation, and closes.
         let top = MessageId(peerId: botId, namespace: Namespaces.Message.Cloud, id: Int32.max - 1)

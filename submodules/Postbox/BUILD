@@ -111,8 +111,12 @@ ios_test_runner(
     os_version = TEST_SIMULATOR_OS,
 )
 
+# Since 13.5 the suites run past the default 300 s: upstream's new SqliteValueBoxKeyRotationTests (~43 s),
+# MediaBoxRequestReentryTests (~26 s) and the encryption suites come on top of TimeBasedCleanupTests (~110 s, real 10 s
+# scan and touch delays). The 300 s cut killed the run inside TimeBasedCleanupTests, which looked like a hung test.
 ios_unit_test(
     name = "PostboxTests",
+    timeout = "long",
     minimum_os_version = "26.0",
     runner = ":PostboxTestRunner",
     deps = [
