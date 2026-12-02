@@ -1,9 +1,14 @@
 import Foundation
 
-struct ChatListPeerInclusionIndex {
+struct ChatListPeerInclusionIndex: Equatable {
     let topMessageIndex: MessageIndex?
     let inclusion: PeerChatListInclusion
-    
+
+    /// What `ChatListIndexTable.get` gives a chat that has no row.
+    static var absent: ChatListPeerInclusionIndex {
+        return ChatListPeerInclusionIndex(topMessageIndex: nil, inclusion: .notIncluded)
+    }
+
     func includedIndex(peerId: PeerId) -> (PeerGroupId, ChatListIndex)? {
         switch inclusion {
             case .notIncluded:
@@ -149,7 +154,7 @@ final class ChatListIndexTable: Table {
                 self.cachedPeerIndices[peerId] = inclusionIndex
                 return inclusionIndex
             } else {
-                let inclusionIndex = ChatListPeerInclusionIndex(topMessageIndex: nil, inclusion: .notIncluded)
+                let inclusionIndex = ChatListPeerInclusionIndex.absent
                 self.cachedPeerIndices[peerId] = inclusionIndex
                 return inclusionIndex
             }
@@ -297,7 +302,14 @@ final class ChatListIndexTable: Table {
                     removedFromGroupPeerIds[peerId] = previousGroupId
                     removedFromIndexPeerIds.insert(peerId)
                 }
-                
+
+                // The row already holds `previousIndex` (what it decoded to, or what this table wrote), so an unchanged
+                // index is not written again: a read mark sets the top message it had. A chat without a row reads as
+                // `.absent` and still gets one, as before (`getAllPeerIds` lists the chats that have a row).
+                if !ChatListRowWriteTestHooks.writeUnchangedRows && index == previousIndex && (previousIndex != .absent || self.valueBox.exists(self.table, key: self.key(peerId))) {
+                    continue
+                }
+
                 let writeBuffer = WriteBuffer()
                 
                 var flags: ChatListIndexFlags = []
@@ -344,6 +356,9 @@ final class ChatListIndexTable: Table {
                         writeBuffer.write(&groupIdValue, offset: 0, length: 4)
                 }
                 
+                #if DEBUG
+                ChatListRowWriteCounters.indexRows += 1
+                #endif
                 withExtendedLifetime(writeBuffer, {
                     self.valueBox.set(self.table, key: self.key(peerId), value: writeBuffer.readBufferNoCopy())
                 })
