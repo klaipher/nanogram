@@ -229,3 +229,30 @@ the hole managers took it for an open view's and filled it (TelegramCore's core 
 every thread open's own, M5b). `isLoading` and the entries do not depend on `trackHoles`, which only gates
 `firstHole()`. Keep any other one-shot view read the same way (`TransactionHistoryViewStateHolesTests`).
 
+
+## Chat list rows are written only when they change; counting a list needs no list
+
+- **A chat that keeps its place keeps its rows.** `ChatListTable.replay` re-places every chat with a history operation
+  (a read mark, an edit) at the same index; its row is written only when its value differs
+  (`justUpdateIndexInPlace`: the row holds the top message, which can move under a draft's or a minimum timestamp
+  while the place stays). `ChatListIndexTable.commitWithTransaction` skips an index equal to the one the table read,
+  except a chat with no row yet, which gets one (`chatListGetAllPeerIds` lists rows). The operations to the views are
+  unchanged: a view still re-reads the chat. This saves statements, not WAL frames: SQLite leaves a byte-identical
+  cell unwritten without dirtying its page (measured 2026-12-02: the same WAL bytes both ways, about 8% less time per
+  read-mark transaction). `ChatListRowWriteTestHooks.writeUnchangedRows` restores the old writes
+  for tests (`ChatListUnchangedRowWriteTests`; `ChatListFromScratchEquivalenceTests` compares two databases, one
+  writing every row, from scratch after random transactions).
+- **`PostboxViewKey.chatListTailCounts(groupId:count:)`** counts what `tailChatListView(groupId:count:)` without a
+  filter would show (`entries`: the view's entries, a hole it stops at included; `chats`: the chats among them, an
+  `EngineChatList`'s `items`) with a read of at most `count` keys, redone only when the group's rows, the hidden chats
+  or a counted chat's peer change. It must keep the view's rules: the window is the group's `count` top rows less the
+  hidden chats; with that many rows the lowest is the view's `earlierIndex`; `ChatListView.init` leaves out a channel
+  whose associated peer is a user and keeps only the highest hole and what is above it. A change to those rules in
+  `ChatListViewState.sample` or `ChatListView.init` changes this view too (`ChatListFromScratchEquivalenceTests`
+  compares it with a tail view made from scratch; TelegramCore's `ChatListTailCountsTests` with `EngineChatList`).
+  Use it, through `TelegramEngine.Messages.chatListTailCounts`, wherever a screen keeps a chat list only to count it.
+- **A live chat list view is not always what a view made from scratch shows** (found 2026-12-02, not fixed): a hidden
+  chat comes back into an unfiltered list on the next change of its row; entries keep `isContact` after a contact list
+  replace; a folder view with a hole in its window keeps a stale `earlierIndex` after a contacts change and does not
+  add a chat a rename makes match below the hole; the archive row keeps an archived chat's peer after a rename; a pin
+  change and a message to a chat in one transaction trip `add`'s "Inserting an existing index" assertion.
