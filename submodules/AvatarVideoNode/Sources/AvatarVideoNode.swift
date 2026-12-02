@@ -271,7 +271,10 @@ public final class AvatarVideoNode: ASDisplayNode {
                         if let self {
                             self.videoLoopCount += 1
                             if self.videoLoopCount >= maxVideoLoopCount {
+                                // The video layer itself stops (it was the emoji layer here), as the emoji path and the
+                                // large-avatar player stop after `maxVideoLoopCount` loops.
                                 self.itemLayer?.isVisibleForAnimations = false
+                                self.videoItemLayer?.isVisibleForAnimations = false
                             }
                         }
                     }
@@ -351,7 +354,10 @@ public final class AvatarVideoNode: ASDisplayNode {
         if self.videoLoopCount < maxVideoLoopCount {
             self.itemLayer?.isVisibleForAnimations = isVisible
         }
-        self.videoItemLayer?.isVisibleForAnimations = isVisible
+        // A small video avatar (a chat header, a sender in a group) looped for as long as it was visible: its loop
+        // count was never applied to this layer, and every visibility update turned it on again. Each one held the
+        // shared emoji tick and decoded a frame per tick.
+        self.videoItemLayer?.isVisibleForAnimations = isVisible && self.videoLoopCount < maxVideoLoopCount
     }
     
     public func updateLayout(size: CGSize, cornerRadius: CGFloat, transition: ContainedViewLayoutTransition) {
