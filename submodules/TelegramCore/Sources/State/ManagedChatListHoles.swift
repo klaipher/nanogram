@@ -135,16 +135,13 @@ private final class ManagedForumTopicListHolesState {
     }
 }
 
-/// The wait before a topic-list page that failed is asked again, after its `failures`-th failure in a row: 200 ms per
-/// failure, at most 5 s (the account machine's `retryDelay`, which the chat list's fills back off with on the core path).
-func forumTopicListRetryDelay(failures: Int) -> Double {
-    return min(5.0, 0.2 * Double(failures))
-}
-
-/// One topic-list page, written; a failed one is asked again after `forumTopicListRetryDelay` while its entry is shown
-/// (disposing it ends the retries). A failure ended it for good while the entry stayed tracked, so the list stopped at
-/// that page until the view closed (M5c's L-3).
-private func fillForumTopicListHole(network: Network, postbox: Postbox, accountPeerId: PeerId, entry: ForumTopicListHolesEntry) -> Signal<Never, NoError> {
+/// One topic-list page, written. A transient failure is asked again after `retryDelay` (`forumTopicListRetryDelay`: 5 s,
+/// doubling, at most 5 min) while its entry is shown (disposing it ends the retries); a failure ended it for good while
+/// the entry stayed tracked, so the list stopped at that page until the view closed (M5c's L-3). A permanent one
+/// (`forumTopicListErrorIsPermanent`: the channel is private or gone, not a forum, the account is banned) ends it while
+/// the list stays open, which asked again every 5 s for as long as it was (owner decision 2026-12-02); the list opened
+/// again shows the hole again and asks once more.
+private func fillForumTopicListHole(network: Network, postbox: Postbox, accountPeerId: PeerId, entry: ForumTopicListHolesEntry, retryDelay: @escaping (Int) -> Double) -> Signal<Never, NoError> {
     // The counter changes noted before each attempt's request goes out: a topic key changed since takes nothing from the
     // page.
     let counterMark = Atomic<Int64?>(value: nil)
@@ -173,18 +170,24 @@ private func fillForumTopicListHole(network: Network, postbox: Postbox, accountP
         |> castError(LoadMessageHistoryThreadsError.self)
         |> ignoreValues
     }
-    return retryingOnError(page, retryDelay: { _, failures in
-        return forumTopicListRetryDelay(failures: failures)
+    return retryingOnError(page, retryDelay: { error, failures in
+        if forumTopicListErrorIsPermanent(error) {
+            return nil
+        }
+        if failures == 1 {
+            Logger.shared.log("ManagedChatListHoles", "topic list \(entry.peerId): \(forumTopicListErrorDescription(error)), failure 1; asked again with the backoff")
+        }
+        return retryDelay(failures)
     })
-    |> `catch` { _ -> Signal<Never, NoError> in
-        // Unreachable: every failure is asked again.
+    |> `catch` { error -> Signal<Never, NoError> in
+        Logger.shared.log("ManagedChatListHoles", "topic list \(entry.peerId): \(forumTopicListErrorDescription(error)), permanent; not asked again while the list is open")
         return .complete()
     }
 }
 
 /// On the core path (`stateManager` with the Lean sync core on) the shown holes go to the topic lists' machine, which fills
-/// them (M5c); otherwise each is filled here.
-func managedForumTopicListHoles(network: Network, postbox: Postbox, accountPeerId: PeerId, stateManager: AccountStateManager? = nil) -> Signal<Void, NoError> {
+/// them (M5c); otherwise each is filled here, a transient failure asked again after `retryDelay` (tests shorten it).
+func managedForumTopicListHoles(network: Network, postbox: Postbox, accountPeerId: PeerId, stateManager: AccountStateManager? = nil, retryDelay: @escaping (Int) -> Double = { failures in forumTopicListRetryDelay(failures: failures) }) -> Signal<Void, NoError> {
     return Signal { _ in
         let core = stateManager.flatMap { $0.usesLeanSyncCore ? $0 : nil }
         let state = Atomic(value: ManagedForumTopicListHolesState())
@@ -206,7 +209,7 @@ func managedForumTopicListHoles(network: Network, postbox: Postbox, accountPeerI
             }
             
             for (entry, disposable) in added {
-                disposable.set(fillForumTopicListHole(network: network, postbox: postbox, accountPeerId: accountPeerId, entry: entry).start())
+                disposable.set(fillForumTopicListHole(network: network, postbox: postbox, accountPeerId: accountPeerId, entry: entry, retryDelay: retryDelay).start())
             }
         })
         

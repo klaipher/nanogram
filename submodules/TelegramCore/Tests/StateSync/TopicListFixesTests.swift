@@ -54,13 +54,14 @@ final class TopicListFixesTests: StateSyncTestCase {
         XCTAssertNil((result ?? nil)?.combinedState.validIndexBoundary, "the boundary moved")
     }
 
-    /// L-3: a failed page is asked again while its list is open. A failure ended the fill for good while its entry stayed
-    /// tracked, so the list stopped there until the view closed.
+    /// L-3: a page that failed transiently (a 5xx) is asked again while its list is open. A failure ended the fill for good
+    /// while its entry stayed tracked, so the list stopped there until the view closed. The wait (5 s, doubling, since
+    /// 2026-12-02) is shortened here.
     func testAFailedPageIsAskedAgain() {
         self.seedAccountUser()
-        self.server.on(getSavedDialogs, .error(code: 400, text: "SOME_ERROR"))
+        self.server.on(getSavedDialogs, .error(code: 500, text: "INTERNAL_SERVER_ERROR"))
         self.server.on(getSavedDialogs, .result(Api.messages.SavedDialogs.savedDialogs(.init(dialogs: [], messages: [], chats: [], users: []))))
-        let holes = managedForumTopicListHoles(network: self.network, postbox: self.fixture.postbox, accountPeerId: StateSyncFixture.accountPeerId).start()
+        let holes = managedForumTopicListHoles(network: self.network, postbox: self.fixture.postbox, accountPeerId: StateSyncFixture.accountPeerId, retryDelay: { _ in 0.2 }).start()
         let view = self.fixture.postbox.combinedView(keys: [.savedMessagesIndex(peerId: StateSyncFixture.accountPeerId)]).start()
         defer {
             view.dispose()
@@ -71,6 +72,58 @@ final class TopicListFixesTests: StateSyncTestCase {
             return self.server.requestNames.filter { $0 == getSavedDialogs }.count >= 2
         }
         XCTAssertEqual(self.server.requestNames.filter { $0 == getSavedDialogs }.count, 2, "the failed page was not asked again: \(self.server.requestNames)")
+    }
+
+    /// Owner decision 2026-12-02: a permanent answer (the channel private or gone, not a forum, the account banned) is not
+    /// asked again while the list stays open. It was asked again every 5 s for as long as the list was open.
+    func testAPermanentAnswerIsNotAskedAgainWhileTheListIsOpen() {
+        self.seedAccountUser()
+        self.server.always(getSavedDialogs, { _ in .error(code: 400, text: "CHANNEL_PRIVATE") })
+        let holes = managedForumTopicListHoles(network: self.network, postbox: self.fixture.postbox, accountPeerId: StateSyncFixture.accountPeerId, retryDelay: { _ in 0.1 }).start()
+        let view = self.fixture.postbox.combinedView(keys: [.savedMessagesIndex(peerId: StateSyncFixture.accountPeerId)]).start()
+        defer {
+            view.dispose()
+            holes.dispose()
+        }
+
+        self.fixture.eventually(timeout: 5.0) {
+            return self.server.requestNames.contains(getSavedDialogs)
+        }
+        // Ten transient waits' worth.
+        Thread.sleep(forTimeInterval: 1.0)
+        XCTAssertEqual(self.server.requestNames.filter { $0 == getSavedDialogs }.count, 1, "a permanent answer was asked again: \(self.server.requestNames)")
+    }
+
+    /// The list opened again shows its hole again and asks once more after a permanent answer (owner decision 2026-12-02:
+    /// "a later explicit open of the forum may retry once").
+    func testAListOpenedAgainAsksOnceMoreAfterAPermanentAnswer() {
+        self.seedAccountUser()
+        self.server.always(getSavedDialogs, { _ in .error(code: 400, text: "CHANNEL_PRIVATE") })
+        let holes = managedForumTopicListHoles(network: self.network, postbox: self.fixture.postbox, accountPeerId: StateSyncFixture.accountPeerId, retryDelay: { _ in 0.1 }).start()
+        defer {
+            holes.dispose()
+        }
+        func requests() -> Int {
+            return self.server.requestNames.filter { $0 == getSavedDialogs }.count
+        }
+
+        let firstView = self.fixture.postbox.combinedView(keys: [.savedMessagesIndex(peerId: StateSyncFixture.accountPeerId)]).start()
+        self.fixture.eventually(timeout: 5.0) {
+            return requests() >= 1
+        }
+        firstView.dispose()
+        // The closed list's hole leaves the holes view before the list opens again.
+        Thread.sleep(forTimeInterval: 0.3)
+
+        let secondView = self.fixture.postbox.combinedView(keys: [.savedMessagesIndex(peerId: StateSyncFixture.accountPeerId)]).start()
+        defer {
+            secondView.dispose()
+        }
+        self.fixture.eventually(timeout: 5.0) {
+            return requests() >= 2
+        }
+        Thread.sleep(forTimeInterval: 1.0)
+        XCTAssertEqual(requests(), 2, "the list opened again was not asked once more, or asked more than once: \(self.server.requestNames)")
     }
 
     /// The truth server's stories wait (2026-11-06; the owner: "This is serious and needs to be resolved"): a topic list's
