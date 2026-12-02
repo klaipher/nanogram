@@ -13,7 +13,7 @@ import ListViewItemCoreListHost
 import ItemListUI
 
 /// One folder page: the list host and its data (design sections 7 and 8). Moves the Postbox window ahead of the user
-/// (`chatListV2WindowRequest`), from the loaded rows and from a flight's planned rest.
+/// (`chatListV2WindowRequest`), from the loaded rows and from a flight's planned rest (then ahead of the flight).
 final class ChatListV2PageView: UIView {
     let listView: ChatListV2ListView
     let data: ChatListV2PageData
@@ -763,7 +763,7 @@ final class ChatListV2PageView: UIView {
         guard !self.data.isRequestPending, let current = self.data.current, let loadedRange = self.listView.loadedRange else {
             return
         }
-        guard let request = chatListV2WindowRequest(count: current.items.count, hasLater: current.hasLater, hasEarlier: current.hasEarlier, loadedRange: loadedRange, plannedRestIndex: plannedRestIndex) else {
+        guard let request = chatListV2WindowRequest(count: current.items.count, hasLater: current.hasLater, hasEarlier: current.hasEarlier, loadedRange: loadedRange, plannedRestIndex: plannedRestIndex, navigationCount: ChatListV2PageData.navigationCount) else {
             return
         }
         // Not inside the list's pass or callback.
