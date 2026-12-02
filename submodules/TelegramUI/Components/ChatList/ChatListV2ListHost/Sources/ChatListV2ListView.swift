@@ -233,6 +233,17 @@ public final class ChatListV2ListView: UIView {
     /// Whether a list shorter than the screen still scrolls far enough to fold the search field (`update`); the chat side
     /// list's does not
     /// (`ChatListContainerItemNode`: `keepMinimalScrollHeightWithTopInset = nil`). Set before the first update.
+    /// Whether the rows count as visible (CoreList's `reportsVisibleRows`): off for a folder page laid out beside the
+    /// current one, so its rows' emoji, avatar videos and other animations do not run where no one sees them.
+    public var rowsVisible: Bool {
+        get {
+            return self.coreList.reportsVisibleRows
+        }
+        set {
+            self.coreList.reportsVisibleRows = newValue
+        }
+    }
+
     public var keepsMinimalScrollHeight: Bool = true
 
     /// The stories pull's inset: the content keeps its place on screen (the user's own drag changed it).

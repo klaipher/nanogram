@@ -129,6 +129,30 @@ final class ChatListV2PageView: UIView {
         self.data.interactionHost.context.account.viewTracker.endMessageCounterContext(context: self.messageCounterContext)
     }
 
+    /// Whether this page's rows count as visible (`ChatListV2ListView.rowsVisible`): the current page's do, a neighbour's
+    /// only while a swipe or a switch shows it. Each row's visibility drives its animations: the emoji in message previews
+    /// (which loop for as long as they are visible, ticking the emoji renderer 30 times a second), avatar videos, the
+    /// folder tags. A neighbour page, laid out one width beside the screen, counted its rows in its own viewport as
+    /// visible, so they animated unseen. Going hidden waits `delay` (a switch's slide out), unless shown again meanwhile.
+    func setRowsVisible(_ isVisible: Bool, delay: Double = 0.0) {
+        self.rowsVisibilityGeneration += 1
+        if isVisible || delay <= 0.0 {
+            self.listView.rowsVisible = isVisible
+            return
+        }
+        if !self.listView.rowsVisible {
+            return
+        }
+        let generation = self.rowsVisibilityGeneration
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self, self.rowsVisibilityGeneration == generation else {
+                return
+            }
+            self.listView.rowsVisible = false
+        }
+    }
+    private var rowsVisibilityGeneration = 0
+
     /// The page shown or hidden: its visible rows' counters are confirmed only while shown (`ChatListNode`).
     func setIsShown(_ isShown: Bool) {
         self.data.interactionHost.context.account.viewTracker.updateMessageCounterContextShown(context: self.messageCounterContext, isShown: isShown)

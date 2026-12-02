@@ -654,6 +654,16 @@ final class ChatListV2ScreenComponent: Component {
         }
 
         private func layoutPages(size: CGSize, insets: UIEdgeInsets, transition: ComponentTransition) {
+            // The neighbours' rows count as visible only while a swipe shows them; one that stops being current keeps
+            // them through the transition that slides it out.
+            let neighboursShown = self.isPagerDragging || !self.pagerFraction.isZero
+            var hideDelay: Double = 0.0
+            if case let .curve(duration, _) = transition.animation {
+                hideDelay = duration
+            }
+            for (_, page) in self.pages {
+                page.setRowsVisible(page === self.page || neighboursShown, delay: hideDelay)
+            }
             for (id, page) in self.pages {
                 transition.setFrame(view: page, frame: self.pageFrame(id: id, size: size))
                 // VoiceOver reads the current page only (`ChatListContainerNode.applyItemNodeAsCurrent`, CLCN:189-192).
