@@ -256,12 +256,31 @@ public final class TinyASRModels {
 
 /// The clock a stream times its re-decodes by: it re-decodes the open sentence again after twice as much audio as the
 /// last re-decode took on this clock, so its partials depend on how fast the device is.
-public enum TinyASRClock {
+public enum TinyASRClock: Equatable {
     /// The wall clock (tinyasr's own, `Instant`): the app's.
     case wall
+    /// The wall clock at twice its rate: re-decodes come twice as far apart, as on a phone half as fast. Live dictation
+    /// in Low Power Mode or on a hot phone (`DictationDeviceCapability.streamClock`). Host M4, en-ru-uk, 63 s of Russian
+    /// in 100 ms pushes: 258 -> 177 ms of CPU per second of audio at load average ~10, 249 -> 208 at 30-45 (a busy CPU
+    /// already spaces re-decodes on the wall clock); words final 0.02-0.09 s later on average; the same text
+    /// (`TinyASRClockTests`). Three times the rate saved 29-41% for 0.1-0.2 s.
+    case paced
     /// A clock that never moves: re-decodes are paced by the audio alone, so a stream writes the same events however
     /// long decoding takes (tests).
     case frozen
+
+    /// What tinyasr is given (`tinyasr_session_new`'s `clock`, monotonic seconds); nil: its own.
+    var function: (@convention(c) () -> Double)? {
+        switch self {
+        case .wall:
+            return nil
+        case .paced:
+            // CLOCK_UPTIME_RAW is mach_absolute_time, which tinyasr's `Instant` reads on Darwin.
+            return { Double(clock_gettime_nsec_np(CLOCK_UPTIME_RAW)) * 2.0e-9 }
+        case .frozen:
+            return { 0.0 }
+        }
+    }
 }
 
 /// One live recognition in one or more languages (with several, every full-context pass decodes in each and keeps the
@@ -282,13 +301,7 @@ public final class TinyASRStream {
             return nil
         }
         let startCode = models.codes(for: [startLanguage], preferred: preferredCodes)?.first ?? codes[0]
-        let clockFunction: (@convention(c) () -> Double)?
-        switch clock {
-        case .wall:
-            clockFunction = nil
-        case .frozen:
-            clockFunction = { 0.0 }
-        }
+        let clockFunction = clock.function
         guard let session = codes.joined(separator: ",").withCString({ joined in
             startCode.withCString { start in
                 tinyasr_session_new(models.handle, joined, start, clockFunction, beam)

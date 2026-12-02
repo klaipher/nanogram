@@ -31,4 +31,20 @@ public enum DictationDeviceCapability {
         }
         return max(1, Int(value))
     }()
+
+    /// What a live dictation's tinyasr stream paces its re-decodes of the open sentence by: `.paced` (half as many,
+    /// 16-31% less CPU on the host, words final under 0.1 s later) in Low Power Mode or when the phone is hot
+    /// (`.serious`, `.critical`), so a dictation then takes less of the battery and adds less heat; else the wall clock.
+    public static func streamClock(lowPowerMode: Bool, thermalState: ProcessInfo.ThermalState) -> TinyASRClock {
+        if lowPowerMode || thermalState == .serious || thermalState == .critical {
+            return .paced
+        }
+        return .wall
+    }
+
+    /// `streamClock` now, read when a recognizer is made.
+    public static var currentStreamClock: TinyASRClock {
+        let info = ProcessInfo.processInfo
+        return DictationDeviceCapability.streamClock(lowPowerMode: info.isLowPowerModeEnabled, thermalState: info.thermalState)
+    }
 }
