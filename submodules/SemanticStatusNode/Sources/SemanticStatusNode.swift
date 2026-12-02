@@ -377,7 +377,7 @@ public final class SemanticStatusNode: ASControlNode {
     private var stateContext: SemanticStatusNodeStateContext
     private var appearanceContext: SemanticStatusNodeAppearanceContext
     
-    private let hierarchyTrackingLayer: HierarchyTrackingLayer
+    let hierarchyTrackingLayer: HierarchyTrackingLayer
     
     private var disposable: Disposable?
     private var backgroundNodeImage: UIImage?
@@ -406,6 +406,18 @@ public final class SemanticStatusNode: ASControlNode {
         if let image {
             self.setBackgroundImage(image, size: CGSize(width: 44.0, height: 44.0))
         }
+        
+        self.hierarchyTrackingLayer.isInHierarchyUpdated = { [weak self] _ in
+            self?.updateAnimations()
+        }
+    }
+    
+    // The display link is running (an endless state on screen, or a transition).
+    var isAnimatingForTesting: Bool {
+        if let animator = self.animator {
+            return !animator.isPaused
+        }
+        return false
     }
     
     public override func didLoad() {
@@ -430,7 +442,11 @@ public final class SemanticStatusNode: ASControlNode {
                 animate = true
             }
         }
-        if self.stateContext.isAnimating {
+        // The endless states (the progress arc's rotation, the check, the view-once ring) are drawn from the clock, so
+        // off screen (a chat covered by another screen, a row out of the window) they need no frames: a stalled download
+        // kept the display link running and redrew the node at the display rate wherever it was. A transition still
+        // runs to its end, for its completion.
+        if self.stateContext.isAnimating && self.hierarchyTrackingLayer.isInHierarchy {
             animate = true
         }
         
