@@ -111,8 +111,15 @@ final class AddedFeedContextImpl {
         self.pushState()
 
         let cacheEntryId = addedFeedCacheEntryId(filterId: filterId)
+        let readStateEntryId = feedReadStateEntryId(filterId: filterId)
         self.cacheDisposable.set((services.postbox.transaction { transaction -> CachedAddedFeed? in
-            return transaction.retrieveItemCacheEntry(id: cacheEntryId)?.get(CachedAddedFeed.self)
+            guard var cached = transaction.retrieveItemCacheEntry(id: cacheEntryId)?.get(CachedAddedFeed.self) else {
+                return nil
+            }
+            // Nanogram: a read commit stores only the read state (`commitRead`), so the window's mark is the later of
+            // the two, as the window rewritten at every commit used to carry.
+            cached.readMaxPosition = addedFeedSnapshotReadMark(cached: cached.readMaxPosition, readState: transaction.retrieveItemCacheEntry(id: readStateEntryId)?.get(FeedReadState.self)?.maxPosition)
+            return cached
         }
         |> deliverOn(queue)).start(next: { [weak self] cached in
             guard let self else {
@@ -123,7 +130,8 @@ final class AddedFeedContextImpl {
             self.state.didLoadSnapshot = true
             if let cached, self.state.entries.isEmpty {
                 self.state.entries = cached.entries
-                self.state.readMaxPosition = cached.readMaxPosition
+                // Never back: the read state's view may have delivered a later mark already.
+                self.state.readMaxPosition = addedFeedSnapshotReadMark(cached: cached.readMaxPosition, readState: self.state.readMaxPosition)
                 self.state.windowGeneration += 1
                 self.state.windowAnchor = .readMark
                 self.state.windowReadMarkPosition = cached.readMaxPosition
@@ -406,7 +414,9 @@ final class AddedFeedContextImpl {
         // Parked (TELEGRAM_NEWS_FEED_API off): the read mark stays local.
         self.readRequestDisposables.add(applyLocally.start())
 #endif
-        self.persist()
+        // Nanogram: the window is not stored again here. Upstream rewrote it (up to 200 entries, about 30 KB of WAL) at
+        // every commit, up to twice a second while the user read Added, only to move its mark; the read state above
+        // keeps the mark, and the window's read folds it in (`addedFeedSnapshotReadMark`).
     }
 
     private func persist() {

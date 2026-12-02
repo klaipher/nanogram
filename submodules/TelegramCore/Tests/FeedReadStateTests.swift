@@ -25,6 +25,23 @@ final class FeedReadStateTests: XCTestCase {
         XCTAssertNil(updatedFeedReadState(current: FeedReadState(maxPosition: newer), maxPosition: older))
     }
 
+    // A read commit stores only the read state (Nanogram), so the stored window opens at the later of the two marks.
+    func testTheStoredWindowOpensAtTheReadStatesMarkWhenItIsLater() {
+        let windowMark = EngineFeedPosition(date: 100, peerId: self.channel, id: 1)
+        let readStateMark = EngineFeedPosition(date: 200, peerId: self.channel, id: 2)
+        XCTAssertEqual(addedFeedSnapshotReadMark(cached: windowMark, readState: readStateMark), readStateMark)
+        XCTAssertEqual(addedFeedSnapshotReadMark(cached: nil, readState: readStateMark), readStateMark)
+    }
+
+    func testTheStoredWindowKeepsItsOwnMarkWhenTheReadStateIsOlderOrMissing() {
+        let windowMark = EngineFeedPosition(date: 200, peerId: self.channel, id: 2)
+        let readStateMark = EngineFeedPosition(date: 100, peerId: self.channel, id: 1)
+        XCTAssertEqual(addedFeedSnapshotReadMark(cached: windowMark, readState: readStateMark), windowMark)
+        XCTAssertEqual(addedFeedSnapshotReadMark(cached: windowMark, readState: windowMark), windowMark)
+        XCTAssertEqual(addedFeedSnapshotReadMark(cached: windowMark, readState: nil), windowMark)
+        XCTAssertNil(addedFeedSnapshotReadMark(cached: nil, readState: nil))
+    }
+
     func testCachedAddedFeedRoundTripsThroughCodableEntry() {
         let entry = EngineFeedEntry(position: EngineFeedPosition(date: 100, peerId: self.channel, id: 3), messageIds: [MessageId(peerId: self.channel, namespace: Namespaces.Message.Cloud, id: 3)], groupingKey: nil)
         let cached = CachedAddedFeed(entries: [entry], readMaxPosition: entry.position)
