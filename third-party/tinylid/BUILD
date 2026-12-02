@@ -1,7 +1,8 @@
 load("@rules_cc//cc:objc_library.bzl", "objc_library")
 load("@rules_rust//rust:defs.bzl", "rust_static_library")
 
-# tinylid (https://github.com/dkaraush/tinylid, the submodule in ./tinylid): spoken language identification, used by
+# tinylid (https://github.com/dkaraush/tinylid; the submodule in ./tinylid is our fork klaipher/tinylid, branch nanogram,
+# upstream's dc720ee plus the `accelerate` feature): spoken language identification, used by
 # the composer's dictation (submodules/TelegramUI/Components/Chat/ChatInputDictationEngine). See CLAUDE.md.
 #
 # The flags follow third-party/tinyasr/BUILD, which explains them: pinned -Copt-level=3 (rules_rust would otherwise
@@ -11,9 +12,8 @@ load("@rules_rust//rust:defs.bzl", "rust_static_library")
 #
 # The `accelerate` feature (Apple only) runs every matrix multiply (85% of a pass) on Accelerate's cblas_sgemm, i.e.
 # the CPU's matrix unit (AMX, SME): a pass ~5x faster (M4). The TinyLID target links Accelerate.framework for it. The
-# upstream pin has no such feature, so the flag changes nothing (byte-identical archive) until the pin carries it:
-# local branch nanogram/accelerate-gemm (3e258cf) in ./tinylid, which needs a klaipher fork to be published (owner
-# decision). CLAUDE.md "Accelerate".
+# feature is our fork's one commit (3e258cf on upstream's dc720ee); upstream's crate has no such feature, where the flag
+# would change nothing (byte-identical archive). CLAUDE.md "Accelerate".
 _TINYLID_FLAGS = [
     "-Copt-level=3",
     "-Ccodegen-units=1",

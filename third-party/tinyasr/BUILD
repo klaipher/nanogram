@@ -1,7 +1,8 @@
 load("@rules_cc//cc:objc_library.bzl", "objc_library")
 load("@rules_rust//rust:defs.bzl", "rust_static_library")
 
-# tinyasr (https://github.com/dkaraush/tinyasr, the submodule in ./tinyasr): on-device streaming speech recognition,
+# tinyasr (https://github.com/dkaraush/tinyasr; the submodule in ./tinyasr is our fork klaipher/tinyasr, branch nanogram,
+# upstream's 58acbfd plus the `accelerate` feature): on-device streaming speech recognition,
 # used by the composer's dictation (submodules/TelegramUI/Components/Chat/ChatInputDictationEngine). See CLAUDE.md.
 #
 # Pinned, not inherited. rules_rust follows Bazel's compilation mode, so under --configuration=debug_* the recognizer
@@ -27,9 +28,8 @@ load("@rules_rust//rust:defs.bzl", "rust_static_library")
 #
 # The `accelerate` feature (Apple only) runs the f32 products (attention, f32 weights, Silero VAD) on Accelerate's
 # cblas_sgemm, i.e. the CPU's matrix unit (AMX, SME): 17% off a file pass, 8% off a stream (M4). The TinyASR target
-# links Accelerate.framework for it. The upstream pin has no such feature, so the flag changes nothing (the archive is
-# byte-identical) until the pin carries it: local branch nanogram/accelerate-gemm (901eb45) in ./tinyasr, which needs a
-# klaipher fork to be published (owner decision). CLAUDE.md "Accelerate".
+# links Accelerate.framework for it. The feature is our fork's one commit (901eb45 on upstream's 58acbfd); upstream's
+# crate has no such feature, where the flag would change nothing (byte-identical archive). CLAUDE.md "Accelerate".
 _TINYASR_FLAGS = [
     "-Copt-level=3",
     "-Ccodegen-units=1",

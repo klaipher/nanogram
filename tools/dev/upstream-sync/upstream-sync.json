@@ -121,13 +121,17 @@
    "name": "tinyasr",
    "path": "third-party/tinyasr/tinyasr",
    "upstream_url": "https://github.com/dkaraush/tinyasr.git",
-   "note": "official pin, as upstream (added in 13.5): take upstream's commit"
+   "fork_url": "https://github.com/klaipher/tinyasr.git",
+   "fork_branch": "nanogram",
+   "note": "fork since 2026-12-03 (added in 13.5): upstream 58acbfd plus our `accelerate` feature (901eb45); when upstream moves its pin, merge that commit into the fork's nanogram branch first, then move the manifest and the pin. Upstream rewrote its history on 2026-12-02 (58acbfd is on no upstream ref; the fork holds it), so a newer upstream pin is merged with --allow-unrelated-histories, never rebased (third-party/tinyasr/CLAUDE.md)."
   },
   {
    "name": "tinylid",
    "path": "third-party/tinylid/tinylid",
    "upstream_url": "https://github.com/dkaraush/tinylid.git",
-   "note": "official pin, as upstream (added in 13.5): take upstream's commit"
+   "fork_url": "https://github.com/klaipher/tinylid.git",
+   "fork_branch": "nanogram",
+   "note": "fork since 2026-12-03 (added in 13.5): upstream dc720ee plus our `accelerate` feature (3e258cf); when upstream moves its pin, merge that commit into the fork's nanogram branch first, then move the manifest and the pin."
   }
  ],
  "moved_libraries": [

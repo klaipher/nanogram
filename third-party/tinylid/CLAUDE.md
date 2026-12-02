@@ -1,12 +1,16 @@
 # tinylid
 
-Our spoken language identification (Rust, a 4-bit Whisper-tiny encoder; `https://github.com/dkaraush/tinylid`,
-in-house), vendored as the submodule `tinylid/` and built from source by `BUILD` (no cargo). The composer's dictation
+Our spoken language identification (Rust, a 4-bit Whisper-tiny encoder; upstream `https://github.com/dkaraush/tinylid`,
+in-house), the submodule `tinylid/` from our fork `https://github.com/klaipher/tinylid` branch `nanogram`, built from
+source by `BUILD` (no cargo). The composer's dictation
 and on-device message transcription use it to pick the language, and to correct the pick, for every language:
 `submodules/TelegramUI/Components/Chat/ChatInputDictationEngine` (`TinyLIDModel.swift` is the Swift side of
 `tinylid/include/tinylid.h`).
 
-- **Pinned:** `dc720ee` (2026-11-23, the guide of 2026-11-24): **59 languages and `other`** (60 classes; the guide
+- **Pinned:** klaipher/tinylid `nanogram` `3e258cf` (2026-12-03) = upstream `dc720ee` (Telegram-iOS 13.5's pin) + one
+  commit, the cargo feature `accelerate` ("Accelerate" below; owner decision 2026-12-02/03, manifest
+  `shared/shared-libraries.json` `kind: fork`). Upstream has moved on (`5fea3f0`, 32-bit ARM kernels, not taken).
+  `dc720ee` itself (2026-11-23, the guide of 2026-11-24): **59 languages and `other`** (60 classes; the guide
   says 58), and **`tinylid_restrict`** (`TinyLIDModel.restricted(_:to:)`: a language outside the list given gives
   its probability to its closest listed one, Ukrainian with only `ru` counting as Russian, else to `other`; for the
   user's own speech only; `TinyLibrariesTests.testRestrictingFoldsUkrainianOntoRussian`). The model ships gzipped
@@ -15,7 +19,7 @@ and on-device message transcription use it to pick the language, and to correct 
   v12, 15 languages and `other`; the history below is v12's.
 - **Build flags:** as `third-party/tinyasr` (its `CLAUDE.md` and `BUILD` explain them; its "Build flags, measured"
   covers tinylid too: no flag changes its speed except opt-level s, 4x slower); features `std` + `c-api` +
-  `accelerate` (inert at this pin: "Accelerate" below).
+  `accelerate` ("Accelerate" below).
 - **Memory:** the 4-bit weights are dequantized to f32 at load: 36-37 MB resident for the 4.4 MB file (host
   footprint, 2026-12-02), plus ~6 MB more during a 5 s check (the pass's buffers, 36 MB allocated per check). Keeping
   them 4-bit would need int8 kernels in tinylid (upstream work; results would change).
@@ -43,22 +47,25 @@ and on-device message transcription use it to pick the language, and to correct 
 A check costs about 15 ms per second of audio on the host. The dictation re-checks a growing window for its first 30 s,
 which is why overdue checks collapse into one (the engine's `CLAUDE.md`).
 
-## Accelerate (pending a fork; the BUILD side is in)
+## Accelerate (in the fork since 2026-12-03)
 
 85% of a pass is matrix multiplies (a profile, 2026-12-02). With the cargo feature `accelerate` (Apple targets only)
 they run on Accelerate's `cblas_sgemm`, which Apple executes on the CPU's matrix unit (AMX from A13 / M1, SME on
 M4 / A18 class): at tinylid's shapes 14-17x the NEON panel kernel single-threaded (98 -> ~1500 GFLOP/s).
 
-- **Code:** LOCAL submodule branch `nanogram/accelerate-gemm`, commit `3e258cf` on `dc720ee` (`src/kernels/accelerate.rs`,
-  the panel kernel cfg'd off). Not pushed: publishing needs a klaipher fork (owner decision); `BUILD` already enables the
-  feature and links `Accelerate.framework`, a no-op at the upstream pin (byte-identical archive).
+- **Code:** the fork's one commit, `3e258cf` on `dc720ee` (`src/kernels/accelerate.rs`, the panel kernel cfg'd off).
+  `BUILD` enables the feature and links `Accelerate.framework` (upstream's crate has no such feature: there the flag is
+  a no-op, byte-identical archive).
+- **Checked at `3e258cf`** (2026-12-03, rustup 1.99.1): `cargo test --release --lib --features accelerate` 5 passed; an
+  `aarch64-apple-ios` staticlib built as `BUILD` builds it exports the 7 Apple functions of `tinylid.h` and references
+  `_cblas_sgemm` (`third-party/tinyasr/CLAUDE.md` "Accelerate" has the commands).
 - **Measured** (M4 host, one thread, the app's flags; best of 3-5): a 5 s check (`exact = 0`) 54 -> 9.2 ms, 28.7 s
   475 -> 99 ms, `exact = 1` on 5 s 390 -> 78 ms; load 10.4 -> 8.6 ms (no repacking); memory the same (+2 MB during a
   pass). Phones not measured.
 - **Results:** max |dp| 2.4e-7 against the NEON kernel over the probabilities of 8 clips, the same top language
   everywhere; not bit for bit.
-- **Tests:** `kernels::gemm_tests` (gemm against an f64 reference, both weight layouts, with and without bias), host
-  cargo, with and without the feature.
+- **Tests:** `kernels::gemm_tests` (gemm against an f64 reference, both weight layouts, with and without bias; only the
+  first m rows read), host cargo, with and without the feature.
 
 ## Bumping the submodule
 

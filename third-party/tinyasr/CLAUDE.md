@@ -1,12 +1,28 @@
 # tinyasr
 
-Our on-device speech recognizer (Rust, Zipformer2; `https://github.com/dkaraush/tinyasr`, in-house), vendored as the
-submodule `tinyasr/` and built from source by `BUILD` (no cargo). The composer's dictation and on-device message
+Our on-device speech recognizer (Rust, Zipformer2; upstream `https://github.com/dkaraush/tinyasr`, in-house), the
+submodule `tinyasr/` from our fork `https://github.com/klaipher/tinyasr` branch `nanogram`, built from source by `BUILD`
+(no cargo). The composer's dictation and on-device message
 transcription use it, instead of Apple's recognizers, for every language a server pack lists:
 `submodules/TelegramUI/Components/Chat/ChatInputDictationEngine` (`TinyASR.swift` is the Swift side of
 `tinyasr/include/tinyasr.h`).
 
-- **Pinned:** `58acbfd` (2026-11-24), **version 6** (below). Before: `5a2c076` (2026-11-21, version 3).
+- **Pinned:** klaipher/tinyasr `nanogram` `901eb45` (2026-12-03) = upstream `58acbfd` (Telegram-iOS 13.5's pin,
+  **version 6**, below) + one commit, the cargo feature `accelerate` ("Accelerate" below). Before: dkaraush `58acbfd`
+  (2026-11-24), `5a2c076` (2026-11-21, version 3).
+- **Why a fork** (owner decision 2026-12-02/03): the Accelerate commit, and upstream rewrote its history on 2026-12-02:
+  its `main` became one commit without a parent, `bcf0eb1` (version 7; `166da6b` on top since), and no upstream ref
+  (`main`, `refs/pull/*`) reaches `58acbfd` any more (`git ls-remote`, `merge-base --is-ancestor`): a fresh clone got
+  the old pin by its hash only while GitHub kept the object. The fork branch holds it. **Version 7 is not taken** (the
+  owner kept version 6; `bcf0eb1`'s tree is `58acbfd`'s plus new packs, TZF7 files and Silero VAD v6, 17 files). The
+  fork has exactly one branch with our code, `nanogram`; its `main` mirrors upstream's. Manifest:
+  `shared/shared-libraries.json` (`kind: fork`); `.gitmodules` url and branch match it (`check_shared.py`).
+- **Moving the fork:** a newer upstream pin (a Telegram-iOS sync; `tools/dev/upstream-sync` reports whether it is in
+  `nanogram`) is merged INTO `nanogram`, never rebased onto: the branch only fast-forwards, so every commit an app
+  pinned stays reachable (`check_shared.py` checks the pin is on `origin/nanogram`). After the rewrite upstream's
+  history is unrelated to ours: `git merge --allow-unrelated-histories <upstream commit>`, keeping upstream's tree plus
+  the Accelerate change (it applies cleanly onto `bcf0eb1`). Then the manifest and the pin move the same day; re-run the
+  crate tests with and without the feature and the `nm` checks below.
 - **`58acbfd` (version 6, the 2026-11-24 bump, the guide of 2026-11-24):**
   - TZF4–6 files: a per-language decoder vector (a dialect or script code shapes the output), models without English
     (`fr-de`), each language's writing rules (Chinese timed per character, its own sentence ends `。？！`). TZF1–3 still
@@ -107,7 +123,7 @@ transcription use it, instead of Apple's recognizers, for every language a serve
 - **Words may carry `"join": true`:** written without a space before them (Khmer syllables, each with its own times;
   `TinyASRWord.joinsPrevious`).
 - **Build flags** (`BUILD` explains each; measured below, "Build flags, measured"): `-Copt-level=3 -Ccodegen-units=1
-  -Cpanic=abort`, no LTO, features `std` + `c-api` + `accelerate` (inert at this pin: "Accelerate" below), edition
+  -Cpanic=abort`, no LTO, features `std` + `c-api` + `accelerate` ("Accelerate" below), edition
   2024. `std` is required: without it the crate brings its own allocator and panic runtime,
   which collide with tinylid's. With `std`, `i8mm` and `dotprod` are detected at runtime
   (`is_aarch64_feature_detected!`); `TINYASR_KERNEL=f32|scalar|neon|dot|i8mm` forces a kernel (one the CPU lacks is
@@ -133,19 +149,24 @@ transcription use it, instead of Apple's recognizers, for every language a serve
   `054bd19`'s thread setters). Apple's `nm` needs `--no-llvm-bc`
   for Rust 1.98's objects.
 
-## Accelerate (pending a fork; the BUILD side is in)
+## Accelerate (in the fork since 2026-12-03)
 
 tinyasr's f32 products (`Packed`: attention's Q K^T and weights x V, the f32 weights, Silero VAD) and every tinylid
 multiply can run on Accelerate's `cblas_sgemm`, which Apple executes on the CPU's matrix unit (AMX from A13 / M1, SME
 on M4 / A18 class): at tinylid's shapes 14-17x the NEON panel kernel, single-threaded (98 -> ~1500 GFLOP/s on an M4).
 
-- **Code:** a cargo feature `accelerate` (Apple targets only; other targets ignore it) in each crate, committed on the
-  LOCAL submodule branch `nanogram/accelerate-gemm`: tinyasr `901eb45` (on `58acbfd`; cherry-picks cleanly onto
-  upstream `bcf0eb1`), tinylid `3e258cf` (on `dc720ee`). Not pushed anywhere: publishing needs klaipher forks of both
-  (then `shared/shared-libraries.json` kind `fork`, `.gitmodules` URLs): owner decision. Upstream could take it as is.
+- **Code:** a cargo feature `accelerate` (Apple targets only; other targets ignore it) in each crate, the one commit of
+  our forks over upstream's pins: klaipher/tinyasr `nanogram` `901eb45` (on `58acbfd`; it also applies cleanly onto
+  upstream `bcf0eb1`), klaipher/tinylid `nanogram` `3e258cf` (on `dc720ee`). Upstream could take it as is.
 - **BUILD:** `crate_features` lists `accelerate` and the objc targets link `Accelerate.framework` (`sdk_frameworks`; a
-  `rust_static_library` can't carry a framework to the link). At the upstream pins the feature does not exist, and the
-  archives come out byte-identical with and without it (checked with the Bazel toolchain's rustc, 2026-12-02).
+  `rust_static_library` can't carry a framework to the link). Without the fork commit the feature does not exist and
+  the flag is a no-op (archives byte-identical, checked with the Bazel toolchain's rustc on 2026-12-02).
+- **Checked at the fork commits** (2026-12-03, rustup 1.99.1 = the app's rustc, scratch target dirs): `cargo test
+  --release --lib --features accelerate`: tinyasr 14 passed, tinylid 5 passed. An `aarch64-apple-ios` staticlib of each,
+  built as `BUILD` builds it (`cargo rustc --release --lib --crate-type staticlib --no-default-features --features
+  std,c-api,accelerate`, no LTO, `-Copt-level=3 -Ccodegen-units=1 -Cpanic=abort -Ctarget-cpu=apple-a12`): `nm --no-llvm-bc
+  -gU` lists the 18 `_tinyasr_*` functions of `tinyasr.h` and tinylid's 7 (`tinylid_alloc` / `tinylid_dealloc` are
+  wasm only), and `nm --no-llvm-bc -u` lists `_cblas_sgemm` in both.
 - **Measured** (M4 host, one thread, `-Ctarget-cpu=apple-a12` as the app, en-ru-uk, beam 4; the scratch benchmark of
   2026-12-02, best of 3-5 runs): 28.7 s of Russian as a file 632 -> 527 ms (i8mm path), 615 -> 503 ms (sdot path,
   A13 / A14 phones), 381 -> 324 ms on 2 threads; a 14.3 s stream in 100 ms pushes 3413 -> 3158 ms (longest push 110 ->
@@ -155,7 +176,8 @@ on M4 / A18 class): at tinylid's shapes 14-17x the NEON panel kernel, single-thr
   language). On the M4 tinyasr's came out bit-identical; that is not guaranteed elsewhere. Thread count still changes
   nothing (one call on the calling thread).
 - **Tests** (host cargo, run with and without the feature): tinyasr `kernels::tests::gemm_matches_the_reference`,
-  tinylid `kernels::gemm_tests`. The app's Swift tests were not run (no builds by agents).
+  tinylid `kernels::gemm_tests`. The engine's host suite (`ChatInputDictationEngineTests`) against the fork builds:
+  the engine's `CLAUDE.md`.
 
 ## Build flags, measured (2026-12-02)
 
