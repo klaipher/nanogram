@@ -112,7 +112,11 @@ a 50-result search about 1.1 MB (the same call site, ForYouFeedContext.swift:61)
 1.25 MB, the 300-item For you snapshot 0.09 MB, the 200-entry Added window about 45 KB. About 34 MB a day is therefore
 about a thousand posts. Two rules keep the rest out (Nanogram): a stored post the server sent back unchanged is not
 written again (`feedStoredMessageIsCurrent`), and Added's read commit writes only the read state, never the window
-(`addedFeedSnapshotReadMark`). The device check is the "Postbox WAL writes by transaction" log line (frames per commit by
+(`addedFeedSnapshotReadMark`). The first rule has an exception: a post that shows a peer the same page changed (a
+channel's new title, photo or badge) is written anyway (`feedStoredPeerChanged`, `feedMessageShowsAnyPeer`). The feed's
+rows read their messages through a `MessagesView`, which re-reads a message only when the message is written, never for
+a peer write, so an unwritten post would keep the channel as the view first read it. A channel change stored by another
+path (the update stream, a chat opened) still reaches an unwritten post's row only when the feed's ids change. The device check is the "Postbox WAL writes by transaction" log line (frames per commit by
 call site). The batch sizes (`forYouRefreshBatchLimit` 100 on every open after 10 minutes, load-more 40, search 50) are
 what moves the total.
 
