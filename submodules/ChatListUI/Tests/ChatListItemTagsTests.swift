@@ -1,5 +1,6 @@
 import XCTest
 import TelegramCore
+import AccountContext
 @testable import ChatListUI
 
 // The folder tags a row shows (`chatListItemTags`): coloured folders that include the row's chat, for a Premium account in
