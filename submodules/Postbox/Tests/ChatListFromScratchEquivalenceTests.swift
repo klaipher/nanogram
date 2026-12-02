@@ -8,8 +8,10 @@ import SwiftSignalKit
 /// out), notification settings, contacts, cached data, preferences, drafts, hidden chats, pins, moves between the main
 /// list and the archive, chat list holes, folders with fewer matches than their window, and windows larger than the list.
 ///
-/// The chat list rows are written only when they change (`ChatListRowWriteTestHooks`): two databases, one writing every
-/// row as before, must give the same lists and index rows after every transaction.
+/// - The chat list rows are written only when they change (`ChatListRowWriteTestHooks`): two databases, one writing every
+///   row as before, must give the same lists and index rows after every transaction.
+/// - `PostboxViewKey.chatListTailCounts`, kept live, must count what a tail view made from scratch shows, and name the
+///   hole for the hole managers that the tail view names.
 final class ChatListFromScratchEquivalenceTests: XCTestCase {
     private var fixtures: [PostboxFixture] = []
     private let namespace = PostboxFixture.messageNamespace
@@ -104,7 +106,8 @@ final class ChatListFromScratchEquivalenceTests: XCTestCase {
         case draft(peer: Int, overrideOffset: Int32?, byte: UInt8)
         case pin([Int])
         case move(peer: Int, toArchive: Bool, notIncluded: Bool)
-        case toggleHole(archive: Bool, before: Int32)
+        /// A chat list hole below the newest message; `remove` takes the last one added away instead.
+        case hole(archive: Bool, before: Int32, remove: Bool)
         case preferences(key: Int, byte: UInt8)
         case itemCache(byte: UInt8)
     }
@@ -141,7 +144,7 @@ final class ChatListFromScratchEquivalenceTests: XCTestCase {
         case 16:
             return .move(peer: i, toArchive: random.bool(), notIncluded: random.int(5) == 0)
         case 17:
-            return .toggleHole(archive: random.int(3) == 0, before: Int32(truncatingIfNeeded: random.int(300)))
+            return .hole(archive: random.int(3) == 0, before: Int32(truncatingIfNeeded: random.int(300)), remove: random.int(3) == 0)
         case 18:
             return .preferences(key: random.int(3), byte: UInt8(truncatingIfNeeded: random.next()))
         default:
@@ -265,9 +268,9 @@ final class ChatListFromScratchEquivalenceTests: XCTestCase {
                     transaction.setPinnedItemIds(groupId: .root, itemIds: pinned)
                 case let .move(i, toArchive, notIncluded):
                     transaction.updatePeerChatListInclusion(self.peerId(i), inclusion: notIncluded ? .notIncluded : .ifHasMessagesOrOneOf(groupId: toArchive ? self.archive : .root, pinningIndex: nil, minTimestamp: nil))
-                case let .toggleHole(archive, before):
+                case let .hole(archive, before, remove):
                     let groupId: PeerGroupId = archive ? self.archive : .root
-                    if let index = local.holes[groupId]?.popLast() {
+                    if remove, let index = local.holes[groupId]?.popLast() {
                         transaction.replaceChatListHole(groupId: groupId, index: index, hole: nil)
                     } else {
                         let index = MessageIndex(id: MessageId(peerId: MessageHistoryTableFixture.peerId(0), namespace: 0, id: 1), timestamp: Int32(clamping: Int64(local.timestamp) - Int64(before)))
@@ -404,6 +407,126 @@ final class ChatListFromScratchEquivalenceTests: XCTestCase {
                     return false
                 }
             }
+        }
+        return true
+    }
+
+    // MARK: - Tail counts
+
+    func testTailCountsEqualWhatATailViewMadeFromScratchShows() {
+        for seed: UInt64 in [31, 32, 33, 34] {
+            let matched = self.compareTailCounts(seed: seed, steps: 200)
+            self.closeFixtures()
+            if !matched {
+                break
+            }
+        }
+    }
+
+    /// Returns false after the first mismatch so one bad seed reports once.
+    private func compareTailCounts(seed: UInt64, steps: Int) -> Bool {
+        var random = FixtureRandom(seed: seed)
+        let fixture = self.makeFixture()
+        var model = Model()
+        self.seed(fixture, model: &model)
+
+        // The two screens' windows (10 and 11 rows of the main list), the archive, and windows smaller and larger than
+        // the list.
+        let windows: [(PeerGroupId, Int)] = [(.root, 10), (.root, 11), (self.archive, 10), (.root, 3), (.root, 1), (.root, 40)]
+        let live = windows.map { groupId, count -> PostboxFixture.Recorder<ChatListTailCountsView> in
+            let recorder = fixture.observe(.chatListTailCounts(groupId: groupId, count: count), as: ChatListTailCountsView.self)
+            recorder.waitForValues(count: 1)
+            return recorder
+        }
+
+        func check(_ step: String) -> Bool {
+            fixture.transaction { _ in }
+            for ((groupId, count), recorder) in zip(windows, live) {
+                guard let counts = recorder.values.last else {
+                    XCTFail("no counts")
+                    return false
+                }
+                let view = self.firstValue(fixture.postbox.tailChatListView(groupId: groupId, count: count, summaryComponents: ChatListEntrySummaryComponents()) |> map { $0.0 })
+                let entries = view?.entries.count ?? -1
+                let chats = view?.entries.filter { entry in
+                    if case .MessageEntry = entry {
+                        return true
+                    } else {
+                        return false
+                    }
+                }.count ?? -1
+                if counts.entries != entries || counts.chats != chats {
+                    XCTFail("seed \(seed) \(step): \(groupId.rawValue)/\(count) counts \(counts.entries) entries, \(counts.chats) chats; the view shows \(entries), \(chats): \(self.describe(view))")
+                    return false
+                }
+            }
+            return true
+        }
+
+        if !check("start") {
+            return false
+        }
+        var history: [String] = []
+        for step in 0 ..< steps {
+            let operations = ChatListFromScratchEquivalenceTests.randomOperations(&random, peerCount: self.peerCount)
+            history.append("\(step): \(operations)")
+            self.apply(operations, to: fixture, model: &model, step: step)
+            if !check("step \(step)\nsteps: \(history.suffix(20).joined(separator: " | "))") {
+                return false
+            }
+        }
+        return true
+    }
+    /// The hole a counts view names for the hole managers (`Postbox.chatListHolesView`) is the one a tail view of the
+    /// same window names: each is opened alone after every random transaction.
+    func testTailCountsNameTheHoleATailViewNames() {
+        for seed: UInt64 in [41, 42] {
+            let matched = self.compareTrackedHoles(seed: seed, steps: 100)
+            self.closeFixtures()
+            if !matched {
+                break
+            }
+        }
+    }
+
+    private func compareTrackedHoles(seed: UInt64, steps: Int) -> Bool {
+        var random = FixtureRandom(seed: seed)
+        let fixture = self.makeFixture()
+        var model = Model()
+        self.seed(fixture, model: &model)
+        let holes = fixture.observe(fixture.postbox.chatListHolesView() |> map { view in
+            return view.entries
+        })
+        holes.waitForValues(count: 1)
+        let windows: [(PeerGroupId, Int)] = [(.root, 10), (.root, 11), (self.archive, 10), (.root, 3)]
+
+        /// The holes named while only `signal` is open.
+        func namedHoles<T>(_ signal: Signal<T, NoError>) -> Set<ChatListHolesEntry> {
+            let disposable = signal.start()
+            fixture.transaction { _ in }
+            let named = holes.values.last ?? []
+            disposable.dispose()
+            fixture.transaction { _ in }
+            return named
+        }
+
+        var history: [String] = []
+        for step in 0 ..< steps {
+            let operations = ChatListFromScratchEquivalenceTests.randomOperations(&random, peerCount: self.peerCount)
+            history.append("\(step): \(operations)")
+            self.apply(operations, to: fixture, model: &model, step: step)
+            for (groupId, count) in windows {
+                let byCounts = namedHoles(fixture.postbox.combinedView(keys: [.chatListTailCounts(groupId: groupId, count: count)]))
+                let byView = namedHoles(fixture.postbox.tailChatListView(groupId: groupId, count: count, summaryComponents: ChatListEntrySummaryComponents()))
+                if byCounts != byView {
+                    XCTFail("seed \(seed) step \(step): \(groupId.rawValue)/\(count) names \(byCounts), the view \(byView)\nsteps: \(history.suffix(20).joined(separator: " | "))")
+                    return false
+                }
+            }
+        }
+        if holes.values.last?.isEmpty == false {
+            XCTFail("a hole is still named with nothing open")
+            return false
         }
         return true
     }
