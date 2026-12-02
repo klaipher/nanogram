@@ -15,8 +15,16 @@ final class FeedStoredMessageTests: XCTestCase {
         return TelegramMediaImage(imageId: MediaId(namespace: Namespaces.Media.CloudImage, id: id), representations: [], immediateThumbnailData: nil, reference: nil, partialReference: nil, flags: [])
     }
 
-    private func stored(text: String = "Hello", attributes: [MessageAttribute], media: [Media], author: Peer? = nil) -> Message {
-        return Message(stableId: 1, stableVersion: 0, id: self.messageId, globallyUniqueId: nil, groupingKey: nil, groupInfo: nil, threadId: nil, timestamp: 100, flags: [.Incoming], tags: [], globalTags: [], localTags: [], customTags: [], forwardInfo: nil, author: author, text: text, attributes: attributes, media: media, peers: SimpleDictionary(), associatedMessages: SimpleDictionary(), associatedMessageIds: [], associatedMedia: [:], associatedThreadInfo: nil, associatedStories: [:])
+    private func stored(text: String = "Hello", attributes: [MessageAttribute], media: [Media], author: Peer? = nil, forwardInfo: MessageForwardInfo? = nil, peers: [Peer] = []) -> Message {
+        var peerDictionary = SimpleDictionary<PeerId, Peer>()
+        for peer in peers {
+            peerDictionary[peer.id] = peer
+        }
+        return Message(stableId: 1, stableVersion: 0, id: self.messageId, globallyUniqueId: nil, groupingKey: nil, groupInfo: nil, threadId: nil, timestamp: 100, flags: [.Incoming], tags: [], globalTags: [], localTags: [], customTags: [], forwardInfo: forwardInfo, author: author, text: text, attributes: attributes, media: media, peers: peerDictionary, associatedMessages: SimpleDictionary(), associatedMessageIds: [], associatedMedia: [:], associatedThreadInfo: nil, associatedStories: [:])
+    }
+
+    private func channelPeer(_ id: Int64, title: String) -> TelegramChannel {
+        return TelegramChannel(id: PeerId(namespace: Namespaces.Peer.CloudChannel, id: PeerId.Id._internalFromInt64Value(id)), accessHash: nil, title: title, username: nil, photo: [], creationDate: 0, version: 0, participationStatus: .member, info: .broadcast(TelegramChannelBroadcastInfo(flags: [])), flags: [], restrictionInfo: nil, adminRights: nil, bannedRights: nil, defaultBannedRights: nil, usernames: [], storiesHidden: nil, nameColor: nil, backgroundEmojiId: nil, profileColor: nil, profileBackgroundEmojiId: nil, emojiStatus: nil, approximateBoostLevel: nil, subscriptionUntilDate: nil, verificationIconFileId: nil, sendPaidMessageStars: nil, linkedMonoforumId: nil)
     }
 
     private func fromServer(text: String = "Hello", attributes: [MessageAttribute], media: [Media], authorId: PeerId? = nil, timestamp: Int32 = 100) -> StoreMessage {
@@ -69,5 +77,40 @@ final class FeedStoredMessageTests: XCTestCase {
         let stored = self.stored(attributes: [ViewCountMessageAttribute(count: 10), translation], media: [self.image(1)])
         let merged = mergedServerMessageUpdate(previous: stored, updated: self.fromServer(attributes: [ViewCountMessageAttribute(count: 10)], media: [self.image(1)]))
         XCTAssertTrue(feedStoredMessageIsCurrent(stored, merged))
+    }
+
+    // `feedStoredPeerChanged`: what a page's peer write changed. A post that shows a changed peer is written even when
+    // nothing in it changed, so its row reads the new peer (its messages view re-reads only written messages).
+    func testAPeerNewToStorageChanged() {
+        XCTAssertTrue(feedStoredPeerChanged(before: nil, after: self.channelPeer(1, title: "A")))
+    }
+
+    func testAnUnwrittenPeerDidNotChange() {
+        let channel = self.channelPeer(1, title: "A")
+        XCTAssertFalse(feedStoredPeerChanged(before: channel, after: channel))
+        XCTAssertFalse(feedStoredPeerChanged(before: channel, after: self.channelPeer(1, title: "A")))
+        XCTAssertFalse(feedStoredPeerChanged(before: nil, after: nil))
+    }
+
+    func testARenamedPeerChanged() {
+        XCTAssertTrue(feedStoredPeerChanged(before: self.channelPeer(1, title: "A"), after: self.channelPeer(1, title: "B")))
+    }
+
+    // `feedMessageShowsAnyPeer`: the peers a post's row can show.
+    func testAPostShowsItsChannel() {
+        let message = self.stored(attributes: [], media: [], peers: [self.channelPeer(1, title: "A")])
+        XCTAssertTrue(feedMessageShowsAnyPeer(message, of: [self.channel]))
+        XCTAssertFalse(feedMessageShowsAnyPeer(message, of: [self.channelPeer(2, title: "B").id]))
+        XCTAssertFalse(feedMessageShowsAnyPeer(message, of: []))
+    }
+
+    func testAPostShowsItsAuthorAndForwardSource() {
+        let author = self.channelPeer(3, title: "Author")
+        let source = self.channelPeer(4, title: "Source")
+        let forwardInfo = MessageForwardInfo(author: nil, source: source, sourceMessageId: nil, date: 50, authorSignature: nil, psaType: nil, flags: [])
+        let message = self.stored(attributes: [], media: [], author: author, forwardInfo: forwardInfo)
+        XCTAssertTrue(feedMessageShowsAnyPeer(message, of: [author.id]))
+        XCTAssertTrue(feedMessageShowsAnyPeer(message, of: [source.id]))
+        XCTAssertFalse(feedMessageShowsAnyPeer(message, of: [self.channelPeer(5, title: "Other").id]))
     }
 }
