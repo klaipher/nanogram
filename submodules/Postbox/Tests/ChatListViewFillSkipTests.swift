@@ -432,16 +432,14 @@ final class ChatListViewFillSkipTests: XCTestCase {
                         transaction.setPinnedItemIds(groupId: .root, itemIds: pinned)
                         described.append("pin \(pinned.count)")
                     case 13:
-                        // Not the folders' pinned chats: a move between groups reaches their
-                        // space as an insert into one group and a removal from the other,
-                        // in dictionary order, and an insert that comes first trips the
-                        // existing-index assertion in add() (old behaviour, unchanged).
-                        if peerId == self.peerId(1) || peerId == self.peerId(4) || peerId == self.peerId(9) {
-                            break
-                        }
+                        // A chat archived, unarchived or taken out of the list; every other time
+                        // one of the folders' pinned chats (1, 4, 9). Their space takes chats from
+                        // every group, so a move reaches it as a removal from one group and an
+                        // insert into the other, at the same row, in the groups' dictionary order.
+                        let moved = random.bool() ? [self.peerId(1), self.peerId(4), self.peerId(9)][random.int(3)] : peerId
                         let groupId: PeerGroupId = random.bool() ? self.archive : .root
-                        transaction.updatePeerChatListInclusion(peerId, inclusion: random.int(5) == 0 ? .notIncluded : .ifHasMessagesOrOneOf(groupId: groupId, pinningIndex: nil, minTimestamp: nil))
-                        described.append("move \(peerId.id) \(groupId.rawValue)")
+                        transaction.updatePeerChatListInclusion(moved, inclusion: random.int(5) == 0 ? .notIncluded : .ifHasMessagesOrOneOf(groupId: groupId, pinningIndex: nil, minTimestamp: nil))
+                        described.append("move \(moved.id) \(groupId.rawValue)")
                     case 14:
                         transaction.putItemCacheEntry(id: ItemCacheEntryId(collectionId: 1, key: ValueBoxKey(length: 8)), entry: CodableEntry(data: Data([UInt8(truncatingIfNeeded: random.next())])))
                         described.append("item cache")
@@ -844,6 +842,101 @@ final class ChatListViewFillSkipTests: XCTestCase {
             self.fixture.transaction { _ in }
             XCTAssertEqual(self.peers(recorder.values.last), muted ? [0, 1, 3, 4] : [50, 0, 1, 2, 3, 4], muted ? "muted" : "unmuted")
             XCTAssertEqual(Rows(recorder.values.last), Rows(self.freshView(make)))
+        }
+    }
+
+    // MARK: - A folder's pinned chats moved between groups
+
+    /// A folder of every chat in the main list that pins `pinned`.
+    private func pinnedFolder(_ pinned: [PeerId], count: Int) -> () -> Signal<(ChatListView, ViewUpdateType), NoError> {
+        return {
+            self.fixture.postbox.tailChatListView(groupId: .root, filterPredicate: ChatListFilterPredicate(includePeerIds: [], excludePeerIds: [], pinnedPeerIds: pinned, messageCounterKind: nil, includeAdditionalPeerGroupIds: [], include: { _, _, _, _, _ in true }), count: count, summaryComponents: ChatListEntrySummaryComponents())
+        }
+    }
+
+    /// The text of the message the view's row of chat `peer` shows.
+    private func rowText(_ view: ChatListView?, _ peer: Int) -> String? {
+        for entry in view?.entries ?? [] {
+            if case let .MessageEntry(data) = entry, data.index.messageIndex.id.peerId == self.peerId(peer) {
+                return data.messages.first?.text
+            }
+        }
+        return nil
+    }
+
+    /// Moves chat `peer` to each group from 1 to `groups` and back to the main list, a transaction each, and requires
+    /// the live view to show the rows a fresh one shows, and `expected`, after every move. Stops at the first
+    /// difference: the live view does not recover by itself.
+    private func assertMovesBetweenGroupsKeep(_ recorder: PostboxFixture.Recorder<ChatListView>, _ make: () -> Signal<(ChatListView, ViewUpdateType), NoError>, peer: Int, groups: Int32, expected: [Int64], _ label: String, file: StaticString = #file, line: UInt = #line) {
+        for raw: Int32 in 1 ... groups {
+            for target in [PeerGroupId(rawValue: raw), PeerGroupId.root] {
+                self.fixture.transaction { transaction in
+                    transaction.updatePeerChatListInclusion(self.peerId(peer), inclusion: .ifHasMessagesOrOneOf(groupId: target, pinningIndex: nil, minTimestamp: nil))
+                }
+                self.fixture.transaction { _ in }
+                let live = recorder.values.last
+                let fresh = self.freshView(make, file: file, line: line)
+                if Rows(live) != Rows(fresh) || self.peers(live) != expected {
+                    XCTFail("\(label): chat \(peer) moved to group \(target.rawValue)\nfresh: \(self.describe(fresh))\nlive: \(self.describe(live))", file: file, line: line)
+                    return
+                }
+            }
+        }
+    }
+
+    /// A chat archived (or moved to any other group) and brought back stays a pinned chat of the folder that pins it.
+    /// The table answers a move with a removal from the old group and an insert into the new one, both at the chat's
+    /// index, which the folder's pinned space maps to the same row. The space used to replay them in the order of the
+    /// transaction's groups, a dictionary: an insert that came first landed on the row it held (the existing-index
+    /// assertion in a debug build) and the removal then took that row out, so a release build lost the folder's only
+    /// pinned chat on about every other move, until the chat's next message.
+    func testAFoldersOnlyPinnedChatStaysWhenItMovesBetweenGroups() {
+        self.seedMatchingList(chats: 6)
+        let make = self.pinnedFolder([self.peerId(3)], count: 10)
+        let recorder = self.fixture.observe(make() |> map { $0.0 })
+        XCTAssertEqual(self.peers(recorder.waitForValues(count: 1).last), [0, 1, 2, 4, 5, 3])
+
+        self.assertMovesBetweenGroupsKeep(recorder, make, peer: 3, groups: 12, expected: [0, 1, 2, 4, 5, 3], "the only pinned chat")
+
+        // Archived, the pinned chat's row still follows an edit and a new message.
+        self.fixture.transaction { transaction in
+            transaction.updatePeerChatListInclusion(self.peerId(3), inclusion: .ifHasMessagesOrOneOf(groupId: self.archive, pinningIndex: nil, minTimestamp: nil))
+        }
+        self.fixture.transaction { transaction in
+            transaction.updateMessage(MessageId(peerId: self.peerId(3), namespace: self.namespace, id: 1), update: { current in
+                return .update(StoreMessage(id: current.id, customStableId: nil, globallyUniqueId: nil, groupingKey: nil, threadId: nil, timestamp: current.timestamp, flags: StoreMessageFlags(current.flags), tags: current.tags, globalTags: current.globalTags, localTags: current.localTags, forwardInfo: nil, authorId: nil, text: "edited", attributes: [], media: []))
+            })
+        }
+        self.fixture.transaction { _ in }
+        XCTAssertEqual(self.rowText(recorder.values.last, 3), "edited")
+        XCTAssertEqual(Rows(recorder.values.last), Rows(self.freshView(make)))
+        self.fixture.transaction { transaction in
+            let _ = transaction.addMessages([self.message(peerId: self.peerId(3), id: 2, timestamp: 2000, text: "new")], location: .Random)
+        }
+        self.fixture.transaction { _ in }
+        XCTAssertEqual(self.rowText(recorder.values.last, 3), "new")
+        XCTAssertEqual(Rows(recorder.values.last), Rows(self.freshView(make)))
+        XCTAssertEqual(self.peers(recorder.values.last), [0, 1, 2, 4, 5, 3])
+    }
+
+    /// Every pinned chat of a folder stays when it moves between groups: the lowest of them, one above it (which the
+    /// old code lost too: its refill loaded only below the lowest row), and, in a window too small for them all, one
+    /// it shows and one it leaves out.
+    func testAFoldersPinnedChatsStayWhenEitherMovesBetweenGroups() {
+        self.seedMatchingList(chats: 6)
+        // Pinned chats come first (the end of a view's entries, which go from the oldest), in the folder's order. A
+        // window of three shows two rows and gives the third, chat 1, as its earlier index.
+        let cases: [(pinned: [Int], count: Int, expected: [Int64])] = [
+            ([3, 5], 10, [0, 1, 2, 4, 5, 3]),
+            ([3, 5, 1, 0], 3, [5, 3]),
+        ]
+        for (pinned, count, expected) in cases {
+            let make = self.pinnedFolder(pinned.map { self.peerId($0) }, count: count)
+            let recorder = self.fixture.observe(make() |> map { $0.0 })
+            XCTAssertEqual(self.peers(recorder.waitForValues(count: 1).last), expected)
+            for peer in pinned {
+                self.assertMovesBetweenGroupsKeep(recorder, make, peer: peer, groups: 8, expected: expected, "pinned \(pinned), \(count) rows")
+            }
         }
     }
 

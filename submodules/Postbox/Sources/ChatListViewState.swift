@@ -495,22 +495,11 @@ private final class ChatListViewSpaceState {
             
             if self.needsQuery(lowerCount: lowerOrAtAnchorMessages.count, higherCount: higherThanAnchorMessages.count) {
                 ChatListViewFillCounters.countQuery()
-                func mapEntry(_ entry: ChatListIntermediateEntry, pinningIndex: UInt16?) -> MutableChatListEntry {
-                    switch entry {
-                    case let .message(index, messageIndex):
-                        var updatedIndex = index
-                        updatedIndex = ChatListIndex(pinningIndex: pinningIndex, messageIndex: index.messageIndex)
-                        return .IntermediateMessageEntry(index: updatedIndex, messageIndex: messageIndex)
-                    case let .hole(hole):
-                        return .HoleEntry(hole)
-                    }
-                }
-                
                 var loadedMessages: [MutableChatListEntry] = []
                 for i in 0 ..< peerIds.count {
                     let peerId = peerIds[i]
                     if let entry = postbox.chatListTable.getEntry(peerId: peerId, messageHistoryTable: postbox.messageHistoryTable, peerChatInterfaceStateTable: postbox.peerChatInterfaceStateTable) {
-                        loadedMessages.append(mapEntry(entry, pinningIndex: asPinned ? UInt16(i) : nil))
+                        loadedMessages.append(ChatListViewSpaceState.peersSpaceEntry(entry, position: i, asPinned: asPinned))
                     }
                 }
                 loadedMessages.sort(by: { $0.entryIndex < $1.entryIndex })
@@ -576,6 +565,55 @@ private final class ChatListViewSpaceState {
         return changed
     }
     
+    /// The row of a `.peers` space for the table entry of the chat at `position` in the
+    /// space's list. Pinned (`asPinned`), a chat is keyed by its place in the list, whatever
+    /// group it is in; the fill and the replay both key rows through this.
+    private static func peersSpaceEntry(_ entry: ChatListIntermediateEntry, position: Int, asPinned: Bool) -> MutableChatListEntry {
+        switch entry {
+        case let .message(index, messageIndex):
+            return .IntermediateMessageEntry(index: ChatListIndex(pinningIndex: asPinned ? UInt16(clamping: position) : nil, messageIndex: index.messageIndex), messageIndex: messageIndex)
+        case let .hole(hole):
+            return .HoleEntry(hole)
+        }
+    }
+    
+    /// Puts the chats of a `.peers` space that the transaction's chat list operations name
+    /// back as the table has them now, as a fill reads them: every row the space holds for
+    /// such a chat leaves, and its entry goes in (`insert`, which decides for an entry beyond
+    /// a half's farthest row) at each place the space lists it. A chat changed in place (an
+    /// edit) is put back too, so its row is built again.
+    ///
+    /// The space takes its chats from every group, so a chat moved between groups (archived,
+    /// unarchived) reaches it as a removal from one group and an insert into the other, both
+    /// at the same row, and the groups come in dictionary order. Replayed one operation at a
+    /// time, an insert that came first landed on the row the space held (the existing-index
+    /// assertion in `insert`) and the removal then took that row out: the chat was gone from
+    /// the folder until its next chat list operation. Returns whether the window's entries
+    /// changed.
+    private func replayPeersSpace(postbox: PostboxImpl, peerIds: [PeerId], asPinned: Bool, namedPeerIds: Set<PeerId>) -> Bool {
+        var changed = false
+        var done = Set<PeerId>()
+        for peerId in peerIds where namedPeerIds.contains(peerId) {
+            if !done.insert(peerId).inserted {
+                continue
+            }
+            for index in self.orderedEntries.indicesForPeerId(peerId) ?? [] {
+                if self.orderedEntries.remove(index: index) {
+                    changed = true
+                }
+            }
+            guard let entry = postbox.chatListTable.getEntry(peerId: peerId, messageHistoryTable: postbox.messageHistoryTable, peerChatInterfaceStateTable: postbox.peerChatInterfaceStateTable) else {
+                continue
+            }
+            for position in peerIds.indices where peerIds[position] == peerId {
+                if self.insert(entry: ChatListViewSpaceState.peersSpaceEntry(entry, position: position, asPinned: asPinned)) {
+                    changed = true
+                }
+            }
+        }
+        return changed
+    }
+    
     /// Whether a fill that loads both directions in one query has to run: some direction
     /// is underfilled and not exhausted.
     private func needsQuery(lowerCount: Int, higherCount: Int) -> Bool {
@@ -606,6 +644,10 @@ private final class ChatListViewSpaceState {
             }
         }
         
+        // The chats the operations name, for a `.peers` space: it is replayed chat by chat
+        // after all groups' operations (`replayPeersSpace`), not operation by operation.
+        var namedPeerIds = Set<PeerId>()
+        
         for (groupId, operations) in transaction.chatListOperations {
             inner: for operation in operations {
                 switch operation {
@@ -624,18 +666,8 @@ private final class ChatListViewSpaceState {
                         if self.insert(entry: .IntermediateMessageEntry(index: pinned.spaceIndex(for: index), messageIndex: messageIndex)) {
                             hasUpdates = true
                         }
-                    case let .peers(peerIds, asPinned):
-                        if let peerIndex = peerIds.firstIndex(of: index.messageIndex.id.peerId) {
-                            var updatedIndex = index
-                            if asPinned {
-                                updatedIndex = ChatListIndex(pinningIndex: UInt16(peerIndex), messageIndex: index.messageIndex)
-                            }
-                            if self.insert(entry: .IntermediateMessageEntry(index: updatedIndex, messageIndex: messageIndex)) {
-                                hasUpdates = true
-                            }
-                        } else {
-                            continue inner
-                        }
+                    case .peers:
+                        namedPeerIds.insert(index.messageIndex.id.peerId)
                     }
                 case let .InsertHole(hole):
                     switch self.space {
@@ -658,18 +690,9 @@ private final class ChatListViewSpaceState {
                                 }
                             }
                         }
-                    case let .peers(peerIds, asPinned):
+                    case .peers:
                         for index in indices {
-                            if let peerIndex = peerIds.firstIndex(of: index.messageIndex.id.peerId) {
-                                var updatedIndex = index
-                                if asPinned {
-                                    updatedIndex = ChatListIndex(pinningIndex: UInt16(peerIndex), messageIndex: index.messageIndex)
-                                }
-                                
-                                if self.orderedEntries.remove(index: MutableChatListEntryIndex(index: updatedIndex, isMessage: true)) {
-                                    hasUpdates = true
-                                }
-                            }
+                            namedPeerIds.insert(index.messageIndex.id.peerId)
                         }
                     }
                 case let .RemoveHoles(indices):
@@ -686,6 +709,12 @@ private final class ChatListViewSpaceState {
                         break
                     }
                 }
+            }
+        }
+        
+        if case let .peers(peerIds, asPinned) = self.space, !namedPeerIds.isEmpty {
+            if self.replayPeersSpace(postbox: postbox, peerIds: peerIds, asPinned: asPinned, namedPeerIds: namedPeerIds) {
+                hasUpdates = true
             }
         }
         

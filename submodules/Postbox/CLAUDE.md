@@ -247,6 +247,15 @@ operation.
   longer exhausted; a half that is not full and exhausted takes it directly (it is the next one); otherwise the fill
   loads it. A half that drops its farthest row for a nearer entry is no longer exhausted. Nothing else resets the
   flags (a dropped duplicate does).
+- **A folder's pinned chats (`.peers`) are replayed chat by chat, never operation by operation.** The space takes
+  its chats from every group and keys each by its place in the folder's list (`peersSpaceEntry`, shared with the
+  fill), so a move between groups (archive, unarchive) reaches it as a removal from one group and an insert into the
+  other at the same row, in the groups' dictionary order. `replayPeersSpace` takes every chat the transaction's chat
+  list operations name, removes its rows and inserts its entry as the table has it now (an edit in place is put back
+  too, so the row is built again). Replayed one operation at a time, an insert that came first landed on the held row
+  (the existing-index assertion in `insert`, a no-op in release builds) and the removal then took it out: upstream
+  loses a pinned chat above the folder's lowest pinned row this way (its refill puts back only rows below the lowest),
+  and with the exhausted flags the only or lowest one was lost as well.
 - **One test decides membership** (`groupPredicate`: the folder's filter, or "not hidden"), for fills, for the
   table's inserts and for re-decisions. A folder decides again for the chats a transaction names
   (`chatListFilterChangedPeerIds`: peer, cached data, read state, thread summary, notification settings, the filter's
@@ -256,5 +265,6 @@ operation.
 - **A view goes out only when its window changed**: an entry in or out, a row's data, or what the fill loaded (a
   chat that came in below the oldest row of a half with more to load is only loaded by the fill). `fillSpace` does
   nothing, and rebuilds no arrays, when no half needs a query and nothing was inserted since the last fill.
-- Tests: `ChatListViewFillSkipTests` (the random sessions, the flags' cases one by one, query and rebuild counts,
+- Tests: `ChatListViewFillSkipTests` (the random sessions, which move a folder's pinned chat between groups in half
+  of their moves; the flags' cases one by one; pinned chats moved between groups; query and rebuild counts;
   benchmarks), `ChatListFilteredViewPinnedReaddTests`, `ChatListViewCounterTests`.
