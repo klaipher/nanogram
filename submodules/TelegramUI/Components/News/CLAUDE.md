@@ -387,23 +387,36 @@ Three rules keep News's requests and work to what is on screen. The decisions ar
 (`AddedFeedReadCoalescingTests`).
 
 - **Added revalidates only while it is the page shown, at most every 30 s** (`NewsAddedFeedBinding.revalidateOnAppear`,
-  `newsAddedRevalidates`, `NewsAddedRevalidation.interval`). A revalidation is the newest-post probe and a load of the
+  `newsAddedRevalidation`, `NewsAddedRevalidation.interval`). A revalidation is the newest-post probe and a load of the
   posts above the window, two `feed.getFeed` (`AddedFeedContext.revalidate`); it ran at every `didAppear` (every return
   from a post opened), every foreground and every selection of the Added tab, whatever page was shown. Now `didAppear`
-  and the foreground ask only with Added selected, the Added tab's selection asks, and an ask within 30 s of the last
-  revalidation (wall clock; News's first open, which sends Added's first page and probe, counts as one) does nothing. The
-  New posts pill can show up to 30 s later. A pull, Reload Feed and the pill's or the tab's jump to the newest posts are
-  the user's own requests and never wait.
+  and the foreground ask only with Added selected (`isAddedShown`: News on screen, in the foreground, Added selected),
+  the Added tab's selection asks, and an ask within 30 s of the last revalidation (wall clock) is **postponed to the end
+  of the 30 s, not dropped** (`.at`, a one-shot timer on the default leeway): nothing else tells Added of newer posts
+  (none are pushed to it, `hasNewer` comes only from a revalidation, and the top edge's `loadNewer()` needs it), so a
+  dropped ask kept the pill away, and an empty Added empty, for as long as Added stayed on screen. The node cancels the
+  owed one whenever Added stops being shown (`updateReadMetricsState` → `cancelOwedRevalidation`; the next show asks
+  again). News's first open sends Added's first page and probe (`releaseRequests`), which counts as one, and its
+  `didAppear` does not ask. The New posts pill can show up to 30 s later. A pull, Reload Feed and the pill's or the tab's
+  jump to the newest posts are the user's own requests and never wait.
 - **Added's read mark goes out at most every 3 s while it is read, and at once when the reading stops.**
   `AddedFeedContext.markRead` keeps the highest mark read and commits it (the stored read state, then `feed.readFeed`)
   when its 3 s timer fires (`addedFeedReadCommitInterval`; it was 0.5 s; a timer the user does not see, on the default
-  leeway). `NewsScreenNode.updateReadMetricsState` flushes the pending mark (`flushRead`) whenever Added is not being
-  read (`newsAddedIsBeingRead`): the other page, the search, News left or covered, the app in the background. Mark All as
-  Read goes out at once. The mark never moves back: a commit sends nothing once the feed's mark has moved past it from
-  elsewhere (another session's `updateReadFeed`, the server's first page; `addedFeedReadCommitPosition`), and a mark
-  still pending when the feed goes (an account switch, a logout) is committed then. A crash within the 3 s loses those
-  reads' mark (the earlier one stays, locally and on the server); nothing re-sends a mark whose `feed.readFeed` failed,
-  as before.
+  leeway). `NewsScreenNode.flushAddedReadIfNotRead` (from `updateReadMetricsState`, and from the `applicationIsActive`
+  observer) flushes the pending mark (`flushRead`) whenever Added is not being read (`newsAddedIsBeingRead`): the other
+  page, the search, News left or covered, **the app inactive** or in the background. The app swiped away from the app
+  switcher is only inactive there (the background, if it comes, comes right before the kill, too late for the write and
+  the request), so the flush follows the app's resigning active, not the background. A mark read while Added is not
+  being read (a fling still moving under the switcher or a viewer) goes out at once. Mark All as Read goes out at once.
+  The mark never moves back: a commit sends nothing once the feed's mark has moved past it from elsewhere (another
+  session's `updateReadFeed`, the server's first page; `addedFeedReadCommitPosition`), and a mark still pending when the
+  feed goes (an account switch, a logout) is committed then. **No commit is ever cancelled** (`sendAddedFeedRead` keeps
+  no disposable): upstream's set of commits, disposed at the feed's deinit, cancelled a read in flight, which is where a
+  flushed mark usually is when the feed goes. The stored window carries the mark before its commit (`persist`), so
+  after a kill or crash the local mark can be ahead of the server's; **the first page sends it again** when the
+  server's is behind it and no commit is pending (`addedFeedReadMarkToResend`; it also re-sends a `feed.readFeed` that
+  failed), since re-reading those posts would send nothing. A crash within the 3 s still loses the marks no page's answer
+  stored (the earlier one stays, locally and on the server).
 - **News loaded beside the selected tab builds only the page it opens on, and loads no posts' media, until it is first
   shown** (`NewsPreload`). The tab bar loads News about 0.6 s after launch (`TabBarControllerImpl.preloadNeighbour`), so
   its For you rows are there for a swipe, but they fetched every thumbnail on screen and the hidden Added page built its
