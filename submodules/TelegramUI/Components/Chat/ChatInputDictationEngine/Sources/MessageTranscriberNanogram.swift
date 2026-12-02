@@ -10,6 +10,54 @@ public enum AppleTranscriptionOutcome: Equatable, Sendable {
     case failed
 }
 
+/// The cancel of a step that blocks the transcriber's queue on work running elsewhere (Apple's recognizer, on Swift's
+/// cooperative pool). `MessageTranscriber.cancel()` fires it, so the work stops and the queue is let go at once: a
+/// dictation, a memory warning or leaving the job then frees what the step holds (the review of 2026-12-02: an
+/// abandoned Apple pass kept its model, its download and the samples beside the next job). Any thread.
+public final class TranscriptionCancellation: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cancelled = false
+    private var handlers: [() -> Void] = []
+
+    public init() {
+    }
+
+    public var isCancelled: Bool {
+        self.lock.lock()
+        defer {
+            self.lock.unlock()
+        }
+        return self.cancelled
+    }
+
+    /// Runs `handler` once on cancel (at once, here, when already cancelled).
+    public func onCancel(_ handler: @escaping () -> Void) {
+        self.lock.lock()
+        if self.cancelled {
+            self.lock.unlock()
+            handler()
+            return
+        }
+        self.handlers.append(handler)
+        self.lock.unlock()
+    }
+
+    public func cancel() {
+        self.lock.lock()
+        if self.cancelled {
+            self.lock.unlock()
+            return
+        }
+        self.cancelled = true
+        let handlers = self.handlers
+        self.handlers = []
+        self.lock.unlock()
+        for handler in handlers {
+            handler()
+        }
+    }
+}
+
 /// The route a message took, for the quality gate (`TranscriptionQualityGate`).
 public struct TranscriptionRouteReport: Equatable {
     public var language: String?
@@ -36,12 +84,13 @@ public extension MessageTranscriber {
         /// The languages Apple's recognizers write on this device.
         public var appleLanguages: () -> AppleSpeechLanguages
         /// Writes the 16 kHz mono samples with Apple's recognizer in `language`, blocking; `progress` 0...1 while its
-        /// model downloads (the person tapped Transcribe).
-        public var apple: (_ samples: [Float], _ language: String, _ module: AppleSpeechModule, _ progress: @escaping (Double) -> Void) -> AppleTranscriptionOutcome
+        /// model downloads (the person tapped Transcribe). It returns soon after `cancellation` fires (any answer: the
+        /// transcriber reports `.cancelled`).
+        public var apple: (_ samples: [Float], _ language: String, _ module: AppleSpeechModule, _ progress: @escaping (Double) -> Void, _ cancellation: TranscriptionCancellation) -> AppleTranscriptionOutcome
         /// The route taken, once a message.
         public var report: (TranscriptionRouteReport) -> Void
 
-        public init(choice: TranscriptionEngineChoice, chosenLanguages: [String], packLanguages: Set<String>, appleLanguages: @escaping () -> AppleSpeechLanguages, apple: @escaping (_ samples: [Float], _ language: String, _ module: AppleSpeechModule, _ progress: @escaping (Double) -> Void) -> AppleTranscriptionOutcome, report: @escaping (TranscriptionRouteReport) -> Void) {
+        public init(choice: TranscriptionEngineChoice, chosenLanguages: [String], packLanguages: Set<String>, appleLanguages: @escaping () -> AppleSpeechLanguages, apple: @escaping (_ samples: [Float], _ language: String, _ module: AppleSpeechModule, _ progress: @escaping (Double) -> Void, _ cancellation: TranscriptionCancellation) -> AppleTranscriptionOutcome, report: @escaping (TranscriptionRouteReport) -> Void) {
             self.choice = choice
             self.chosenLanguages = chosenLanguages
             self.packLanguages = packLanguages

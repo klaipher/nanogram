@@ -430,11 +430,19 @@ public class ChatMessageInstantVideoBubbleContentNode: ChatMessageBubbleContentN
         self.interactiveFileNode.updateIsExtractedToContextPreview(value)
     }
     
+    override public var nanogramAccessibilityCustomActions: [UIAccessibilityCustomAction] {
+        if self.interactiveFileNode.isHidden {
+            return []
+        }
+        return self.interactiveFileNode.transcriptionAccessibilityActions()
+    }
+    
     override public func tapActionAtPoint(_ point: CGPoint, gesture: TapLongTapOrDoubleTapGesture, isEstimating: Bool) -> ChatMessageBubbleContentTapAction {
         if !self.interactiveFileNode.isHidden {
-            // Nanogram: "Transcribe on Telegram Server" / "Show On-Device Text" under a video message's transcription.
-            if case .tap = gesture, let action = self.interactiveFileNode.transcriptionActionAtPoint(self.view.convert(point, to: self.interactiveFileNode.view)) {
-                return ChatMessageBubbleContentTapAction(content: .custom(action))
+            // Nanogram: the lines under a video message's transcription ("Transcribe on Telegram Server" and the rest)
+            // are the file node's own tap (`fileTap`); here they are ignored, so a tap acts once and doesn't also play.
+            if case .tap = gesture, self.interactiveFileNode.transcriptionActionAtPoint(self.view.convert(point, to: self.interactiveFileNode.view)) != nil {
+                return ChatMessageBubbleContentTapAction(content: .ignore)
             }
             if self.interactiveFileNode.dateAndStatusNode.supernode != nil, let _ = self.interactiveFileNode.dateAndStatusNode.hitTest(self.view.convert(point, to: self.interactiveFileNode.dateAndStatusNode.view), with: nil) {
                 return ChatMessageBubbleContentTapAction(content: .ignore)

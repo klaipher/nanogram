@@ -31,6 +31,26 @@ final class NanogramTranscriptionTests: XCTestCase {
         XCTAssertEqual(TranscriptionEngineRouting.language(scores: [:], sureBar: 0.6, chosenLanguages: ["ru"]).language, "ru")
         XCTAssertEqual(TranscriptionEngineRouting.language(scores: ["nospeech": 0.7, "en": 0.2], sureBar: 0.6, chosenLanguages: ["ru"]).language, "ru")
         XCTAssertNil(TranscriptionEngineRouting.language(scores: nil, sureBar: 0.6, chosenLanguages: []).language)
+        XCTAssertFalse(TranscriptionEngineRouting.language(scores: nil, sureBar: 0.6, chosenLanguages: ["en"]).hasVerdict)
+        XCTAssertFalse(TranscriptionEngineRouting.language(scores: ["nospeech": 0.7, "en": 0.2], sureBar: 0.6, chosenLanguages: ["ru"]).hasVerdict)
+        XCTAssertTrue(TranscriptionEngineRouting.language(scores: ["ru": 0.5, "uk": 0.45], sureBar: 0.6, chosenLanguages: ["en"]).hasVerdict)
+    }
+
+    /// The review of 2026-12-02: without a verdict the language is a guess, so only its first engine is tried; Automatic
+    /// never hands a guessed language to Apple when tinyasr's pack can't be had (Ukrainian audio written by Apple's
+    /// English model was the original bug).
+    func testWithoutAVerdictOnlyTheFirstEngineIsTried() {
+        let automatic = TranscriptionEngineRouting.plan(scores: nil, sureBar: 0.6, choice: .automatic, chosenLanguages: ["en", "ru", "uk"], packLanguages: self.packs, apple: self.apple)
+        XCTAssertEqual(automatic.language, "en")
+        XCTAssertEqual(automatic.engines, [.tinyasr])
+        XCTAssertFalse(automatic.hasVerdict)
+        XCTAssertTrue(automatic.isUnsure)
+        let appleFirst = TranscriptionEngineRouting.plan(scores: ["nospeech": 0.8], sureBar: 0.6, choice: .appleFirst, chosenLanguages: ["en"], packLanguages: self.packs, apple: self.apple)
+        XCTAssertEqual(appleFirst.engines, [.apple(.speechTranscriber)])
+        // With a verdict, the language is tinylid's: the next engine is still a fallback.
+        let sure = TranscriptionEngineRouting.plan(scores: ["en": 0.9], sureBar: 0.6, choice: .automatic, chosenLanguages: ["en"], packLanguages: self.packs, apple: self.apple)
+        XCTAssertEqual(sure.engines, [.tinyasr, .apple(.speechTranscriber)])
+        XCTAssertTrue(sure.hasVerdict)
     }
 
     func testOtherOnTopSureIsNoLanguageAndUnsureIsTheLikeliestNamedOne() {
@@ -145,7 +165,7 @@ final class NanogramTranscriptionTests: XCTestCase {
     // MARK: - The server button
 
     private func input(_ change: (inout TranscribeOnServerRule.Input) -> Void = { _ in }) -> TranscribeOnServerRule.Input {
-        var input = TranscribeOnServerRule.Input(showsButton: true, isSecretChat: false, isCloudMessage: true, hasOnDeviceResult: true, isPremium: false, isBoosted: false, trialWeeklyCount: 2, trialRemaining: 2, trialCooldownUntil: nil, now: 1_000_000, durationSeconds: 30.0, trialMaxDuration: 300)
+        var input = TranscribeOnServerRule.Input(showsButton: true, isSecretChat: false, isCloudMessage: true, isIncoming: true, hasOnDeviceResult: true, isPremium: false, isBoosted: false, trialWeeklyCount: 2, trialRemaining: 2, trialRemainingIsKnown: true, trialCooldownUntil: nil, now: 1_000_000, durationSeconds: 30.0, trialMaxDuration: 300)
         change(&input)
         return input
     }
@@ -161,11 +181,31 @@ final class NanogramTranscriptionTests: XCTestCase {
         XCTAssertEqual(TranscribeOnServerRule.offer(self.input { $0.trialRemaining = 5 }), .trial(remaining: 2))
     }
 
+    /// TelegramCore's count is 1 until a server answer gives it (and `max(1, …)` after a config refresh): not shown then.
+    func testAnUnknownCountIsNotShown() {
+        XCTAssertEqual(TranscribeOnServerRule.offer(self.input { $0.trialRemaining = 1; $0.trialRemainingIsKnown = false }), .trial(remaining: nil))
+        XCTAssertEqual(TranscribeOnServerRule.offer(self.input { $0.trialRemaining = 0; $0.trialRemainingIsKnown = false }), .hidden)
+    }
+
+    /// TelegramCore keeps 0 while a cooldown is stored, also after it has passed (until an app-config refresh clears it):
+    /// the trial is back then, upstream's `serverTranscriptionAllowed` allows it, and the count isn't known.
+    func testACooldownThatHasPassedBringsTheTrialBack() {
+        XCTAssertEqual(TranscribeOnServerRule.offer(self.input { $0.trialRemaining = 0; $0.trialCooldownUntil = 999_000 }), .trial(remaining: nil))
+        XCTAssertEqual(TranscribeOnServerRule.offer(self.input { $0.trialRemaining = 0; $0.trialCooldownUntil = 1_000_100 }), .hidden)
+    }
+
+    /// Upstream offers the trial under incoming messages only; Premium and boosts have no such limit.
+    func testTheTrialIsOfferedOnlyUnderIncomingMessages() {
+        XCTAssertEqual(TranscribeOnServerRule.offer(self.input { $0.isIncoming = false }), .hidden)
+        XCTAssertEqual(TranscribeOnServerRule.offer(self.input { $0.isIncoming = false; $0.isPremium = true }), .unlimited)
+        XCTAssertEqual(TranscribeOnServerRule.offer(self.input { $0.isIncoming = false; $0.isBoosted = true }), .unlimited)
+    }
+
     func testNoTrialLeftNoButton() {
         XCTAssertEqual(TranscribeOnServerRule.offer(self.input { $0.trialRemaining = 0 }), .hidden)
         XCTAssertEqual(TranscribeOnServerRule.offer(self.input { $0.trialWeeklyCount = 0 }), .hidden)
         XCTAssertEqual(TranscribeOnServerRule.offer(self.input { $0.trialCooldownUntil = 1_000_100 }), .hidden)
-        XCTAssertEqual(TranscribeOnServerRule.offer(self.input { $0.trialCooldownUntil = 999_000 }), .trial(remaining: 2))
+        XCTAssertEqual(TranscribeOnServerRule.offer(self.input { $0.trialCooldownUntil = 999_000 }), .trial(remaining: nil))
         XCTAssertEqual(TranscribeOnServerRule.offer(self.input { $0.durationSeconds = 300.0 }), .hidden)
     }
 
@@ -181,8 +221,25 @@ final class NanogramTranscriptionTests: XCTestCase {
         XCTAssertFalse(TranscribeOnServerRule.offersDeviceText(savedDeviceText: "Привіт", madeOnDevice: true))
         XCTAssertFalse(TranscribeOnServerRule.offersDeviceText(savedDeviceText: "", madeOnDevice: false))
         XCTAssertFalse(TranscribeOnServerRule.offersDeviceText(savedDeviceText: nil, madeOnDevice: false))
+        XCTAssertTrue(TranscribeOnServerRule.offersServerText(savedServerText: "Привіт", madeOnDevice: true))
+        XCTAssertFalse(TranscribeOnServerRule.offersServerText(savedServerText: "Привіт", madeOnDevice: false))
+        XCTAssertFalse(TranscribeOnServerRule.offersServerText(savedServerText: "", madeOnDevice: true))
+        XCTAssertFalse(TranscribeOnServerRule.offersServerText(savedServerText: nil, madeOnDevice: true))
         XCTAssertTrue(TranscribeOnServerRule.blocksRemakeOnDevice(serverChosen: true))
         XCTAssertFalse(TranscribeOnServerRule.blocksRemakeOnDevice(serverChosen: false))
+    }
+
+    // MARK: - Transcribe's route
+
+    /// The server is never used by itself: with On-Device Transcription on but unable to run here, Transcribe says so
+    /// and offers the server line instead of sending the message.
+    func testTranscribeNeverFallsToTheServerByItself() {
+        XCTAssertEqual(TranscribeButtonRoute.route(switchOn: true, isSecretChat: false, deviceRuns: true, serverChosen: false), .device)
+        XCTAssertEqual(TranscribeButtonRoute.route(switchOn: true, isSecretChat: false, deviceRuns: false, serverChosen: false), .deviceUnavailable)
+        XCTAssertEqual(TranscribeButtonRoute.route(switchOn: false, isSecretChat: false, deviceRuns: false, serverChosen: false), .server)
+        XCTAssertEqual(TranscribeButtonRoute.route(switchOn: true, isSecretChat: false, deviceRuns: true, serverChosen: true), .server)
+        XCTAssertEqual(TranscribeButtonRoute.route(switchOn: false, isSecretChat: true, deviceRuns: false, serverChosen: false), .deviceUnavailable)
+        XCTAssertEqual(TranscribeButtonRoute.route(switchOn: false, isSecretChat: true, deviceRuns: true, serverChosen: true), .device)
     }
 
     // MARK: - The gate
@@ -204,7 +261,10 @@ final class NanogramTranscriptionTests: XCTestCase {
     func testTheListHasPacksAndAppleChosenFirst() {
         let names = ["en": "English", "ru": "Russian", "uk": "Ukrainian", "es": "Spanish", "it": "Italian", "pt": "Portuguese", "de": "German"]
         let list = TranscriptionLanguageList.languages(chosen: ["uk", "en", "zz"], packLanguages: self.packs, apple: self.apple, name: { names[$0] ?? $0 })
-        XCTAssertEqual(list, ["uk", "en", "de", "it", "pt", "ru", "es"])
+        // Chosen ones are listed even when nothing on the phone writes them (here "zz"), so they can be seen and changed.
+        XCTAssertEqual(list, ["uk", "en", "zz", "de", "it", "pt", "ru", "es"])
+        let beforeTheList = TranscriptionLanguageList.languages(chosen: ["en", "ru", "uk"], packLanguages: [], apple: .none, name: { names[$0] ?? $0 })
+        XCTAssertEqual(beforeTheList, ["en", "ru", "uk"])
         XCTAssertEqual(TranscriptionLanguageList.toggling("ru", in: ["en", "uk"]), ["en", "uk", "ru"])
         XCTAssertEqual(TranscriptionLanguageList.toggling("en", in: ["en", "uk"]), ["uk"])
         XCTAssertEqual(TranscriptionLanguageList.defaultChosen, ["en", "ru", "uk"])
@@ -218,5 +278,10 @@ final class NanogramTranscriptionTests: XCTestCase {
         XCTAssertEqual(TranscriptionLanguageState.state(engine: .apple(.dictationTranscriber), tinyasrReady: false, appleInstalled: true, languageIdentifierReady: false, progress: nil, limitReached: false), .notDownloaded)
         XCTAssertEqual(TranscriptionLanguageState.state(engine: .apple(.dictationTranscriber), tinyasrReady: false, appleInstalled: true, languageIdentifierReady: true, progress: nil, limitReached: true), .downloaded)
         XCTAssertEqual(TranscriptionLanguageState.state(engine: .apple(.speechTranscriber), tinyasrReady: false, appleInstalled: false, languageIdentifierReady: true, progress: nil, limitReached: true), .limitReached)
+        // A failed download says so; a phone that can't run it now says that instead of offering downloads.
+        XCTAssertEqual(TranscriptionLanguageState.state(engine: .tinyasr, tinyasrReady: false, appleInstalled: false, languageIdentifierReady: false, progress: nil, limitReached: false, failed: true), .failed)
+        XCTAssertEqual(TranscriptionLanguageState.state(engine: .tinyasr, available: false, tinyasrReady: false, appleInstalled: false, languageIdentifierReady: false, progress: nil, limitReached: false), .unavailable)
+        // An Apple row whose model is in waits for tinylid: its download's progress shows there.
+        XCTAssertEqual(TranscriptionLanguageState.state(engine: .apple(.dictationTranscriber), tinyasrReady: false, appleInstalled: true, languageIdentifierReady: false, progress: nil, identifierProgress: 0.5, limitReached: false), .downloading(0.5))
     }
 }

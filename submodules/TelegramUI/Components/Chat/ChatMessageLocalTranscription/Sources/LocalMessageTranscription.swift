@@ -82,6 +82,9 @@ public final class LocalMessageTranscription {
     /// Nanogram: the server's transcription was asked for with "Transcribe on Telegram Server", and the device's text
     /// (`TranscriptionServerChoice`).
     static let serverChoiceKey = "nanogram.serverChoice"
+    /// Nanogram: the server's text, kept when "Show On-Device Text" brings the device's back (`TranscriptionServerText`),
+    /// so going back to it costs no request.
+    static let serverTextKey = "nanogram.serverText"
 
     /// Whether the message's transcription was made on the device (the guide of 2026-11-24, §8.3): it has one, and the
     /// mark the device's path leaves, which a server request clears (`forgetOnDevice`). A transcription made before the
@@ -158,10 +161,124 @@ public final class LocalMessageTranscription {
     /// messages changed. Main queue.
     public static func deleteAllMadeOnDevice(context: AccountContext) -> Signal<Int, NoError> {
         LocalMessageTranscription.shared.failedRemakes.removeAll()
-        return context.engine.messages.deleteLocallyMadeTranscriptions(derivedKeys: [LocalMessageTranscription.markKey, LocalMessageTranscription.failureKey, LocalMessageTranscription.wordTimingsKey, LocalMessageTranscription.qualityKey])
+        return context.engine.messages.deleteLocallyMadeTranscriptions(derivedKeys: [LocalMessageTranscription.markKey, LocalMessageTranscription.failureKey, LocalMessageTranscription.wordTimingsKey, LocalMessageTranscription.qualityKey, LocalMessageTranscription.serverTextKey])
     }
 
     // MARK: - Nanogram: the server on request, and the quality hint
+
+    /// Where Transcribe on the message goes (`TranscribeButtonRoute`): on the device; "isn't available on this phone"
+    /// with the server line under it when On-Device Transcription is on but can't run here; or the server (the switch
+    /// off, or the person asked the server for this message before). The server is never used by itself.
+    public static func transcribeRoute(context: AccountContext, message: EngineMessage) -> TranscribeButtonRoute {
+        return TranscribeButtonRoute.route(
+            switchOn: ChatInputDictationModels.speechSettings.transcribesLocally(isPremium: context.isPremium),
+            isSecretChat: message.id.peerId.namespace == Namespaces.Peer.SecretChat,
+            deviceRuns: LocalMessageTranscription.isEnabled(context: context, peerId: message.id.peerId),
+            serverChosen: LocalMessageTranscription.serverChoice(message) != nil
+        )
+    }
+
+    /// Transcribe tapped while on-device transcription can't run on this phone: the message says so (a failure of the
+    /// device's, so "Transcribe on Telegram Server" can be offered under it), and nothing is sent anywhere.
+    public static func storeUnavailableOnDevice(context: AccountContext, messageId: EngineMessage.Id) {
+        LocalMessageTranscription.storeFailure(.unavailable, context: context, messageId: messageId)
+    }
+
+    /// A server request asked with the button failed (a flood wait, an error): what the message showed before comes back
+    /// (the device's text, or its failure), with its mark and quality signs, and the server choice goes.
+    public static func rollBackServerChoice(context: AccountContext, messageId: EngineMessage.Id, choice: TranscriptionServerChoice, deviceFailure: LocalTranscriptionFailure?) {
+        if !choice.deviceText.isEmpty {
+            LocalMessageTranscription.restoreDeviceText(context: context, messageId: messageId, choice: choice)
+            return
+        }
+        let _ = context.engine.messages.storeLocallyDerivedData(messageId: messageId, key: LocalMessageTranscription.serverChoiceKey, value: nil).startStandalone()
+        LocalMessageTranscription.storeFailure(deviceFailure ?? .failed, context: context, messageId: messageId)
+    }
+
+    /// The server's text kept beside the device's (after "Show On-Device Text").
+    public static func keptServerText(_ message: EngineMessage) -> TranscriptionServerText? {
+        return LocalMessageTranscription.derivedData(message, key: LocalMessageTranscription.serverTextKey)?.get(TranscriptionServerText.self)
+    }
+
+    /// "Show Server Text" tapped: the kept server text is the message's again, without a request (no trial used); the
+    /// device's text is kept for "Show On-Device Text" as before. Its transcription id isn't kept, so it can't be rated.
+    public static func showKeptServerText(context: AccountContext, message: EngineMessage, kept: TranscriptionServerText, deviceText: String) {
+        LocalMessageTranscription.chooseServer(context: context, message: message, deviceText: deviceText)
+        let _ = context.engine.messages.storeLocallyDerivedData(messageId: message.id, key: LocalMessageTranscription.serverTextKey, value: nil).startStandalone()
+        let _ = context.engine.messages.storeLocallyTranscribedAudio(messageId: message.id, text: kept.text, isFinal: true, error: nil).startStandalone()
+    }
+
+    // MARK: - Nanogram: the free trial's count
+
+    /// What a server answer last said is left of an account's weekly trial, and when (Unix seconds, 64-bit).
+    private struct TrialMemo: Codable, Equatable {
+        var remaining: Int32
+        var at: Int64
+    }
+
+    private static let trialMemoLock = NSLock()
+    private static var trialMemos: [Int64: TrialMemo]?
+    private static let trialMemoDefaultsKey = "nanogram.transcriptionTrialMemo"
+
+    private static func loadedTrialMemos() -> [Int64: TrialMemo] {
+        if let memos = LocalMessageTranscription.trialMemos {
+            return memos
+        }
+        var memos: [Int64: TrialMemo] = [:]
+        if let data = UserDefaults.standard.data(forKey: LocalMessageTranscription.trialMemoDefaultsKey), let decoded = try? JSONDecoder().decode([String: TrialMemo].self, from: data) {
+            for (key, value) in decoded {
+                if let id = Int64(key) {
+                    memos[id] = value
+                }
+            }
+        }
+        LocalMessageTranscription.trialMemos = memos
+        return memos
+    }
+
+    /// A server transcription answered (the button, or Transcribe with the switch off): TelegramCore's trial state now
+    /// holds the server's count, which is kept so the bubble can show it as known. Any queue.
+    public static func noteServerAnswer(context: AccountContext) {
+        let accountId = context.account.peerId.toInt64()
+        let _ = (context.engine.data.get(TelegramEngine.EngineData.Item.Configuration.AudioTranscriptionTrial())
+        |> deliverOnMainQueue).startStandalone(next: { trial in
+            let now = Int64(Date().timeIntervalSince1970)
+            LocalMessageTranscription.trialMemoLock.lock()
+            var memos = LocalMessageTranscription.loadedTrialMemos()
+            if trial.cooldownUntilTime == nil && trial.remainingCount > 0 {
+                memos[accountId] = TrialMemo(remaining: trial.remainingCount, at: now)
+            } else {
+                memos.removeValue(forKey: accountId)
+            }
+            LocalMessageTranscription.trialMemos = memos
+            LocalMessageTranscription.trialMemoLock.unlock()
+            var encoded: [String: TrialMemo] = [:]
+            for (key, value) in memos {
+                encoded[String(key)] = value
+            }
+            if let data = try? JSONEncoder().encode(encoded) {
+                UserDefaults.standard.set(data, forKey: LocalMessageTranscription.trialMemoDefaultsKey)
+            }
+        })
+    }
+
+    /// Whether TelegramCore's trial count is a server answer's: the count kept when it answered, nothing having changed
+    /// it since (an app-config refresh lifts 0 to 1, its default is 1), within a week (the trial's period; a refill
+    /// within it isn't announced, so a count may still be low then). Any queue (bubble layout).
+    public static func knownTrialRemaining(context: AccountContext, remaining: Int32, cooldownUntil: Int32?) -> Bool {
+        guard cooldownUntil == nil else {
+            return false
+        }
+        let accountId = context.account.peerId.toInt64()
+        LocalMessageTranscription.trialMemoLock.lock()
+        let memo = LocalMessageTranscription.loadedTrialMemos()[accountId]
+        LocalMessageTranscription.trialMemoLock.unlock()
+        guard let memo, memo.remaining == remaining else {
+            return false
+        }
+        let now = Int64(Date().timeIntervalSince1970)
+        return now - memo.at < 7 * 24 * 60 * 60
+    }
 
     private static func derivedData(_ message: EngineMessage, key: String) -> EngineCodableEntry? {
         for attribute in message.attributes {
@@ -201,7 +318,9 @@ public final class LocalMessageTranscription {
 
     /// "Show On-Device Text" tapped: the device's kept text is the message's transcription again (its word times are
     /// not kept), marked as the device's, with what the quality gate had found on it.
-    public static func restoreDeviceText(context: AccountContext, messageId: EngineMessage.Id, choice: TranscriptionServerChoice) {
+    public static func restoreDeviceText(context: AccountContext, messageId: EngineMessage.Id, choice: TranscriptionServerChoice, serverText: TranscriptionServerText? = nil) {
+        // The server's text stays beside it, so "Show Server Text" goes back without a request.
+        let _ = context.engine.messages.storeLocallyDerivedData(messageId: messageId, key: LocalMessageTranscription.serverTextKey, value: serverText.map { EngineCodableEntry($0) }).startStandalone()
         LocalMessageTranscription.storeMark(context: context, messageId: messageId)
         LocalMessageTranscription.storeQuality(choice.qualitySigns, context: context, messageId: messageId)
         let _ = context.engine.messages.storeLocallyDerivedData(messageId: messageId, key: LocalMessageTranscription.serverChoiceKey, value: nil).startStandalone()

@@ -50,14 +50,18 @@ struct NanogramTranscriptionScreenState: Equatable {
     var showsServerButton: Bool
     /// Apple's limit of reserved languages, when a language hit it.
     var reservedLimit: Int?
+    /// The size of the pack that writes English, Russian and Ukrainian, from the server's list (nil: not listed).
+    var sharedPackMegabytes: Int? = nil
 
     static let initial = NanogramTranscriptionScreenState(onDevice: true, available: true, engine: .automatic, languages: [], showsServerButton: true, reservedLimit: nil)
 
-    /// A chosen language whose models aren't all on the device (nor downloading).
+    /// A chosen language whose models aren't all on the device (nor downloading), or whose download failed.
     var hasChosenToDownload: Bool {
-        return self.languages.contains(where: { $0.chosen && $0.state == .notDownloaded })
+        return self.languages.contains(where: { $0.chosen && ($0.state == .notDownloaded || $0.state == .failed) })
     }
 
+    /// A row's subtitle: a state, never an action (the row's tap chooses the language; "Download Chosen Languages" is
+    /// the action). The review of 2026-12-02: "Download" under a chosen row read as a button and the tap unchose it.
     static func stateText(_ language: Language) -> String {
         let engine: String
         switch language.engine {
@@ -72,13 +76,15 @@ struct NanogramTranscriptionScreenState: Equatable {
         case .downloaded:
             return "\(engine) · Downloaded"
         case .notDownloaded:
-            return "\(engine) · Download"
+            return language.chosen ? "\(engine) · Not downloaded yet" : "\(engine) · Downloads when chosen"
         case let .downloading(progress):
             return "\(engine) · Downloading \(Int((progress * 100.0).rounded(.down)))%"
         case .unavailable:
             return "Not available on this phone"
         case .limitReached:
             return "\(engine) · Apple's language limit reached"
+        case .failed:
+            return "\(engine) · Couldn't download"
         }
     }
 }
@@ -378,7 +384,7 @@ enum NanogramFeaturesEntry: ItemListNodeEntry {
                 arguments.setTranscriptionEngine(choice)
             })
         case .transcriptionEngineFooter:
-            return ItemListTextItem(presentationData: presentationData, text: .plain("The app first hears which language a message is in; your phone's language is never assumed. Automatic writes it with Telegram's on-device model for that language, or Apple's when Telegram has none. Apple First uses Apple's on-device recognizer where it has the language, and Telegram's model for the rest, such as Ukrainian."), sectionId: self.section)
+            return ItemListTextItem(presentationData: presentationData, text: .plain("The app first hears which language a message is in; your phone's language is never assumed. Automatic writes it with Telegram's on-device model for that language, or Apple's when Telegram has none. Apple First uses Apple's on-device recognizer where it has the language, and Telegram's model for the rest. Each language below shows which model it uses on this phone."), sectionId: self.section)
         case .transcriptionLanguagesHeader:
             return ItemListSectionHeaderItem(presentationData: presentationData, text: "LANGUAGES", sectionId: self.section)
         case let .transcriptionLanguage(_, language):
@@ -400,7 +406,7 @@ enum NanogramFeaturesEntry: ItemListNodeEntry {
                 }
             })
         case .transcriptionServerFooter:
-            return ItemListTextItem(presentationData: presentationData, text: .plain("Under an on-device transcription, \u{201C}Transcribe on Telegram Server\u{201D} asks Telegram to transcribe that message instead, with Premium or the free transcriptions of the week (the count is shown). It stands out when the on-device text may be wrong. It is never offered in secret chats, and nothing is asked of Telegram unless you tap it."), sectionId: self.section)
+            return ItemListTextItem(presentationData: presentationData, text: .plain("Under an on-device transcription, or where the phone couldn't make one, \u{201C}Transcribe on Telegram Server\u{201D} asks Telegram to transcribe that message instead, with Premium or the free transcriptions of the week (the count is shown once Telegram has said it). It stands out when the on-device text may be wrong. It is never offered in secret chats, and nothing is asked of Telegram unless you tap it."), sectionId: self.section)
         }
     }
 }
@@ -446,7 +452,7 @@ func nanogramTranscriptionEntries(_ state: NanogramTranscriptionScreenState) -> 
     entries.append(.transcriptionOnDevice(state.onDevice))
     var footer = "Voice and video messages are turned into text on this phone, with or without Premium, and the audio isn't sent anywhere for it. Turning this on downloads the language detector and the models of the languages chosen below. Off, Transcribe uses Telegram's server (Premium, or the free transcriptions of the week)."
     if !state.available {
-        footer += " On-device transcription isn't available on this phone right now."
+        footer += " On-device transcription isn't available on this phone right now: Transcribe says so, and nothing is downloaded or sent to Telegram unless you tap \u{201C}Transcribe on Telegram Server\u{201D}."
     }
     entries.append(.transcriptionFooter(footer))
 
@@ -459,10 +465,17 @@ func nanogramTranscriptionEntries(_ state: NanogramTranscriptionScreenState) -> 
     for (index, language) in state.languages.enumerated() {
         entries.append(.transcriptionLanguage(index: Int32(clamping: index), language))
     }
-    if state.onDevice && state.hasChosenToDownload {
+    if state.onDevice && state.available && state.hasChosenToDownload {
         entries.append(.transcriptionDownload)
     }
-    var languagesFooter = "The chosen languages are downloaded now; English, Russian and Ukrainian share one model of about 32 MB. Another language downloads the first time a message needs it. When the language detector isn't on the phone yet, the first chosen language is used."
+    var languagesFooter = "Tap a language to choose it. Choosing a language, or Download Chosen Languages, downloads its models now; another language downloads the first time a message needs it."
+    if let packMegabytes = state.sharedPackMegabytes {
+        languagesFooter += " English, Russian and Ukrainian share one model of about \(packMegabytes) MB."
+    }
+    languagesFooter += " When the language detector isn't on the phone yet, the first chosen language is used."
+    if state.languages.contains(where: { $0.chosen && $0.state == .failed }) {
+        languagesFooter += " A download failed: tap Download Chosen Languages to try again."
+    }
     if let limit = state.reservedLimit {
         languagesFooter += " Apple's recognizer can keep \(limit) languages on this phone: turn off a language that uses Apple's model to add another."
     }
@@ -478,25 +491,33 @@ func nanogramTranscriptionScreenState(context: AccountContext, features: Nanogra
     let choice = TranscriptionEngineChoice(rawValue: features.transcriptionEngine) ?? .automatic
     let packLanguages = NanogramTranscriptionDownloads.packLanguages
     let apple = downloads.appleLanguages ?? .none
-    let identifierReady = NanogramTranscriptionDownloads.languageIdentifierReady
+    let available = nanogramOnDeviceTranscriptionAvailable(context: context)
     let codes = TranscriptionLanguageList.languages(chosen: features.transcriptionLanguages, packLanguages: packLanguages, apple: apple, name: languageName)
+    // What is on the device comes from `downloads` (read off the main queue when the files change): nothing here asks
+    // the library per row.
     let languages = codes.map { code -> NanogramTranscriptionScreenState.Language in
         let engine = TranscriptionEngineRouting.engines(for: code, choice: choice, packLanguages: packLanguages, apple: apple).first
-        var tinyasrReady = false
-        if case .tinyasr? = engine {
-            tinyasrReady = NanogramTranscriptionDownloads.tinyasrReady(language: code)
-        }
-        let state = TranscriptionLanguageState.state(engine: engine, tinyasrReady: tinyasrReady, appleInstalled: downloads.appleInstalled.contains(code), languageIdentifierReady: identifierReady, progress: downloads.progress[code], limitReached: downloads.limitReached.contains(code))
-        return NanogramTranscriptionScreenState.Language(code: code, name: languageName(code), chosen: features.transcriptionLanguages.contains(code), engine: engine, state: state)
+        let state = TranscriptionLanguageState.state(engine: engine, available: available, tinyasrReady: downloads.tinyasrReady.contains(code), appleInstalled: downloads.appleInstalled.contains(code), languageIdentifierReady: downloads.languageIdentifierReady, progress: downloads.progress[code], identifierProgress: downloads.identifierProgress, limitReached: downloads.limitReached.contains(code), failed: downloads.failed.contains(code))
+        return NanogramTranscriptionScreenState.Language(code: code, name: languageName(code), chosen: features.transcriptionLanguages.contains(code), engine: available ? engine : nil, state: state)
     }
-    return NanogramTranscriptionScreenState(
+    var state = NanogramTranscriptionScreenState(
         onDevice: speech.transcribesLocally(isPremium: context.isPremium),
-        available: ChatInputDictationModels.isAvailable && DictationDeviceCapability.supportsTinyASR && context.getAppConfigValue(ChatInputDictationModels.killswitchKey) == nil,
+        available: available,
         engine: choice,
         languages: languages,
         showsServerButton: features.transcribeOnServerButton,
         reservedLimit: downloads.limitReached.isEmpty ? nil : downloads.reservedLimit
     )
+    if let size = ChatInputDictationModels.catalog.pack(for: "uk")?.size, size > 0 {
+        state.sharedPackMegabytes = Int((Double(size) / 1_000_000.0).rounded())
+    }
+    return state
+}
+
+/// On-device transcription can run on this phone now: the server's model list, a device that runs tinyasr, and no
+/// dictation killswitch (`NanogramOnDeviceGate` without the switch). When it can't, the screen downloads nothing.
+func nanogramOnDeviceTranscriptionAvailable(context: AccountContext) -> Bool {
+    return ChatInputDictationModels.isAvailable && DictationDeviceCapability.supportsTinyASR && context.getAppConfigValue(ChatInputDictationModels.killswitchKey) == nil
 }
 
 public func nanogramFeaturesController(context: AccountContext) -> ViewController {
@@ -514,7 +535,7 @@ public func nanogramFeaturesController(context: AccountContext) -> ViewControlle
             let _ = updateSpeechRecognitionSettingsInteractively(accountManager: accountManager, { settings in
                 return settings.settingOnDeviceTranscription(value)
             }).start()
-            if value {
+            if value && nanogramOnDeviceTranscriptionAvailable(context: context) {
                 // Turned on: what the chosen languages need downloads now, with its progress on the rows.
                 let features = NanogramFeaturesSettings.current.with { $0 }
                 NanogramTranscriptionDownloads.shared.prepare(languages: features.transcriptionLanguages, choice: TranscriptionEngineChoice(rawValue: features.transcriptionEngine) ?? .automatic)
@@ -528,8 +549,8 @@ public func nanogramFeaturesController(context: AccountContext) -> ViewControlle
             })
             |> deliverOnMainQueue).start(completed: {
                 let features = NanogramFeaturesSettings.current.with { $0 }
-                NanogramTranscriptionDownloads.shared.refresh(choice: choice)
-                if ChatInputDictationModels.speechSettings.transcribesLocally(isPremium: context.isPremium) {
+                NanogramTranscriptionDownloads.shared.refresh(choice: choice, languages: features.transcriptionLanguages)
+                if ChatInputDictationModels.speechSettings.transcribesLocally(isPremium: context.isPremium) && nanogramOnDeviceTranscriptionAvailable(context: context) {
                     NanogramTranscriptionDownloads.shared.prepare(languages: features.transcriptionLanguages, choice: choice)
                 }
             })
@@ -545,12 +566,17 @@ public func nanogramFeaturesController(context: AccountContext) -> ViewControlle
             }).start()
             if wasChosen {
                 NanogramTranscriptionDownloads.shared.release(language: language)
-            } else if ChatInputDictationModels.speechSettings.transcribesLocally(isPremium: context.isPremium) {
+            } else if ChatInputDictationModels.speechSettings.transcribesLocally(isPremium: context.isPremium) && nanogramOnDeviceTranscriptionAvailable(context: context) {
                 // Chosen: its model downloads now (an explicit tap: on any network).
                 NanogramTranscriptionDownloads.shared.prepare(languages: [language], choice: choice)
+                // Apple's install state of the newly chosen row (only chosen rows are read).
+                NanogramTranscriptionDownloads.shared.refresh(choice: choice, languages: TranscriptionLanguageList.toggling(language, in: features.transcriptionLanguages))
             }
         },
         downloadTranscriptionLanguages: {
+            guard nanogramOnDeviceTranscriptionAvailable(context: context) else {
+                return
+            }
             let features = NanogramFeaturesSettings.current.with { $0 }
             NanogramTranscriptionDownloads.shared.prepare(languages: features.transcriptionLanguages, choice: TranscriptionEngineChoice(rawValue: features.transcriptionEngine) ?? .automatic)
         },
@@ -583,7 +609,8 @@ public func nanogramFeaturesController(context: AccountContext) -> ViewControlle
     )
 
     // Apple's languages and which of them are on the phone: read once now (no polling); the rows follow the downloads.
-    NanogramTranscriptionDownloads.shared.refresh(choice: TranscriptionEngineChoice(rawValue: NanogramFeaturesSettings.current.with { $0 }.transcriptionEngine) ?? .automatic)
+    let openingFeatures = NanogramFeaturesSettings.current.with { $0 }
+    NanogramTranscriptionDownloads.shared.refresh(choice: TranscriptionEngineChoice(rawValue: openingFeatures.transcriptionEngine) ?? .automatic, languages: openingFeatures.transcriptionLanguages)
     let filesChanged: Signal<Void, NoError> = .single(Void()) |> then(ChatInputDictationModels.filesChanged)
 
     let signal = combineLatest(queue: .mainQueue(),

@@ -7917,6 +7917,9 @@ Sorry for the inconvenience.";
 "Message.AudioTranscription.TranscribeOnServerLeft_any" = "%@ left this week";
 "Message.AudioTranscription.MayBeInaccurate" = "This may be inaccurate.";
 "Message.AudioTranscription.ShowOnDeviceText" = "Show On-Device Text";
+"Message.AudioTranscription.ShowServerText" = "Show Server Text";
+"Message.AudioTranscription.TranscribeOnServerFree" = "free this week";
+"Message.AudioTranscription.ErrorUnavailableOnDevice" = "On-device transcription isn't available on this phone right now.";
 
 "WebApp.SelectChat" = "Select Chat";
 
@@ -17711,6 +17714,7 @@ Error: %8$@";
 "SpeechToText.VoiceMessagesOnDevice" = "On Device";
 "SpeechToText.VoiceMessagesCloud" = "Cloud-based";
 "SpeechToText.VoiceMessagesInfo" = "On Device works with the languages above and keeps your voice private. Cloud-based supports more languages.";
+"SpeechToText.VoiceMessagesInfoNanogram" = "Voice and video message languages and the engine are chosen in Settings > Nanogram Features > Voice Transcription.";
 "SpeechToTextInfo.Title" = "Private by Design";
 "SpeechToTextInfo.Description" = "Voice messages turn into text right here, on your phone.";
 "SpeechToTextInfo.Private.Title" = "Fully Private";

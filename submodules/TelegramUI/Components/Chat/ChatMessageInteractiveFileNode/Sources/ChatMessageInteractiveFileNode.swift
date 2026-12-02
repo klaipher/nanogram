@@ -196,6 +196,8 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
         let width: CGFloat
     }
     private var wordHighlight: WordHighlight?
+    /// Nanogram: the lines under the transcription as VoiceOver actions (name, action), as last laid out.
+    private var transcriptionAccessibilityActionItems: [(name: String, action: String)] = []
     /// What the text node shows now; nil: the plain text.
     private var wordHighlightPosition: (current: Int?, spoken: Int)?
     private var wordHighlightTimer: SwiftSignalKit.Timer?
@@ -403,6 +405,12 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
     
     @objc private func fileTap(_ recognizer: UITapGestureRecognizer) {
         if case .ended = recognizer.state {
+            // Nanogram: a tap on "Transcribe on Telegram Server", "Show On-Device Text" or "Show Server Text" under the
+            // transcription is handled here only (the bubbles answer `.ignore` there), never also as play/pause.
+            if let action = self.transcriptionActionAtPoint(recognizer.location(in: self.view)) {
+                action()
+                return
+            }
             if let streamingCacheStatusFrame = self.streamingCacheStatusFrame, streamingCacheStatusFrame.contains(recognizer.location(in: self.view)) {
                 self.cacheProgressPressed()
             } else {
@@ -467,14 +475,14 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
         }
         
         let transcriptionText = self.forcedAudioTranscriptionText ?? transcribedText(message: EngineMessage(message))
-        // On the device (the speech settings, on by default; Nanogram: with Premium too) no trial is needed; the server's
-        // transcription passes the trial check first (here, or "Transcribe on Telegram Server" under the device's).
-        if transcriptionText == nil && !LocalMessageTranscription.isEnabled(context: context, peerId: message.id.peerId) && !self.serverTranscriptionAllowed() {
+        // Nanogram: where Transcribe goes (`TranscribeButtonRoute`). On the device (the speech settings, on by default;
+        // with Premium too) no trial is needed, nor when the device can't run it now (the bubble says so, with the
+        // server line under it: the server is never used by itself); a transcription the person asked the server for
+        // stays the server's (a pending one is asked again there). Only the server's way passes the trial check here.
+        let route = LocalMessageTranscription.transcribeRoute(context: context, message: EngineMessage(message))
+        if transcriptionText == nil && route == .server && !self.serverTranscriptionAllowed() {
             return
         }
-        // Nanogram: a transcription the person asked the server for stays the server's (a pending one is asked again
-        // there, not made on the device).
-        let serverChosen = LocalMessageTranscription.serverChoice(EngineMessage(message)) != nil
         
         var shouldBeginTranscription = false
         var shouldExpandNow = false
@@ -519,6 +527,9 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
                         strongSelf.transcribeDisposable?.dispose()
                         strongSelf.transcribeDisposable = nil
                         
+                        if case .success = result {
+                            LocalMessageTranscription.noteServerAnswer(context: context)
+                        }
                         if let arguments = strongSelf.arguments, !arguments.associatedData.isPremium && !arguments.associatedData.alwaysDisplayTranscribeButton.providedByGroupBoost {
                             Queue.mainQueue().after(0.1, {
                                 let _ = strongSelf.presentAudioTranscriptionTooltip(finished: true)
@@ -527,7 +538,11 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
                     })
                 }
                 
-                if LocalMessageTranscription.isEnabled(context: context, peerId: message.id.peerId) && !serverChosen {
+                if route == .deviceUnavailable {
+                    // On-Device Transcription is on, but this phone can't run it now: the bubble says so, and offers
+                    // "Transcribe on Telegram Server" where Premium, a boost or the trial allows (never by itself).
+                    LocalMessageTranscription.storeUnavailableOnDevice(context: context, messageId: message.id)
+                } else if route == .device {
                     // On the device (tinyasr, or Apple's recognizer as Nanogram's engine choice says), never the server by
                     // itself (a secret chat always): a message the device doesn't write keeps why, which the bubble says,
                     // with "Transcribe on Telegram Server" under it where that is allowed. The job outlives this node.
@@ -921,6 +936,8 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
                                 errorText = strings.Message_AudioTranscription_ErrorTooLong
                             case .failed:
                                 errorText = strings.Message_AudioTranscription_ErrorOnDevice
+                            case .unavailable:
+                                errorText = strings.Message_AudioTranscription_ErrorUnavailableOnDevice
                             }
                         } else {
                             switch error {
@@ -941,10 +958,13 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
                 
                 // Nanogram: under a finished on-device transcription (or its failure), "This may be inaccurate" when the
                 // quality gate found something, and "Transcribe on Telegram Server" where Premium, a boost or the trial
-                // allows it (highlighted when poor); under a server transcription asked for that way, "Show On-Device
-                // Text". Part of the text, so the date and the selection place themselves as before.
+                // allows it (highlighted when poor), or "Show Server Text" when the server's text was kept; under a
+                // server transcription asked for that way, "Show On-Device Text". Part of the text, so the date places
+                // itself as before; every character of it carries `transcriptionSuffixKey`, which the selection's
+                // actions leave out, and each action line is also a VoiceOver action (`transcriptionAccessibilityActions`).
                 let transcriptString = textString
                 var transcriptionActionSuffix: NSAttributedString?
+                var transcriptionAccessibilityActions: [(name: String, action: String)] = []
                 if let transcribedText, let shownString = textString, case .expanded = effectiveAudioTranscriptionState {
                     var isFinished = true
                     var isText = false
@@ -957,16 +977,19 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
                         let madeOnDevice = LocalMessageTranscription.isMadeOnDevice(engineMessage)
                         let strings = arguments.presentationData.strings
                         let premiumConfiguration = PremiumConfiguration.with(appConfiguration: arguments.context.currentAppConfiguration.with { $0 })
+                        let trial = arguments.associatedData.audioTranscriptionTrial
                         let offer = TranscribeOnServerRule.offer(TranscribeOnServerRule.Input(
                             showsButton: NanogramFeaturesSettings.current.with { $0 }.transcribeOnServerButton,
                             isSecretChat: arguments.message.id.peerId.namespace == Namespaces.Peer.SecretChat,
                             isCloudMessage: arguments.message.id.namespace == Namespaces.Message.Cloud,
+                            isIncoming: arguments.incoming,
                             hasOnDeviceResult: madeOnDevice,
                             isPremium: arguments.associatedData.isPremium,
                             isBoosted: arguments.associatedData.alwaysDisplayTranscribeButton.providedByGroupBoost,
                             trialWeeklyCount: premiumConfiguration.audioTransciptionTrialCount,
-                            trialRemaining: arguments.associatedData.audioTranscriptionTrial.remainingCount,
-                            trialCooldownUntil: arguments.associatedData.audioTranscriptionTrial.cooldownUntilTime,
+                            trialRemaining: trial.remainingCount,
+                            trialRemainingIsKnown: LocalMessageTranscription.knownTrialRemaining(context: arguments.context, remaining: trial.remainingCount, cooldownUntil: trial.cooldownUntilTime),
+                            trialCooldownUntil: trial.cooldownUntilTime,
                             now: currentTime,
                             durationSeconds: Double(audioDuration),
                             trialMaxDuration: premiumConfiguration.audioTransciptionTrialMaxDuration
@@ -978,22 +1001,39 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
                         if madeOnDevice && isText && !signs.subtracting(.failed).isEmpty {
                             lines.append(NSAttributedString(string: strings.Message_AudioTranscription_MayBeInaccurate, font: actionFont, textColor: messageTheme.secondaryTextColor))
                         }
-                        var serverTitle: String?
-                        switch offer {
-                        case .hidden:
-                            break
-                        case .unlimited:
-                            serverTitle = strings.Message_AudioTranscription_TranscribeOnServer
-                        case let .trial(remaining):
-                            serverTitle = "\(strings.Message_AudioTranscription_TranscribeOnServer) · \(strings.Message_AudioTranscription_TranscribeOnServerLeft(remaining))"
-                        }
-                        if let serverTitle {
-                            let isHighlighted = !signs.isEmpty
-                            lines.append(NSAttributedString(string: serverTitle, attributes: [
-                                .font: isHighlighted ? highlightedActionFont : actionFont,
+                        let keptServerText = LocalMessageTranscription.keptServerText(engineMessage)
+                        if TranscribeOnServerRule.offersServerText(savedServerText: keptServerText?.text, madeOnDevice: madeOnDevice) {
+                            // The server's text was kept: back to it without a request (and no trial used).
+                            lines.append(NSAttributedString(string: strings.Message_AudioTranscription_ShowServerText, attributes: [
+                                .font: actionFont,
                                 .foregroundColor: messageTheme.accentTextColor,
-                                ChatMessageInteractiveFileNode.transcriptionActionKey: ChatMessageInteractiveFileNode.serverAction
+                                ChatMessageInteractiveFileNode.transcriptionActionKey: ChatMessageInteractiveFileNode.serverTextAction
                             ]))
+                            transcriptionAccessibilityActions.append((strings.Message_AudioTranscription_ShowServerText, ChatMessageInteractiveFileNode.serverTextAction))
+                        } else {
+                            var serverTitle: String?
+                            switch offer {
+                            case .hidden:
+                                break
+                            case .unlimited:
+                                serverTitle = strings.Message_AudioTranscription_TranscribeOnServer
+                            case let .trial(remaining):
+                                if let remaining {
+                                    serverTitle = "\(strings.Message_AudioTranscription_TranscribeOnServer) · \(strings.Message_AudioTranscription_TranscribeOnServerLeft(remaining))"
+                                } else {
+                                    // TelegramCore's count isn't a server answer's (its default 1): no number.
+                                    serverTitle = "\(strings.Message_AudioTranscription_TranscribeOnServer) · \(strings.Message_AudioTranscription_TranscribeOnServerFree)"
+                                }
+                            }
+                            if let serverTitle {
+                                let isHighlighted = !signs.isEmpty
+                                lines.append(NSAttributedString(string: serverTitle, attributes: [
+                                    .font: isHighlighted ? highlightedActionFont : actionFont,
+                                    .foregroundColor: messageTheme.accentTextColor,
+                                    ChatMessageInteractiveFileNode.transcriptionActionKey: ChatMessageInteractiveFileNode.serverAction
+                                ]))
+                                transcriptionAccessibilityActions.append((serverTitle, ChatMessageInteractiveFileNode.serverAction))
+                            }
                         }
                         let serverChoice = LocalMessageTranscription.serverChoice(engineMessage)
                         if TranscribeOnServerRule.offersDeviceText(savedDeviceText: serverChoice?.deviceText, madeOnDevice: madeOnDevice) {
@@ -1002,6 +1042,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
                                 .foregroundColor: messageTheme.accentTextColor,
                                 ChatMessageInteractiveFileNode.transcriptionActionKey: ChatMessageInteractiveFileNode.deviceTextAction
                             ]))
+                            transcriptionAccessibilityActions.append((strings.Message_AudioTranscription_ShowOnDeviceText, ChatMessageInteractiveFileNode.deviceTextAction))
                         }
                         if !lines.isEmpty {
                             let suffix = NSMutableAttributedString()
@@ -1009,6 +1050,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
                                 suffix.append(NSAttributedString(string: "\n", font: actionFont, textColor: messageTheme.secondaryTextColor))
                                 suffix.append(line)
                             }
+                            suffix.addAttribute(ChatMessageInteractiveFileNode.transcriptionSuffixKey, value: true, range: NSRange(location: 0, length: suffix.length))
                             transcriptionActionSuffix = suffix
                             let combined = NSMutableAttributedString(attributedString: shownString)
                             combined.append(suffix)
@@ -1761,6 +1803,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
                             strongSelf.updateIsTranslating(isTranslating)
 
                             strongSelf.wordHighlight = wordHighlight
+                            strongSelf.transcriptionAccessibilityActionItems = transcriptionAccessibilityActions
                             strongSelf.wordHighlightPosition = nil
                             strongSelf.updateWordHighlight()
                         }
@@ -2331,7 +2374,13 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
                     guard let strongSelf = self, let item = strongSelf.arguments else {
                         return
                     }
-                    item.controllerInteraction.performTextSelectionAction(item.message, true, text, nil, action)
+                    // Nanogram: the lines under the transcription ("Transcribe on Telegram Server" and the rest) aren't
+                    // part of it: copying, sharing or translating the selection leaves them out.
+                    let transcript = ChatMessageInteractiveFileNode.withoutTranscriptionSuffix(text)
+                    if transcript.length == 0 {
+                        return
+                    }
+                    item.controllerInteraction.performTextSelectionAction(item.message, true, transcript, nil, action)
                 })
                 textSelectionNode.enableQuote = false
                 self.textSelectionNode = textSelectionNode
@@ -2495,8 +2544,65 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
     // MARK: - Nanogram: "Transcribe on Telegram Server" and "Show On-Device Text" under the transcription
     
     static let transcriptionActionKey = NSAttributedString.Key("NanogramTranscriptionAction")
+    /// On every character of the lines under the transcription (the newlines too).
+    static let transcriptionSuffixKey = NSAttributedString.Key("NanogramTranscriptionSuffix")
     static let serverAction = "server"
     static let deviceTextAction = "device"
+    static let serverTextAction = "serverText"
+    
+    /// `text` without the characters of the lines under the transcription, trailing whitespace trimmed.
+    static func withoutTranscriptionSuffix(_ text: NSAttributedString) -> NSAttributedString {
+        let result = NSMutableAttributedString()
+        text.enumerateAttribute(ChatMessageInteractiveFileNode.transcriptionSuffixKey, in: NSRange(location: 0, length: text.length), options: [], using: { value, range, _ in
+            if value == nil {
+                result.append(text.attributedSubstring(from: range))
+            }
+        })
+        while result.length > 0 {
+            let last = (result.string as NSString).substring(with: NSRange(location: result.length - 1, length: 1))
+            guard last.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                break
+            }
+            result.deleteCharacters(in: NSRange(location: result.length - 1, length: 1))
+        }
+        return result
+    }
+    
+    /// The lines under the transcription as VoiceOver actions on the message (the bubble adds them to its own), so they
+    /// can be used without seeing them.
+    public func transcriptionAccessibilityActions() -> [UIAccessibilityCustomAction] {
+        guard case .expanded = self.audioTranscriptionState else {
+            return []
+        }
+        return self.transcriptionAccessibilityActionItems.compactMap { item -> UIAccessibilityCustomAction? in
+            guard let action = self.transcriptionAction(item.action) else {
+                return nil
+            }
+            return UIAccessibilityCustomAction(name: item.name, actionHandler: { _ in
+                action()
+                return true
+            })
+        }
+    }
+    
+    private func transcriptionAction(_ action: String) -> (() -> Void)? {
+        switch action {
+        case ChatMessageInteractiveFileNode.serverAction:
+            return { [weak self] in
+                self?.transcribeOnServerAfterDevice()
+            }
+        case ChatMessageInteractiveFileNode.deviceTextAction:
+            return { [weak self] in
+                self?.showOnDeviceTranscription()
+            }
+        case ChatMessageInteractiveFileNode.serverTextAction:
+            return { [weak self] in
+                self?.showKeptServerTranscription()
+            }
+        default:
+            return nil
+        }
+    }
     
     /// What a tap at `point` (in this node) does on one of the lines under the transcription; nil elsewhere.
     public func transcriptionActionAtPoint(_ point: CGPoint) -> (() -> Void)? {
@@ -2507,23 +2613,13 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
         guard self.textNode.bounds.contains(textPoint), let found = self.textNode.attributesAtPoint(textPoint), let action = found.1[ChatMessageInteractiveFileNode.transcriptionActionKey] as? String else {
             return nil
         }
-        switch action {
-        case ChatMessageInteractiveFileNode.serverAction:
-            return { [weak self] in
-                self?.transcribeOnServerAfterDevice()
-            }
-        case ChatMessageInteractiveFileNode.deviceTextAction:
-            return { [weak self] in
-                self?.showOnDeviceTranscription()
-            }
-        default:
-            return nil
-        }
+        return self.transcriptionAction(action)
     }
     
     /// "Transcribe on Telegram Server": the server's trial rules first (its tooltips when it isn't allowed now), then
     /// the device's text is kept for "Show On-Device Text" and the server is asked (`forgetOnDevice`, then
-    /// `transcribeAudio`); its text replaces the device's.
+    /// `transcribeAudio`); its text replaces the device's. When the server doesn't answer with a text (a flood wait, an
+    /// error), what the message showed before comes back (`rollBackServerChoice`).
     private func transcribeOnServerAfterDevice() {
         guard let context = self.context, let message = self.message, self.transcribeDisposable == nil else {
             return
@@ -2534,20 +2630,35 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
         guard self.serverTranscriptionAllowed() else {
             return
         }
+        let engineMessage = EngineMessage(message)
         var deviceText = ""
-        if case let .success(text, isPending)? = transcribedText(message: EngineMessage(message)), !isPending {
+        if case let .success(text, isPending)? = transcribedText(message: engineMessage), !isPending {
             deviceText = text
         }
-        LocalMessageTranscription.chooseServer(context: context, message: EngineMessage(message), deviceText: deviceText)
+        let deviceFailure = LocalMessageTranscription.failure(engineMessage)
+        let choice = TranscriptionServerChoice(deviceText: deviceText, signs: LocalMessageTranscription.qualitySigns(engineMessage).subtracting(.failed))
+        LocalMessageTranscription.chooseServer(context: context, message: engineMessage, deviceText: deviceText)
         self.audioTranscriptionState = .inProgress
         self.requestUpdateLayout(true)
-        self.transcribeDisposable = (context.engine.messages.transcribeAudio(messageId: message.id)
-        |> deliverOnMainQueue).startStrict(next: { [weak self] _ in
+        let messageId = message.id
+        self.transcribeDisposable = (context.engine.messages.transcribeAudio(messageId: messageId)
+        |> deliverOnMainQueue).startStrict(next: { [weak self] result in
+            switch result {
+            case .success:
+                LocalMessageTranscription.noteServerAnswer(context: context)
+            case .error:
+                LocalMessageTranscription.rollBackServerChoice(context: context, messageId: messageId, choice: choice, deviceFailure: deviceFailure)
+            }
             guard let self else {
                 return
             }
             self.transcribeDisposable?.dispose()
             self.transcribeDisposable = nil
+            guard case .success = result else {
+                self.audioTranscriptionState = .expanded
+                self.requestUpdateLayout(true)
+                return
+            }
             if let arguments = self.arguments, !arguments.associatedData.isPremium && !arguments.associatedData.alwaysDisplayTranscribeButton.providedByGroupBoost {
                 Queue.mainQueue().after(0.1, { [weak self] in
                     let _ = self?.presentAudioTranscriptionTooltip(finished: true)
@@ -2556,14 +2667,35 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
         })
     }
     
-    /// "Show On-Device Text": the device's kept text comes back; no transcribing again.
+    /// "Show On-Device Text": the device's kept text comes back, no transcribing again; the server's text is kept beside
+    /// it for "Show Server Text".
     private func showOnDeviceTranscription() {
         guard let context = self.context, let message = self.message, let choice = LocalMessageTranscription.serverChoice(EngineMessage(message)), !choice.deviceText.isEmpty else {
             return
         }
         self.transcribeDisposable?.dispose()
         self.transcribeDisposable = nil
-        LocalMessageTranscription.restoreDeviceText(context: context, messageId: message.id, choice: choice)
+        var serverText: TranscriptionServerText?
+        if case let .success(text, isPending)? = transcribedText(message: EngineMessage(message)), !isPending, !text.isEmpty {
+            serverText = TranscriptionServerText(text: text)
+        }
+        LocalMessageTranscription.restoreDeviceText(context: context, messageId: message.id, choice: choice, serverText: serverText)
+    }
+    
+    /// "Show Server Text": the server's kept text comes back, without a request (no trial used).
+    private func showKeptServerTranscription() {
+        guard let context = self.context, let message = self.message, self.transcribeDisposable == nil else {
+            return
+        }
+        let engineMessage = EngineMessage(message)
+        guard let kept = LocalMessageTranscription.keptServerText(engineMessage) else {
+            return
+        }
+        var deviceText = ""
+        if case let .success(text, isPending)? = transcribedText(message: engineMessage), !isPending {
+            deviceText = text
+        }
+        LocalMessageTranscription.showKeptServerText(context: context, message: engineMessage, kept: kept, deviceText: deviceText)
     }
     
     public func animateSent() {

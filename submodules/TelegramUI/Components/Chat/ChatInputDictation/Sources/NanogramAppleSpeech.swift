@@ -31,32 +31,44 @@ public final class NanogramAppleSpeech: @unchecked Sendable {
         case failed
     }
 
+    /// What the device's recognizers support, read once a launch: their locales (for `locale(for:module:)`) and the
+    /// languages they make.
+    private struct Supported: Sendable {
+        var speechTranscriber: [Locale]
+        var dictationTranscriber: [Locale]
+        var languages: AppleSpeechLanguages
+    }
+
     private let lock = NSLock()
     private var languagesValue: AppleSpeechLanguages?
-    private var languagesTask: Task<AppleSpeechLanguages, Never>?
+    private var supportedTask: Task<Supported, Never>?
 
     private init() {
     }
 
     // MARK: - Languages
 
-    /// Apple's languages on this device, read once a launch (Apple publishes no list; it differs by device and system).
-    public func languages() async -> AppleSpeechLanguages {
-        let task: Task<AppleSpeechLanguages, Never> = self.lock.withLock {
-            if let current = self.languagesTask {
+    private func supported() async -> Supported {
+        let task: Task<Supported, Never> = self.lock.withLock {
+            if let current = self.supportedTask {
                 return current
             }
             let task = Task.detached(priority: .utility) {
-                return await NanogramAppleSpeech.readLanguages()
+                return await NanogramAppleSpeech.readSupported()
             }
-            self.languagesTask = task
+            self.supportedTask = task
             return task
         }
         let value = await task.value
         self.lock.withLock {
-            self.languagesValue = value
+            self.languagesValue = value.languages
         }
         return value
+    }
+
+    /// Apple's languages on this device, read once a launch (Apple publishes no list; it differs by device and system).
+    public func languages() async -> AppleSpeechLanguages {
+        return await self.supported().languages
     }
 
     /// What `languages()` found, if it has run; never waits.
@@ -84,29 +96,35 @@ public final class NanogramAppleSpeech: @unchecked Sendable {
         return box.value
     }
 
-    private static func readLanguages() async -> AppleSpeechLanguages {
-        var speech = Set<String>()
+    private static func readSupported() async -> Supported {
+        var speechLocales: [Locale] = []
         if SpeechTranscriber.isAvailable {
-            speech = Set(await SpeechTranscriber.supportedLocales.map { DictationLanguageLabel.label(forIdentifier: $0.identifier) })
+            speechLocales = await SpeechTranscriber.supportedLocales
         }
-        let dictation = Set(await DictationTranscriber.supportedLocales.map { DictationLanguageLabel.label(forIdentifier: $0.identifier) })
-        return AppleSpeechLanguages(speechTranscriber: speech, dictationTranscriber: dictation)
+        let dictationLocales = await DictationTranscriber.supportedLocales
+        let languages = AppleSpeechLanguages(
+            speechTranscriber: Set(speechLocales.map { DictationLanguageLabel.label(forIdentifier: $0.identifier) }),
+            dictationTranscriber: Set(dictationLocales.map { DictationLanguageLabel.label(forIdentifier: $0.identifier) })
+        )
+        return Supported(speechTranscriber: speechLocales, dictationTranscriber: dictationLocales, languages: languages)
     }
 
     /// The locale a language is written in: of the module's locales of the language, the device's region's, else the
-    /// first (`DictationStandInLocale`); nil when the module doesn't have the language.
-    private static func locale(for language: String, module: AppleSpeechModule) async -> Locale? {
-        let supported: [Locale]
+    /// first (`DictationStandInLocale`); nil when the module doesn't have the language. From the locales read once a
+    /// launch, not asked of the framework again.
+    private func locale(for language: String, module: AppleSpeechModule) async -> Locale? {
+        let supported = await self.supported()
+        let locales: [Locale]
         switch module {
         case .speechTranscriber:
-            guard SpeechTranscriber.isAvailable else {
-                return nil
-            }
-            supported = await SpeechTranscriber.supportedLocales
+            locales = supported.speechTranscriber
         case .dictationTranscriber:
-            supported = await DictationTranscriber.supportedLocales
+            locales = supported.dictationTranscriber
         }
-        return DictationStandInLocale.choose(language: language, candidate: nil, deviceRegion: (Locale.current as NSLocale).countryCode, available: supported)?.locale
+        if locales.isEmpty {
+            return nil
+        }
+        return DictationStandInLocale.choose(language: language, candidate: nil, deviceRegion: (Locale.current as NSLocale).countryCode, available: locales)?.locale
     }
 
     private static func makeModule(_ module: AppleSpeechModule, locale: Locale) -> any SpeechModule {
@@ -121,7 +139,7 @@ public final class NanogramAppleSpeech: @unchecked Sendable {
     // MARK: - Models
 
     public func assetState(language: String, module: AppleSpeechModule) async -> AssetState {
-        guard let locale = await NanogramAppleSpeech.locale(for: language, module: module) else {
+        guard let locale = await self.locale(for: language, module: module) else {
             return .unsupported
         }
         switch await AssetInventory.status(forModules: [NanogramAppleSpeech.makeModule(module, locale: locale)]) {
@@ -139,8 +157,11 @@ public final class NanogramAppleSpeech: @unchecked Sendable {
     /// Downloads the language's model (the person turned the feature on, chose the language, or tapped Transcribe), with
     /// its progress 0...1. Installing reserves the language; at the phone's limit nothing is asked of Apple.
     public func install(language: String, module: AppleSpeechModule, progress: @escaping (Double) -> Void) async -> InstallResult {
-        guard let locale = await NanogramAppleSpeech.locale(for: language, module: module) else {
+        guard let locale = await self.locale(for: language, module: module) else {
             return .unsupported
+        }
+        if Task.isCancelled {
+            return .failed
         }
         let speechModule = NanogramAppleSpeech.makeModule(module, locale: locale)
         if await AssetInventory.status(forModules: [speechModule]) == .installed {
@@ -160,7 +181,13 @@ public final class NanogramAppleSpeech: @unchecked Sendable {
                 defer {
                     observation.invalidate()
                 }
-                try await request.downloadAndInstall()
+                // A cancelled transcription stops the download too (the request's progress is its cancel).
+                let requestProgress = UncheckedBox(request.progress)
+                try await withTaskCancellationHandler(operation: {
+                    try await request.downloadAndInstall()
+                }, onCancel: {
+                    requestProgress.value.cancel()
+                })
             }
         } catch {
             let reservedAfter = await AssetInventory.reservedLocales
@@ -183,9 +210,9 @@ public final class NanogramAppleSpeech: @unchecked Sendable {
     // MARK: - Transcription
 
     /// Writes 16 kHz mono samples in `language`. A model not on the device is downloaded first (the person tapped
-    /// Transcribe), with `progress`.
+    /// Transcribe), with `progress`. Cancelling the task stops the download or the analysis (`cancelAndFinishNow`).
     public func transcribe(samples: [Float], language: String, module: AppleSpeechModule, progress: @escaping (Double) -> Void) async -> AppleTranscriptionOutcome {
-        guard let locale = await NanogramAppleSpeech.locale(for: language, module: module) else {
+        guard let locale = await self.locale(for: language, module: module) else {
             return .unavailable
         }
         switch await self.install(language: language, module: module, progress: progress) {
@@ -194,6 +221,9 @@ public final class NanogramAppleSpeech: @unchecked Sendable {
         case .limitReached, .unsupported:
             return .unavailable
         case .failed:
+            return .failed
+        }
+        if Task.isCancelled {
             return .failed
         }
         switch module {
@@ -226,24 +256,74 @@ public final class NanogramAppleSpeech: @unchecked Sendable {
         }
     }
 
-    /// `transcribe`, waited for. The message transcriber's queue only.
-    public func transcribeBlocking(samples: [Float], language: String, module: AppleSpeechModule, progress: @escaping (Double) -> Void) -> AppleTranscriptionOutcome {
+    /// `transcribe`, waited for. The message transcriber's queue only. `cancellation` cancels the task (its download
+    /// and analysis stop) and lets the queue go at once, without waiting for them to wind down.
+    public func transcribeBlocking(samples: [Float], language: String, module: AppleSpeechModule, progress: @escaping (Double) -> Void, cancellation: TranscriptionCancellation) -> AppleTranscriptionOutcome {
         final class Box: @unchecked Sendable {
+            let lock = NSLock()
             var value: AppleTranscriptionOutcome = .failed
         }
         let box = Box()
         let semaphore = DispatchSemaphore(value: 0)
-        Task.detached(priority: .userInitiated) {
-            box.value = await NanogramAppleSpeech.shared.transcribe(samples: samples, language: language, module: module, progress: progress)
+        let task = Task.detached(priority: .userInitiated) {
+            let value = await NanogramAppleSpeech.shared.transcribe(samples: samples, language: language, module: module, progress: progress)
+            box.lock.withLock {
+                box.value = value
+            }
+            semaphore.signal()
+        }
+        cancellation.onCancel {
+            task.cancel()
             semaphore.signal()
         }
         semaphore.wait()
-        return box.value
+        if cancellation.isCancelled {
+            return .failed
+        }
+        return box.lock.withLock {
+            return box.value
+        }
     }
 
     /// Seconds of audio converted and handed to the analyzer at a time.
     private static let chunkSeconds = 10.0
     private static let inputFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000.0, channels: 1, interleaved: false)
+
+    /// The pieces of a message in the analyzer's format, made one at a time as the analyzer asks for the next (at most
+    /// a piece or two converted at once, and the conversion overlaps the analysis). Sendable by hand: only the stream's
+    /// one consumer calls `next()`.
+    private final class ChunkSource: @unchecked Sendable {
+        private let samples: [Float]
+        private let inputFormat: AVAudioFormat
+        private let format: AVAudioFormat
+        private let converter: AVAudioConverter
+        private let chunk: Int
+        private var offset = 0
+
+        init(samples: [Float], inputFormat: AVAudioFormat, format: AVAudioFormat, converter: AVAudioConverter, chunk: Int) {
+            self.samples = samples
+            self.inputFormat = inputFormat
+            self.format = format
+            self.converter = converter
+            self.chunk = max(1, chunk)
+        }
+
+        func next() -> AnalyzerInput? {
+            while self.offset < self.samples.count {
+                if Task.isCancelled {
+                    return nil
+                }
+                let end = min(self.samples.count, self.offset + self.chunk)
+                let isLast = end == self.samples.count
+                let slice = self.samples[self.offset ..< end]
+                self.offset = end
+                if let converted = NanogramAppleSpeech.convert(slice, from: self.inputFormat, to: self.format, converter: self.converter, isLast: isLast) {
+                    return AnalyzerInput(buffer: converted)
+                }
+            }
+            return nil
+        }
+    }
 
     private static func analyze(_ samples: [Float], module: any SpeechModule, results: Task<[String], Never>) async -> AppleTranscriptionOutcome {
         guard let inputFormat = NanogramAppleSpeech.inputFormat, let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [module]) else {
@@ -254,28 +334,36 @@ public final class NanogramAppleSpeech: @unchecked Sendable {
             results.cancel()
             return .failed
         }
-        let analyzer = SpeechAnalyzer(modules: [module])
-        let (stream, continuation) = AsyncStream<AnalyzerInput>.makeStream()
-        // The samples in pieces, each converted to the analyzer's format as it goes in (a 20-minute message isn't
-        // copied whole).
-        let chunk = Int(NanogramAppleSpeech.chunkSeconds * inputFormat.sampleRate)
-        var offset = 0
-        while offset < samples.count {
-            let end = min(samples.count, offset + chunk)
-            if let converted = NanogramAppleSpeech.convert(samples[offset ..< end], from: inputFormat, to: format, converter: converter) {
-                continuation.yield(AnalyzerInput(buffer: converted))
-            }
-            offset = end
+        if Task.isCancelled {
+            results.cancel()
+            return .failed
         }
-        continuation.finish()
-        do {
-            if let last = try await analyzer.analyzeSequence(stream) {
-                try await analyzer.finalizeAndFinish(through: last)
-            } else {
+        let analyzer = SpeechAnalyzer(modules: [module])
+        let source = ChunkSource(samples: samples, inputFormat: inputFormat, format: format, converter: converter, chunk: Int(NanogramAppleSpeech.chunkSeconds * inputFormat.sampleRate))
+        let stream = AsyncStream<AnalyzerInput>(unfolding: {
+            return source.next()
+        })
+        let analyzerBox = UncheckedBox(analyzer)
+        let finished: Bool = await withTaskCancellationHandler(operation: {
+            do {
+                if let last = try await analyzer.analyzeSequence(stream) {
+                    try await analyzer.finalizeAndFinish(through: last)
+                } else {
+                    await analyzer.cancelAndFinishNow()
+                }
+                return true
+            } catch {
                 await analyzer.cancelAndFinishNow()
+                return false
             }
-        } catch {
-            await analyzer.cancelAndFinishNow()
+        }, onCancel: {
+            // Stops the analysis and lets its model and buffers go.
+            results.cancel()
+            Task {
+                await analyzerBox.value.cancelAndFinishNow()
+            }
+        })
+        if !finished || Task.isCancelled {
             results.cancel()
             return .failed
         }
@@ -283,7 +371,8 @@ public final class NanogramAppleSpeech: @unchecked Sendable {
         return text.isEmpty ? .noSpeech : .text(text)
     }
 
-    private static func convert(_ samples: ArraySlice<Float>, from inputFormat: AVAudioFormat, to format: AVAudioFormat, converter: AVAudioConverter) -> AVAudioPCMBuffer? {
+    /// `isLast`: the message's last piece, after which the converter gives out what it still holds.
+    private static func convert(_ samples: ArraySlice<Float>, from inputFormat: AVAudioFormat, to format: AVAudioFormat, converter: AVAudioConverter, isLast: Bool) -> AVAudioPCMBuffer? {
         guard !samples.isEmpty, let input = AVAudioPCMBuffer(pcmFormat: inputFormat, frameCapacity: AVAudioFrameCount(samples.count)), let channel = input.floatChannelData?[0] else {
             return nil
         }
@@ -304,8 +393,8 @@ public final class NanogramAppleSpeech: @unchecked Sendable {
         var error: NSError?
         let status = converter.convert(to: output, error: &error, withInputFrom: { _, inputStatus in
             if given {
-                // More comes with the next piece: the converter keeps its state.
-                inputStatus.pointee = .noDataNow
+                // More comes with the next piece: the converter keeps its state. After the last, it is drained.
+                inputStatus.pointee = isLast ? .endOfStream : .noDataNow
                 return nil
             }
             given = true
@@ -316,5 +405,14 @@ public final class NanogramAppleSpeech: @unchecked Sendable {
             return nil
         }
         return output
+    }
+}
+
+/// A value handed to a `@Sendable` cancel handler that only calls a thread-safe method on it.
+private final class UncheckedBox<T>: @unchecked Sendable {
+    let value: T
+
+    init(_ value: T) {
+        self.value = value
     }
 }

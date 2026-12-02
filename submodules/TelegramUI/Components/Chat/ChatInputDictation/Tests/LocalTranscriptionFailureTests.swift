@@ -17,7 +17,7 @@ final class LocalTranscriptionFailureTests: XCTestCase {
     /// Stored as message derived data through Postbox's adapted coder, which traps on a synthesized enum with a payload:
     /// every case comes back through it.
     func testEveryCaseIsKeptThroughTheStoredEntry() throws {
-        for failure in [LocalTranscriptionFailure.noSpeech, .language("de"), .tooLong, .failed] {
+        for failure in [LocalTranscriptionFailure.noSpeech, .language("de"), .tooLong, .failed, .unavailable] {
             let entry = try XCTUnwrap(EngineCodableEntry(failure))
             XCTAssertEqual(entry.get(LocalTranscriptionFailure.self), failure)
         }

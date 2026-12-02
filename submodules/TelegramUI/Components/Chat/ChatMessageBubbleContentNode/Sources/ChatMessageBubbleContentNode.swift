@@ -319,6 +319,12 @@ open class ChatMessageBubbleContentNode: ASDisplayNode {
         return nil
     }
     
+    /// Nanogram: actions VoiceOver offers on the message for controls drawn inside this content (the lines under a voice
+    /// message's transcription), added to the bubble's own.
+    open var nanogramAccessibilityCustomActions: [UIAccessibilityCustomAction] {
+        return []
+    }
+    
     open func tapActionAtPoint(_ point: CGPoint, gesture: TapLongTapOrDoubleTapGesture, isEstimating: Bool) -> ChatMessageBubbleContentTapAction {
         return ChatMessageBubbleContentTapAction(content: .none)
     }

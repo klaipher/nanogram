@@ -12,6 +12,10 @@ public enum LocalTranscriptionFailure: Equatable, Codable {
     case tooLong
     /// A model missing or not loading, a download, a decode or tinyasr failing.
     case failed
+    /// Nanogram: On-Device Transcription is on but can't run on this phone now (the dictation killswitch, no model list,
+    /// a device without tinyasr). Stored when Transcribe is tapped then, so the bubble says so and offers "Transcribe on
+    /// Telegram Server" instead of the server being used by itself (the owner's design of 2026-12-02).
+    case unavailable
 
     public init(reason: MessageServerReason) {
         switch reason {
@@ -33,6 +37,8 @@ public enum LocalTranscriptionFailure: Equatable, Codable {
         case language = 1
         case tooLong = 2
         case failed = 3
+        /// Nanogram. An older build reads it as `failed`.
+        case unavailable = 4
     }
 
     public init(from decoder: Decoder) throws {
@@ -47,6 +53,8 @@ public enum LocalTranscriptionFailure: Equatable, Codable {
             self = .tooLong
         case .failed:
             self = .failed
+        case .unavailable:
+            self = .unavailable
         }
     }
 
@@ -62,6 +70,8 @@ public enum LocalTranscriptionFailure: Equatable, Codable {
             try container.encode(Kind.tooLong.rawValue, forKey: "k")
         case .failed:
             try container.encode(Kind.failed.rawValue, forKey: "k")
+        case .unavailable:
+            try container.encode(Kind.unavailable.rawValue, forKey: "k")
         }
     }
 }

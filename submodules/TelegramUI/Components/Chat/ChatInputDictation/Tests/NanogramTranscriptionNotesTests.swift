@@ -27,4 +27,11 @@ final class NanogramTranscriptionNotesTests: XCTestCase {
         let decoded = try XCTUnwrap(try XCTUnwrap(EngineCodableEntry(note)).get(TranscriptionQualityNote.self))
         XCTAssertEqual(decoded.qualitySigns, [.tooFewWords])
     }
+
+    /// The server's text kept beside the device's ("Show Server Text" without a request).
+    func testTheKeptServerTextSurvivesStorage() throws {
+        let kept = TranscriptionServerText(text: "Я буду пізніше, почекай мене біля входу.")
+        let decoded = try XCTUnwrap(try XCTUnwrap(EngineCodableEntry(kept)).get(TranscriptionServerText.self))
+        XCTAssertEqual(decoded, kept)
+    }
 }

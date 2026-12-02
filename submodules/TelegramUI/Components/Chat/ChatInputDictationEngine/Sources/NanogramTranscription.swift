@@ -72,12 +72,15 @@ public struct TranscriptionEnginePlan: Equatable {
     public var isUnsure: Bool
     /// Why the device doesn't write it, when `engines` is empty.
     public var unwritten: MessageServerReason?
+    /// tinylid gave a verdict (false: the language is the first chosen one, a guess).
+    public var hasVerdict: Bool
 
-    public init(language: String?, engines: [TranscriptionEngine], isUnsure: Bool, unwritten: MessageServerReason?) {
+    public init(language: String?, engines: [TranscriptionEngine], isUnsure: Bool, unwritten: MessageServerReason?, hasVerdict: Bool = true) {
         self.language = language
         self.engines = engines
         self.isUnsure = isUnsure
         self.unwritten = unwritten
+        self.hasVerdict = hasVerdict
     }
 }
 
@@ -86,29 +89,30 @@ public enum TranscriptionEngineRouting {
     /// `MessageTranscriber.decide`), unsure under it. `other` on top: sure, a language it can't name (nil); unsure, the
     /// likeliest language it names. No verdict (no scores: too little speech, or tinylid not on the device yet) or
     /// `nospeech` on top: the first chosen language, unsure. Never the device's locale.
-    public static func language(scores: [String: Double]?, sureBar: Double, chosenLanguages: [String]) -> (language: String?, isUnsure: Bool) {
+    /// `hasVerdict` false: the language is the fallback (the first chosen one), a guess.
+    public static func language(scores: [String: Double]?, sureBar: Double, chosenLanguages: [String]) -> (language: String?, isUnsure: Bool, hasVerdict: Bool) {
         let fallback = chosenLanguages.first
         guard let scores, !scores.isEmpty else {
-            return (fallback, true)
+            return (fallback, true, false)
         }
         // Ties by label, as `SpeechVerdict.judge`, so the answer doesn't depend on the dictionary's order.
         let ordered = scores.sorted(by: { $0.value > $1.value || ($0.value == $1.value && $0.key < $1.key) })
         guard let top = ordered.first else {
-            return (fallback, true)
+            return (fallback, true, false)
         }
         if top.key == "nospeech" {
-            return (fallback, true)
+            return (fallback, true, false)
         }
         if top.key == "other" {
             if top.value >= sureBar {
-                return (nil, false)
+                return (nil, false, true)
             }
             if let named = ordered.first(where: { !SpeechVerdict.catchAll.contains($0.key) }) {
-                return (named.key, true)
+                return (named.key, true, true)
             }
-            return (fallback, true)
+            return (fallback, true, false)
         }
-        return (top.key, top.value < sureBar)
+        return (top.key, top.value < sureBar, true)
     }
 
     /// What writes `language`, in order. Automatic: tinyasr where a pack has it, then Apple (when tinyasr can't be
@@ -130,17 +134,24 @@ public enum TranscriptionEngineRouting {
         }
     }
 
+    /// Without a verdict only the language's first engine is tried: the language is a guess (the first chosen one), and
+    /// handing it on to a second, single-language engine is how a Ukrainian message came out as English ("No, no,
+    /// no..."; the review of 2026-12-02: offline, tinyasr's pack can't be had and Apple's English model is already on
+    /// the phone for the keyboard). The bubble then says why, with the server line under it.
     public static func plan(scores: [String: Double]?, sureBar: Double, choice: TranscriptionEngineChoice, chosenLanguages: [String], packLanguages: Set<String>, apple: AppleSpeechLanguages) -> TranscriptionEnginePlan {
-        let (language, isUnsure) = TranscriptionEngineRouting.language(scores: scores, sureBar: sureBar, chosenLanguages: chosenLanguages)
+        let (language, isUnsure, hasVerdict) = TranscriptionEngineRouting.language(scores: scores, sureBar: sureBar, chosenLanguages: chosenLanguages)
         guard let language else {
-            return TranscriptionEnginePlan(language: nil, engines: [], isUnsure: isUnsure, unwritten: .otherLanguage("other"))
+            return TranscriptionEnginePlan(language: nil, engines: [], isUnsure: isUnsure, unwritten: .otherLanguage("other"), hasVerdict: hasVerdict)
         }
-        let engines = TranscriptionEngineRouting.engines(for: language, choice: choice, packLanguages: packLanguages, apple: apple)
+        var engines = TranscriptionEngineRouting.engines(for: language, choice: choice, packLanguages: packLanguages, apple: apple)
+        if !hasVerdict {
+            engines = Array(engines.prefix(1))
+        }
         if engines.isEmpty {
             // An unsure guess names no language worth saying ("Russian can't be transcribed" when it may be Ukrainian).
-            return TranscriptionEnginePlan(language: language, engines: [], isUnsure: isUnsure, unwritten: .otherLanguage(isUnsure ? "other" : language))
+            return TranscriptionEnginePlan(language: language, engines: [], isUnsure: isUnsure, unwritten: .otherLanguage(isUnsure ? "other" : language), hasVerdict: hasVerdict)
         }
-        return TranscriptionEnginePlan(language: language, engines: engines, isUnsure: isUnsure, unwritten: nil)
+        return TranscriptionEnginePlan(language: language, engines: engines, isUnsure: isUnsure, unwritten: nil, hasVerdict: hasVerdict)
     }
 
     /// Whether a failed engine hands the message to the next one in the plan: a model that can't be had or a step that
@@ -239,8 +250,8 @@ public enum TranscribeOnServerOffer: Equatable {
     case hidden
     /// Premium, or a group boosted enough: no limit.
     case unlimited
-    /// The free weekly trial: this many left.
-    case trial(remaining: Int32)
+    /// The free weekly trial: this many left, when a server answer said so (nil: some are left, how many isn't known).
+    case trial(remaining: Int32?)
 }
 
 public enum TranscribeOnServerRule {
@@ -250,6 +261,8 @@ public enum TranscribeOnServerRule {
         public var isSecretChat: Bool
         /// The message is in the cloud (the server has it to transcribe).
         public var isCloudMessage: Bool
+        /// The trial covers others' messages only (upstream offers it under incoming ones).
+        public var isIncoming: Bool
         /// The message shows a finished transcription, or failure, made on the device.
         public var hasOnDeviceResult: Bool
         public var isPremium: Bool
@@ -257,23 +270,29 @@ public enum TranscribeOnServerRule {
         public var isBoosted: Bool
         /// `transcribe_audio_trial_weekly_number`; 0: no trial.
         public var trialWeeklyCount: Int32
-        /// What the last server answer said is left (`AudioTranscription.TrialState.remainingCount`).
+        /// What TelegramCore keeps as left (`AudioTranscription.TrialState.remainingCount`): a server answer's count,
+        /// else 1 (its default, and `max(1, …)` after an app-config refresh).
         public var trialRemaining: Int32
+        /// `trialRemaining` is a server answer's count, nothing having changed it since
+        /// (`LocalMessageTranscription.knownTrialRemaining`).
+        public var trialRemainingIsKnown: Bool
         public var trialCooldownUntil: Int32?
         public var now: Int32
         public var durationSeconds: Double
         /// `transcribe_audio_trial_duration_max`: longer messages aren't in the trial.
         public var trialMaxDuration: Int32
 
-        public init(showsButton: Bool, isSecretChat: Bool, isCloudMessage: Bool, hasOnDeviceResult: Bool, isPremium: Bool, isBoosted: Bool, trialWeeklyCount: Int32, trialRemaining: Int32, trialCooldownUntil: Int32?, now: Int32, durationSeconds: Double, trialMaxDuration: Int32) {
+        public init(showsButton: Bool, isSecretChat: Bool, isCloudMessage: Bool, isIncoming: Bool, hasOnDeviceResult: Bool, isPremium: Bool, isBoosted: Bool, trialWeeklyCount: Int32, trialRemaining: Int32, trialRemainingIsKnown: Bool, trialCooldownUntil: Int32?, now: Int32, durationSeconds: Double, trialMaxDuration: Int32) {
             self.showsButton = showsButton
             self.isSecretChat = isSecretChat
             self.isCloudMessage = isCloudMessage
+            self.isIncoming = isIncoming
             self.hasOnDeviceResult = hasOnDeviceResult
             self.isPremium = isPremium
             self.isBoosted = isBoosted
             self.trialWeeklyCount = trialWeeklyCount
             self.trialRemaining = trialRemaining
+            self.trialRemainingIsKnown = trialRemainingIsKnown
             self.trialCooldownUntil = trialCooldownUntil
             self.now = now
             self.durationSeconds = durationSeconds
@@ -282,7 +301,10 @@ public enum TranscribeOnServerRule {
     }
 
     /// Never in a secret chat (its messages aren't on the server), never by itself; Premium or a boost without limit;
-    /// otherwise only while the weekly trial has some left for a message it covers.
+    /// otherwise only while the weekly trial has some left for an incoming message it covers (upstream's
+    /// `serverTranscriptionAllowed` and its Transcribe button). The remaining count mirrors TelegramCore: a cooldown
+    /// still running means none; one that has passed means the trial is back (TelegramCore keeps 0 until an app-config
+    /// refresh clears it). The count is shown only when a server answer gave it.
     public static func offer(_ input: Input) -> TranscribeOnServerOffer {
         guard input.showsButton, !input.isSecretChat, input.isCloudMessage, input.hasOnDeviceResult else {
             return .hidden
@@ -290,16 +312,28 @@ public enum TranscribeOnServerRule {
         if input.isPremium || input.isBoosted {
             return .unlimited
         }
-        guard input.trialWeeklyCount > 0, input.trialRemaining > 0 else {
+        guard input.trialWeeklyCount > 0, input.isIncoming else {
             return .hidden
         }
-        if let cooldownUntil = input.trialCooldownUntil, cooldownUntil > input.now {
+        let effectiveRemaining: Int32
+        var isKnown = input.trialRemainingIsKnown
+        if let cooldownUntil = input.trialCooldownUntil {
+            if cooldownUntil > input.now {
+                return .hidden
+            }
+            // The cooldown has passed: the week's trial is back, how many isn't stored anywhere.
+            effectiveRemaining = max(1, input.trialRemaining)
+            isKnown = false
+        } else {
+            effectiveRemaining = input.trialRemaining
+        }
+        guard effectiveRemaining > 0 else {
             return .hidden
         }
         if input.durationSeconds >= Double(input.trialMaxDuration) {
             return .hidden
         }
-        return .trial(remaining: min(input.trialRemaining, input.trialWeeklyCount))
+        return .trial(remaining: isKnown ? min(effectiveRemaining, input.trialWeeklyCount) : nil)
     }
 
     /// "Show On-Device Text" under a server transcription asked for with the button: when the device's text was kept.
@@ -310,10 +344,45 @@ public enum TranscribeOnServerRule {
         return !savedDeviceText.isEmpty
     }
 
+    /// "Show Server Text" under the device's text brought back with "Show On-Device Text": the server's text was kept,
+    /// so going back costs no request (and no trial). It stands in for "Transcribe on Telegram Server" then.
+    public static func offersServerText(savedServerText: String?, madeOnDevice: Bool) -> Bool {
+        guard let savedServerText, madeOnDevice else {
+            return false
+        }
+        return !savedServerText.isEmpty
+    }
+
     /// A transcription the person asked the server for isn't made anew on the device when it is opened again
     /// (upstream's `LocalTranscriptionWay.remakes` would: made by the server, and the device's path on).
     public static func blocksRemakeOnDevice(serverChosen: Bool) -> Bool {
         return serverChosen
+    }
+}
+
+/// Where Transcribe on a voice or video message goes (the owner's design of 2026-12-02: the server never by itself).
+public enum TranscribeButtonRoute: Equatable {
+    /// On the device (`LocalMessageTranscription`).
+    case device
+    /// On-Device Transcription is on, but the device can't run it now (the dictation killswitch, no model list, a
+    /// device without tinyasr): the bubble says so, with "Transcribe on Telegram Server" under it where allowed.
+    case deviceUnavailable
+    /// Telegram's server: the switch is off, or the person asked the server for this message before.
+    case server
+
+    /// `switchOn`: Settings ▸ Nanogram Features ▸ On-Device Transcription; `deviceRuns`: `NanogramOnDeviceGate` for this
+    /// chat; `serverChosen`: "Transcribe on Telegram Server" was tapped on this message.
+    public static func route(switchOn: Bool, isSecretChat: Bool, deviceRuns: Bool, serverChosen: Bool) -> TranscribeButtonRoute {
+        if serverChosen && !isSecretChat {
+            return .server
+        }
+        if deviceRuns {
+            return .device
+        }
+        if switchOn || isSecretChat {
+            return .deviceUnavailable
+        }
+        return .server
     }
 }
 
@@ -331,9 +400,14 @@ public enum NanogramOnDeviceGate {
 public enum TranscriptionLanguageList {
     public static let defaultChosen = ["en", "ru", "uk"]
 
+    /// The chosen languages are always listed (a row nothing on the phone writes says so), so what is chosen can be seen
+    /// and changed before the server's list or Apple's languages are read, and on a phone that runs neither.
     public static func languages(chosen: [String], packLanguages: Set<String>, apple: AppleSpeechLanguages, name: (String) -> String) -> [String] {
         let all = packLanguages.union(apple.all).filter { !SpeechVerdict.catchAll.contains($0) }
-        let first = chosen.filter { all.contains($0) }
+        var first: [String] = []
+        for language in chosen where !SpeechVerdict.catchAll.contains(language) && !first.contains(language) {
+            first.append(language)
+        }
         let rest = all.subtracting(first).sorted(by: { lhs, rhs in
             let lhsName = name(lhs)
             let rhsName = name(rhs)
@@ -351,20 +425,23 @@ public enum TranscriptionLanguageList {
     }
 }
 
-/// What a language's row says (Downloaded / Download / Downloading n%), from what its engine needs on the device.
+/// What a language's row says (Downloaded / Not downloaded / Downloading n%), from what its engine needs on the device.
 public enum TranscriptionLanguageState: Equatable, Sendable {
     case downloaded
     case notDownloaded
     case downloading(Double)
-    /// Nothing on this device writes it.
+    /// Nothing on this device writes it, or on-device transcription can't run on this phone now.
     case unavailable
     /// Apple's recognizer can't take another language: the phone's limit of reserved languages is reached.
     case limitReached
+    /// Its last download failed (offline, a server error).
+    case failed
 
-    /// `needsTinyASR`: tinyasr writes it first (its pack, tinylid and the VAD); else Apple (its model, and tinylid).
-    /// `progress`: a download running for it now.
-    public static func state(engine: TranscriptionEngine?, tinyasrReady: Bool, appleInstalled: Bool, languageIdentifierReady: Bool, progress: Double?, limitReached: Bool) -> TranscriptionLanguageState {
-        guard let engine else {
+    /// `engine`: what writes it first (tinyasr: its pack, tinylid and the VAD; Apple: its model, and tinylid).
+    /// `progress`: a download running for it now; `identifierProgress`: tinylid's download, which an Apple row waits
+    /// for. `available`: on-device transcription can run on this phone (`NanogramOnDeviceGate` without the switch).
+    public static func state(engine: TranscriptionEngine?, available: Bool = true, tinyasrReady: Bool, appleInstalled: Bool, languageIdentifierReady: Bool, progress: Double?, identifierProgress: Double? = nil, limitReached: Bool, failed: Bool = false) -> TranscriptionLanguageState {
+        guard let engine, available else {
             return .unavailable
         }
         if let progress {
@@ -378,8 +455,14 @@ public enum TranscriptionLanguageState: Equatable, Sendable {
             if limitReached && !appleInstalled {
                 return .limitReached
             }
+            if appleInstalled && !languageIdentifierReady, let identifierProgress {
+                return .downloading(min(max(identifierProgress, 0.0), 1.0))
+            }
             ready = appleInstalled && languageIdentifierReady
         }
-        return ready ? .downloaded : .notDownloaded
+        if ready {
+            return .downloaded
+        }
+        return failed ? .failed : .notDownloaded
     }
 }

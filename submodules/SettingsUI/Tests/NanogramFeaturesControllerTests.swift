@@ -76,8 +76,41 @@ final class NanogramFeaturesControllerTests: XCTestCase {
 
     func testRowTextsSayTheDownloadState() {
         XCTAssertEqual(NanogramTranscriptionScreenState.stateText(self.language("uk", chosen: true, state: .downloaded)), "Telegram's model · Downloaded")
-        XCTAssertEqual(NanogramTranscriptionScreenState.stateText(self.language("uk", chosen: true, state: .notDownloaded)), "Telegram's model · Download")
+        XCTAssertEqual(NanogramTranscriptionScreenState.stateText(self.language("uk", chosen: true, state: .notDownloaded)), "Telegram's model · Not downloaded yet")
+        XCTAssertEqual(NanogramTranscriptionScreenState.stateText(self.language("it", chosen: false, state: .notDownloaded)), "Telegram's model · Downloads when chosen")
+        XCTAssertEqual(NanogramTranscriptionScreenState.stateText(self.language("uk", chosen: true, state: .failed)), "Telegram's model · Couldn't download")
         XCTAssertEqual(NanogramTranscriptionScreenState.stateText(self.language("de", chosen: true, state: .downloading(0.427), engine: .apple(.dictationTranscriber))), "Apple's model · Downloading 42%")
         XCTAssertEqual(NanogramTranscriptionScreenState.stateText(self.language("ja", chosen: false, state: .unavailable, engine: nil)), "Not available on this phone")
+    }
+
+    /// The row's tap chooses the language, so its text says a state, never an action (the review of 2026-12-02: a chosen
+    /// row's "Download" read as a button, and tapping it unchose the language).
+    func testRowTextsHaveNoActionVerb() {
+        let states: [TranscriptionLanguageState] = [.downloaded, .notDownloaded, .downloading(0.3), .unavailable, .limitReached, .failed]
+        for chosen in [true, false] {
+            for state in states {
+                for engine in [TranscriptionEngine.tinyasr, .apple(.dictationTranscriber)] {
+                    let text = NanogramTranscriptionScreenState.stateText(self.language("uk", chosen: chosen, state: state, engine: engine))
+                    let words = text.components(separatedBy: CharacterSet.letters.inverted)
+                    XCTAssertFalse(words.first == "Download" || words.contains(where: { $0 == "Download" || $0 == "Tap" }), text)
+                }
+            }
+        }
+    }
+
+    /// Where on-device transcription can't run, nothing offers a download, and every option is still shown.
+    func testNothingDownloadsWhereOnDeviceCantRun() {
+        var state = NanogramTranscriptionScreenState.initial
+        state.available = false
+        state.languages = [self.language("uk", chosen: true, state: .unavailable, engine: nil)]
+        let entries = nanogramTranscriptionEntries(state)
+        XCTAssertFalse(entries.contains(where: { if case .transcriptionDownload = $0 { return true } else { return false } }))
+        XCTAssertEqual(NanogramTranscriptionScreenState.stateText(state.languages[0]), "Not available on this phone")
+    }
+
+    func testAFailedDownloadOffersTheDownloadRowAgain() {
+        var state = NanogramTranscriptionScreenState.initial
+        state.languages = [self.language("uk", chosen: true, state: .failed)]
+        XCTAssertTrue(nanogramTranscriptionEntries(state).contains(where: { if case .transcriptionDownload = $0 { return true } else { return false } }))
     }
 }

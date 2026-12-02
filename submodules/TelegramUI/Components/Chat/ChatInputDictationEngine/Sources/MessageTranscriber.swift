@@ -121,6 +121,8 @@ public final class MessageTranscriber {
 
     private let lock = NSLock()
     private var cancelled = false
+    /// Fired by `cancel()`: stops a step blocking the queue on work elsewhere (Apple's recognizer).
+    private let cancellation = TranscriptionCancellation()
 
     /// `routing`: the packs, those downloaded, and the default candidates (`siblingRule` false, `systemLanguages`
     /// empty). `prepare`: makes a step's models available (the app downloads them), blocking, with its progress 0...1;
@@ -144,11 +146,12 @@ public final class MessageTranscriber {
         }
     }
 
-    /// Stops between tinyasr's pieces; `completion` then gets `.cancelled`.
+    /// Stops between tinyasr's pieces, or Apple's recognizer at once; `completion` then gets `.cancelled`.
     public func cancel() {
         self.lock.lock()
         self.cancelled = true
         self.lock.unlock()
+        self.cancellation.cancel()
     }
 
     private var isCancelled: Bool {
@@ -298,11 +301,14 @@ public final class MessageTranscriber {
     }
 
     private func writeWithApple(_ nanogram: NanogramEngines, module: AppleSpeechModule, language: String, samples: [Float], callbackQueue: DispatchQueue, downloadProgress: @escaping (Double?) -> Void, update: @escaping (String) -> Void) -> Outcome {
+        if self.isCancelled {
+            return .cancelled
+        }
         let result = nanogram.apple(samples, language, module, { value in
             callbackQueue.async {
                 downloadProgress(value)
             }
-        })
+        }, self.cancellation)
         callbackQueue.async {
             downloadProgress(nil)
         }

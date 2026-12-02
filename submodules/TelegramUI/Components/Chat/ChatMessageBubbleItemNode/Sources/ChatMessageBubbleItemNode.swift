@@ -6637,6 +6637,10 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                     return ChatMessageAccessibilityCustomAction(name: action.name, target: self, selector: #selector(self.performLocalAccessibilityCustomAction(_:)), action: action.action)
                 }))
             }
+            // Nanogram: controls drawn inside a content node ("Transcribe on Telegram Server" under a transcription).
+            for contentNode in self.contentNodes {
+                customActions.append(contentsOf: contentNode.nanogramAccessibilityCustomActions)
+            }
             self.messageAccessibilityArea.accessibilityCustomActions = customActions.isEmpty ? nil : customActions
         })
     }

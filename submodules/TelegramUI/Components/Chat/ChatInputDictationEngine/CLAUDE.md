@@ -398,10 +398,14 @@ captions need tinyasr's word times): the language is tinylid's top class (or, wi
 verdict, the first chosen language; never the device's locale), and `TranscriptionEngineRouting.plan` lists the engines
 for it: Automatic, tinyasr where a pack writes it then Apple's recognizer; Apple First, Apple (`SpeechTranscriber`
 where it has the language, else `DictationTranscriber`) then tinyasr. A missing model or a failed step goes to the
-next engine, silence doesn't. tinyasr keeps upstream's route when it writes the language (`writeWithTinyASR`). The
+next engine, silence doesn't, and with no verdict only the first engine is tried (a guessed language is never handed on
+to a second, single-language engine). Apple's step gets the transcriber's `TranscriptionCancellation`, so `cancel()`
+(a dictation, a memory warning) stops it at once. tinyasr keeps upstream's route when it writes the language (`writeWithTinyASR`). The
 switch is on by default with Premium too, `speech_to_text` isn't read for messages (`NanogramOnDeviceGate`), and the
-server is still never used by itself: the bubble offers "Transcribe on Telegram Server" under the device's result
-(`TranscribeOnServerRule`), stronger when `TranscriptionQualityGate` finds the text poor. tinyasr exposes no score, so
+server is still never used by itself: Transcribe goes where `TranscribeButtonRoute` says (on the device; "isn't
+available on this phone" when the switch is on but the device can't run it; the server only with the switch off), and
+the bubble offers "Transcribe on Telegram Server" under the device's result (`TranscribeOnServerRule`), stronger when
+`TranscriptionQualityGate` finds the text poor. tinyasr exposes no score, so
 there is no ru/uk double pass.
 
 ## Rules

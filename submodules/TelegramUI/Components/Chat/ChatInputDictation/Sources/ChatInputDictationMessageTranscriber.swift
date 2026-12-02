@@ -55,8 +55,8 @@ public extension ChatInputDictationModels {
                 appleLanguages: {
                     return NanogramAppleSpeech.shared.languagesBlocking()
                 },
-                apple: { samples, language, module, progress in
-                    return NanogramAppleSpeech.shared.transcribeBlocking(samples: samples, language: language, module: module, progress: progress)
+                apple: { samples, language, module, progress, cancellation in
+                    return NanogramAppleSpeech.shared.transcribeBlocking(samples: samples, language: language, module: module, progress: progress, cancellation: cancellation)
                 },
                 report: report
             )

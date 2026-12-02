@@ -338,13 +338,23 @@ final class SpeechToTextSettingsScreenComponent: Component {
         /// Premium (the design of 2026-11-27, the toast privacy's locked options show).
         private func chooseVoiceMessageTranscription(onDevice: Bool) {
             let isPremium = self.isPremium
-            guard self.settings.choosingVoiceMessageTranscription(onDevice: onDevice, isPremium: isPremium) != nil else {
+            let hasServerTrial = self.hasServerTrial
+            guard self.settings.choosingVoiceMessageTranscription(onDevice: onDevice, isPremium: isPremium, hasServerTrial: hasServerTrial) != nil else {
                 self.presentPremiumRequired()
                 return
             }
             self.updateSettings { current in
-                return current.choosingVoiceMessageTranscription(onDevice: onDevice, isPremium: isPremium) ?? current
+                return current.choosingVoiceMessageTranscription(onDevice: onDevice, isPremium: isPremium, hasServerTrial: hasServerTrial) ?? current
             }
+        }
+
+        /// Nanogram: the weekly free server transcriptions exist (`transcribe_audio_trial_weekly_number`), so Cloud-based
+        /// can be chosen without Premium, as Nanogram Features' On-Device Transcription switch allows.
+        private var hasServerTrial: Bool {
+            guard let component = self.component else {
+                return false
+            }
+            return PremiumConfiguration.with(appConfiguration: component.context.currentAppConfiguration.with { $0 }).audioTransciptionTrialCount > 0
         }
 
         private func presentPremiumRequired() {
@@ -763,7 +773,7 @@ final class SpeechToTextSettingsScreenComponent: Component {
             let cloudAccessory: ListActionItemComponent.Accessory?
             if !onDevice {
                 cloudAccessory = checkAccessory
-            } else if !self.isPremium, let lock = self.cachedPremiumGlyphs?.lock {
+            } else if !self.isPremium && !self.hasServerTrial, let lock = self.cachedPremiumGlyphs?.lock {
                 cloudAccessory = .custom(ListActionItemComponent.CustomAccessory(component: AnyComponentWithIdentity(id: "lock", component: AnyComponent(Image(image: lock, size: lock.size))), insets: UIEdgeInsets(top: 0.0, left: 0.0, bottom: 0.0, right: 16.0)))
             } else {
                 cloudAccessory = nil
@@ -778,7 +788,8 @@ final class SpeechToTextSettingsScreenComponent: Component {
                 theme: theme,
                 style: .glass,
                 header: header(strings.SpeechToText_VoiceMessagesHeader),
-                footer: footer(NSAttributedString(string: strings.SpeechToText_VoiceMessagesInfo, font: footerFont, textColor: theme.list.freeTextColor)),
+                // Nanogram: the languages above are the dictation's; messages have their own in Nanogram Features.
+                footer: footer(NSAttributedString(string: strings.SpeechToText_VoiceMessagesInfo + " " + strings.SpeechToText_VoiceMessagesInfoNanogram, font: footerFont, textColor: theme.list.freeTextColor)),
                 items: [
                     AnyComponentWithIdentity(id: "onDevice", component: AnyComponent(ListActionItemComponent(
                         theme: theme,

@@ -8,7 +8,9 @@ import ChatInputDictationEngine
 /// (`TranscriptionEngineRouting.preparation`): the VAD and the tinyasr pack, through upstream's `SpeechModelLibrary`
 /// (a missing file downloads on any network, as upstream does for a feature that needs it; the explicit tap also takes a
 /// newer file of a pack already here, which otherwise waits for Wi-Fi), or Apple's model through `AssetInventory`.
-/// Progress per language for the screen's rows. App-wide, so a download goes on after the screen is closed. Main queue.
+/// Progress per language for the screen's rows, and what is on the device, worked out off the main queue when the files
+/// change (the review of 2026-12-02: the screen asked the library's queue for every row on each progress tick). App-wide,
+/// so a download goes on after the screen is closed. Main queue.
 public final class NanogramTranscriptionDownloads: @unchecked Sendable {
     public static let shared = NanogramTranscriptionDownloads()
 
@@ -25,6 +27,12 @@ public final class NanogramTranscriptionDownloads: @unchecked Sendable {
         public var appleLanguages: AppleSpeechLanguages?
         /// Languages whose last download failed.
         public var failed: Set<String> = []
+        /// Languages whose tinyasr pack, tinylid and the VAD are on the device (`refreshReadiness`).
+        public var tinyasrReady: Set<String> = []
+        /// tinylid is on the device.
+        public var languageIdentifierReady = false
+        /// tinylid's own download, while it runs alone (an Apple language waits for it): 0...1.
+        public var identifierProgress: Double?
 
         public init() {
         }
@@ -35,8 +43,15 @@ public final class NanogramTranscriptionDownloads: @unchecked Sendable {
     /// The library's requests, kept until they end (their downloads finish whatever happens).
     private var requests: [String: SpeechModelRequest] = [:]
     private var appleTasks: [String: Task<Void, Never>] = [:]
+    private let readinessQueue = DispatchQueue(label: "org.telegram.nanogram.transcriptionReadiness", qos: .utility)
+    private var filesDisposable: Disposable?
 
     private init() {
+        // The files changed (a download landed, a prune, the server's list arrived): what is on the device is read again.
+        self.filesDisposable = (ChatInputDictationModels.filesChanged
+        |> deliverOnMainQueue).start(next: { [weak self] _ in
+            self?.refreshReadiness()
+        })
     }
 
     public var state: Signal<State, NoError> {
@@ -62,32 +77,40 @@ public final class NanogramTranscriptionDownloads: @unchecked Sendable {
         return ChatInputDictationModels.catalog.packLanguages
     }
 
-    /// Whether `language`'s tinyasr pack, tinylid and the VAD are on the device. Any queue.
-    public static func tinyasrReady(language: String) -> Bool {
-        let catalog = ChatInputDictationModels.catalog
-        let library = ChatInputDictationModels.library
-        guard let pack = catalog.pack(for: language), let identifier = catalog.languageIdentifier, let voiceActivity = catalog.voiceActivity else {
-            return false
+    /// Which languages' tinyasr pack, tinylid and the VAD are on the device, and whether tinylid is: one look at each
+    /// file (a pack writes several languages), off the main queue, then into `state`. On a files change, a finished
+    /// request and when the screen opens; never per row or per progress tick.
+    public func refreshReadiness() {
+        self.readinessQueue.async { [weak self] in
+            let catalog = ChatInputDictationModels.catalog
+            let library = ChatInputDictationModels.library
+            let identifierReady = catalog.languageIdentifier.map { library.localURL(for: $0) != nil } ?? false
+            let voiceActivityReady = catalog.voiceActivity.map { library.localURL(for: $0) != nil } ?? false
+            var ready = Set<String>()
+            if identifierReady && voiceActivityReady && DictationDeviceCapability.supportsTinyASR {
+                for record in catalog.packs where library.localURL(for: record) != nil {
+                    ready.formUnion(record.labels)
+                }
+            }
+            DispatchQueue.main.async {
+                self?.update { state in
+                    state.tinyasrReady = ready
+                    state.languageIdentifierReady = identifierReady
+                }
+            }
         }
-        return library.localURL(for: pack) != nil && library.localURL(for: identifier) != nil && library.localURL(for: voiceActivity) != nil
     }
 
-    /// Whether tinylid is on the device. Any queue.
-    public static var languageIdentifierReady: Bool {
-        guard let identifier = ChatInputDictationModels.catalog.languageIdentifier else {
-            return false
-        }
-        return ChatInputDictationModels.library.localURL(for: identifier) != nil
-    }
-
-    /// Reads Apple's languages and which of those Apple writes first under `choice` are installed (the screen opened, or
-    /// the engine changed). One read each, off the main queue; no polling.
-    public func refresh(choice: TranscriptionEngineChoice) {
+    /// Reads Apple's languages and which of the chosen ones Apple writes first under `choice` are installed (the screen
+    /// opened, or the engine changed): only the chosen rows say Downloaded or Not downloaded. Off the main queue; no
+    /// polling.
+    public func refresh(choice: TranscriptionEngineChoice, languages: [String]) {
         let packLanguages = NanogramTranscriptionDownloads.packLanguages
+        self.refreshReadiness()
         Task.detached(priority: .utility) {
             let apple = await NanogramAppleSpeech.shared.languages()
             var installed = Set<String>()
-            for language in packLanguages.union(apple.all).sorted() {
+            for language in languages {
                 guard case let .apple(module)? = TranscriptionEngineRouting.engines(for: language, choice: choice, packLanguages: packLanguages, apple: apple).first else {
                     continue
                 }
@@ -123,12 +146,18 @@ public final class NanogramTranscriptionDownloads: @unchecked Sendable {
         let library = ChatInputDictationModels.library
         let plan = TranscriptionEngineRouting.preparation(chosenLanguages: languages, choice: choice, packLanguages: packLanguages, apple: apple)
 
-        // tinylid picks the language for every engine.
+        // tinylid picks the language for every engine; its progress shows on the Apple rows waiting for it.
         if let identifier = catalog.languageIdentifier, !languages.isEmpty, self.requests["tinylid"] == nil {
-            self.requests["tinylid"] = library.ensure([identifier], updatingOlder: true, progress: { _ in
+            self.requests["tinylid"] = library.ensure([identifier], updatingOlder: true, progress: { [weak self] value in
+                self?.update { state in
+                    state.identifierProgress = NanogramTranscriptionDownloads.wholePercent(value)
+                }
             }, completion: { [weak self] _ in
                 self?.requests.removeValue(forKey: "tinylid")
-                self?.update { _ in }
+                self?.update { state in
+                    state.identifierProgress = nil
+                }
+                self?.refreshReadiness()
             })
         }
 
@@ -159,9 +188,11 @@ public final class NanogramTranscriptionDownloads: @unchecked Sendable {
                 }
             }
             self.requests[key] = library.ensure(records, updatingOlder: true, progress: { [weak self] value in
+                // Whole percents: the screen redraws only when the number shown changes.
+                let rounded = NanogramTranscriptionDownloads.wholePercent(value)
                 self?.update { state in
                     for language in packLanguagesHere {
-                        state.progress[language] = value
+                        state.progress[language] = rounded
                     }
                 }
             }, completion: { [weak self] success in
@@ -174,6 +205,7 @@ public final class NanogramTranscriptionDownloads: @unchecked Sendable {
                         }
                     }
                 }
+                self?.refreshReadiness()
             })
         }
 
@@ -188,6 +220,7 @@ public final class NanogramTranscriptionDownloads: @unchecked Sendable {
             }
             self.appleTasks[language] = Task.detached(priority: .userInitiated) { [weak self] in
                 let result = await NanogramAppleSpeech.shared.install(language: language, module: module, progress: { value in
+                    let value = NanogramTranscriptionDownloads.wholePercent(value)
                     DispatchQueue.main.async {
                         self?.update { state in
                             if state.progress[language] != nil {
@@ -217,6 +250,10 @@ public final class NanogramTranscriptionDownloads: @unchecked Sendable {
                 }
             }
         }
+    }
+
+    static func wholePercent(_ value: Double) -> Double {
+        return (min(max(value, 0.0), 1.0) * 100.0).rounded(.down) / 100.0
     }
 
     /// A language is no longer chosen: Apple's reservation for it goes, so another language can take the slot. tinyasr's

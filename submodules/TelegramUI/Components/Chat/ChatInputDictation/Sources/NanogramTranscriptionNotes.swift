@@ -34,3 +34,13 @@ public struct TranscriptionQualityNote: Codable, Equatable {
         return TranscriptionQualitySigns(rawValue: self.signs)
     }
 }
+
+/// Nanogram: the server's transcription of a message, kept when "Show On-Device Text" brings the device's back, so "Show
+/// Server Text" returns to it without asking the server again (no weekly trial used). Flat (Postbox's adapted coder).
+public struct TranscriptionServerText: Codable, Equatable {
+    public var text: String
+
+    public init(text: String) {
+        self.text = text
+    }
+}

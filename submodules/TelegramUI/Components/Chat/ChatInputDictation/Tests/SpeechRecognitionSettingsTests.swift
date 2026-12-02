@@ -41,6 +41,14 @@ final class SpeechRecognitionSettingsTests: XCTestCase {
         XCTAssertTrue(chosen.transcribesLocally(isPremium: true))
     }
 
+    /// Nanogram: with the weekly free transcriptions, Cloud-based can be chosen without Premium on upstream's screen too,
+    /// matching Nanogram Features' switch (the review of 2026-12-02).
+    func testCloudBasedWithTheWeeklyTrial() throws {
+        let chosen = try XCTUnwrap(SpeechRecognitionSettings.defaultSettings.choosingVoiceMessageTranscription(onDevice: false, isPremium: false, hasServerTrial: true))
+        XCTAssertFalse(chosen.transcribesLocally(isPremium: false))
+        XCTAssertNil(SpeechRecognitionSettings.defaultSettings.choosingVoiceMessageTranscription(onDevice: false, isPremium: false, hasServerTrial: false))
+    }
+
     /// Nanogram's one switch (Settings ▸ Nanogram Features ▸ On-Device Transcription) sets both values, so upstream's
     /// screen shows the same choice with Premium and without.
     func testNanogramsSwitchSetsBoth() {
