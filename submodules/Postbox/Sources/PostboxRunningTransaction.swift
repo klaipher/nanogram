@@ -26,3 +26,19 @@ public struct PostboxRunningTransaction {
         return "\(self.site) for \(String(format: "%.0f", milliseconds)) ms"
     }
 }
+
+/// Nanogram: the CPU time the calling thread has used so far, in nanoseconds (`CLOCK_THREAD_CPUTIME_ID`; 0 if it cannot
+/// be read). A transaction's logged wall time also counts the time its thread waited to run: an app that has just gone
+/// to the background is throttled and then suspended, so "took 4322 ms" logged then can be a few dozen ms of work.
+func postboxThreadCPUTimeNanoseconds() -> UInt64 {
+    return clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+}
+
+/// The milliseconds of CPU time between two readings of `postboxThreadCPUTimeNanoseconds()` on one thread; 0 when `end`
+/// is not after `start` (a failed reading).
+func postboxCPUMilliseconds(start: UInt64, end: UInt64) -> Double {
+    guard end > start else {
+        return 0.0
+    }
+    return Double(end - start) / 1_000_000.0
+}

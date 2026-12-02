@@ -4249,8 +4249,9 @@ final class PostboxImpl {
         let _ = self.isInTransaction.swap(true)
         
         let startTime = CFAbsoluteTimeGetCurrent()
+        let startCPUTime = postboxThreadCPUTimeNanoseconds()
         let _ = self.runningTransaction.swap(PostboxRunningTransaction(file: file, line: line, startTime: startTime))
-        
+
         let _ = self.valueBox.takeLastCommitAppendedFrames()
         self.valueBox.begin()
         let transaction = Transaction(queue: self.queue, postbox: self)
@@ -4281,7 +4282,11 @@ final class PostboxImpl {
         let endTime = CFAbsoluteTimeGetCurrent()
         let transactionDuration = endTime - startTime
         if transactionDuration > 0.01 {
-            postboxLog("Postbox transaction took \(transactionDuration * 1000.0) ms, from: \(file):\(line)\(detail.flatMap({ " " + $0() }) ?? "")")
+            // Nanogram: the thread's CPU time too, so a transaction that waited (an app throttled or suspended right after
+            // going to the background) is told apart from one that worked. `ShortLogFilter` reads the wall time up to
+            // the first " ms".
+            let cpuMilliseconds = postboxCPUMilliseconds(start: startCPUTime, end: postboxThreadCPUTimeNanoseconds())
+            postboxLog("Postbox transaction took \(transactionDuration * 1000.0) ms (cpu \(String(format: "%.1f", cpuMilliseconds)) ms), from: \(file):\(line)\(detail.flatMap({ " " + $0() }) ?? "")")
         }
         if self.slowTransactionLiveViewsLog.shouldLog(transactionDuration: transactionDuration, now: endTime) {
             // Every live view is updated by a transaction that touches what it shows: which kinds there are, and how

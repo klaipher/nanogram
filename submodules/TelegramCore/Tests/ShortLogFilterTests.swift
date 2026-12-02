@@ -36,6 +36,8 @@ final class ShortLogFilterTests: XCTestCase {
     func testTransactionMillisecondsAreParsed() {
         XCTAssertEqual(ShortLogFilter.transactionMilliseconds("Postbox transaction took 34.26694869995117 ms, from: submodules/TelegramCore/Sources/State/AccountViewTracker.swift:2384 keys: orderedItemList"), 34.26694869995117)
         XCTAssertEqual(ShortLogFilter.transactionMilliseconds("Postbox transaction took 120.5 ms, from: a.swift:1"), 120.5)
+        // With the thread's CPU time (Postbox since 2026-12-02): the wall time is still the one read.
+        XCTAssertEqual(ShortLogFilter.transactionMilliseconds("Postbox transaction took 4322.636961936951 ms (cpu 81.2 ms), from: a.swift:97"), 4322.636961936951)
         XCTAssertNil(ShortLogFilter.transactionMilliseconds("Postbox transaction took abc ms, from: a.swift:1"))
         XCTAssertNil(ShortLogFilter.transactionMilliseconds("Postbox transaction took 12.0"))
         XCTAssertNil(ShortLogFilter.transactionMilliseconds("Postbox slow transaction (60.0 ms) live views: chatList=1"))
