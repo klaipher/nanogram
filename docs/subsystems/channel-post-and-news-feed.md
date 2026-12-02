@@ -100,3 +100,19 @@ read-state validation itself (`channelJoinNeedsServerReadState` in `updatePeersC
 user's direct messages with a channel) keep their read state whatever the participation status. A chat
 opened from News also shows no unread badge on its back button
 (`NavigateToChatControllerParams.showsUnreadChatsBackBadge`).
+
+## What the feed writes (measured 2026-12-02)
+
+Every post the feed shows is stored in Postbox (`storeFeedMessages`, `.Random`), so the write volume follows the number
+of posts fetched, not what is read. A SQLite probe of Postbox's table shapes (non-compact tables are a rowid table plus a
+key index, compact ones `WITHOUT ROWID`; every index row of a new post lands on its own random 4 KB leaf) gives, in WAL:
+a 100-post For you batch 3-4 MB (7-10 pages per new post; a channel seen for the first time adds its hole-index
+initialisation, 14 flags and 14 full holes, and its anchor, peer and cached-data rows), a 40-post load-more about 1.6 MB,
+a 50-result search about 1.1 MB (the same call site, ForYouFeedContext.swift:61), rewriting 100 stored posts about
+1.25 MB, the 300-item For you snapshot 0.09 MB, the 200-entry Added window about 45 KB. About 34 MB a day is therefore
+about a thousand posts. Two rules keep the rest out (Nanogram): a stored post the server sent back unchanged is not
+written again (`feedStoredMessageIsCurrent`), and Added's read commit writes only the read state, never the window
+(`addedFeedSnapshotReadMark`). The device check is the "Postbox WAL writes by transaction" log line (frames per commit by
+call site). The batch sizes (`forYouRefreshBatchLimit` 100 on every open after 10 minutes, load-more 40, search 50) are
+what moves the total.
+
