@@ -106,6 +106,8 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
     /// pull the list away from what they are reading.
     private var addedUserScrolledSinceReposition = false
     private var previousForYouCount = 0
+    /// Nanogram (B1): the first and last post rows For you's list had at its last update (its window's edges).
+    private var previousForYouPostEdges: (first: AnyHashable?, last: AnyHashable?) = (nil, nil)
     private var previousAddedCount = 0
     /// For you's refresh was running at its last update: a load-more waits for it (`ForYouFeedContext`).
     private var forYouWasRefreshing = false
@@ -244,7 +246,11 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         self.forYouList.accentColor = self.presentationData.theme.list.itemAccentColor
 
         self.forYouList.onEdgeReached = { [weak self] edge in
-            if edge == .bottom {
+            switch edge {
+            case .top:
+                // Nanogram (B1): the window's top: what it dropped above comes back (nothing is asked).
+                self?.forYou.feed.loadAbove()
+            case .bottom:
                 self?.forYou.feed.loadMore()
             }
         }
@@ -257,6 +263,7 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
             guard let self else {
                 return
             }
+            self.forYou.noteReadingPosition(identities: self.forYouList.items.map(\.identity), rows: self.forYouList.visibleRowFrames(), viewport: self.forYouList.viewport)
             self.trackForYouNewPosts()
             self.updateForYouPill(transition: .immediate)
             self.reportAdViews()
@@ -321,9 +328,16 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
             guard let self else {
                 return
             }
+            // Nanogram (B1): a scroll to the top asked the feed for its top (`scrollForYouToTop`): the list goes there once
+            // the window holds it.
+            var scrollTo: CoreListScrollTarget?
+            if self.forYou.wantsTop && !self.forYou.hasItemsAbove {
+                self.forYou.topShown()
+                scrollTo = CoreListScrollTarget(index: 0, pointOffset: 0.0)
+            }
             // An open's batch goes in above what is on screen, which stays put, as Added's newer posts do; the default
             // anchor keeps a list resting at its top there, which would scroll the new posts in.
-            self.updateForYouList(transition: .immediate, anchorMode: insertsAbove ? .preserveVisibleContent : .automatic)
+            self.updateForYouList(transition: .immediate, anchorMode: insertsAbove ? .preserveVisibleContent : .automatic, scrollTo: scrollTo)
             // The feed drops a load-more while it refreshes, and an open's refresh runs while the list is read: a bottom
             // edge reached meanwhile is asked again once it ends (a held batch adds no rows, so nothing else would).
             let isRefreshing = self.forYou.state?.isRefreshing ?? false
@@ -917,7 +931,17 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         if self.selectedSegment == 1 {
             self.goToTopOfAdded()
         } else {
-            self.activeList.scrollToTop()
+            self.scrollForYouToTop()
+        }
+    }
+
+    /// Nanogram (B1): For you's way to its top. A window that dropped posts above it shows the feed's top first, and the
+    /// list goes there when it is in (`forYou.updated`); otherwise a scroll.
+    private func scrollForYouToTop() {
+        if self.forYou.hasItemsAbove {
+            self.forYou.showTop()
+        } else {
+            self.forYouList.scrollToTop()
         }
     }
 
@@ -1603,7 +1627,7 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         self.updateAddedList(transition: transition)
     }
 
-    private func updateForYouList(transition: CoreListTransition, anchorMode: CoreListAnchorMode = .automatic, animatesInsertions: Bool = true) {
+    private func updateForYouList(transition: CoreListTransition, anchorMode: CoreListAnchorMode = .automatic, animatesInsertions: Bool = true, scrollTo: CoreListScrollTarget? = nil) {
         guard let (layout, _) = self.validLayout else {
             return
         }
@@ -1611,8 +1635,9 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         let forYouRows = self.forYou.items(environment: environment)
         self.forYouList.setShowsSkeleton(forYouRows.isLoading, theme: environment.presentationData.theme, rowLayout: environment.skeletonRowLayout)
         self.forYouHasPosts = forYouRows.hasPosts
-        self.forYouList.update(size: layout.size, insets: self.listInsets, items: forYouRows.items, scrollTo: nil, anchorMode: anchorMode, animatesInsertions: animatesInsertions, transition: transition)
-        self.recheckForYouEdgeIfGrown(count: forYouRows.items.count)
+        // A list with no rows has no row to scroll to.
+        self.forYouList.update(size: layout.size, insets: self.listInsets, items: forYouRows.items, scrollTo: forYouRows.items.isEmpty ? nil : scrollTo, anchorMode: anchorMode, animatesInsertions: animatesInsertions, transition: transition)
+        self.recheckForYouEdgeIfGrown(count: forYouRows.items.count, identities: forYouRows.items.map(\.identity))
         self.trackForYouNewPosts()
         self.updateForYouPill(transition: .immediate)
         // A pass that places an ad on screen fires no scroll callback: the ad is seen (and keeps its post) now, before
@@ -1746,13 +1771,31 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
 
     /// CoreList reports an edge only on entering it; after a page grows a list while it is still at the edge,
     /// ask again. Only on growth, so a failing request is not retried in a loop.
-    private func recheckForYouEdgeIfGrown(count: Int) {
+    ///
+    /// Nanogram (B1): also when the window's first or last post changed (a batch, an edge bringing back what the window
+    /// dropped, a window trimmed to its limit), which the count does not always show: the top brings back more of what
+    /// was dropped above, the bottom what was dropped below (or the server's next batch). A request that fails changes
+    /// no post, so nothing repeats.
+    private func recheckForYouEdgeIfGrown(count: Int, identities: [AnyHashable]) {
         let grew = count > self.previousForYouCount
         self.previousForYouCount = count
-        guard grew else {
-            return
+        let posts = identities.filter { self.forYou.isPostRow($0) }
+        let edges: (first: AnyHashable?, last: AnyHashable?) = (posts.first, posts.last)
+        let previous = self.previousForYouPostEdges
+        self.previousForYouPostEdges = edges
+        if grew || (edges.last != previous.last && previous.last != nil) {
+            self.recheckForYouBottomEdge()
         }
-        self.recheckForYouBottomEdge()
+        if edges.first != previous.first && previous.first != nil && self.forYou.hasItemsAbove {
+            DispatchQueue.main.async { [weak self] in
+                guard let self else {
+                    return
+                }
+                if self.forYouList.coreList.reachedLoadedEdges.contains(.top) {
+                    self.forYou.feed.loadAbove()
+                }
+            }
+        }
     }
 
     /// On the next turn: CoreList reports the edge at the end of a pass.
@@ -1849,13 +1892,13 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         }
         var title: String?
         if !self.isSearchActive, !self.forYou.newPosts.unseen.isEmpty {
-            let count = self.forYou.newPosts.countAbove(identities: self.forYouList.items.map(\.identity), rows: self.forYouList.visibleRowFrames(settled: settled), viewport: self.forYouList.viewport)
+            let count = self.forYou.newPostsCountAbove(identities: self.forYouList.items.map(\.identity), rows: self.forYouList.visibleRowFrames(settled: settled), viewport: self.forYouList.viewport)
             if count > 0 {
                 title = "↑ " + self.presentationData.strings.News_NewPostsPill
             }
         }
         self.placePill(self.forYouPill, in: self.forYouOverlayView, title: title, action: { [weak self] in
-            self?.forYouList.scrollToTop()
+            self?.scrollForYouToTop()
         }, transition: transition)
     }
 

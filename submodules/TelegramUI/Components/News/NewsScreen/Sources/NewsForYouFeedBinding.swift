@@ -54,6 +54,14 @@ final class NewsForYouFeedBinding {
     private var holdingSnapshot: [EngineForYouItem]?
     /// The last reveal: its posts and time, until `NewsFreshBlock.lifetime` later.
     private var freshReveal: (keys: Set<AnyHashable>, time: Double)?
+    /// Nanogram (B1): each post row's first message, by row identity: what `noteReadingPosition` hands the feed.
+    private var rowMessageIds: [AnyHashable: EngineMessage.Id] = [:]
+    /// The reading position last handed to the feed.
+    private var reportedReadingPosition: EngineMessage.Id?
+    /// The keys of the posts above the window (`newsForYouPostKeysAbove`), for the current state.
+    private var keysAbove: [AnyHashable] = []
+    /// `showTop()` asked for the feed's top: the list goes to its top once the window holds it.
+    private(set) var wantsTop = false
     var onPullRefreshEnded: ((NewsRefreshOutcome) -> Void)?
 
     /// What the list starts with is known: the cached feed is read, with its messages (the observer takes no state
@@ -87,7 +95,11 @@ final class NewsForYouFeedBinding {
                 return
             }
             let _ = self.reload.observe(isLoading: state.isRefreshing)
+            // Nanogram (B1): the window's top edge brought back posts it had dropped: they go in above what is on screen,
+            // which stays put, as an open's batch does. A jump to the top is no such insertion: the list goes there.
+            let restoredAbove = !self.wantsTop && state.itemsAbove.count < (self.state?.itemsAbove.count ?? 0)
             self.state = state
+            self.keysAbove = newsForYouPostKeysAbove(state.itemsAbove)
             self.messages = loaded.messages
             if var pull = self.pullRefresh {
                 if state.isRefreshing {
@@ -96,12 +108,12 @@ final class NewsForYouFeedBinding {
                 } else if pull.sawRefreshing {
                     // Past the resolve guard above: the new posts' messages are loaded, so they can be shown.
                     self.pullRefresh = nil
-                    let fresh = newsForYouFreshPostKeys(knownKeys: pull.knownKeys, items: state.items)
+                    let fresh = newsForYouFreshPostKeys(knownKeys: pull.knownKeys, items: state.itemsAbove + state.items)
                     self.heldBack = Set(fresh)
                     self.onPullRefreshEnded?(fresh.isEmpty ? .nothing : .posts(fresh.count))
                 }
             }
-            var insertsAbove = false
+            var insertsAbove = restoredAbove
             if var open = self.openRefresh {
                 if state.isRefreshing {
                     open.sawRefreshing = true
@@ -109,7 +121,7 @@ final class NewsForYouFeedBinding {
                 } else if open.sawRefreshing {
                     // Past the resolve guard: the batch's messages are loaded, so its posts go in now.
                     self.openRefresh = nil
-                    self.newPosts.add(newsForYouFreshPostKeys(knownKeys: open.knownKeys, items: state.items))
+                    self.newPosts.add(newsForYouFreshPostKeys(knownKeys: open.knownKeys, items: state.itemsAbove + state.items))
                     insertsAbove = true
                 }
             }
@@ -213,6 +225,8 @@ final class NewsForYouFeedBinding {
         self.newPosts.removeAll()
         self.lastRefreshTime = CFAbsoluteTimeGetCurrent()
         let token = self.reload.begin(isLoading: state.isRefreshing)
+        // Nanogram (B1): the reload shows the feed from its top (the list is scrolled there, under its skeleton).
+        self.feed.showTop()
         self.feed.refresh()
         // The reload shows the feed anew: its ads are asked for again, and none keeps a post.
         self.ads.clearShown()
@@ -304,7 +318,7 @@ final class NewsForYouFeedBinding {
             self.wantsOpenRefresh = false
             self.lastRefreshTime = now
             // Before the request: it pushes its running state at once.
-            self.openRefresh = (newsForYouPostKeys(state.items), false)
+            self.openRefresh = (newsForYouPostKeys(state.itemsAbove + state.items), false)
             self.feed.refresh()
             self.ads.refresh()
         }
@@ -320,16 +334,67 @@ final class NewsForYouFeedBinding {
         self.openRefresh = nil
         self.newPosts.removeAll()
         self.lastRefreshTime = CFAbsoluteTimeGetCurrent()
-        let knownKeys = newsForYouPostKeys(state.items)
+        let knownKeys = newsForYouPostKeys(state.itemsAbove + state.items)
         self.pullRefresh = (knownKeys, state.isRefreshing)
         self.holdingSnapshot = state.items
+        // Nanogram (B1): a pull shows the feed from its top; a window further down gives way to it (behind the held rows,
+        // until the drop lands, which shows the list from its top).
+        self.feed.showTop()
         self.feed.refresh()
         self.ads.refresh()
     }
 
-    /// The rows on screen: the New posts pill's posts there and below are seen (`NewsForYouNewPosts`).
+    /// The rows on screen: the New posts pill's posts there and below are seen (`NewsForYouNewPosts`). The posts above
+    /// the window count as rows above the list's first (Nanogram, B1).
     func noteVisibleRows(identities: [AnyHashable], rows: [(index: Int, frame: CGRect)], viewport: CGRect) {
-        self.newPosts.noteVisible(identities: identities, rows: rows, viewport: viewport)
+        let combined = newsForYouRowsWithItemsAbove(keysAbove: self.keysAbove, identities: identities, rows: rows)
+        self.newPosts.noteVisible(identities: combined.identities, rows: combined.rows, viewport: viewport)
+    }
+
+    /// The New posts pill's posts above the first row on screen, those waiting above the window included.
+    func newPostsCountAbove(identities: [AnyHashable], rows: [(index: Int, frame: CGRect)], viewport: CGRect) -> Int {
+        let combined = newsForYouRowsWithItemsAbove(keysAbove: self.keysAbove, identities: identities, rows: rows)
+        return self.newPosts.countAbove(identities: combined.identities, rows: combined.rows, viewport: viewport)
+    }
+
+    /// Nanogram (B1): the post at the top of the screen is the feed's reading position: a window that grows past its
+    /// limit keeps what lies around it. Handed over only when it changes.
+    func noteReadingPosition(identities: [AnyHashable], rows: [(index: Int, frame: CGRect)], viewport: CGRect) {
+        guard let index = newsTopmostVisibleRowIndex(rows: rows.filter { row in
+            return row.index < identities.count && self.rowMessageIds[identities[row.index]] != nil
+        }, viewport: viewport), index < identities.count, let messageId = self.rowMessageIds[identities[index]] else {
+            return
+        }
+        if self.reportedReadingPosition != messageId {
+            self.reportedReadingPosition = messageId
+            self.feed.setReadingPosition(messageId)
+        }
+    }
+
+    /// Whether a row of the last `items` is a post's.
+    func isPostRow(_ identity: AnyHashable) -> Bool {
+        return self.rowMessageIds[identity] != nil
+    }
+
+    /// Posts were dropped above the window: the list's first row is not the feed's top.
+    var hasItemsAbove: Bool {
+        return !(self.state?.itemsAbove.isEmpty ?? true)
+    }
+
+    /// Nanogram (B1): the window shows the feed's top again (a scroll to the top). `wantsTop` holds until the window
+    /// holds it, so the list knows to go to its top then. A pull and Reload Feed ask the feed directly: they show the
+    /// list from its top themselves.
+    func showTop() {
+        guard self.hasItemsAbove else {
+            return
+        }
+        self.wantsTop = true
+        self.feed.showTop()
+    }
+
+    /// The list went to the top `showTop()` asked for.
+    func topShown() {
+        self.wantsTop = false
     }
 
     /// The refresh's result may be shown: its posts become rows, marked fresh. A later reveal replaces these marks.
@@ -361,6 +426,10 @@ final class NewsForYouFeedBinding {
             return ([], true, false)
         }
         let available = Set(self.messages.keys)
+        var rowMessageIds: [AnyHashable: EngineMessage.Id] = [:]
+        defer {
+            self.rowMessageIds = rowMessageIds
+        }
         var result: [CoreListComponentItem] = []
         // CoreList rejects a repeated identity with a precondition failure; never hand it one.
         var usedIdentities = Set<AnyHashable>()
@@ -370,7 +439,7 @@ final class NewsForYouFeedBinding {
             case interests
         }
         var rows: [Row] = []
-        for item in newsForYouItemsShowingInterests(self.holdingSnapshot.map { newsForYouHeldItems(snapshot: $0, current: state.items) } ?? state.items) {
+        for item in newsForYouItemsShowingInterests(self.holdingSnapshot.map { newsForYouHeldItems(snapshot: $0, current: state.items) } ?? state.items, hasBlockOutside: state.hasInterestsOutsideWindow) {
             switch item {
             case let .post(entry):
                 if let resolved = newsResolvedEntries([entry], availableMessageIds: available).first, environment.feedback?.isShown(resolved) ?? true {
@@ -416,6 +485,7 @@ final class NewsForYouFeedBinding {
                 let ad = adsAfterPost[newsPostIdentity(entry)]
                 if let postItem = newsPostItem(entry: entry, messages: self.messages, environment: environment, fresh: segments[index], separatorFromEdge: aboveInterests && ad == nil), usedIdentities.insert(postItem.identity).inserted {
                     result.append(postItem)
+                    rowMessageIds[postItem.identity] = entry.messageIds.first
                     hasPosts = true
                     if let ad, let adItem = newsAdItem(ad: ad, environment: environment, separatorFromEdge: aboveInterests), usedIdentities.insert(adItem.identity).inserted {
                         result.append(adItem)
