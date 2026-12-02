@@ -39,6 +39,7 @@ swift_library(
         "//submodules/TelegramUIPreferences:TelegramUIPreferences",
         "//submodules/Postbox:Postbox",
         "//submodules/TextFormat:TextFormat",
+        "//submodules/AppBundle:AppBundle",
     ],
 )
 
@@ -52,7 +53,8 @@ ios_unit_test(
     name = "TelegramStringFormattingTests",
     minimum_os_version = "26.0",
     runner = ":TelegramStringFormattingTestRunner",
-    # defaultPresentationStrings (LazyMessageDescriptionTests) reads the English strings and their key table.
+    # defaultPresentationStrings (LazyMessageDescriptionTests) reads the English strings and their key table; the test
+    # sends the app bundle's lookups of the two here (an unhosted runner has no app bundle).
     resources = ["//Telegram:InstantPagePreviewTestStrings"],
     deps = [":TelegramStringFormattingTestsLib"],
     visibility = ["//visibility:public"],
