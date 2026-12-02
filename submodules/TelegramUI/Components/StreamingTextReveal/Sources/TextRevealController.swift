@@ -36,6 +36,8 @@ public final class TextRevealController {
     private var lastArrivalTime: Double?
     private var deadline: Double?
     private var lastFrameTime: Double?
+    // The interval between the last two ticks: the display link's cadence, which `resume(at:)` replays.
+    private var lastFrameInterval: Double?
     private var finishCurve: FinishCurve?
 
     public init(initialRevealedCount: Int, initialLength: Int, unitsPerCharacter: Double = 1.0) {
@@ -46,6 +48,31 @@ public final class TextRevealController {
 
     public var currentGlyphCount: Int {
         return Int(self.revealedCount)
+    }
+
+    /// The cursor has reached everything that arrived and no finish is pending: until more text or the final message
+    /// comes, a tick only lets the speed settle towards zero. The bubbles stop their display link here (it ticked at
+    /// 60 Hz between chunks) and call `resume(at:)` before the next `observeUpdate` or `finalize`.
+    public var isWaitingForText: Bool {
+        return !self.isFinalizing && self.revealedCount >= Double(self.latestLength)
+    }
+
+    /// Replays the ticks a display link stopped for `isWaitingForText` skipped, those due before `now`, at the cadence of
+    /// the last ticks: waiting, a tick moves nothing and only lets the speed settle (by the same factor each tick), so the
+    /// reveal that follows moves exactly as if the link had ticked all along. Only for such a link: they are replayed as
+    /// waiting ticks even if a `rebase` since moved the units (it keeps the speed). Does nothing when no tick was skipped.
+    public func resume(at now: Double) {
+        guard let lastFrameTime = self.lastFrameTime else {
+            return
+        }
+        let interval = min(TextRevealController.frameDtCap, max(1.0 / 240.0, self.lastFrameInterval ?? 1.0 / 60.0))
+        // Ticks strictly before `now`: the next real tick comes after it.
+        let skipped = (((now - lastFrameTime) / interval) - 1e-6).rounded(.up) - 1.0
+        guard skipped >= 1.0 else {
+            return
+        }
+        self.velocity *= pow(1.0 - min(1.0, interval / TextRevealController.velocityTau), skipped)
+        self.lastFrameTime = lastFrameTime + skipped * interval
     }
 
     public func observeUpdate(latestLength: Int, at now: Double) {
@@ -95,6 +122,9 @@ public final class TextRevealController {
     }
 
     public func tick(now: Double) -> (revealedGlyphCount: Int, isComplete: Bool) {
+        if let lastFrameTime = self.lastFrameTime, now > lastFrameTime {
+            self.lastFrameInterval = now - lastFrameTime
+        }
         let dt = min(max(0.0, now - (self.lastFrameTime ?? now)), TextRevealController.frameDtCap)
         self.lastFrameTime = now
         if self.isFinalizing {
