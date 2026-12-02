@@ -82,6 +82,13 @@ marked (check) were not re-verified against the code; correct them on the next c
   window of 2000 ids (an older id counts as seen), container mappings pruned after 1 h, one shared availability poll on iOS and
   `nw_path_monitor` on macOS, `MTTimer` leeway min(10%, 1 s), the transport-scheme `lastResponseTimestamp` written at most every
   10 min; Low Data Mode Wi-Fi counts as cellular for automatic downloads (`NetworkType.swift`).
+- Rust engine fork (2026-12-02, owner-approved): `third-party/mtproto-engine` comes from klaipher/mtproto-engine, branch
+  `nanogram` (based on Telegram's 39ca2bc4; `.gitmodules` url and branch, `tools/dev/upstream-sync/upstream-sync.json`
+  fork_url/fork_branch). The fork's own records (`NANOGRAM-CHANGES.md`, `CHANGELOG.md` at its root) list what differs;
+  first: the measurement baseline (`bench/nanogram-perf.sh`, the bench's kernel counters, the `bench-stats` feature,
+  off in app builds). Upstream: Telegram's engine without these. Sync: `tg sync-upstream` merges Telegram's engine
+  into the fork branch like tgcalls/webrtc; `shared/shared-libraries.json` must list the fork (kind fork, branch
+  `nanogram`) and its commit; run `cargo test --workspace` in the engine and `bench/nanogram-perf.sh --aa --rounds 1`.
 - Where: `submodules/MtProtoKit`, `submodules/MTProtoRustEngine/Sources/MTProtoRustEngineMapping/RustEngineMapping.swift`,
   `submodules/TelegramCore/Sources/Network/`, docs/subsystems/mtproto-rust-engine.md, docs/subsystems/network-telemetry-and-web-proxy.md.
 - Upstream: no for the items above. Sync: tests `RustEngineMappingTests` and the MtProtoKit tests for the session window, availability poll and timer leeway.

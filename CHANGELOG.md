@@ -4,6 +4,38 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- **Rust MTProto engine: one measurement baseline for every Rust-core track; the engine moves to the klaipher fork**
+  (branch perf/rust-baseline; engine klaipher/mtproto-engine `nanogram/perf-baseline` fc25d081 on `nanogram` = 39ca2bc4;
+  tooling only, no app code path changes). Why: the owner (2026-12-02): "Роби по раст ядру все ... міряй все і вмикай всі
+  оптимізації ... Зроби форки якщо треба"; every optimisation needs the same yardstick, and the build host is loaded by
+  other work. How: `.gitmodules` points `third-party/mtproto-engine` at klaipher/mtproto-engine branch `nanogram`
+  (`upstream-sync.json` fork_url/fork_branch). In the engine: `bench/nanogram-perf.sh` builds `mtproto-bench` with the
+  App Store build's code generation (rustc 1.99.1, fat LTO as Make.py's release `lto=fat` gives every
+  `rust_static_library`, opt-level 3, codegen-units 1, panic abort, `-Ctarget-cpu=apple-a12`, `--cfg aes_armv8`; the
+  iPhone's 3 reactor threads) for its checkout and a candidate, alternates them round by round and prints median (best);
+  the client reports its `proc_pid_rusage` v6 counters (instructions, cycles, P-core share, wake-ups, energy) and, through
+  the new feature `bench-stats` (off in app builds; `Engine::worker_stats`), every reactor thread's poll() wake-ups and
+  packets; new `idle` workload, `gzip` micro-benchmark and `sample` profile summary (`bench/sample-top.py`).
+  Numbers (M4 host, load 6-18 from other work, 5 rounds, A/A copies of one build; median): latency 2000 sequential calls
+  0.075 s CPU, 184k instructions/call (kernel included; starting and stopping the client is ~30 M), p50 1.38 ms; small 100k calls (128 in flight) 0.44 s, 34.6k instr/call, 837
+  packets, 19.7 MB peak; 1M calls 3.8 s, 34.1k instr/call; media 1 GB in 512 KB parts over 4 sessions 1.69 s, 9.3
+  instr/byte, 726 MB/s, 17.2 MB peak; 256 MB in 128 KB parts 0.41 s, 9.7 instr/byte; mixed 512 MB + 50 calls/s 0.93 s,
+  main-session p50/p99 4.2/9.0 ms. A/A: instructions agree within 0.1-1.1 %, CPU seconds within 18 %, energy within
+  18 %: compare instructions first. Idle 300 s (per minute): main session online 60 poll returns and 30 packets (a
+  ping every 2 s), process 33 wake-ups, 1.9 ms CPU, 2.5 mJ; offline 3.6 polls, 1.8 packets, 5.6 wake-ups, 0.19 ms;
+  worker threads wake 1.2 times a minute after their sessions' 60 s idle disconnect (the 60 s poll cap), 6.6 times
+  with 2 connected sessions each. gzip_packed decode 480-700 MB/s (20.8-24 instr/byte, 40 for 3 KB; 1.5 MB in 3.3 ms);
+  a one-shot inflate is 5-15 % cheaper, CRC-32 is 1-2 %. Hotspots: media = AES-IGE decrypt 51 %, SHA-256 25 %,
+  obfuscation AES-CTR 8 %, memmove 7 %, recv 5 %; small calls = recv 13 %, malloc/free ~12 %, SipHash of request and
+  query ids ~10 %, AES-IGE 8 %, two formatted query-trace log lines per call ~6 %, SHA-256 6 %, getsockopt(SO_NWRITE)
+  1.5 %. Fat LTO against none (same session, 5 rounds): small calls 2.1 % fewer instructions (34.3k against 35.0k a
+  call) and 2 % fewer cycles, gzip_packed decode 3.5-5 % fewer instructions a byte, media unchanged (crypto-bound).
+  Found on the way: the engine BUILD's "NO -Clto" comment does not hold for release builds, where Make.py's rules_rust
+  `lto=fat` adds `-Clto=fat` to every `rust_static_library` (rules_rust `lto.bzl`; the aquery in
+  docs/bazel-build-profiling.md), so by the comment's own reasoning each Rust archive internalizes its own std
+  (not checked on a binary: `verify-ios-link.sh` counts crate hashes, which a duplicate keeps); iOS Bazel does not use `third-party/nanogram-rust` (Mac only). Integration: `shared/shared-libraries.json` (nanogram-deps) must switch `mtproto-engine` to kind
+  `fork`, url klaipher/mtproto-engine, branch `nanogram`, and the commit once it is on `origin/nanogram`.
+
 ## 13.5 (202612022013) — 2026-12-02 — a4694ba23 (TestFlight; since 202612021030 / 9f85847ba)
 
 Built from sync/13.5 a4694ba23 (= main). Still no WidgetRuntime extension (its App ID is not registered yet).
