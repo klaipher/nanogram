@@ -158,7 +158,9 @@ Code outside the screens reaches either one through `ChatListController` (Accoun
   animated unseen. Neighbours count as visible while a pager swipe shows them (`isPagerDragging`, `pagerFraction`); the
   page that stops being current keeps them through the transition that slides it out. A row's typing dots follow the
   same visibility (`ChatListInputActivitiesNode.isAnimationSuspended`, both screens): they ran at up to 60 Hz while the
-  row was merely in the window, preload band and neighbour pages included.
+  row was merely in the window, preload band and neighbour pages included. Only in lists that report it
+  (`ChatListNodeInteraction.reportsRowVisibility`, set by the page's interaction host and by `ChatListNode`): rows laid
+  out outside a list (the Settings previews) are never told and keep their dots running.
 - **One-time tips read their notice once** (`take(1)`; the stories tooltip through `ChatListV2TipCheck`): a notice is a
   live account-manager view, and the stories tooltip's read, made a second after every header and stories update, stayed
   open for good once the tip had been shown (one leaked view per typing change). The archive tooltip's read also re-ran
