@@ -12,6 +12,13 @@ public final class Application: UIApplication {
 public final class AppDelegate: NSObject, UIApplicationDelegate {
     public static private(set) weak var widgetHarnessRootViewController: WidgetHarnessRootViewController?
 
+    public func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        // Before any test or scene makes a widget: this process runs widgets in itself, under upstream's placement (the
+        // app runs them only in the runtime extension, `MessageWidgetIsolation.requiresExtension`).
+        MessageWidgetLocalSettings.runWidgetsInThisProcess()
+        return true
+    }
+
     public func application(
         _ application: UIApplication,
         configurationForConnecting connectingSceneSession: UISceneSession,
@@ -36,7 +43,8 @@ public final class SceneDelegate: NSObject, UIWindowSceneDelegate {
             return
         }
         let window = UIWindow(windowScene: windowScene)
-        // The app ships no message widgets (`MessageWidgetLocalSettings.shipsEnabled`); the harness exists to run them.
+        // The harness exists to run widgets: in this process under upstream's placement (the app runs them only in the
+        // runtime extension, `MessageWidgetIsolation.requiresExtension`), the wallet allowed, and the user's switch on.
         MessageWidgetLocalSettings.runWidgetsInThisProcess()
         MessageWidgetLocalSettings.setWidgetsEnabled(true)
         // `-widget-stress measure|production`: widget-sandbox v0.3.0's stress kit instead of the chat; the run file goes

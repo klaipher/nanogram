@@ -1,6 +1,7 @@
 import Foundation
 import MessageWidget
 import MessageWidgetStorage
+import ChatMessageWidgetBubbleContentNode
 import UIKit
 import Display
 import SwiftSignalKit
@@ -1118,7 +1119,9 @@ public final class ProfileScreen: ViewControllerComponentContainer, PeerInfoScre
         }
         guard let data = self.currentData, case let .user(user)? = data.peer, let botInfo = user.botInfo,
               let widget = debugWidget ?? (botProfileWidgetApiIsAvailable ? (data.cachedData as? CachedUserData)?.botProfileWidget : nil),
-              MessageWidgetAvailability.renderingEnabled else {
+              // Nanogram: the message bubbles' gate (the user's Bot Widgets switch, Lockdown Mode, the kill switch and the
+              // placement), not upstream's `MessageWidgetAvailability.renderingEnabled` alone.
+              chatMessageWidgetRenderingEnabled() else {
             self.removeWidgetPage()
             return
         }

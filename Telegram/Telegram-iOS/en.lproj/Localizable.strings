@@ -17787,3 +17787,12 @@ Error: %8$@";
 "Wallet.Staking.ErrorNothingStaked" = "You have no staked Grams.";
 "Wallet.Staking.ErrorUnreachable" = "Couldn't reach the staking pool. Please try again.";
 "Wallet.Staking.ErrorInsufficientFunds" = "You need at least %@ in your wallet for this operation. Most of the fee comes back.";
+
+"NanogramFeatures.BotWidgets.Header" = "BOT WIDGETS";
+"NanogramFeatures.BotWidgets.Switch" = "Bot Widgets";
+"NanogramFeatures.BotWidgets.Info" = "Some bots send messages with interactive widgets. When this is on, each widget runs in a separate, sandboxed process, never inside Nanogram itself. Off by default: such messages show a short note instead.";
+"NanogramFeatures.BotWidgets.Unavailable" = "Bot widgets can't run on this device or in this version of Nanogram, so such messages show the note even when this is on.";
+"Chat.BotWidget.PillOff" = "Bot widgets are off. Turn them on in Settings > Nanogram Features.";
+"Chat.BotWidget.PillNoExtension" = "Bot widgets can't run on this device or in this version of Nanogram.";
+"Chat.BotWidget.PillLockdown" = "Bot widgets are off in Lockdown Mode.";
+"Chat.BotWidget.PillUnavailable" = "Nanogram can't show this bot widget.";

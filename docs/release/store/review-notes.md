@@ -15,7 +15,7 @@ We removed every hidden entry point from this build. Nothing in the app is reach
 - Debug Settings is now an ordinary row at the bottom of Settings, directly below "Send Report": Settings > (scroll to the bottom) > Debug Settings. It holds diagnostic tools (send logs, crash logs, log options, database maintenance) and developer options, with a note to leave them at their defaults. Every option there is visible to every user.
 - Send Report: Settings > Send Report. Diagnostics leave the device only when the user taps it and picks a chat or app.
 - Nanogram's own options: Settings > Nanogram Features (including "Widgets, Live Activities, Shortcuts", which is off until the user turns it on).
-- Message widgets (bot-supplied scripts inside messages) are disabled in this build; such messages show a plain "Unsupported message" label.
+- Bot widgets (interactive content some bots put inside their messages): a visible switch, Settings > Nanogram Features > Bot Widgets, off by default. When the user turns it on, each widget runs in a separate, sandboxed app extension process (WidgetRuntime, with Enhanced Security), never inside the app itself. While it is off, such messages show an "Unsupported message" label that says where to turn bot widgets on.
 - The TON wallet is not available in this build.
 - Nanogram has no servers or remote configuration of its own. Telegram's servers can temporarily switch individual features off for stability, as in the official Telegram app; they cannot switch on anything that is not visible in the app.
 - Apple Watch app: accounts are managed with the visible "Accounts" button (on the chat list, and on the sign-in screens when more than one account exists); an account is removed by swiping its row.

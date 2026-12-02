@@ -21,17 +21,25 @@ state, the message context, requests) is `docs/superpowers/specs/2026-10-26-mess
 `submodules/TelegramUI/Components/MessageWidget/{MessageWidget,MessageWidgetRendering,WidgetRuntimeIOS,WidgetRuntime}`
 and `…/Chat/ChatMessageWidgetBubbleContentNode`.
 
-**Off in every Nanogram build since 2026-12-01** (App Review 5.6: Debug Settings became a visible screen, and a switch
-there that lets bots run scripts in the app is a hidden feature; before that, off by default since 2026-11-11 after
-tg-widget-rce, Telegram 13.2's engine having a published zero-click remote code execution). Upstream has them on by
-default with no Debug Settings flag. The Debug Settings rows
-"Message widgets" and "Message widgets: wallet" are gone; `chatMessageWidgetRenderingEnabled()` reads
-`MessageWidgetLocalSettings.widgetsRun()`, which is false while `MessageWidgetLocalSettings.shipsEnabled` is false,
-whatever an earlier build stored under `nanogram.messageWidgets.enabled.2`. Lockdown Mode keeps them off too. The widget
-harness runs them in its own process (`SceneDelegate`: `runWidgetsInThisProcess()`, then the stored switch on); the app
-never calls it. The pill a widget message shows says "Nanogram doesn't show bot widgets." under the unsupported title,
-with an OK button that does nothing (`chatMessageWidgetPillStrings`; no App Store page: `appstore_id` is official
-Telegram's). Upstream's own gate (`MessageWidgetAvailability.renderingEnabled`, also read by
+**Nanogram: a user switch, off by default, and only in the runtime extension** (owner, 2026-12-02, replacing the
+hard-off of 2026-12-01 for App Review 5.6, and the off-by-default of 2026-11-11 after tg-widget-rce, Telegram 13.2's
+engine having a published zero-click remote code execution in the app's process). Upstream has them on by default, in
+the app's process until the server's `ios_widgets_isolation` says otherwise. Here: Settings ▸ Nanogram Features ▸ Bot
+Widgets (`NanogramFeaturesController`) writes `MessageWidgetLocalSettings.setWidgetsEnabled` (key
+`nanogram.messageWidgets.enabled.3`: new, so an "on" stored by an earlier build under `.enabled`/`.enabled.2` does not
+apply); `chatMessageWidgetRenderingEnabled()` reads `MessageWidgetLocalSettings.widgetsRun()`, and so does a bot's profile
+widget page (`ProfileScreen.updateWidgetPage`, `botProfileIsWidgetPage`: the same gate, where upstream reads
+`MessageWidgetAvailability.renderingEnabled` alone). And the app runs widgets
+only in the extension (`MessageWidgetIsolation.requiresExtension`: the server's mode counts as `isolate-or-disable`, so
+the placement is `.extension` where the extension exists and `.disabled`, the pill, elsewhere, never `.app`). The Debug
+Settings rows "Message widgets" and "Message widgets: wallet" stay gone (88/89 retired); the wallet stays off in the app
+(`walletRuns()`). Lockdown Mode keeps widgets off too. The widget harness runs them in its own process under upstream's
+placement (`SceneDelegate`: `runWidgetsInThisProcess()`, which lifts the floor and allows the wallet, then the stored
+switch on); the app never calls it, and the module's tests lift the floor per test (`inProcessAllowedForTesting`,
+`MessageWidgetTestCase`). The pill a widget message shows says why under the unsupported title
+(`chatMessageWidgetPillReason`/`chatMessageWidgetPillStrings`, `Chat.BotWidget.Pill*`: no extension here, the switch off
+with where to turn it on, Lockdown Mode, or "can't show this bot widget"), with an OK button that does nothing (no App
+Store page: `appstore_id` is official Telegram's). Upstream's own gate (`MessageWidgetAvailability.renderingEnabled`, also read by
 `chatMessageWidgetRenderingEnabled()`): false while the app config carries `ios_killswitch_disable_message_widgets`
 (`MessageWidgetKillSwitch.isEngaged`, set once per app configuration by `AccountContextImpl`, because
 `getAppConfigValue` is expensive), or carries `ios_widgets_isolation` = `isolate-or-disable` where the runtime
@@ -290,7 +298,8 @@ the gate differently asks for its own relayout, because nothing else lays out a 
     the strictest applies: the kill switch if any account engages it, the strictest mode, the log if any asks; a
     temporary context's default configuration set them all off. `off`, absent or a value this build does not know, the
     app; `isolate`, the extension where there is one, else the app; `isolate-or-disable`, the
-    extension where there is one, else the pill. There is one on iOS 26 and later when the app embeds
+    extension where there is one, else the pill. Nanogram's app treats every mode as `isolate-or-disable`
+    (`requiresExtension`; lifted only in the harness and in tests). There is one on iOS 26 and later when the app embeds
     `<bundle id>.WidgetRuntime` (`Extensions/*.appex`), and not for an iPhone app on a Mac or (from iOS 26.1) on
     visionOS. Debug Settings ▸ "Widgets in the runtime extension" (`usesExtension`) puts widgets there whatever the
     server says, only where it exists. Under `extension` nothing falls back to the app: an extension that cannot start
@@ -1136,8 +1145,9 @@ the gate differently asks for its own relayout, because nothing else lays out a 
   The widget harness's extension carries its own copy (`widget_runtime_extension` without `frameworks`). Telegram embeds
   the extension only when the build configuration has `WidgetRuntime.mobileprovision`
   (`telegram_has_widget_runtime_extension`, written by Make.py); the match repository has it (development, ad hoc, App
-  Store), the enterprise and open-source configurations do not, and their builds are the in-app path. The harness always
-  embeds it. ExtensionFoundation and XPC's Swift overlay are weak-linked (`MessageWidget`'s `linkopts`), so iOS 15 still
+  Store), the enterprise and open-source configurations do not, and their builds are the in-app path (Nanogram: the
+  pill, since the app runs widgets only in the extension; Nanogram's `Telegram/BUILD` embeds it the same way since
+  2026-12-02, with `host_executable = "Nanogram"`). The harness always embeds it. ExtensionFoundation and XPC's Swift overlay are weak-linked (`MessageWidget`'s `linkopts`), so iOS 15 still
   launches. Its service (`WidgetExtensionService`, protocol version 3) hosts widgets by id (`open`, `task`, `wake`,
   `close`, two queries, and `exit`, which ends the process): each the app's `MessageWidgetCore` on its own queue in the extension's pool (two 8 MB threads),
   answered from that queue (the entry point accepts `XPCReceivedMessage`s and replies later), with its wakes recorded

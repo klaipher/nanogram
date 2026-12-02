@@ -24,13 +24,15 @@ import UndoUI
 /// default since 2026-10-22, when the debug flag went). Off, a widget message shows as unsupported media with its
 /// caption.
 ///
-/// Nanogram adds two more offs: the app's own switch for message widgets (`MessageWidgetLocalSettings.widgetsRun()`, off
-/// in every build since 2026-12-01 whatever an earlier build stored: App Review 5.6, and tg-widget-rce before it) and the
-/// hardened media policy (Lockdown Mode, `HardenedMediaPolicy.allowsMessageWidgets`), since a widget is code from the
-/// sender that runs in the app's process.
+/// Nanogram adds two more offs: the user's switch (Settings ▸ Nanogram Features ▸ Bot Widgets,
+/// `MessageWidgetLocalSettings.widgetsRun()`, off by default since 2026-12-02 under a new key) and the hardened media
+/// policy (Lockdown Mode, `HardenedMediaPolicy.allowsMessageWidgets`), since a widget is code from the sender. And it
+/// runs widgets only in the runtime extension, never in the app's process (`MessageWidgetIsolation.requiresExtension`):
+/// where this build or device has none, upstream's gate below is false.
 public func chatMessageWidgetRenderingEnabled() -> Bool {
     // Upstream's gate (`MessageWidgetAvailability.renderingEnabled`: the kill switch, and isolation required where this
-    // build has no extension) stands for the server side; Nanogram's two offs come on top of it.
+    // build has no extension, which Nanogram's floor makes every app build) stands for the server side and the placement;
+    // Nanogram's two offs come on top of it.
     return chatMessageWidgetRenderingEnabled(serverKillSwitchEngaged: !MessageWidgetAvailability.renderingEnabled, localSwitchOn: MessageWidgetLocalSettings.widgetsRun(), policy: HardenedMediaPolicy.current)
 }
 
@@ -38,11 +40,49 @@ public func chatMessageWidgetRenderingEnabled(serverKillSwitchEngaged: Bool, loc
     return !serverKillSwitchEngaged && localSwitchOn && policy.allowsMessageWidgets
 }
 
-/// The words of the pill a widget message shows instead of its widget. Not upstream's "Update Nanogram to view this
-/// message" with an Update button: no version of Nanogram shows widgets, and the button opened the App Store page of
-/// `appstore_id`, which is official Telegram's (App Review 5.6, 3.1). The button only acknowledges; tapping it does nothing.
-public func chatMessageWidgetPillStrings(title: String, buttonTitle: String) -> UnsupportedContentPillStrings {
-    return UnsupportedContentPillStrings(title: title, text: "Nanogram doesn't show bot widgets.", action: buttonTitle)
+/// Why a widget message shows the pill instead of its widget, most useful first: what the user can change says where.
+public enum ChatMessageWidgetPillReason: Equatable {
+    /// Widgets run only in the runtime extension, and this build or device has none (iOS before 26, an iPhone app on a
+    /// Mac or on visionOS, a build without the extension's profile). The switch would not help.
+    case noExtension
+    /// The user's switch is off (Settings ▸ Nanogram Features ▸ Bot Widgets; off by default).
+    case switchedOff
+    /// Lockdown Mode.
+    case lockdown
+    /// Anything else: the server's kill switch, a payload that does not decode, a widget that failed to start.
+    case cannotShow
+}
+
+public func chatMessageWidgetPillReason(placement: MessageWidgetIsolation.Placement, localSwitchOn: Bool, policy: HardenedMediaPolicy) -> ChatMessageWidgetPillReason {
+    if placement == .disabled {
+        return .noExtension
+    }
+    if !localSwitchOn {
+        return .switchedOff
+    }
+    if !policy.allowsMessageWidgets {
+        return .lockdown
+    }
+    return .cannotShow
+}
+
+/// The words of the pill a widget message shows instead of its widget (`Chat.BotWidget.Pill*` in Localizable.strings).
+/// Not upstream's "Update Nanogram to view this message" with an Update button: an update does not help, and the button
+/// opened the App Store page of `appstore_id`, which is official Telegram's (App Review 5.6, 3.1). The text says why,
+/// and where to turn widgets on when that is the reason; the button only acknowledges, and tapping it does nothing.
+public func chatMessageWidgetPillStrings(reason: ChatMessageWidgetPillReason, strings: PresentationStrings) -> UnsupportedContentPillStrings {
+    let text: String
+    switch reason {
+    case .noExtension:
+        text = strings.Chat_BotWidget_PillNoExtension
+    case .switchedOff:
+        text = strings.Chat_BotWidget_PillOff
+    case .lockdown:
+        text = strings.Chat_BotWidget_PillLockdown
+    case .cannotShow:
+        text = strings.Chat_BotWidget_PillUnavailable
+    }
+    return UnsupportedContentPillStrings(title: strings.Conversation_UnsupportedMedia_Title, text: text, action: strings.Common_OK)
 }
 
 /// One subscription for the whole process, started by the first pass that lays a widget out (on main): every widget
@@ -588,7 +628,8 @@ public final class ChatMessageWidgetBubbleContentNode: ChatMessageBubbleContentN
                     statusApply = nil
                 }
                 let presentationData = item.presentationData
-                let pillStrings = chatMessageWidgetPillStrings(title: presentationData.strings.Conversation_UnsupportedMedia_Title, buttonTitle: presentationData.strings.Common_OK)
+                let pillReason = chatMessageWidgetPillReason(placement: placement, localSwitchOn: MessageWidgetLocalSettings.widgetsRun(), policy: HardenedMediaPolicy.current)
+                let pillStrings = chatMessageWidgetPillStrings(reason: pillReason, strings: presentationData.strings)
                 let pillColors = UnsupportedContentPillColors(
                     fill: selectDateFillStaticColor(theme: presentationData.theme.theme, wallpaper: presentationData.theme.wallpaper),
                     primaryText: serviceMessageColorComponents(theme: presentationData.theme.theme, wallpaper: presentationData.theme.wallpaper).primaryText,

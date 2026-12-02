@@ -2074,12 +2074,12 @@ apple_prebuilt_watchos_application(
 )
 
 # The message widget runtime extension (Enhanced Security; docs/superpowers/specs/2026-11-12-message-widgets-enhanced-
-# security-extension-design.md). Nanogram: defined (its code still builds, `manual`) but not embedded in the app, with
-# or without its profile (`telegram_has_widget_runtime_extension`, Make.py): Nanogram ships message widgets off
-# (MessageWidgetLocalSettings.widgetsRun(), App Review 5.6), so an extra process with Enhanced Security entitlements, its
-# extension point and its provisioning profile would add size and signing work for code that never runs. Without the
-# extension MessageWidgetIsolation finds no `Extensions/*.appex`, so the placement is `.app` or `.disabled`, never
-# `.extension`. Upstream embeds it here when the profile exists.
+# security-extension-design.md). Embedded, as upstream does, only when the build configuration has its profile
+# (`telegram_has_widget_runtime_extension`, Make.py: `WidgetRuntime.mobileprovision` in the provisioning folder).
+# Nanogram (owner, 2026-12-02): bot widgets are a user switch, off by default (Settings > Nanogram Features > Bot
+# Widgets), and run only in this extension, never in the app's process (MessageWidgetIsolation.requiresExtension): a
+# build without the profile, or a device without the extension (iOS < 26, iPhone app on Mac/visionOS), shows the pill
+# for every widget message. Upstream runs widgets in the app until the server's switch says otherwise.
 widget_runtime_extension(
     name = "WidgetRuntimeExtension",
     host_bundle_id = telegram_bundle_id,
@@ -2125,7 +2125,7 @@ ios_application(
         ":LaunchScreen",
         #":DefaultAppIcon",
         "Telegram-iOS/PrivacyInfo.xcprivacy",
-    ],
+    ] + ([":WidgetRuntimeExtension_ExtensionPoint"] if telegram_has_widget_runtime_extension else []),
     frameworks = [
         ":MtProtoKitFramework",
         ":SwiftSignalKitFramework",
@@ -2145,7 +2145,7 @@ ios_application(
             ":IntentsExtension",
             ":WidgetExtension",
             ":BroadcastUploadExtension",
-        ],
+        ] + ([":WidgetRuntimeExtension"] if telegram_has_widget_runtime_extension else []),
     }),
     # Embed the in-repo tgwatch watch app (Telegram/WatchApp) under Watch/ only when
     # --//Telegram:embedWatchApp is set (Make.py sets it for device configs when

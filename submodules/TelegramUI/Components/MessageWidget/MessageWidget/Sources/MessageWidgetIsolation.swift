@@ -1,10 +1,12 @@
 import Foundation
 
 /// Where a widget made now runs its core (the design's "Two transports, one protocol" and "Rollout"): in the app's
-/// process, in the runtime extension on iOS 26 and later, or nowhere (the pill). The server decides
+/// process, in the runtime extension on iOS 26 and later, or nowhere (the pill). Upstream: the server decides
 /// (`ios_widgets_isolation`, fed by AccountContextImpl once per app configuration); Debug Settings' switch puts widgets in
-/// the extension wherever it exists. A change of placement moves `generation` and posts `MessageWidgetAvailability`'s
-/// change, and the registry boots running widgets again under the new placement (its key holds it). Any thread.
+/// the extension wherever it exists. Nanogram (owner, 2026-12-02): the app runs widgets only in the extension, never in
+/// its own process (`requiresExtension`): the extension where there is one, else the pill, whatever the server's mode.
+/// A change of placement moves `generation` and posts `MessageWidgetAvailability`'s change, and the registry boots
+/// running widgets again under the new placement (its key holds it). Any thread.
 public enum MessageWidgetIsolation {
     /// The server's switch.
     public enum Mode: Equatable {
@@ -41,6 +43,9 @@ public enum MessageWidgetIsolation {
     private static var debugSwitch = false
     private static var generationValue = 0
     private static var availableForTesting: Bool?
+    /// Nanogram: this process may run widgets itself (`allowInProcess`, the widget harness only).
+    private static var inProcessAllowed = false
+    private static var inProcessAllowedForTestingValue = false
 
     /// The server's mode (AccountContextImpl, per app configuration).
     public static var serverMode: Mode {
@@ -60,6 +65,38 @@ public enum MessageWidgetIsolation {
         }
         set {
             MessageWidgetIsolation.change { MessageWidgetIsolation.debugSwitch = newValue }
+        }
+    }
+
+    /// Nanogram (owner, 2026-12-02): whether this process runs widgets only in the runtime extension. True in the app:
+    /// the server's mode counts as `isolateOrDisable` whatever it says (the extension where there is one, else the pill,
+    /// never the app's process); the server's kill switch still turns widgets off. False only in a process that runs
+    /// widgets itself: the widget harness (`MessageWidgetLocalSettings.runWidgetsInThisProcess()`) and tests of upstream's
+    /// modes and of the in-app transport (`inProcessAllowedForTesting`), where upstream's placement applies.
+    public static var requiresExtension: Bool {
+        return MessageWidgetIsolation.locked { MessageWidgetIsolation.currentRequiresExtension }
+    }
+
+    /// Whether this build and platform have the runtime extension (`platformHasExtension`, or a test's stand-in): where
+    /// they do not, the app shows the pill for every widget (`requiresExtension`). Settings and the pill read it.
+    public static var extensionAvailable: Bool {
+        return MessageWidgetIsolation.locked { MessageWidgetIsolation.currentAvailable }
+    }
+
+    /// The widget harness only (`MessageWidgetLocalSettings.runWidgetsInThisProcess()`): this process may run widgets in
+    /// itself, under upstream's placement. Not stored, never undone; the app never calls it.
+    static func allowInProcess() {
+        MessageWidgetIsolation.change { MessageWidgetIsolation.inProcessAllowed = true }
+    }
+
+    /// Tests only: upstream's placement, as in the harness (tests of the server's modes, of the in-app transport, and
+    /// every `MessageWidgetTestCase`). Reset it in `tearDown`.
+    static var inProcessAllowedForTesting: Bool {
+        get {
+            return MessageWidgetIsolation.locked { MessageWidgetIsolation.inProcessAllowedForTestingValue }
+        }
+        set {
+            MessageWidgetIsolation.change { MessageWidgetIsolation.inProcessAllowedForTestingValue = newValue }
         }
     }
 
@@ -87,12 +124,22 @@ public enum MessageWidgetIsolation {
         return MessageWidgetIsolation.locked { MessageWidgetIsolation.currentPlacement }
     }
 
+    private static var currentAvailable: Bool {
+        return MessageWidgetIsolation.availableForTesting ?? (MessageWidgetIsolation.channelForTesting != nil || MessageWidgetIsolation.platformHasExtension)
+    }
+
+    private static var currentRequiresExtension: Bool {
+        return !MessageWidgetIsolation.inProcessAllowed && !MessageWidgetIsolation.inProcessAllowedForTestingValue
+    }
+
     private static var currentPlacement: Placement {
-        let available = MessageWidgetIsolation.availableForTesting ?? (MessageWidgetIsolation.channelForTesting != nil || MessageWidgetIsolation.platformHasExtension)
+        let available = MessageWidgetIsolation.currentAvailable
         if MessageWidgetIsolation.debugSwitch && available {
             return .extension
         }
-        switch MessageWidgetIsolation.mode {
+        // Nanogram's floor: the strictest mode, so never `.app` here.
+        let mode: Mode = MessageWidgetIsolation.currentRequiresExtension ? .isolateOrDisable : MessageWidgetIsolation.mode
+        switch mode {
         case .off:
             return .app
         case .isolate:

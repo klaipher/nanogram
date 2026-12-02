@@ -19,9 +19,9 @@ public enum MessageWidgetWalletAvailability {
 
     /// `accountId`: the id of the account's own user (`EnginePeer.Id.id._internalGetInt64Value()`).
     ///
-    /// Nanogram: also needs `MessageWidgetLocalSettings.walletRuns()`, false in the app whatever is stored (widgets do not
-    /// ship, App Review 5.6; and the widget wallet path has not been tested end to end on a device). Only the widget harness
-    /// turns it on, for its own process.
+    /// Nanogram: also needs `MessageWidgetLocalSettings.walletRuns()`, false in the app whatever is stored (the widget
+    /// wallet path has not been tested end to end on a device, and no screen offers it). Only the widget harness turns it
+    /// on, for its own process.
     public static func isReady(accountId: Int64) -> Bool {
         return self.isReady(accountId: accountId, walletRuns: MessageWidgetLocalSettings.walletRuns())
     }

@@ -497,9 +497,9 @@ enum DebugControllerEntry: ItemListNodeEntry {
         case .chatSideListLegacy:
             // Appended right after `enableVoipTcp` (81, retired, was the iPad display-link cap), in this order; see the ordering note at `springSendAnimation`.
             return 87
-        // 88 and 89 (retired 2026-12-01, were "Message widgets" and "Message widgets: wallet": widgets are off in every
-        // build, App Review 5.6) followed `chatSideListLegacy`, then 150 and 151 (retired 2026-12-01, were "Stickers:
-        // parallel queues" and "GIF grid: parallel decode").
+        // 88 and 89 (retired 2026-12-01, were "Message widgets" and "Message widgets: wallet": App Review 5.6; the user's
+        // switch is Settings > Nanogram Features > Bot Widgets since 2026-12-02) followed `chatSideListLegacy`, then 150
+        // and 151 (retired 2026-12-01, were "Stickers: parallel queues" and "GIF grid: parallel decode").
         case .experimentsInfo:
             // The experiments section's footer, after its last row (`callDred`, 123).
             return 166
@@ -1586,7 +1586,7 @@ func debugControllerEntries(environment: DebugControllerEntriesEnvironment, them
         entries.append(.storyLegacyVideoWriter(experimentalSettings.storyLegacyVideoWriter))
         entries.append(.chatLegacyVideoWriter(experimentalSettings.chatLegacyVideoWriter))
         entries.append(.chatSideListLegacy(experimentalSettings.chatSideListLegacy))
-        // The message widgets rows are gone: widgets are off in every build (`MessageWidgetLocalSettings.shipsEnabled`).
+        // The message widgets rows are gone: the switch is Settings > Nanogram Features > Bot Widgets (2026-12-02).
         // Upstream 13.5's rows, in stable-id order. Not taken: its widget rows, chat companion (off upstream too),
         // "[WIP] OS mic mute" (removed here 2026-11-02), and the dictation audio recorder (see CHANGELOG).
         entries.append(.chatListLegacy(experimentalSettings.chatListLegacy))

@@ -109,7 +109,7 @@ final class DebugControllerEntriesTests: XCTestCase {
     }
 
     /// App Review 5.6 (2026-12-01): Debug Settings is a visible row in Settings, so the message widgets rows (88, 89) are
-    /// gone (widgets are off in every build) and their ids are not reused.
+    /// gone (the user's switch is Settings > Nanogram Features > Bot Widgets since 2026-12-02) and their ids are not reused.
     func testMessageWidgetRowsAreGone() {
         for isMainApp in [true, false] {
             for isDevAccount in [true, false] {

@@ -2,14 +2,17 @@ import XCTest
 @testable import MessageWidget
 
 /// Debug Settings' switch (M4): a widget made while it is on runs its core in the runtime extension, one made while it
-/// is off in the app.
+/// is off in the app. These test upstream's placement, as the widget harness has it (`inProcessAllowedForTesting`);
+/// Nanogram's app floor (only the extension in the app) has its own section at the end.
 final class IsolationTests: XCTestCase {
     override func setUp() {
         super.setUp()
         MessageWidgetExtensionSupervisor.shared.resetForTesting()
+        MessageWidgetIsolation.inProcessAllowedForTesting = true
     }
 
     override func tearDown() {
+        MessageWidgetIsolation.inProcessAllowedForTesting = false
         MessageWidgetIsolation.usesExtension = false
         MessageWidgetIsolation.serverMode = .off
         MessageWidgetIsolation.channelForTesting = nil
@@ -227,5 +230,75 @@ final class IsolationTests: XCTestCase {
         XCTAssertTrue(instance.failedToStart)
         XCTAssertTrue(instance.runsInExtensionForTesting, "not the app's transport")
         instance.destroy()
+    }
+
+    // MARK: Nanogram: the app runs widgets only in the extension (owner, 2026-12-02)
+
+    /// In the app the server's mode counts as `isolate-or-disable`: the extension where there is one, else the pill, never
+    /// the app's process, whatever the server says and whether or not Debug Settings' old switch was on.
+    func testTheAppRunsWidgetsOnlyInTheExtension() {
+        MessageWidgetIsolation.inProcessAllowedForTesting = false
+        XCTAssertTrue(MessageWidgetIsolation.requiresExtension)
+        let modes: [MessageWidgetIsolation.Mode] = [.off, .isolate, .isolateOrDisable]
+        for mode in modes {
+            for debug in [false, true] {
+                MessageWidgetIsolation.serverMode = mode
+                MessageWidgetIsolation.usesExtension = debug
+                MessageWidgetIsolation.extensionAvailableForTesting = true
+                XCTAssertEqual(MessageWidgetIsolation.placement, .extension, "\(mode) debug \(debug) with the extension")
+                XCTAssertTrue(MessageWidgetIsolation.extensionAvailable)
+                XCTAssertTrue(MessageWidgetAvailability.renderingEnabled)
+                MessageWidgetIsolation.extensionAvailableForTesting = false
+                XCTAssertEqual(MessageWidgetIsolation.placement, .disabled, "\(mode) debug \(debug) without the extension")
+                XCTAssertFalse(MessageWidgetIsolation.extensionAvailable)
+                XCTAssertFalse(MessageWidgetAvailability.renderingEnabled, "the pill")
+            }
+        }
+        XCTAssertEqual(MessageWidgetIsolation.serverMode, .isolateOrDisable, "the server's own mode is kept as it said")
+    }
+
+    /// The server's kill switch still turns widgets off in the app.
+    func testTheKillSwitchStillWinsInTheApp() {
+        MessageWidgetIsolation.inProcessAllowedForTesting = false
+        MessageWidgetIsolation.extensionAvailableForTesting = true
+        XCTAssertTrue(MessageWidgetAvailability.renderingEnabled)
+        MessageWidgetKillSwitch.isEngaged = true
+        XCTAssertFalse(MessageWidgetAvailability.renderingEnabled)
+    }
+
+    /// A widget made in the app without the extension never runs in the app's process: it fails to start (the pill),
+    /// although the server's mode is `off`.
+    func testAWidgetMadeInTheAppWithoutTheExtensionNeverRunsInTheApp() throws {
+        MessageWidgetIsolation.inProcessAllowedForTesting = false
+        MessageWidgetIsolation.extensionAvailableForTesting = false
+        MessageWidgetIsolation.serverMode = .off
+        let instance = try XCTUnwrap(self.makeInstance())
+        _ = instance.layout(width: 300)
+        XCTAssertTrue(instance.failedToStart)
+        XCTAssertTrue(instance.runsInExtensionForTesting, "not the app's transport")
+        instance.destroy()
+    }
+
+    /// With the extension, a widget made in the app runs there although the server's mode is `off`.
+    func testAWidgetMadeInTheAppRunsInTheExtension() throws {
+        MessageWidgetIsolation.inProcessAllowedForTesting = false
+        MessageWidgetIsolation.serverMode = .off
+        MessageWidgetIsolation.channelForTesting = InMemoryWidgetExtensionChannel()
+        let instance = try XCTUnwrap(self.makeInstance())
+        XCTAssertTrue(instance.runsInExtensionForTesting)
+        instance.destroy()
+    }
+
+    /// Lifting the floor (the harness) is a change of placement: the generation moves and the bubbles hear of it.
+    func testLiftingTheFloorIsAChangeOfPlacement() {
+        MessageWidgetIsolation.inProcessAllowedForTesting = false
+        MessageWidgetIsolation.extensionAvailableForTesting = false
+        MessageWidgetIsolation.serverMode = .off
+        XCTAssertEqual(MessageWidgetIsolation.placement, .disabled)
+        let start = MessageWidgetIsolation.generation
+        MessageWidgetIsolation.inProcessAllowedForTesting = true
+        XCTAssertFalse(MessageWidgetIsolation.requiresExtension)
+        XCTAssertEqual(MessageWidgetIsolation.placement, .app, "upstream's placement for the server's `off`")
+        XCTAssertEqual(MessageWidgetIsolation.generation, start + 1)
     }
 }

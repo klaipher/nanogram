@@ -10,6 +10,7 @@ import PresentationDataUtils
 import AccountContext
 import ChatInputDictation
 import ChatInputDictationEngine
+import MessageWidget
 
 final class NanogramFeaturesControllerArguments {
     let updateFeatures: (@escaping (NanogramFeaturesSettings) -> NanogramFeaturesSettings) -> Void
@@ -19,8 +20,9 @@ final class NanogramFeaturesControllerArguments {
     let setTranscriptionEngine: (TranscriptionEngineChoice) -> Void
     let toggleTranscriptionLanguage: (String) -> Void
     let downloadTranscriptionLanguages: () -> Void
+    let setBotWidgets: (Bool) -> Void
 
-    init(updateFeatures: @escaping (@escaping (NanogramFeaturesSettings) -> NanogramFeaturesSettings) -> Void, updateExperimental: @escaping (@escaping (ExperimentalUISettings) -> ExperimentalUISettings) -> Void, setOnDeviceTranscription: @escaping (Bool) -> Void = { _ in }, setTranscriptionEngine: @escaping (TranscriptionEngineChoice) -> Void = { _ in }, toggleTranscriptionLanguage: @escaping (String) -> Void = { _ in }, downloadTranscriptionLanguages: @escaping () -> Void = {}, openGroupNoiseMode: @escaping () -> Void) {
+    init(updateFeatures: @escaping (@escaping (NanogramFeaturesSettings) -> NanogramFeaturesSettings) -> Void, updateExperimental: @escaping (@escaping (ExperimentalUISettings) -> ExperimentalUISettings) -> Void, setOnDeviceTranscription: @escaping (Bool) -> Void = { _ in }, setTranscriptionEngine: @escaping (TranscriptionEngineChoice) -> Void = { _ in }, toggleTranscriptionLanguage: @escaping (String) -> Void = { _ in }, downloadTranscriptionLanguages: @escaping () -> Void = {}, setBotWidgets: @escaping (Bool) -> Void = { _ in }, openGroupNoiseMode: @escaping () -> Void) {
         self.updateFeatures = updateFeatures
         self.updateExperimental = updateExperimental
         self.openGroupNoiseMode = openGroupNoiseMode
@@ -28,7 +30,19 @@ final class NanogramFeaturesControllerArguments {
         self.setTranscriptionEngine = setTranscriptionEngine
         self.toggleTranscriptionLanguage = toggleTranscriptionLanguage
         self.downloadTranscriptionLanguages = downloadTranscriptionLanguages
+        self.setBotWidgets = setBotWidgets
     }
+}
+
+/// Settings ▸ Nanogram Features ▸ Bot Widgets as shown (owner, 2026-12-02). Values only.
+struct NanogramBotWidgetsScreenState: Equatable {
+    /// The user's switch (`MessageWidgetLocalSettings.widgetsEnabled()`), off by default.
+    var on: Bool
+    /// This build and device have the runtime extension (`MessageWidgetIsolation.extensionAvailable`), the only place
+    /// widgets run. Without it the switch is still shown and works, and the footer says widgets can't run here.
+    var available: Bool
+
+    static let initial = NanogramBotWidgetsScreenState(on: false, available: true)
 }
 
 /// Settings ▸ Nanogram Features ▸ Voice Transcription as shown (the owner's design of 2026-12-02). Values only.
@@ -95,6 +109,7 @@ private enum NanogramFeaturesSection: Int32 {
     case onDevice
     case calls
     case widgets
+    case botWidgets
     case voice
     case transcription
     case transcriptionEngine
@@ -138,6 +153,10 @@ enum NanogramFeaturesEntry: ItemListNodeEntry {
     case glanceables(Bool)
     case widgetsFooter
 
+    case botWidgetsHeader
+    case botWidgets(Bool)
+    case botWidgetsFooter(available: Bool)
+
     case voiceHeader
     case voiceEnhancement(Bool)
     case voiceFooter
@@ -167,6 +186,8 @@ enum NanogramFeaturesEntry: ItemListNodeEntry {
             return NanogramFeaturesSection.calls.rawValue
         case .widgetsHeader, .glanceables, .widgetsFooter:
             return NanogramFeaturesSection.widgets.rawValue
+        case .botWidgetsHeader, .botWidgets, .botWidgetsFooter:
+            return NanogramFeaturesSection.botWidgets.rawValue
         case .voiceHeader, .voiceEnhancement, .voiceFooter:
             return NanogramFeaturesSection.voice.rawValue
         case .transcriptionHeader, .transcriptionOnDevice, .transcriptionFooter:
@@ -220,6 +241,12 @@ enum NanogramFeaturesEntry: ItemListNodeEntry {
             return 31
         case .widgetsFooter:
             return 32
+        case .botWidgetsHeader:
+            return 35
+        case .botWidgets:
+            return 36
+        case .botWidgetsFooter:
+            return 37
         case .voiceHeader:
             return 40
         case .voiceEnhancement:
@@ -350,6 +377,18 @@ enum NanogramFeaturesEntry: ItemListNodeEntry {
             })
         case .widgetsFooter:
             return ItemListTextItem(presentationData: presentationData, text: .plain("Turns on the chats widget (small and Lock Screen), the Saved Messages control, Live Activities for live location and calls without CallKit, and the Shortcuts actions. Chat names show only while the app is unlocked and, on the Lock Screen, only if names are allowed in notification settings."), sectionId: self.section)
+        case .botWidgetsHeader:
+            return ItemListSectionHeaderItem(presentationData: presentationData, text: presentationData.strings.NanogramFeatures_BotWidgets_Header, sectionId: self.section)
+        case let .botWidgets(value):
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: presentationData.strings.NanogramFeatures_BotWidgets_Switch, value: value, sectionId: self.section, style: .blocks, updated: { value in
+                arguments.setBotWidgets(value)
+            })
+        case let .botWidgetsFooter(available):
+            var text = presentationData.strings.NanogramFeatures_BotWidgets_Info
+            if !available {
+                text += " " + presentationData.strings.NanogramFeatures_BotWidgets_Unavailable
+            }
+            return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
         case .voiceHeader:
             return ItemListSectionHeaderItem(presentationData: presentationData, text: "VOICE MESSAGES", sectionId: self.section)
         case let .voiceEnhancement(value):
@@ -411,7 +450,7 @@ enum NanogramFeaturesEntry: ItemListNodeEntry {
     }
 }
 
-func nanogramFeaturesControllerEntries(features: NanogramFeaturesSettings, experimental: ExperimentalUISettings, transcription: NanogramTranscriptionScreenState = .initial) -> [NanogramFeaturesEntry] {
+func nanogramFeaturesControllerEntries(features: NanogramFeaturesSettings, experimental: ExperimentalUISettings, transcription: NanogramTranscriptionScreenState = .initial, botWidgets: NanogramBotWidgetsScreenState = .initial) -> [NanogramFeaturesEntry] {
     var entries: [NanogramFeaturesEntry] = []
     entries.append(.searchHeader)
     entries.append(.searchOperators(features.searchOperators))
@@ -436,6 +475,11 @@ func nanogramFeaturesControllerEntries(features: NanogramFeaturesSettings, exper
     entries.append(.widgetsHeader)
     entries.append(.glanceables(experimental.nanogramGlanceables))
     entries.append(.widgetsFooter)
+
+    // Shown whatever the state (App Review 5.6): without the extension the footer says widgets can't run here.
+    entries.append(.botWidgetsHeader)
+    entries.append(.botWidgets(botWidgets.on))
+    entries.append(.botWidgetsFooter(available: botWidgets.available))
 
     entries.append(.voiceHeader)
     entries.append(.voiceEnhancement(features.voiceEnhancement))
@@ -524,6 +568,8 @@ public func nanogramFeaturesController(context: AccountContext) -> ViewControlle
     var presentControllerImpl: ((ViewController) -> Void)?
 
     let accountManager = context.sharedContext.accountManager
+    // The bot widgets switch lives in UserDefaults (`MessageWidgetLocalSettings`), not in the shared data below.
+    let botWidgetsOn = ValuePromise<Bool>(MessageWidgetLocalSettings.widgetsEnabled(), ignoreRepeated: true)
     let arguments = NanogramFeaturesControllerArguments(
         updateFeatures: { f in
             let _ = updateNanogramFeaturesSettingsInteractively(accountManager: accountManager, f).start()
@@ -580,6 +626,11 @@ public func nanogramFeaturesController(context: AccountContext) -> ViewControlle
             let features = NanogramFeaturesSettings.current.with { $0 }
             NanogramTranscriptionDownloads.shared.prepare(languages: features.transcriptionLanguages, choice: TranscriptionEngineChoice(rawValue: features.transcriptionEngine) ?? .automatic)
         },
+        setBotWidgets: { value in
+            // Posts `MessageWidgetAvailability`'s change: open chats lay their widget messages out again.
+            MessageWidgetLocalSettings.setWidgetsEnabled(value)
+            botWidgetsOn.set(value)
+        },
         openGroupNoiseMode: {
             let presentationData = context.sharedContext.currentPresentationData.with { $0 }
             let actionSheet = ActionSheetController(presentationData: presentationData)
@@ -617,9 +668,10 @@ public func nanogramFeaturesController(context: AccountContext) -> ViewControlle
         context.sharedContext.presentationData,
         accountManager.sharedData(keys: [ApplicationSpecificSharedDataKeys.nanogramFeaturesSettings, ApplicationSpecificSharedDataKeys.experimentalUISettings, ApplicationSpecificSharedDataKeys.speechRecognitionSettings]),
         NanogramTranscriptionDownloads.shared.state,
-        filesChanged
+        filesChanged,
+        botWidgetsOn.get()
     )
-    |> map { presentationData, sharedData, downloads, _ -> (ItemListControllerState, (ItemListNodeState, Any)) in
+    |> map { presentationData, sharedData, downloads, _, botWidgetsValue -> (ItemListControllerState, (ItemListNodeState, Any)) in
         let features = sharedData.entries[ApplicationSpecificSharedDataKeys.nanogramFeaturesSettings]?.get(NanogramFeaturesSettings.self) ?? NanogramFeaturesSettings.defaultSettings
         let experimental = sharedData.entries[ApplicationSpecificSharedDataKeys.experimentalUISettings]?.get(ExperimentalUISettings.self) ?? ExperimentalUISettings.defaultSettings
         let speech = sharedData.entries[ApplicationSpecificSharedDataKeys.speechRecognitionSettings]?.get(SpeechRecognitionSettings.self) ?? SpeechRecognitionSettings.defaultSettings
@@ -632,7 +684,7 @@ public func nanogramFeaturesController(context: AccountContext) -> ViewControlle
         })
 
         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text("Nanogram Features"), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
-        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: nanogramFeaturesControllerEntries(features: features, experimental: experimental, transcription: transcription), style: .blocks, animateChanges: false)
+        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: nanogramFeaturesControllerEntries(features: features, experimental: experimental, transcription: transcription, botWidgets: NanogramBotWidgetsScreenState(on: botWidgetsValue, available: MessageWidgetIsolation.extensionAvailable)), style: .blocks, animateChanges: false)
         return (controllerState, (listState, arguments))
     }
 

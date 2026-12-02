@@ -16,10 +16,15 @@ final class LocalSettingsTests: XCTestCase {
         XCTAssertFalse(MessageWidgetLocalSettings.widgetsEnabled(defaults: self.freshDefaults()))
     }
 
+    /// The key is new (2026-12-02): an "on" stored by any earlier build (`.enabled` before 2026-11-11, `.enabled.2` from
+    /// Debug Settings until 2026-12-01) does not turn widgets on.
     func testAnOldOnChoiceDoesNotTurnWidgetsOn() {
         let defaults = self.freshDefaults()
         defaults.set(true, forKey: "nanogram.messageWidgets.enabled")
+        defaults.set(true, forKey: "nanogram.messageWidgets.enabled.2")
+        XCTAssertEqual(MessageWidgetLocalSettings.widgetsEnabledKey, "nanogram.messageWidgets.enabled.3")
         XCTAssertFalse(MessageWidgetLocalSettings.widgetsEnabled(defaults: defaults))
+        XCTAssertFalse(MessageWidgetLocalSettings.widgetsRun(defaults: defaults))
     }
 
     func testTheStoredSwitchTurnsWidgetsOnAndOff() {
@@ -30,23 +35,29 @@ final class LocalSettingsTests: XCTestCase {
         XCTAssertFalse(MessageWidgetLocalSettings.widgetsEnabled(defaults: defaults))
     }
 
-    /// App Review 5.6 (2026-12-01): the app does not ship message widgets, so they stay off even where an earlier build
-    /// stored "on" (Debug Settings had the switch). This test process never calls `runWidgetsInThisProcess()`.
-    func testTheAppRunsNoWidgetsWhateverIsStored() {
-        XCTAssertFalse(MessageWidgetLocalSettings.shipsEnabled)
+    /// Owner, 2026-12-02: the app follows the user's switch (Settings ▸ Nanogram Features ▸ Bot Widgets); where the widget
+    /// runs is `MessageWidgetIsolation`'s (only the extension in the app).
+    func testTheAppFollowsTheUsersSwitch() {
+        let defaults = self.freshDefaults()
+        XCTAssertFalse(MessageWidgetLocalSettings.widgetsRun(defaults: defaults), "off by default")
+        MessageWidgetLocalSettings.setWidgetsEnabled(true, defaults: defaults)
+        XCTAssertTrue(MessageWidgetLocalSettings.widgetsRun(defaults: defaults))
+        MessageWidgetLocalSettings.setWidgetsEnabled(false, defaults: defaults)
+        XCTAssertFalse(MessageWidgetLocalSettings.widgetsRun(defaults: defaults))
+    }
+
+    /// The wallet stays off in the app whatever is stored: no screen offers it. This test process never calls
+    /// `runWidgetsInThisProcess()`.
+    func testTheAppNeverGivesWidgetsTheWallet() {
         let defaults = self.freshDefaults()
         MessageWidgetLocalSettings.setWidgetsEnabled(true, defaults: defaults)
         MessageWidgetLocalSettings.setWalletEnabled(true, defaults: defaults)
-        XCTAssertFalse(MessageWidgetLocalSettings.widgetsRun(defaults: defaults))
         XCTAssertFalse(MessageWidgetLocalSettings.walletRuns(defaults: defaults))
     }
 
-    /// The widget harness's process follows the stored switches.
-    func testAProcessThatRunsWidgetsFollowsTheStoredSwitches() {
+    /// The widget harness's process follows the stored wallet switch.
+    func testAProcessThatRunsWidgetsFollowsTheWalletSwitch() {
         let defaults = self.freshDefaults()
-        XCTAssertFalse(MessageWidgetLocalSettings.widgetsRun(defaults: defaults, allowedInThisProcess: true))
-        MessageWidgetLocalSettings.setWidgetsEnabled(true, defaults: defaults)
-        XCTAssertTrue(MessageWidgetLocalSettings.widgetsRun(defaults: defaults, allowedInThisProcess: true))
         XCTAssertFalse(MessageWidgetLocalSettings.walletRuns(defaults: defaults, allowedInThisProcess: true))
         MessageWidgetLocalSettings.setWalletEnabled(true, defaults: defaults)
         XCTAssertTrue(MessageWidgetLocalSettings.walletRuns(defaults: defaults, allowedInThisProcess: true))

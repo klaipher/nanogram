@@ -19,14 +19,13 @@ final class WalletAvailabilityTests: XCTestCase {
         MessageWidgetWalletAvailability.release(accountId: accountId, owner: ObjectIdentifier(owner))
     }
 
-    /// App Review 5.6 (2026-12-01): the app never gives widgets the wallet, even with the old stored switch on and the host
+    /// The app never gives widgets the wallet (no screen offers it), even with the old stored switch on and the host
     /// saying the account has one. (This test process never calls `runWidgetsInThisProcess()`.)
     func testTheAppNeverGivesWidgetsTheWalletWhateverIsStored() {
         let accountId: Int64 = 9_000_004
         let owner = NSObject()
         MessageWidgetLocalSettings.setWalletEnabled(true)
         MessageWidgetWalletAvailability.set(true, accountId: accountId, owner: ObjectIdentifier(owner))
-        XCTAssertFalse(MessageWidgetLocalSettings.shipsEnabled)
         XCTAssertFalse(MessageWidgetLocalSettings.walletRuns())
         XCTAssertFalse(MessageWidgetWalletAvailability.isReady(accountId: accountId))
         MessageWidgetWalletAvailability.release(accountId: accountId, owner: ObjectIdentifier(owner))

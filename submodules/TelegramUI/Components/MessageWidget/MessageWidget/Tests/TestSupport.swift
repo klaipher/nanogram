@@ -4,7 +4,9 @@ import XCTest
 
 /// Every MessageWidget test runs its widgets on a pool of its own (two threads, stopped in `tearDown`) and a turn of its
 /// own. `make` uses `.unbounded` (spec D9): every wait ends with its task, as when everything ran on main. Tests of the
-/// background path pass their own policy.
+/// background path pass their own policy. Widgets run under upstream's placement (in this process unless a test puts
+/// them in the extension), as in the widget harness: Nanogram's app-only floor (`MessageWidgetIsolation.requiresExtension`)
+/// is lifted for each test and put back in `tearDown`; `IsolationTests` covers the floor.
 class MessageWidgetTestCase: XCTestCase {
     private(set) var pool: MessageWidgetPool!
     private(set) var turn: MessageWidgetTurn!
@@ -13,6 +15,7 @@ class MessageWidgetTestCase: XCTestCase {
 
     override func setUp() {
         super.setUp()
+        MessageWidgetIsolation.inProcessAllowedForTesting = true
         self.pool = MessageWidgetPool(threadCount: 2)
         self.turn = MessageWidgetTurn()
         self.workerQueue = self.pool.makeQueue()
@@ -23,6 +26,7 @@ class MessageWidgetTestCase: XCTestCase {
         self.pool.stop()
         self.pool = nil
         self.turn = nil
+        MessageWidgetIsolation.inProcessAllowedForTesting = false
         super.tearDown()
     }
 

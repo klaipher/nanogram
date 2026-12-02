@@ -97,6 +97,8 @@ swift_library(
         "//submodules/TranslateUI:TranslateUI",
         "//submodules/TelegramUI/Components/Chat/ChatInputDictation",
         "//submodules/TelegramUI/Components/Chat/ChatInputDictationEngine",
+        # Nanogram Features ▸ Bot Widgets: the user's switch and whether the runtime extension is here.
+        "//submodules/TelegramUI/Components/MessageWidget/MessageWidget",
         "//submodules/TelegramUI/Components/Settings/SpeechToTextSettingsScreen",
         "//submodules/QrCodeUI:QrCodeUI",
         "//submodules/AnimatedStickerNode:AnimatedStickerNode",
