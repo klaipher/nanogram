@@ -26,8 +26,9 @@ final class ChatListInputActivitiesNode: ASDisplayNode {
     }
     
     override init() {
-        self.activityNode = ChatTitleActivityNode()
-        self.activityNode.isAnimationSuspended = true
+        let activityNode = ChatTitleActivityNode()
+        activityNode.isAnimationSuspended = true
+        self.activityNode = activityNode
         
         super.init()
         
