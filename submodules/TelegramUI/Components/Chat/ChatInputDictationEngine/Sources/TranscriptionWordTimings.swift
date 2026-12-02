@@ -45,6 +45,36 @@ public struct TranscriptionWordTimings: Codable, Equatable {
         return (lower, lower)
     }
 
+    /// The first playback time after `seconds` at which `position(at:)` reads differently: the next word's start, or
+    /// just past the last word's tail; nil once nothing changes any more. Playback sleeps until then instead of polling.
+    public func nextChange(after seconds: Double) -> Double? {
+        let count = min(self.words.count, self.startMilliseconds.count, self.endMilliseconds.count)
+        guard count > 0 else {
+            return nil
+        }
+        let milliseconds = seconds * 1000.0
+        let tailEnd = Double(self.endMilliseconds[count - 1]) + TranscriptionWordTimings.tail * 1000.0
+        if milliseconds > tailEnd {
+            return nil
+        }
+        // The first word starting after the time (starts are ascending; equal starts are one change).
+        var lower = 0
+        var upper = count
+        while lower < upper {
+            let middle = (lower + upper) / 2
+            if Double(self.startMilliseconds[middle]) <= milliseconds {
+                lower = middle + 1
+            } else {
+                upper = middle
+            }
+        }
+        if lower < count {
+            return Double(self.startMilliseconds[lower]) / 1000.0
+        }
+        // `position` turns to "all spoken" once the time is past the tail: a millisecond after it.
+        return (tailEnd + 1.0) / 1000.0
+    }
+
     /// Each word's UTF-16 range in `text`, found in order from where the previous one ended; nil when a word isn't
     /// there (the shown text isn't the transcription, e.g. a translation).
     public func ranges(in text: String) -> [NSRange]? {

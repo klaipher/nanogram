@@ -369,6 +369,7 @@ public final class NewsFeedPostComponent: Component {
         /// The time as last laid out.
         private var renderedTimeText: String?
         private var timeTimer: SwiftSignalKit.Timer?
+        private var timeTimerTarget: Int32?
 
         override init(frame: CGRect) {
             super.init(frame: frame)
@@ -1063,25 +1064,43 @@ public final class NewsFeedPostComponent: Component {
             self.setHighlighted(false, animated: true)
         }
 
-        /// While on screen, every 0.5 s: when the time reads differently now, the row asks to be updated.
+        /// While in the window, the row sleeps until the moment its time reads differently (`newsCompactTimeNextChange`:
+        /// the next second under a minute, else the next whole minute, hour or day) and then asks to be updated.
+        /// Upstream polled every 0.5 s per row, two wake-ups a second for each row, in the background too.
         private func updateTimeTimer() {
-            if self.hierarchyTrackingLayer.isInHierarchy && self.component != nil {
-                if self.timeTimer == nil {
-                    let timer = SwiftSignalKit.Timer(timeout: 0.5, repeat: true, completion: { [weak self] in
-                        guard let self, let component = self.component else {
-                            return
-                        }
-                        if newsPostTimeText(component: component) != self.renderedTimeText {
-                            self.state?.updated(transition: .immediate)
-                        }
-                    }, queue: Queue.mainQueue())
-                    self.timeTimer = timer
-                    timer.start()
-                }
-            } else {
+            guard self.hierarchyTrackingLayer.isInHierarchy, let component = self.component else {
                 self.timeTimer?.invalidate()
                 self.timeTimer = nil
+                self.timeTimerTarget = nil
+                return
             }
+            let now = Date().timeIntervalSince1970
+            guard let target = newsCompactTimeNextChange(timestamp: component.timestamp, now: Int32(clamping: Int64(now))) else {
+                self.timeTimer?.invalidate()
+                self.timeTimer = nil
+                self.timeTimerTarget = nil
+                return
+            }
+            if self.timeTimer != nil && self.timeTimerTarget == target {
+                return
+            }
+            self.timeTimer?.invalidate()
+            self.timeTimerTarget = target
+            // Default leeway: a label that changes once a minute may turn up to a second late, so rows share wake-ups;
+            // the seconds range (under 1 s to go) fires on time.
+            let timer = SwiftSignalKit.Timer(timeout: max(0.01, Double(target) - now), repeat: false, completion: { [weak self] in
+                guard let self else {
+                    return
+                }
+                self.timeTimer = nil
+                self.timeTimerTarget = nil
+                if let component = self.component, newsPostTimeText(component: component) != self.renderedTimeText {
+                    self.state?.updated(transition: .immediate)
+                }
+                self.updateTimeTimer()
+            }, queue: Queue.mainQueue())
+            self.timeTimer = timer
+            timer.start()
         }
 
         /// The compact row (Feed2's): the channel line, up to three lines of text and a thumbnail on the right.

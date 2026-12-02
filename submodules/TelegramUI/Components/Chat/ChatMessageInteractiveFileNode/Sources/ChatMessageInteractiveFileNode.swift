@@ -2481,14 +2481,22 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
             }
             return
         }
-        if self.wordHighlightTimer == nil {
-            let timer = SwiftSignalKit.Timer(timeout: 1.0 / 30.0, repeat: true, completion: { [weak self] in
-                self?.updateWordHighlight()
-            }, queue: Queue.mainQueue())
+        let time = status.timestamp + (CACurrentMediaTime() - status.generationTimestamp) * status.baseRate
+        // One wake per word, at its start (a few a second), instead of a 30 Hz poll that also ran with the screen off.
+        // A new player status (pause, seek, rate) calls this again and replaces the wake.
+        self.wordHighlightTimer?.invalidate()
+        self.wordHighlightTimer = nil
+        if let next = highlight.timings.nextChange(after: time), status.baseRate > 0.0 {
+            let timer = SwiftSignalKit.Timer(timeout: max(0.005, (next - time) / status.baseRate + 0.005), repeat: false, completion: { [weak self] in
+                guard let self else {
+                    return
+                }
+                self.wordHighlightTimer = nil
+                self.updateWordHighlight()
+            }, queue: Queue.mainQueue(), leeway: .precise)
             self.wordHighlightTimer = timer
             timer.start()
         }
-        let time = status.timestamp + (CACurrentMediaTime() - status.generationTimestamp) * status.baseRate
         let position = highlight.timings.position(at: time)
         if let current = self.wordHighlightPosition, current == position {
             return

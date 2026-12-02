@@ -418,6 +418,12 @@ Merge d1da73746 of `release-13.5` (91a390571), follow-ups up to 8b64e8b2f; detai
 - Where: `submodules/MediaPlayer/Sources/{UniversalSoftwareVideoSource,UniversalSoftwareVideoSourceStartGate}.swift`.
 - Upstream: no. Sync: keep the gate in `UniversalSoftwareVideoSource.init`, `deinit` and `takeFrame` when upstream touches them. Tests: `UniversalSoftwareVideoSourceStartGateTests`, `UniversalSoftwareVideoSourceStartTests` (iOS only).
 
+### For You feed rows update their time by a one-shot timer (iOS, 2026-12-02)
+- What: `NewsFeedPostComponent` schedules one timer for the second its compact time changes (`newsCompactTimeNextChange`) instead of upstream's 0.5 s repeating timer per row in the window.
+- Why: ~2 wake-ups a second per row, in the background too (energy report of 13.5: 1920 wake-ups/min).
+- Where: `submodules/TelegramUI/Components/News/NewsFeedComponents/Sources/NewsFeedPostComponent.swift` (`updateTimeTimer`), `submodules/TelegramUI/Components/News/NewsFeedSupport/Sources/NewsCompactTime.swift`.
+- Upstream: no. Sync: keep our `updateTimeTimer` when upstream changes the row's time display. Tests: `NewsCompactTimeNextChangeTests`.
+
 ### iOS 26.0 minimum (deliberate difference from upstream)
 
 - What: `minimum_os_version` is "26.0" in `Telegram/BUILD` (upstream: 15.0). Nanogram-added code (Glance widgets and activities, App Intents, the Apple speech recognizers for voice transcription (`NanogramAppleSpeech`), the `Camera*Policy` files, `AllWidgets` in `TodayViewController.swift`, the live-location backend) has no iOS < 26 availability gates, except the iOS 17/18 checks around `CLServiceSession` in `LiveLocationUpdates.init` and `stop()` (still to remove; the session properties are typed `AnyObject`). Upstream-origin checks (`SharedWakeupManager` 26.0 guards, `Camera.swift` attribute, the 13.0/16.0 blocks in `LocalAudioTranscription.swift`) stay as upstream wrote them.
