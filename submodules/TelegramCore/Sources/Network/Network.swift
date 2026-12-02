@@ -1023,8 +1023,9 @@ public final class Network: NSObject {
     public let shouldKeepBackgroundDownloadConnections = Promise<Bool>(false)
 
     /// The user is actively using this account: the app is in the foreground and this is the
-    /// primary account (`Account.shouldKeepOnlinePresence`). Forwarded to every session through
-    /// `NetworkEngineSession.setOnline`, which engines use to choose keepalive timing.
+    /// primary account (`Account.shouldKeepOnlinePresence`). Forwarded to the main session through
+    /// `NetworkEngineSession.setOnline`, which engines use to choose keepalive timing. Nanogram-only:
+    /// transfer sessions (`Download`) are never told, see `Download.init`.
     public let isUserOnline = Promise<Bool>(false)
     private let isUserOnlineDisposable = MetaDisposable()
     
@@ -1398,7 +1399,7 @@ public final class Network: NSObject {
             return shouldKeepConnection || shouldExplicitelyKeepWorkerConnections || (continueInBackground && shouldKeepBackgroundDownloadConnections)
         }
         |> distinctUntilChanged
-        return Download(queue: self.queue, engine: self.engine, requestGate: self.requestGate, datacenterId: datacenterId, isMedia: isMedia, isCdn: isCdn, context: self.context, masterDatacenterId: self.datacenterId, usageInfo: usageCalculationInfo(basePath: self.basePath, category: (tag as? TelegramMediaResourceFetchTag)?.statsCategory), shouldKeepConnection: shouldKeepWorkerConnection, isUserOnline: self.isUserOnline.get(), useRequestTimeoutTimers: self.useRequestTimeoutTimers)
+        return Download(queue: self.queue, engine: self.engine, requestGate: self.requestGate, datacenterId: datacenterId, isMedia: isMedia, isCdn: isCdn, context: self.context, masterDatacenterId: self.datacenterId, usageInfo: usageCalculationInfo(basePath: self.basePath, category: (tag as? TelegramMediaResourceFetchTag)?.statsCategory), shouldKeepConnection: shouldKeepWorkerConnection, useRequestTimeoutTimers: self.useRequestTimeoutTimers)
     }
     
     private func worker(datacenterId: Int, isCdn: Bool, isMedia: Bool, tag: MediaResourceFetchTag?) -> Signal<Download, NoError> {

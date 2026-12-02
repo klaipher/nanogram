@@ -87,7 +87,19 @@ Load-bearing, and none of it shows up as a build error:
   uses it. On iOS no wrapper exists, `Network.switchEngine`/`disableRustEngine` have nothing to act
   on, and the network runs the engine resolved at launch directly, so with the switch off it is
   exactly a build without the factory. Even on macOS the wrapper exists only while Rust is in play.
-- `Network.isUserOnline` (from `Account.shouldKeepOnlinePresence`, wired on iOS only) reaches every
-  session through `NetworkEngineSession.setOnline`; the Rust engine then uses tdlib's online
-  keepalive timing. macOS, where Rust is the default, stays offline-timed until that cadence is
-  measured there.
+- `Network.isUserOnline` (from `Account.shouldKeepOnlinePresence`, wired on iOS only) reaches the
+  main session only, through `NetworkEngineSession.setOnline`; the Rust engine then uses tdlib's
+  online keepalive timing there. macOS, where Rust is the default, stays offline-timed until that
+  cadence is measured there.
+- **Transfer sessions (`Download`: downloads, uploads, `background()`) are never set online**
+  (Nanogram-only; upstream forwards the flag to them). Online, an idle transfer connection pinged
+  about every 2 s until its 60 s idle close. The engine already gives a worker round-trip-paced
+  liveness whenever queries, state or resend requests are outstanding (`uses_fast_liveness` =
+  `online || was_busy`; for a worker `online` touches nothing else: `ping_disconnect_delay`,
+  `reads_excuse_pings` and the HTTP long polls look at it on the main session only), so a transfer
+  in progress behaves exactly as before; idle, it pings at the offline 60 s pace and closes after
+  60 s. tdlib does the same for its non-primary sessions (`Session::connection_online_update`).
+  Cost: a transfer connection that died silently while idle is found once the next request is on
+  it (the 5 s request timeout where it applies, the L08 probe, or the `3.5 × max(2, 1.5·rtt + 1)` s
+  read timeout, at least 7 s), not before. Do not forward the flag to workers again (an upstream
+  merge of `Download.swift` will try to). MtProtoKit ignores the flag. Test: `WorkerSessionOnlineTests`.
