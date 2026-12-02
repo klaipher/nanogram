@@ -379,6 +379,21 @@ rather than after a blank one. Capped at 0.5 s (`timeout`): the tab bar's own wa
 preloaded beside the selected tab (below, "Pinch, row swipes, and what a mode switch animates") is ready before its
 tab is tapped.
 
+## For you shows a window of the feed (owner decision 2026-12-02)
+
+`ForYouFeedContext.State.items` is a window of at most 300 items around the reading position, not the whole feed
+(docs/subsystems/channel-post-and-news-feed.md, "For you in memory"); `itemsAbove` are the posts dropped above it
+(references only). The binding resolves messages and builds rows for the window only, hands the topmost post row on
+screen to the feed as the reading position (`noteReadingPosition`), and reads the list's rows as if the posts above stood
+before them for the New posts pill (`newsForYouRowsWithItemsAbove`): a post waiting above the window counts as above the
+screen, and the list's first row is not the feed's top. The list's top edge asks `loadAbove()` (the rows go in above
+what is on screen, `.preserveVisibleContent`); its bottom edge `loadMore()`, which brings back dropped posts before it asks
+the server; both are asked again when the window's first or last post changes, not only on growth. A scroll to the top
+(the tab, the pill) with posts above shows the feed's top first (`showTop()`, `wantsTop`) and the list goes to index 0
+when the window holds it; a pull and Reload Feed call `showTop()` before their refresh. Fresh and known posts are taken
+over `itemsAbove + items`, and the interests block is not put on top of a window when the feed's block lies outside it
+(`hasInterestsOutsideWindow`).
+
 ## Who gets News: `news_feed` and Premium (2026-11-26)
 
 The app config's `news_feed` (a string) says who may use the feed: `enabled` every account, `premium` accounts with
