@@ -106,8 +106,9 @@ transcription use it, instead of Apple's recognizers, for every language a serve
   `tinyasr_session_lang` / `tinyasr_file_lang` against those codes.
 - **Words may carry `"join": true`:** written without a space before them (Khmer syllables, each with its own times;
   `TinyASRWord.joinsPrevious`).
-- **Build flags** (`BUILD` explains each): `-Copt-level=3 -Ccodegen-units=1 -Cpanic=abort`, no LTO, features
-  `std` + `c-api`, edition 2024. `std` is required: without it the crate brings its own allocator and panic runtime,
+- **Build flags** (`BUILD` explains each; measured below, "Build flags, measured"): `-Copt-level=3 -Ccodegen-units=1
+  -Cpanic=abort`, no LTO, features `std` + `c-api` + `accelerate` (inert at this pin: "Accelerate" below), edition
+  2024. `std` is required: without it the crate brings its own allocator and panic runtime,
   which collide with tinylid's. With `std`, `i8mm` and `dotprod` are detected at runtime
   (`is_aarch64_feature_detected!`); `TINYASR_KERNEL=f32|scalar|neon|dot|i8mm` forces a kernel (one the CPU lacks is
   ignored), and `INT8_DOT=0` now means `f32`, not the path of a phone without `dotprod` (that is `neon`).
@@ -131,6 +132,60 @@ transcription use it, instead of Apple's recognizers, for every language a serve
   Expect all 18 functions of `tinyasr.h` (16 before `5807974`'s `tinyasr_lang_count` / `tinyasr_lang`, 14 before
   `054bd19`'s thread setters). Apple's `nm` needs `--no-llvm-bc`
   for Rust 1.98's objects.
+
+## Accelerate (pending a fork; the BUILD side is in)
+
+tinyasr's f32 products (`Packed`: attention's Q K^T and weights x V, the f32 weights, Silero VAD) and every tinylid
+multiply can run on Accelerate's `cblas_sgemm`, which Apple executes on the CPU's matrix unit (AMX from A13 / M1, SME
+on M4 / A18 class): at tinylid's shapes 14-17x the NEON panel kernel, single-threaded (98 -> ~1500 GFLOP/s on an M4).
+
+- **Code:** a cargo feature `accelerate` (Apple targets only; other targets ignore it) in each crate, committed on the
+  LOCAL submodule branch `nanogram/accelerate-gemm`: tinyasr `901eb45` (on `58acbfd`; cherry-picks cleanly onto
+  upstream `bcf0eb1`), tinylid `3e258cf` (on `dc720ee`). Not pushed anywhere: publishing needs klaipher forks of both
+  (then `shared/shared-libraries.json` kind `fork`, `.gitmodules` URLs): owner decision. Upstream could take it as is.
+- **BUILD:** `crate_features` lists `accelerate` and the objc targets link `Accelerate.framework` (`sdk_frameworks`; a
+  `rust_static_library` can't carry a framework to the link). At the upstream pins the feature does not exist, and the
+  archives come out byte-identical with and without it (checked with the Bazel toolchain's rustc, 2026-12-02).
+- **Measured** (M4 host, one thread, `-Ctarget-cpu=apple-a12` as the app, en-ru-uk, beam 4; the scratch benchmark of
+  2026-12-02, best of 3-5 runs): 28.7 s of Russian as a file 632 -> 527 ms (i8mm path), 615 -> 503 ms (sdot path,
+  A13 / A14 phones), 381 -> 324 ms on 2 threads; a 14.3 s stream in 100 ms pushes 3413 -> 3158 ms (longest push 110 ->
+  100 ms); the same transcripts, load time and memory unchanged. tinylid ("Accelerate" in its CLAUDE.md): a pass 5-6x
+  faster. Phones not measured: an A13-A17's AMX is slower than the M4's SME, the NEON it replaces is too.
+- **Results** agree with the NEON kernels to float rounding (tinylid: max |dp| 2.4e-7 over 8 clips, the same top
+  language). On the M4 tinyasr's came out bit-identical; that is not guaranteed elsewhere. Thread count still changes
+  nothing (one call on the calling thread).
+- **Tests** (host cargo, run with and without the feature): tinyasr `kernels::tests::gemm_matches_the_reference`,
+  tinylid `kernels::gemm_tests`. The app's Swift tests were not run (no builds by agents).
+
+## Build flags, measured (2026-12-02)
+
+M4 host (busy, load 8-35: cycles and best-of-N), the app's toolchain (rustc 1.99.1), the crate built as `BUILD` builds
+it (opt-level 3, one codegen unit, panic=abort, no LTO, `-Ctarget-cpu=apple-a12`), driven through the Rust API like
+the C API: 28.7 s file (beam 4), 14.3 s stream, tinylid on 5 s and 28.7 s. Every variant gave the same transcripts.
+
+| Variant | tinyasr file | stream | tinylid | Verdict |
+|---|---|---|---|---|
+| `-Ctarget-cpu=apple-a13` (static dotprod) | -0.1 to -1.4% | -0.1 to -1.6% | 0% | noise: the kernels are picked at runtime and are inline asm; A12 iPads still run iOS 26 |
+| `apple-a12` + `-Ctarget-feature=+dotprod` | -0.2 to -1.4% | -2.2 to -2.4% | 0% | noise |
+| fat LTO | -0.8 to -1.9% | -0.6% (wall +6.6%) | 0% | load +19% (66 -> 82 ms), and the iOS link with tinylid fails on duplicate std symbols |
+| thin LTO | -0.3 to -1.4% | -0.1 to -2.8% | 0% | noise; 3.7 KB less code |
+| `-Copt-level=2` | +8 to +12% | | 0% | slower |
+| `-Copt-level=s` | +150% | | +295% | 100 KB less code, far slower |
+
+- **Embed-bitcode:** rules_rust already passes `-Cembed-bitcode=no` (LTO unset), so our objects carry no bitcode; the
+  std members in the archive do (rustup's rlibs), hence `nm --no-llvm-bc`. The linked binary has no `__LLVM` section
+  (checked on an iOS link of both archives).
+- **Codegen units:** already 1 (rules_rust forces it when it emits an object file anyway).
+- **PGO:** not measured. Feasible only by hand: an instrumented build (`-Cprofile-generate`), a training run, a
+  `.profdata` merged by the toolchain's own `llvm-profdata` (Xcode's is LLVM 21, rustc 1.99's LLVM 23: it refuses the
+  raw profile), checked in and passed with `-Cprofile-use` through `compile_data`, and redone at every pin bump. With
+  64-85% of the time in hand-written SIMD kernels it is unlikely to pay.
+- **Memory** (host footprint): en-ru-uk loaded = 58.5 MB for a 38.3 MB file. The app maps the file
+  (`Data(.mappedIfSafe)`) and tinyasr repacks the int4 / int8 weights into its kernel layout once, so a load has no
+  spike above the loaded size (lifetime peak 59.6 MB). A 28.7 s file pass peaks at 144 MB, a stream at 160 MB (the
+  pass's temporaries, the pool's at most 12 MiB). The file is gunzipped once at download (`SpeechModelLibrary`), never at
+  load. A stream allocates ~3.6 M times for 14 s of audio (the pool keeps only buffers of 4096 floats and up, and is
+  emptied after every push); malloc and page faults are ~2-3% of its time in a profile.
 
 ## Timings (host, Apple M5 Max, `TinyLibrariesTests.testTimings`, single thread)
 
