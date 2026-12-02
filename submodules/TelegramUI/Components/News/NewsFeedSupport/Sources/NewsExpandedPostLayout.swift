@@ -159,3 +159,15 @@ public func newsThumbnailDrawingSize(dimensions: CGSize, square: CGSize) -> CGSi
         return CGSize(width: square.width, height: covering(square.height, square.width / aspect))
     }
 }
+
+/// Nanogram: whether a gallery item's picture loads now (`NewsGalleryItemView.loadIfNeeded`): the item lies within the
+/// strip's visible part (`visibleBounds`, the strip's bounds in its content's coordinates) widened by one strip's width
+/// beyond either edge, so a picture is fetched and drawn a strip ahead of the scroll instead of every picture of an
+/// album at once. A strip not laid out yet (no width) loads every item, as upstream did.
+public func newsGalleryLoadsItem(itemFrame: CGRect, visibleBounds: CGRect) -> Bool {
+    let reach = visibleBounds.width
+    guard reach > 0.0 else {
+        return true
+    }
+    return itemFrame.maxX >= visibleBounds.minX - reach && itemFrame.minX <= visibleBounds.maxX + reach
+}

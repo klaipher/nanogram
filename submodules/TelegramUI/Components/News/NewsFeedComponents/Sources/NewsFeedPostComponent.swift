@@ -126,6 +126,20 @@ private func newsPostTimeText(component: NewsFeedPostComponent) -> String {
     return newsTimeText(newsCompactTime(timestamp: component.timestamp, now: Int32(Date().timeIntervalSince1970)), strings: component.strings, dateTimeFormat: component.dateTimeFormat)
 }
 
+/// Nanogram: the row's messages as the list compares them on every pass (CoreList's `isEqual` for every row, then the
+/// row's own update). A message that did not change is the same object in every state push and every re-emit of the
+/// feed's messages view, so the same object is equal at once; only another object is compared field by field
+/// (`EngineMessage ==`: text, media, attributes), as upstream compared every one.
+func newsPostMessagesAreEqual(_ lhs: [EngineMessage], _ rhs: [EngineMessage]) -> Bool {
+    if lhs.count != rhs.count {
+        return false
+    }
+    for (lhsMessage, rhsMessage) in zip(lhs, rhs) where lhsMessage._asMessage() !== rhsMessage._asMessage() && lhsMessage != rhsMessage {
+        return false
+    }
+    return true
+}
+
 /// A post row: avatar, channel name, verified badge, compact time, up to three lines of text, and an
 /// optional thumbnail on the right. Tapping opens the post. The time keeps itself current while on screen.
 public final class NewsFeedPostComponent: Component {
@@ -220,10 +234,10 @@ public final class NewsFeedPostComponent: Component {
         if lhs.nameDisplayOrder != rhs.nameDisplayOrder {
             return false
         }
-        if lhs.peer != rhs.peer {
+        if lhs.peer._asPeer() !== rhs.peer._asPeer() && lhs.peer != rhs.peer {
             return false
         }
-        if lhs.messages != rhs.messages {
+        if !newsPostMessagesAreEqual(lhs.messages, rhs.messages) {
             return false
         }
         if lhs.timestamp != rhs.timestamp {
@@ -485,7 +499,7 @@ public final class NewsFeedPostComponent: Component {
             self.layer.addSublayer(self.separatorLayer)
             self.layer.addSublayer(self.hierarchyTrackingLayer)
             self.hierarchyTrackingLayer.isInHierarchyUpdated = { [weak self] _ in
-                self?.updateTimeTimer()
+                self?.refreshTimeIfStale()
             }
             let tapRecognizer = UITapGestureRecognizer(target: self, action: #selector(self.tapped(_:)))
             // The row still gets `touchesEnded`, so a quick tap flashes its highlight.
@@ -1068,7 +1082,8 @@ public final class NewsFeedPostComponent: Component {
         /// the next second under a minute, else the next whole minute, hour or day) and then asks to be updated.
         /// Upstream polled every 0.5 s per row, two wake-ups a second for each row, in the background too.
         private func updateTimeTimer() {
-            guard self.hierarchyTrackingLayer.isInHierarchy, let component = self.component else {
+            // Nanogram: not on a hidden page either (the News page not shown stays in the window, hidden).
+            guard self.hierarchyTrackingLayer.isInHierarchy, !newsFeedPageIsHidden(containing: self), let component = self.component else {
                 self.timeTimer?.invalidate()
                 self.timeTimer = nil
                 self.timeTimerTarget = nil
@@ -1101,6 +1116,29 @@ public final class NewsFeedPostComponent: Component {
             }, queue: Queue.mainQueue())
             self.timeTimer = timer
             timer.start()
+        }
+
+        /// Nanogram: back in the window, or on a page shown again, the time reads as it does now. The one-shot timer
+        /// sleeps until the label's next change from now, so a label whose moment passed while the row was away ("3h"
+        /// for a post now 4h old) is laid out again here; upstream's 0.5 s poll did that within half a second. On the
+        /// next main-queue turn: this can run inside the list's pass that adds the row.
+        private func refreshTimeIfStale() {
+            if self.hierarchyTrackingLayer.isInHierarchy, !newsFeedPageIsHidden(containing: self), let component = self.component, newsPostTimeText(component: component) != self.renderedTimeText {
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, let component = self.component, newsPostTimeText(component: component) != self.renderedTimeText else {
+                        return
+                    }
+                    self.state?.updated(transition: .immediate)
+                }
+            }
+            self.updateTimeTimer()
+        }
+
+        /// Nanogram: the list page holding the row was hidden or shown (`NewsFeedPageVisibility`): the expanded post's
+        /// media and animated emoji play, and the time label ticks, only on the page shown.
+        public func pageVisibilityChanged() {
+            self.expandedContentView?.updateBubbleVisibility()
+            self.refreshTimeIfStale()
         }
 
         /// The compact row (Feed2's): the channel line, up to three lines of text and a thumbnail on the right.

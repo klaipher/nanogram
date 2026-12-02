@@ -193,6 +193,46 @@ private func newsCollapsedCut(_ message: EngineMessage, presentationData: Presen
     return (length, hiddenHeight)
 }
 
+/// Nanogram: `newsCollapsedCut`'s answers for every row, by post, not one row's. A cut is a layout of the post's whole
+/// text on the main thread, and CoreList never reuses a row's view, so the per-view cache upstream kept measured a post
+/// again every time its row was made: each time it scrolled back into the list's window, and on every switch to
+/// Expanded. An entry is used only for the same text, entities, width, font size and face; the oldest go first past
+/// `limit`. Main thread only, as the rows.
+private final class NewsCollapsedCutCache {
+    static let shared = NewsCollapsedCutCache()
+    static let limit = 256
+
+    private struct Entry {
+        let text: String
+        let entities: [MessageTextEntity]
+        let width: CGFloat
+        let fontSize: CGFloat
+        let serif: Bool
+        let cut: (length: Int, hiddenHeight: CGFloat)?
+    }
+
+    private var entries: [EngineMessage.Id: Entry] = [:]
+    /// Ids in the order they were first stored, for eviction.
+    private var order: [EngineMessage.Id] = []
+
+    func cut(id: EngineMessage.Id, text: String, entities: [MessageTextEntity], width: CGFloat, fontSize: CGFloat, serif: Bool, measure: () -> (length: Int, hiddenHeight: CGFloat)?) -> (length: Int, hiddenHeight: CGFloat)? {
+        assert(Thread.isMainThread)
+        if let entry = self.entries[id], entry.text == text, entry.entities == entities, entry.width == width, entry.fontSize == fontSize, entry.serif == serif {
+            return entry.cut
+        }
+        let cut = measure()
+        if self.entries[id] == nil {
+            self.order.append(id)
+            if self.order.count > NewsCollapsedCutCache.limit {
+                let evicted = self.order.removeFirst()
+                self.entries.removeValue(forKey: evicted)
+            }
+        }
+        self.entries[id] = Entry(text: text, entities: entities, width: width, fontSize: fontSize, serif: serif, cut: cut)
+        return cut
+    }
+}
+
 /// Whether the bubble ends with the message's text: Show more's reveal uncovers what follows the cut from the top down,
 /// which is wrong for anything drawn under the text (media, an inline keyboard, a fact check) or above it.
 private func newsBubbleEndsWithText(_ message: EngineMessage) -> Bool {
@@ -229,6 +269,11 @@ private final class NewsGalleryItemView: UIView {
     private var shownMedia: (accountId: AccountRecordId, messageId: EngineMessage.Id, media: EngineMedia)?
     private var hiddenMediaDisposable: Disposable?
     private var hiddenIds = Set<GalleryHiddenMediaId>()
+    /// Nanogram: the picture's signal (which fetches and decodes it at the item's size), set once the item comes near
+    /// the strip's visible part (`loadIfNeeded`). Upstream set it for every item of an album at once: a ten-photo
+    /// album downloaded ten photos and kept ten decoded drawings (about 2 MB each) for a strip that shows one or two.
+    private var pendingLoad: (() -> Void)?
+    private var hasLoaded = false
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -293,13 +338,26 @@ private final class NewsGalleryItemView: UIView {
         self.imageNode.frame = CGRect(origin: CGPoint(), size: size)
         if self.mediaId != item.id {
             self.mediaId = item.id
+            let imageNode = self.imageNode
+            let account = context.account
+            let message = item.message
+            var load: (() -> Void)?
             switch item.media {
             case let .image(image):
-                self.imageNode.setSignal(mediaGridMessagePhoto(account: context.account, userLocation: .peer(item.message.id.peerId), photoReference: .message(message: MessageReference(item.message._asMessage()), media: image), fullRepresentationSize: CGSize(width: 600.0, height: 600.0)), attemptSynchronously: false)
+                load = {
+                    imageNode.setSignal(mediaGridMessagePhoto(account: account, userLocation: .peer(message.id.peerId), photoReference: .message(message: MessageReference(message._asMessage()), media: image), fullRepresentationSize: CGSize(width: 600.0, height: 600.0)), attemptSynchronously: false)
+                }
             case let .file(file):
-                self.imageNode.setSignal(chatMessageVideoThumbnail(account: context.account, userLocation: .peer(item.message.id.peerId), fileReference: .message(message: MessageReference(item.message._asMessage()), media: file)), attemptSynchronously: false)
+                load = {
+                    imageNode.setSignal(chatMessageVideoThumbnail(account: account, userLocation: .peer(message.id.peerId), fileReference: .message(message: MessageReference(message._asMessage()), media: file)), attemptSynchronously: false)
+                }
             default:
                 break
+            }
+            self.pendingLoad = load
+            // Another picture in an item already shown (an edited post) replaces it at once, as before.
+            if self.hasLoaded {
+                self.loadIfNeeded()
             }
         }
         let apply = self.imageNode.asyncLayout()(TransformImageArguments(corners: ImageCorners(), imageSize: item.dimensions.aspectFilled(size), boundingSize: size, intrinsicInsets: UIEdgeInsets()))
@@ -314,6 +372,17 @@ private final class NewsGalleryItemView: UIView {
         } else {
             self.durationLabel.isHidden = true
         }
+    }
+
+    /// Sets the picture's signal if it is not set yet: the item is near the strip's visible part, or the media viewer
+    /// zooms out of it or back into it.
+    func loadIfNeeded() {
+        guard let pendingLoad = self.pendingLoad else {
+            return
+        }
+        self.pendingLoad = nil
+        self.hasLoaded = true
+        pendingLoad()
     }
 
     /// A spoiler photo or video stays concealed until revealed on the screen: blurred, under the chat's dust.
@@ -422,6 +491,62 @@ private final class NewsHorizontalStripView: UIScrollView {
 }
 
 /// One of the chat's message items in the row: its container (never animated, see `place`) and the item node.
+/// Nanogram: a list page of the News screen, which stays in the window while hidden (For you and Added side by side,
+/// the one not shown hidden): its rows' bubbles count as off screen and their time labels sleep while it is.
+public protocol NewsFeedPageVisibility: AnyObject {
+    var isNewsPageHidden: Bool { get }
+}
+
+/// Whether `view` is on a hidden News page: the nearest page around it says (no page: not hidden).
+public func newsFeedPageIsHidden(containing view: UIView) -> Bool {
+    var current = view.superview
+    while let candidate = current {
+        if let page = candidate as? NewsFeedPageVisibility {
+            return page.isNewsPageHidden
+        }
+        current = candidate.superview
+    }
+    return false
+}
+
+/// What a bubble's chat item is made of (Nanogram): the post's messages, where its text is cut, the presentation, the
+/// account, the search's query and the width. With all of it the same, the item laid out last is still what the bubble
+/// should show, and the row's update (the time label's tick every minute, the fresh mark, a swipe) need not build a new
+/// item and lay the chat's bubble out again. Upstream did that on every update of an expanded row. A post whose text can
+/// be selected (the menu's card) always gets a new item: its selection is an object of its own.
+struct NewsBubbleInputs {
+    let context: AccountContext
+    let messages: [EngineMessage]
+    let cutLength: Int?
+    let presentationData: PresentationData
+    let accountPeer: EnginePeer?
+    let searchQuery: String?
+    let width: CGFloat
+    let hasTextSelection: Bool
+
+    /// Messages, context and presentation by identity: a message that changed is another object (the feed's messages
+    /// view renders it again), a presentation change is another `PresentationData`. Held strongly, so an identity is
+    /// never a freed object's address reused.
+    func isSame(as other: NewsBubbleInputs) -> Bool {
+        if self.hasTextSelection || other.hasTextSelection {
+            return false
+        }
+        if self.context !== other.context || self.presentationData !== other.presentationData {
+            return false
+        }
+        if self.cutLength != other.cutLength || self.width != other.width || self.searchQuery != other.searchQuery || self.accountPeer != other.accountPeer {
+            return false
+        }
+        if self.messages.count != other.messages.count {
+            return false
+        }
+        for (lhs, rhs) in zip(self.messages, other.messages) where lhs._asMessage() !== rhs._asMessage() {
+            return false
+        }
+        return true
+    }
+}
+
 private final class NewsBubbleSlot {
     let containerNode = ASDisplayNode()
     private(set) var itemNode: ListViewItemNode?
@@ -451,9 +576,23 @@ private final class NewsBubbleSlot {
 
     /// The item and width of the last layout, for `relayoutInPlace`.
     private var lastItem: (item: ListViewItem, width: CGFloat)?
+    /// Nanogram: what the shown item was made of, and whether a layout the item asked for is still owed to it (a
+    /// relayout that changed its size, which the row's next update must apply).
+    private var inputs: NewsBubbleInputs?
+    private var owesLayout = false
 
-    func update(item: ListViewItem, width: CGFloat, synchronousLoad: Bool) {
+    /// The shown item was made of `inputs` and is laid out as it asked: the row's update can keep it.
+    func shows(_ inputs: NewsBubbleInputs) -> Bool {
+        guard self.isShown, !self.owesLayout, let current = self.inputs else {
+            return false
+        }
+        return current.isSame(as: inputs)
+    }
+
+    func update(item: ListViewItem, inputs: NewsBubbleInputs?, width: CGFloat, synchronousLoad: Bool) {
         self.lastItem = (item, width)
+        self.inputs = inputs
+        self.owesLayout = false
         let params = ListViewItemLayoutParams(width: width, leftInset: 0.0, rightInset: 0.0, availableHeight: 10000.0, isStandalone: true)
         let neighbors = ListViewItemNeighbors(previous: nil, next: nil)
         if let itemNode = self.itemNode {
@@ -511,16 +650,22 @@ private final class NewsBubbleSlot {
             itemNode.insets = layout.insets
             apply(ListViewItemApply())
         })
+        if result == .rowLayout {
+            // Not applied: the row's update lays the bubble out again (`shows` answers false until then).
+            self.owesLayout = true
+        }
         return result
     }
 
     /// In a window, the whole bubble counts as on screen for the chat's media: a video plays as it would in the
-    /// chat. Out of one (another tab, a pushed chat) nothing plays.
-    private func updateVisibility() {
+    /// chat. Out of one (another tab, a pushed chat) nothing plays. Nanogram: nor on the News page not shown, which
+    /// stays in the window, hidden; upstream kept its GIFs, videos and animated emoji playing there.
+    func updateVisibility() {
         guard let itemNode = self.itemNode, itemNode.supernode != nil else {
             return
         }
-        itemNode.visibility = self.isInWindow ? .visible(1.0, CGRect(origin: CGPoint(), size: self.size)) : .none
+        let isOnScreen = self.isInWindow && !newsFeedPageIsHidden(containing: self.containerNode.view)
+        itemNode.visibility = isOnScreen ? .visible(1.0, CGRect(origin: CGPoint(), size: self.size)) : .none
     }
 
     /// Places the container so the content's text starts at `textOrigin`, and returns the content's bottom: the
@@ -546,6 +691,7 @@ private final class NewsBubbleSlot {
             itemNode.removeFromSupernode()
             self.itemNode = nil
         }
+        self.inputs = nil
         self.containerNode.view.isHidden = true
     }
 
@@ -618,8 +764,6 @@ final class NewsExpandedPostContentView: UIView {
     /// compact makes this view during the morph's own animated pass, and the gallery (a scroll view, which clips)
     /// would show its photos growing out of a corner.
     private var hasLaidOut = false
-    /// The last cut's inputs and result: a cut is a layout of the whole text, and every time tick updates the row.
-    private var cutCache: (id: EngineMessage.Id, text: String, entities: [MessageTextEntity], width: CGFloat, fontSize: CGFloat, serif: Bool, cut: (length: Int, hiddenHeight: CGFloat)?)?
 
     /// The gallery's frame in this view, when the post has one, and how far its content has moved from rest: the
     /// floating avatar keeps out of a gallery scrolled under its column (`newsExpandedAvatarOffset`).
@@ -705,6 +849,7 @@ final class NewsExpandedPostContentView: UIView {
         self.addSubview(self.previewBubble.containerNode.view)
         self.addSubview(self.galleryView)
         self.galleryView.scrolled = { [weak self] in
+            self?.loadGalleryItemsNearView()
             self?.galleryScrolled?()
         }
     }
@@ -713,6 +858,13 @@ final class NewsExpandedPostContentView: UIView {
         super.didMoveToWindow()
         for slot in [self.bubble, self.previewBubble] {
             slot.isInWindow = self.window != nil
+        }
+    }
+
+    /// The News page holding the row was hidden or shown (Nanogram).
+    func updateBubbleVisibility() {
+        for slot in [self.bubble, self.previewBubble] {
+            slot.updateVisibility()
         }
     }
 
@@ -799,6 +951,7 @@ final class NewsExpandedPostContentView: UIView {
     /// The gallery's photo or video (or the bubble's media) to zoom the media viewer out of.
     func transitionNode(id: EngineMessage.Id, media: EngineMedia) -> NewsGalleryTransition? {
         if let item = self.galleryItemViews.first(where: { $0.mediaId == media.id }) {
+            item.loadIfNeeded()
             return item.transition
         }
         for slot in [self.bubble, self.previewBubble] {
@@ -809,18 +962,27 @@ final class NewsExpandedPostContentView: UIView {
         return nil
     }
 
+    /// Nanogram: the gallery's pictures load as they come near the strip's visible part: the items it shows and those
+    /// within one strip's width beyond either edge (`newsGalleryLoadsItem`), on every layout and every offset change.
+    private func loadGalleryItemsNearView() {
+        guard !self.galleryView.isHidden else {
+            return
+        }
+        let visible = self.galleryView.bounds
+        for view in self.galleryItemViews where newsGalleryLoadsItem(itemFrame: view.frame, visibleBounds: visible) {
+            view.loadIfNeeded()
+        }
+    }
+
     /// `newsCollapsedCut` for `message`, measured again only when its text, its entities, the width, the font size or
     /// the face (New York) change.
     private func collapsedCut(of message: EngineMessage, presentationData: PresentationData, width: CGFloat) -> (length: Int, hiddenHeight: CGFloat)? {
         let entities = message.attributes.compactMap({ $0 as? TextEntitiesMessageAttribute }).first?.entities ?? []
         let fontSize = presentationData.chatFontSize.baseDisplaySize
         let serif = presentationData.chatBubbleCorners.serifMessageText
-        if let cache = self.cutCache, cache.id == message.id, cache.text == message.text, cache.entities == entities, cache.width == width, cache.fontSize == fontSize, cache.serif == serif {
-            return cache.cut
-        }
-        let cut = newsCollapsedCut(message, presentationData: presentationData, width: width)
-        self.cutCache = (message.id, message.text, entities, width, fontSize, serif, cut)
-        return cut
+        return NewsCollapsedCutCache.shared.cut(id: message.id, text: message.text, entities: entities, width: width, fontSize: fontSize, serif: serif, measure: {
+            return newsCollapsedCut(message, presentationData: presentationData, width: width)
+        })
     }
 
     /// Lays the content out at `width`. `revealBacking` is the colour under the row, on which Show more's reveal
@@ -960,8 +1122,11 @@ final class NewsExpandedPostContentView: UIView {
                 self.fadeOutSnapshot(of: view, transition: transition)
             }
         }
+        let bubbleInputs = NewsBubbleInputs(context: context, messages: component.messages, cutLength: cutLength, presentationData: content.presentationData, accountPeer: content.accountPeer, searchQuery: component.searchQuery, width: bubbleWidth, hasTextSelection: content.textSelection != nil)
         if !bubbleMessages.isEmpty {
-            self.bubble.update(item: context.sharedContext.makeChatMessageFeedItem(context: context, messages: bubbleMessages, presentationData: content.presentationData, accountPeer: content.accountPeer, actions: actions), width: bubbleWidth, synchronousLoad: synchronousLoad)
+            if !self.bubble.shows(bubbleInputs) {
+                self.bubble.update(item: context.sharedContext.makeChatMessageFeedItem(context: context, messages: bubbleMessages, presentationData: content.presentationData, accountPeer: content.accountPeer, actions: actions), inputs: bubbleInputs, width: bubbleWidth, synchronousLoad: synchronousLoad)
+            }
             self.bubble.setTextSelectionAvailable(content.textSelection != nil)
             self.bubbleTextOrigin = CGPoint(x: contentX, y: nextY)
             nextY = self.bubble.place(textOrigin: CGPoint(x: contentX, y: nextY))
@@ -1009,7 +1174,9 @@ final class NewsExpandedPostContentView: UIView {
         }
 
         if !previewMessages.isEmpty {
-            self.previewBubble.update(item: context.sharedContext.makeChatMessageFeedItem(context: context, messages: previewMessages, presentationData: content.presentationData, accountPeer: content.accountPeer, actions: actions), width: bubbleWidth, synchronousLoad: synchronousLoad)
+            if !self.previewBubble.shows(bubbleInputs) {
+                self.previewBubble.update(item: context.sharedContext.makeChatMessageFeedItem(context: context, messages: previewMessages, presentationData: content.presentationData, accountPeer: content.accountPeer, actions: actions), inputs: bubbleInputs, width: bubbleWidth, synchronousLoad: synchronousLoad)
+            }
             self.previewBubble.setTextSelectionAvailable(content.textSelection != nil)
             nextY += metrics.showMoreTopSpacing
             nextY = self.previewBubble.place(textOrigin: CGPoint(x: contentX, y: nextY))
@@ -1049,6 +1216,7 @@ final class NewsExpandedPostContentView: UIView {
                 }
             }
             self.galleryView.isHidden = false
+            self.loadGalleryItemsNearView()
             nextY = frame.maxY
         } else {
             self.galleryView.isHidden = true
