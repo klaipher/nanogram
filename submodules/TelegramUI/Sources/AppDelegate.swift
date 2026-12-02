@@ -1872,12 +1872,19 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                     }
                     wakeupManager = sharedApplicationContext.wakeupManager
                     sharedApplicationContext.wakeupManager.beginCleanupProcessingTask()
-                    disposable.set(self.runCacheReindexTasks(lowImpact: true, optimizeDatabase: true, maintenanceExpired: expired, completion: {
+                    // iOS runs this task several times a day on a charger; the media cache is rescanned at most once in
+                    // `CacheReindexSchedule.backgroundMinimumInterval` (the database optimization runs every time).
+                    let lastIndexTimestamp = (UserDefaults.standard.object(forKey: CacheReindexSchedule.timestampKey) as? NSNumber)?.intValue
+                    let reindex = CacheReindexSchedule.isDueInBackground(lastIndexTimestamp: lastIndexTimestamp, now: Int(CFAbsoluteTimeGetCurrent()))
+                    Logger.shared.log("App \(self.episodeId)", "Cleanup task: cache reindex \(reindex ? "due" : "skipped, last \(lastIndexTimestamp.map { "\($0)" } ?? "never")")")
+                    disposable.set(self.runCacheReindexTasks(lowImpact: true, reindexCache: reindex, optimizeDatabase: true, maintenanceExpired: expired, completion: {
                         Logger.shared.log("App \(self.episodeId)", "Completed cleanup task")
 
                         // The full reindex finished, so the launch check need not repeat it for two days. Only a run that
                         // got to the end counts: on expiry the signal is disposed and this closure never runs.
-                        UserDefaults.standard.set(Int(CFAbsoluteTimeGetCurrent()) as NSNumber, forKey: CacheReindexSchedule.timestampKey)
+                        if reindex {
+                            UserDefaults.standard.set(Int(CFAbsoluteTimeGetCurrent()) as NSNumber, forKey: CacheReindexSchedule.timestampKey)
+                        }
 
                         finish(true)
                     }))
@@ -2232,8 +2239,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     
     /// `optimizeDatabase`: also VACUUM each account's database when it is fragmented (see
     /// `Postbox.optimizeStorageIfNeeded`). Only the background processing task passes true: VACUUM
-    /// blocks the account's database queue while it rewrites the file.
-    private func runCacheReindexTasks(lowImpact: Bool, optimizeDatabase: Bool = false, maintenanceExpired: Atomic<Bool>? = nil, completion: @escaping () -> Void) -> Disposable {
+    /// blocks the account's database queue while it rewrites the file. `reindexCache` false skips the media cache
+    /// rescan (`Account.cleanupTasks`) and leaves only the optimization.
+    private func runCacheReindexTasks(lowImpact: Bool, reindexCache: Bool = true, optimizeDatabase: Bool = false, maintenanceExpired: Atomic<Bool>? = nil, completion: @escaping () -> Void) -> Disposable {
         let disposable = MetaDisposable()
         let isActive = self.maintenanceIsActive
         let isInForeground = self.maintenanceIsInForeground
@@ -2247,7 +2255,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 var signals: Signal<Never, NoError> = .complete()
                 
                 for (_, context, _) in activeAccounts.accounts {
-                    signals = signals |> then(context.account.cleanupTasks(lowImpact: lowImpact))
+                    if reindexCache {
+                        signals = signals |> then(context.account.cleanupTasks(lowImpact: lowImpact))
+                    }
                     if optimizeDatabase {
                         let postbox = context.account.postbox
                         signals = signals |> then(Signal<Never, NoError>.complete() |> deliverOnMainQueue |> then(Signal<Never, NoError> { subscriber in

@@ -35,4 +35,22 @@ final class CacheReindexScheduleTests: XCTestCase {
         XCTAssertFalse(CacheReindexSchedule.isDue(lastIndexTimestamp: self.now, now: Int.min))
         XCTAssertFalse(CacheReindexSchedule.isDue(lastIndexTimestamp: Int.max, now: Int.max))
     }
+
+    func testTheBackgroundTaskReindexesAtMostOnceInTwentyHours() {
+        // The tester's device, 13.2-13.5: iOS ran the cleanup task at 23:44 and 00:45, and at 20:24, 00:11 and 11:59, each
+        // a full scan of about 100 transactions. Only the first of each pair is due now.
+        let hour = 60 * 60
+        XCTAssertTrue(CacheReindexSchedule.isDueInBackground(lastIndexTimestamp: nil, now: self.now))
+        XCTAssertFalse(CacheReindexSchedule.isDueInBackground(lastIndexTimestamp: self.now - 1 * hour, now: self.now))
+        XCTAssertFalse(CacheReindexSchedule.isDueInBackground(lastIndexTimestamp: self.now - 4 * hour, now: self.now))
+        XCTAssertFalse(CacheReindexSchedule.isDueInBackground(lastIndexTimestamp: self.now - 20 * hour, now: self.now))
+        XCTAssertTrue(CacheReindexSchedule.isDueInBackground(lastIndexTimestamp: self.now - 20 * hour - 1, now: self.now))
+        XCTAssertTrue(CacheReindexSchedule.isDueInBackground(lastIndexTimestamp: self.now - 3 * self.day, now: self.now))
+    }
+
+    func testTheBackgroundCheckDoesNotTrapOnExtremeValues() {
+        XCTAssertTrue(CacheReindexSchedule.isDueInBackground(lastIndexTimestamp: Int.min, now: self.now))
+        XCTAssertFalse(CacheReindexSchedule.isDueInBackground(lastIndexTimestamp: Int.max, now: self.now))
+        XCTAssertFalse(CacheReindexSchedule.isDueInBackground(lastIndexTimestamp: self.now, now: Int.min))
+    }
 }
