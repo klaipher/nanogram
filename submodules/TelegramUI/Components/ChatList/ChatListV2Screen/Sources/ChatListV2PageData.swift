@@ -439,8 +439,8 @@ final class ChatListV2PageData {
 
             // Nothing on screen changes (typing in a chat outside the window, a read mark the window does not show, a page
             // state no row reads): dropped here, not diffed on the main thread.
-            let extras = ChatListV2PageUpdateExtras(hasLater: update.list.hasLater, hasEarlier: update.list.hasEarlier, emptyState: emptyState, topFillColor: topFillColor, preloadItems: preloadItems, chatIndices: chatIndices)
-            if repeatFilter.isRepeat(request: viewSubscription, rows: items, extras: extras) {
+            let pageExtras = ChatListV2PageUpdateExtras(hasLater: update.list.hasLater, hasEarlier: update.list.hasEarlier, emptyState: emptyState, topFillColor: topFillColor, preloadItems: preloadItems, chatIndices: chatIndices)
+            if repeatFilter.isRepeat(request: viewSubscription, rows: items, extras: pageExtras) {
                 return nil
             }
 
