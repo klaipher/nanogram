@@ -222,6 +222,22 @@ public final class Transaction {
         assert(!self.disposed)
         self.postbox?.deleteMessagesInRange(peerId: peerId, namespace: namespace, minId: minId, maxId: maxId, forEachMedia: forEachMedia)
     }
+
+    /// Nanogram: removes stored copies of messages the server still has (a local cache eviction). They go as
+    /// `deleteMessages` removes them, media rows included but no media file, and are NOT recorded as recently deleted
+    /// (`wasMessageDeletedRecently` answers for them as before), so a fetch stores them again. Only for messages that
+    /// lie under a hole in every space they belong to, which no history then misses.
+    public func evictMessages(_ messageIds: [MessageId]) {
+        assert(!self.disposed)
+        self.postbox?.deleteMessages(messageIds, forEachMedia: nil, recordsDeletion: false)
+    }
+
+    /// Nanogram: what the open views hold now (`ViewTracker.openViewReferences`): the chats whose history a view shows,
+    /// and the messages views ask for by id. Postbox queue only, inside a transaction.
+    public func openViewReferences() -> PostboxOpenViewReferences {
+        assert(!self.disposed)
+        return self.postbox?.openViewReferences() ?? PostboxOpenViewReferences(peerIds: [], messageIds: [])
+    }
     
     public func withAllMessages(peerId: PeerId, namespace: MessageId.Namespace? = nil, _ f: (Message) -> Bool) {
         self.postbox?.withAllMessages(peerId: peerId, namespace: namespace, f)
@@ -3170,8 +3186,12 @@ final class PostboxImpl {
         self.chatListTable.addHole(groupId: groupId, hole: hole, operations: &self.currentChatListOperations)
     }
     
-    fileprivate func deleteMessages(_ messageIds: [MessageId], forEachMedia: ((Media) -> Void)?) {
-        self.messageHistoryTable.removeMessages(messageIds, operationsByPeerId: &self.currentOperationsByPeerId, updatedMedia: &self.currentUpdatedMedia, unsentMessageOperations: &currentUnsentOperations, updatedPeerReadStateOperations: &self.currentUpdatedSynchronizeReadStateOperations, globalTagsOperations: &self.currentGlobalTagsOperations, pendingActionsOperations: &self.currentPendingMessageActionsOperations, updatedMessageActionsSummaries: &self.currentUpdatedMessageActionsSummaries, updatedMessageTagSummaries: &self.currentUpdatedMessageTagSummaries, invalidateMessageTagSummaries: &self.currentInvalidateMessageTagSummaries, localTagsOperations: &self.currentLocalTagsOperations, timestampBasedMessageAttributesOperations: &self.currentTimestampBasedMessageAttributesOperations, forEachMedia: forEachMedia)
+    fileprivate func openViewReferences() -> PostboxOpenViewReferences {
+        return self.viewTracker.openViewReferences()
+    }
+
+    fileprivate func deleteMessages(_ messageIds: [MessageId], forEachMedia: ((Media) -> Void)?, recordsDeletion: Bool = true) {
+        self.messageHistoryTable.removeMessages(messageIds, operationsByPeerId: &self.currentOperationsByPeerId, updatedMedia: &self.currentUpdatedMedia, unsentMessageOperations: &currentUnsentOperations, updatedPeerReadStateOperations: &self.currentUpdatedSynchronizeReadStateOperations, globalTagsOperations: &self.currentGlobalTagsOperations, pendingActionsOperations: &self.currentPendingMessageActionsOperations, updatedMessageActionsSummaries: &self.currentUpdatedMessageActionsSummaries, updatedMessageTagSummaries: &self.currentUpdatedMessageTagSummaries, invalidateMessageTagSummaries: &self.currentInvalidateMessageTagSummaries, localTagsOperations: &self.currentLocalTagsOperations, timestampBasedMessageAttributesOperations: &self.currentTimestampBasedMessageAttributesOperations, forEachMedia: forEachMedia, recordsDeletion: recordsDeletion)
     }
     
     fileprivate func deleteMessagesInRange(peerId: PeerId, namespace: MessageId.Namespace, minId: MessageId.Id, maxId: MessageId.Id, forEachMedia: ((Media) -> Void)?) {

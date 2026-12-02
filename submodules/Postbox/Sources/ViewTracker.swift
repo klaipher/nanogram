@@ -72,6 +72,20 @@ struct SlowTransactionLiveViewsLog: Equatable {
     }
 }
 
+/// Nanogram: what the open views hold (`Transaction.openViewReferences`).
+public struct PostboxOpenViewReferences: Equatable {
+    /// The chats a message history view shows (a chat, its thread, a migrated group's predecessor), and the chats whose
+    /// profile media counts or top message a view reads.
+    public var peerIds: Set<PeerId>
+    /// The messages a view asks for by id: a single message's, a set's, a group's (album) first message.
+    public var messageIds: Set<MessageId>
+
+    public init(peerIds: Set<PeerId>, messageIds: Set<MessageId>) {
+        self.peerIds = peerIds
+        self.messageIds = messageIds
+    }
+}
+
 final class ViewTracker {
     private let queue: Queue
     
@@ -319,6 +333,64 @@ final class ViewTracker {
     
     func removeCombinedView(_ index: Bag<(CombinedMutableView, ValuePipe<CombinedView>)>.Index) {
         self.combinedViews.remove(index)
+    }
+
+    /// Nanogram: the chats and messages the open views hold, for a cleanup that must leave alone what is shown: the
+    /// message history views (standalone or in a combined view), the single-message views, and the combined views' keys
+    /// that name messages (`.messages`, `.messageGroup`) or a chat's history (`.historyView`, `.historyTagInfo`,
+    /// `.historyTagSummaryView`, `.topChatMessage`). Postbox queue only.
+    func openViewReferences() -> PostboxOpenViewReferences {
+        var result = PostboxOpenViewReferences(peerIds: [], messageIds: [])
+        func addHistory(_ view: MutableMessageHistoryView) {
+            switch view.peerIds {
+            case let .single(peerId, _):
+                result.peerIds.insert(peerId)
+            case let .associated(peerId, associatedId):
+                result.peerIds.insert(peerId)
+                if let associatedId {
+                    result.peerIds.insert(associatedId.peerId)
+                }
+            case let .external(input):
+                switch input.content {
+                case let .messages(indices, _, _):
+                    for index in indices {
+                        result.peerIds.insert(index.id.peerId)
+                    }
+                case let .thread(peerId, _, _):
+                    result.peerIds.insert(peerId)
+                }
+            }
+        }
+        for (view, _) in self.messageHistoryViews.copyItems() {
+            addHistory(view)
+        }
+        for (view, _) in self.messageViews.copyItems() {
+            result.messageIds.insert(view.messageId)
+        }
+        for (combined, _) in self.combinedViews.copyItems() {
+            for (key, view) in combined.views {
+                if let history = view as? MutableMessageHistoryView {
+                    addHistory(history)
+                }
+                switch key {
+                case let .messages(ids):
+                    result.messageIds.formUnion(ids)
+                case let .messageGroup(id):
+                    result.messageIds.insert(id)
+                case let .historyView(historyView):
+                    result.peerIds.insert(historyView.peerId)
+                case let .historyTagInfo(peerId, _):
+                    result.peerIds.insert(peerId)
+                case let .historyTagSummaryView(_, peerId, _, _, _):
+                    result.peerIds.insert(peerId)
+                case let .topChatMessage(peerIds):
+                    result.peerIds.formUnion(peerIds)
+                default:
+                    break
+                }
+            }
+        }
+        return result
     }
     
     func refreshViewsDueToExternalTransaction(postbox: PostboxImpl, currentTransaction: Transaction, fetchUnsentMessageIds: () -> [MessageId], fetchSynchronizePeerReadStateOperations: () -> [PeerId: PeerReadStateSynchronizationOperation]) {
