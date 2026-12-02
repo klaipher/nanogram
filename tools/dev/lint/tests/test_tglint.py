@@ -245,6 +245,32 @@ class PushRangeTests(RepoTestCase):
         self.assertEqual(tglint.parse_push_refs(text), [('refs/heads/main', 'a' * 40, 'refs/heads/main', tglint.ZERO_SHA)])
 
 
+class UpstreamImportRangeTests(RepoTestCase):
+    """A pushed upstream release merge: only the lines that differ from the imported snapshot are ours to lint."""
+
+    def test_lines_identical_to_the_upstream_import_are_not_ours(self):
+        write(self.repo, 'submodules/P/Sources/P.swift', 'let a = 1\n')
+        base = commit_all(self.repo)
+        run(['git', 'checkout', '-q', '-b', 'upstream'], self.repo)
+        write(self.repo, 'submodules/P/Sources/P.swift', 'let a = 1\nlet up = [1].first!\n')
+        commit_all(self.repo, 'Import upstream Telegram-iOS release-x\n\nUpstream-Tag: release-x\nUpstream-Commit: abc')
+        run(['git', 'checkout', '-q', 'main'], self.repo)
+        write(self.repo, 'submodules/Q/Sources/Q.swift', 'let ours = [2].first!\n')
+        commit_all(self.repo)
+        run(['git', 'merge', '-q', '--no-edit', 'upstream'], self.repo)
+        write(self.repo, 'submodules/P/Sources/P.swift', 'let a = 1\nlet up = [1].first!\nlet mine = [3].first!\n')
+        head = commit_all(self.repo)
+        self.assertEqual(tglint.changed_lines_ours(base, head),
+                         {'submodules/P/Sources/P.swift': {3}, 'submodules/Q/Sources/Q.swift': {1}})
+
+    def test_without_an_import_every_changed_line_is_ours(self):
+        write(self.repo, 'submodules/P/Sources/P.swift', 'let a = 1\n')
+        base = commit_all(self.repo)
+        write(self.repo, 'submodules/P/Sources/P.swift', 'let a = 1\nlet b = 2\n')
+        head = commit_all(self.repo)
+        self.assertEqual(tglint.changed_lines_ours(base, head), tglint.changed_lines_commits(base, head))
+
+
 class InstallHookTests(RepoTestCase):
     def test_install_and_uninstall(self):
         args = mock.Mock(uninstall=False)

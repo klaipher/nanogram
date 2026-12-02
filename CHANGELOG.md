@@ -4,6 +4,8 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- Pre-push lint of an upstream release merge checks only our lines: `tglint.changed_lines_ours` drops changed lines that equal the imported snapshot (`tg sync-upstream` commits carry `Upstream-Commit:`), so Telegram's own new code is taken as it is while every Nanogram line in the merge is still linted (13.5: 4,620 of 336,417 changed lines are ours, all clean). Tests: `UpstreamImportRangeTests`.
+
 ## 13.5 (202612020245) — 2026-12-02 — b4e725483 (TestFlight; since 202612011421 / 46ec1556a)
 
 Built from sync/13.5 b4e725483: the Telegram-iOS release-13.5 merge (d1da73746), its follow-ups and build fixes, the new voice transcription (feat/transcription-engines, db512b6fc..58237a7d3) and the shared pins of the 13.5 round (nanogram-deps c790a44: tgcalls 33c4ceb1, webrtc 62852ba3 M159, FFmpeg e9e26f08, libprisma e930d3c4, quickjs 5c5b5d89, widget-sandbox a779a510, twidget a23d9781, wallet-engine 44a8b4f4, mtproto-engine 39ca2bc4, libvpx 83cecfe8). Changes: `git log d65e7e1ac..b4e725483`. Verification: debug simulator build and release device build of //Telegram:Telegram, watch app build, `check_shared --side ios` 0 errors; the full test suite was stopped by a full disk and runs again before the push. App Store Connect: uploaded, What to Test set (tf_notes waited for processing). Marketing version 13.5 follows upstream.

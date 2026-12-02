@@ -157,6 +157,22 @@ def changed_lines_commits(base, head):
     return {p: l for p, l in parse_unified_diff(diff).items() if is_lintable(p) and l}
 
 
+def upstream_imports(base, head):
+    """Upstream release imports (`tg sync-upstream` commits, trailer Upstream-Commit) that the range brings in."""
+    return git('rev-list', '--grep', '^Upstream-Commit: ', '{}..{}'.format(base, head), check=False).split()
+
+
+def changed_lines_ours(base, head):
+    """Changed lines of base..head that are ours: a line that equals the imported upstream snapshot is upstream's
+    code, which we take as it is (an upstream release merge would otherwise lint all of Telegram's new code)."""
+    changed = changed_lines_commits(base, head)
+    for imported in upstream_imports(base, head):
+        theirs = changed_lines_commits(imported, head)
+        changed = {p: l & theirs.get(p, set()) for p, l in changed.items()}
+        changed = {p: l for p, l in changed.items() if l}
+    return changed
+
+
 # --- Violations ------------------------------------------------------------------
 
 def is_test_path(path):
@@ -578,7 +594,7 @@ def cmd_pre_push(args):
         print('tglint: checking {} ({}..{})'.format(local_ref, base[:10], local_sha[:10]))
         range_paths += git('diff', '--name-only', '--no-renames', base, local_sha, check=False).splitlines()
         try:
-            violations = lint_changed(changed_lines_commits(base, local_sha), local_sha)
+            violations = lint_changed(changed_lines_ours(base, local_sha), local_sha)
         except FileNotFoundError:
             print('error: ' + missing_swiftlint_message(), file=sys.stderr)
             print('(skip this check once with: git push --no-verify)', file=sys.stderr)
