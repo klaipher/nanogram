@@ -47,18 +47,7 @@ private func pendingWebpages(entries: [MessageHistoryEntry]) -> (Set<MessageId>,
 }
 
 private func pollMessages(entries: [MessageHistoryEntry]) -> (Set<MessageId>, [MessageId: Message]) {
-    var messageIds = Set<MessageId>()
-    var messages: [MessageId: Message] = [:]
-    for entry in entries {
-        for media in entry.message.media {
-            if let poll = media as? TelegramMediaPoll, poll.pollId.namespace == Namespaces.Media.CloudPoll, entry.message.id.namespace == Namespaces.Message.Cloud, !poll.isClosed {
-                messageIds.insert(entry.message.id)
-                messages[entry.message.id] = entry.message
-                break
-            }
-        }
-    }
-    return (messageIds, messages)
+    return refreshablePollMessages(entries.map { $0.message })
 }
 
 private func fetchWebpage(account: Account, messageId: MessageId, threadId: Int64?) -> Signal<Void, NoError> {
@@ -446,11 +435,20 @@ public final class AccountViewTracker {
     private var nextViewId: Int32 = 0
     
     private var viewPendingWebpageMessageIds: [Int32: Set<MessageId>] = [:]
-    private var viewPollMessageIds: [Int32: Set<MessageId>] = [:]
     private var pendingWebpageMessageIds: [MessageId: Int] = [:]
-    private var pollMessageIds: [MessageId: Int] = [:]
     private var webpageDisposables: [MessageId: Disposable] = [:]
+    /// Who holds which poll's refresh: history views (their loaded window) and, with `pollRefreshFollowsVisibility`
+    /// instead of them, screens reporting the polls they show.
+    private var pollRegistrations = PollRefreshRegistrations()
     private var pollDisposables: [MessageId: Disposable] = [:]
+    /// Nanogram (owner decision 2026-12-02): when on, history views register no polls and only the polls screens report
+    /// on screen are refreshed (`setPollRefreshFollowsVisibility`, `updateVisiblePolls`).
+    private var pollRefreshFollowsVisibility = false
+    /// The registrants that are screens reporting what they show, not history views.
+    private var visiblePollClientIds = Set<Int32>()
+    /// Screens' registrant ids count down from -2, so they never meet a view's (counting up from 1; -1 is a view's id
+    /// once the tracker is gone).
+    private let nextVisiblePollsClientId = Atomic<Int32>(value: -1)
     /// Polls fetched less than a minute ago and unchanged since are not fetched again when they come back on screen.
     private let pollFetchThrottle = Atomic<PollFetchThrottle<MessageId, TelegramMediaPoll>>(value: PollFetchThrottle(window: 60.0))
     
@@ -724,42 +722,52 @@ public final class AccountViewTracker {
         }
     }
 
+    /// Nanogram (owner decision 2026-12-02): open polls are refreshed only while a screen shows them. On, history views
+    /// stop registering the open polls of their loaded window (every poll among the up to a few hundred messages a chat
+    /// keeps loaded, and those of views nobody looks at: translation's language detection, a profile's data), and only
+    /// the polls reported through `updateVisiblePolls(clientId:messages:)` are refreshed: from the moment one comes on
+    /// screen (that first fetch still skipped when `pollFetchThrottle` says so), then every 30 s while it stays. The iOS
+    /// app turns it on, its chat history reporting what it shows; off (upstream) until a client reports.
+    public func setPollRefreshFollowsVisibility(_ value: Bool) {
+        self.queue.async {
+            if self.pollRefreshFollowsVisibility == value {
+                return
+            }
+            self.pollRefreshFollowsVisibility = value
+            if value {
+                for messageId in self.pollRegistrations.removeAllRegistrants(except: self.visiblePollClientIds) {
+                    if let disposable = self.pollDisposables.removeValue(forKey: messageId) {
+                        disposable.dispose()
+                    }
+                }
+            }
+        }
+    }
+    
+    /// A registrant id for a screen that reports the polls it shows (`updateVisiblePolls`).
+    public func makeVisiblePollsClientId() -> Int32 {
+        return self.nextVisiblePollsClientId.modify { $0 &- 1 }
+    }
+    
+    /// The messages `clientId`'s screen shows now (any messages: only open cloud polls count). Replaces its previous
+    /// report; [] ends it. A screen reports [] while it is covered, out of the window or in the background.
+    public func updateVisiblePolls(clientId: Int32, messages: [Message]) {
+        let (pollMessageIds, pollMessagesById) = refreshablePollMessages(messages)
+        self.queue.async {
+            if pollMessageIds.isEmpty {
+                self.visiblePollClientIds.remove(clientId)
+            } else {
+                self.visiblePollClientIds.insert(clientId)
+            }
+            self.updatePolls(viewId: clientId, messageIds: pollMessageIds, messages: pollMessagesById)
+        }
+    }
+    
     private func updatePolls(viewId: Int32, messageIds: Set<MessageId>, messages: [MessageId: Message]) {
         let queue = self.queue
         self.queue.async {
-            var addedMessageIds: [MessageId] = []
-            var removedMessageIds: [MessageId] = []
-            
-            let viewMessageIds: Set<MessageId> = self.viewPollMessageIds[viewId] ?? Set()
-            
-            let viewAddedMessageIds = messageIds.subtracting(viewMessageIds)
-            let viewRemovedMessageIds = viewMessageIds.subtracting(messageIds)
-            for messageId in viewAddedMessageIds {
-                if let count = self.pollMessageIds[messageId] {
-                    self.pollMessageIds[messageId] = count + 1
-                } else {
-                    self.pollMessageIds[messageId] = 1
-                    addedMessageIds.append(messageId)
-                }
-            }
-            for messageId in viewRemovedMessageIds {
-                if let count = self.pollMessageIds[messageId] {
-                    if count == 1 {
-                        self.pollMessageIds.removeValue(forKey: messageId)
-                        removedMessageIds.append(messageId)
-                    } else {
-                        self.pollMessageIds[messageId] = count - 1
-                    }
-                } else {
-                    assertionFailure()
-                }
-            }
-            
-            if messageIds.isEmpty {
-                self.viewPollMessageIds.removeValue(forKey: viewId)
-            } else {
-                self.viewPollMessageIds[viewId] = messageIds
-            }
+            // `viewId` is a history view's id or a screen's (`makeVisiblePollsClientId`).
+            let (addedMessageIds, removedMessageIds) = self.pollRegistrations.update(registrant: viewId, messageIds: messageIds)
             
             for messageId in removedMessageIds {
                 if let disposable = self.pollDisposables.removeValue(forKey: messageId) {
@@ -2117,8 +2125,13 @@ public final class AccountViewTracker {
                 strongSelf.queue.async {
                     let (messageIds, localWebpages) = pendingWebpages(entries: next.0.entries)
                     strongSelf.updatePendingWebpages(viewId: viewId, threadId: chatLocation.threadId, messageIds: messageIds, localWebpages: localWebpages)
-                    let (pollMessageIds, pollMessageDict) = pollMessages(entries: next.0.entries)
-                    strongSelf.updatePolls(viewId: viewId, messageIds: pollMessageIds, messages: pollMessageDict)
+                    if strongSelf.pollRefreshFollowsVisibility {
+                        // The screens showing this view's messages report the polls on screen.
+                        strongSelf.updatePolls(viewId: viewId, messageIds: [], messages: [:])
+                    } else {
+                        let (pollMessageIds, pollMessageDict) = pollMessages(entries: next.0.entries)
+                        strongSelf.updatePolls(viewId: viewId, messageIds: pollMessageIds, messages: pollMessageDict)
+                    }
                     if case let .peer(peerId, _) = chatLocation, peerId.namespace == Namespaces.Peer.CloudChannel {
                         strongSelf.historyViewStateValidationContexts.updateView(id: viewId, view: next.0, location: chatLocation)
                     } else if case let .thread(peerId, _, _) = chatLocation, peerId.namespace == Namespaces.Peer.CloudChannel {
