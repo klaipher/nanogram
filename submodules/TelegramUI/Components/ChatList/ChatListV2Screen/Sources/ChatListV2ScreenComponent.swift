@@ -1515,7 +1515,9 @@ final class ChatListV2ScreenComponent: Component {
         /// rest set it at once; an animated pass's report starts the per-frame link, as the rows reach the header only as
         /// its animation runs (a scroll to the top from far away), and the link's first tick sets it.
         private func listReportedForPinnedTint(_ transition: CoreListTransition, listView: ChatListV2ListView) {
-            switch chatListV2PinnedTintAction(passDuration: transition.isImmediate ? nil : transition.duration, isTracking: listView.isTracking, linkRunning: self.pinnedTintLink != nil) {
+            // A report without a pass moved no row: no link at full rate for its transition (`chatListV2PinnedTintPassDuration`).
+            let passDuration = chatListV2PinnedTintPassDuration(transitionDuration: transition.isImmediate ? nil : transition.duration, rowsMoved: !listView.isReportingWithoutPass, inlineForumShown: self.inlinePage != nil || self.departingInlinePage != nil)
+            switch chatListV2PinnedTintAction(passDuration: passDuration, isTracking: listView.isTracking, linkRunning: self.pinnedTintLink != nil) {
             case .setNow:
                 self.pinnedFractionMaybeChanged(transition: .immediate)
             case let .trackPass(duration):

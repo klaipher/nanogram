@@ -42,3 +42,19 @@ public func chatListV2PinnedTintAction(passDuration: Double?, isTracking: Bool, 
     }
     return linkRunning ? .leaveToLink : .setNow
 }
+
+/// The animated duration an offset report gives the pinned tint (`chatListV2PinnedTintAction`'s `passDuration`). A report
+/// of a layout that was not passed on (`ChatListV2ListView.reportLayout`: the list's size, insets and rows unchanged) moved
+/// no row, so it is no pass to follow, whatever its transition: every screen update the chat list's data makes (a folder
+/// count, typing, stories) reports the current page that way with the update's 0.2-0.45 s transition, and each one ran
+/// the tint's link at the display's full rate for that long while nothing moved. While an inline forum is open or leaving,
+/// the root page's report keeps its transition: it carries the header through the forum's slide.
+public func chatListV2PinnedTintPassDuration(transitionDuration: Double?, rowsMoved: Bool, inlineForumShown: Bool) -> Double? {
+    guard let transitionDuration else {
+        return nil
+    }
+    if !rowsMoved && !inlineForumShown {
+        return nil
+    }
+    return transitionDuration
+}

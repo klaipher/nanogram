@@ -381,8 +381,13 @@ public final class ChatListV2ListView: UIView {
     /// takes that layout's transition, as it did from the pass. Without it the header lost the animation of a forum
     /// opening or closing inline: the forum's own first report, immediate, came first.
     public func reportLayout(transition: CoreListTransition) {
+        self.isReportingWithoutPass = true
         self.reportPass(transition: transition)
+        self.isReportingWithoutPass = false
     }
+
+    /// True during `reportLayout`'s offset report: a report that moved no row (`chatListV2PinnedTintPassDuration`).
+    public private(set) var isReportingWithoutPass = false
 
     private func reportPass(transition: CoreListTransition) {
         self.updateTopFill(copiesSlide: true)
