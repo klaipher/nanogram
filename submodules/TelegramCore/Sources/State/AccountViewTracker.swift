@@ -2073,6 +2073,8 @@ public final class AccountViewTracker {
                 // was a second emission with the same history, a second full rebuild of the chat. The history view of
                 // a thread already follows its thread's read state, the fixed read state is taken once, and the
                 // transient one is read only for peer chats, so an emission that repeats the history is dropped.
+                // Postbox delivers history views before combined views, so the thread info attached to a passed
+                // emission can be one update behind: do not start reading `transientReadStates` for threads.
                 return isNewHistoryViewEmission(view.0, last: lastBaseView)
             }
             |> map { view, additionalViews -> (MessageHistoryView, ViewUpdateType, InitialMessageHistoryData?) in
