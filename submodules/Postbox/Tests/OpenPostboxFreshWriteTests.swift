@@ -47,30 +47,25 @@ final class OpenPostboxFreshWriteTests: XCTestCase {
     }
 
     func testFreshUserVersionWriteReportsFailureWhileTheDatabaseCannotBeWritten() {
-        var valueBox: SqliteValueBox?
+        // All of it on the value box's queue: a SqliteValueBox must be used and released there (its deinit checks).
         self.queue.sync {
-            valueBox = SqliteValueBox(basePath: self.basePath, queue: self.queue, isTemporary: false, isReadOnly: false, useCaches: false, removeDatabaseOnError: true, encryptionParameters: nil, upgradeProgress: { _ in })
-        }
-        guard let valueBox else {
-            return XCTFail("the owner opens the fresh database")
-        }
+            guard let valueBox = SqliteValueBox(basePath: self.basePath, queue: self.queue, isTemporary: false, isReadOnly: false, useCaches: false, removeDatabaseOnError: true, encryptionParameters: nil, upgradeProgress: { _ in }) else {
+                return XCTFail("the owner opens the fresh database")
+            }
 
-        // Another connection holds the write lock past the busy timeout, so the first write cannot be made.
-        guard let locker = LockingConnection(path: self.basePath + "/db_sqlite") else {
-            return XCTFail("could not open a second connection")
-        }
-        XCTAssertTrue(locker.execute("BEGIN IMMEDIATE"))
+            // Another connection holds the write lock past the busy timeout, so the first write cannot be made.
+            guard let locker = LockingConnection(path: self.basePath + "/db_sqlite") else {
+                return XCTFail("could not open a second connection")
+            }
+            XCTAssertTrue(locker.execute("BEGIN IMMEDIATE"))
 
-        self.queue.sync {
-            let metadataTable = MetadataTable(valueBox: valueBox, table: MetadataTable.tableSpec(0), useCaches: false)
-            XCTAssertNil(metadataTable.userVersion())
-            XCTAssertFalse(writeFreshDatabaseUserVersion(25, metadataTable: metadataTable, valueBox: valueBox), "the write reports failure and does not trap")
-            XCTAssertNil(metadataTable.userVersion(), "nothing was written")
-        }
+            let lockedTable = MetadataTable(valueBox: valueBox, table: MetadataTable.tableSpec(0), useCaches: false)
+            XCTAssertNil(lockedTable.userVersion())
+            XCTAssertFalse(writeFreshDatabaseUserVersion(25, metadataTable: lockedTable, valueBox: valueBox), "the write reports failure and does not trap")
+            XCTAssertNil(lockedTable.userVersion(), "nothing was written")
 
-        XCTAssertTrue(locker.execute("COMMIT"))
+            XCTAssertTrue(locker.execute("COMMIT"))
 
-        self.queue.sync {
             let metadataTable = MetadataTable(valueBox: valueBox, table: MetadataTable.tableSpec(0), useCaches: false)
             XCTAssertTrue(writeFreshDatabaseUserVersion(25, metadataTable: metadataTable, valueBox: valueBox), "the failed table was not recorded, so it is created now")
             XCTAssertEqual(metadataTable.userVersion(), 25)
