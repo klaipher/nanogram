@@ -159,52 +159,56 @@ public enum ChatHistoryEntry: Identifiable, Comparable {
                         if lhsPresentationData !== rhsPresentationData {
                             return false
                         }
-                        if lhsMessage.stableVersion != rhsMessage.stableVersion {
-                            return false
-                        }
-                        
-                        if lhsMessage.peers.count != rhsMessage.peers.count {
-                            return false
-                        }
-                        for (id, peer) in lhsMessage.peers {
-                            if let otherPeer = rhsMessage.peers[id] {
-                                if !peer.isEqual(otherPeer) {
-                                    return false
-                                }
-                            }
-                        }
-                        
-                        if lhsMessage.media.count != rhsMessage.media.count {
-                            return false
-                        }
-                        for i in 0 ..< lhsMessage.media.count {
-                            if !lhsMessage.media[i].isEqual(to: rhsMessage.media[i]) {
+                        // Postbox hands an unchanged entry's message on as the same object (immutable), so its own fields need no
+                        // comparison; this runs for every loaded entry twice per history update (the merge, then the stable-version check).
+                        if lhsMessage !== rhsMessage {
+                            if lhsMessage.stableVersion != rhsMessage.stableVersion {
                                 return false
                             }
-                        }
-                        if lhsMessage.associatedMessages.count != rhsMessage.associatedMessages.count {
-                            return false
-                        }
-                        if !lhsMessage.associatedMessages.isEmpty {
-                            for (id, message) in lhsMessage.associatedMessages {
-                                if let otherMessage = rhsMessage.associatedMessages[id] {
-                                    if otherMessage.stableVersion != message.stableVersion {
+                        
+                            if lhsMessage.peers.count != rhsMessage.peers.count {
+                                return false
+                            }
+                            for (id, peer) in lhsMessage.peers {
+                                if let otherPeer = rhsMessage.peers[id] {
+                                    if !peer.isEqual(otherPeer) {
                                         return false
                                     }
                                 }
                             }
-                        }
-                        if lhsMessage.associatedStories.count != rhsMessage.associatedStories.count {
-                            return false
-                        }
-                        if !lhsMessage.associatedStories.isEmpty {
-                            for (id, story) in lhsMessage.associatedStories {
-                                if let otherStory = rhsMessage.associatedStories[id] {
-                                    if story != otherStory {
+                        
+                            if lhsMessage.media.count != rhsMessage.media.count {
+                                return false
+                            }
+                            for i in 0 ..< lhsMessage.media.count {
+                                if !lhsMessage.media[i].isEqual(to: rhsMessage.media[i]) {
+                                    return false
+                                }
+                            }
+                            if lhsMessage.associatedMessages.count != rhsMessage.associatedMessages.count {
+                                return false
+                            }
+                            if !lhsMessage.associatedMessages.isEmpty {
+                                for (id, message) in lhsMessage.associatedMessages {
+                                    if let otherMessage = rhsMessage.associatedMessages[id] {
+                                        if otherMessage.stableVersion != message.stableVersion {
+                                            return false
+                                        }
+                                    }
+                                }
+                            }
+                            if lhsMessage.associatedStories.count != rhsMessage.associatedStories.count {
+                                return false
+                            }
+                            if !lhsMessage.associatedStories.isEmpty {
+                                for (id, story) in lhsMessage.associatedStories {
+                                    if let otherStory = rhsMessage.associatedStories[id] {
+                                        if story != otherStory {
+                                            return false
+                                        }
+                                    } else {
                                         return false
                                     }
-                                } else {
-                                    return false
                                 }
                             }
                         }
@@ -242,40 +246,43 @@ public enum ChatHistoryEntry: Identifiable, Comparable {
                         if lhsPresentationData !== rhsPresentationData {
                             return false
                         }
-                        if lhsMessage.stableVersion != rhsMessage.stableVersion {
-                            return false
-                        }
-                        if lhsMessage.media.count != rhsMessage.media.count {
-                            return false
-                        }
-                        for i in 0 ..< lhsMessage.media.count {
-                            if !lhsMessage.media[i].isEqual(to: rhsMessage.media[i]) {
+                        // The same message object (Postbox keeps an unchanged entry's): nothing of it to compare.
+                        if lhsMessage !== rhsMessage {
+                            if lhsMessage.stableVersion != rhsMessage.stableVersion {
                                 return false
                             }
-                        }
-                        if lhsMessage.associatedMessages.count != rhsMessage.associatedMessages.count {
-                            return false
-                        }
-                        if !lhsMessage.associatedMessages.isEmpty {
-                            for (id, message) in lhsMessage.associatedMessages {
-                                if let otherMessage = rhsMessage.associatedMessages[id] {
-                                    if otherMessage.stableVersion != message.stableVersion {
-                                        return false
+                            if lhsMessage.media.count != rhsMessage.media.count {
+                                return false
+                            }
+                            for i in 0 ..< lhsMessage.media.count {
+                                if !lhsMessage.media[i].isEqual(to: rhsMessage.media[i]) {
+                                    return false
+                                }
+                            }
+                            if lhsMessage.associatedMessages.count != rhsMessage.associatedMessages.count {
+                                return false
+                            }
+                            if !lhsMessage.associatedMessages.isEmpty {
+                                for (id, message) in lhsMessage.associatedMessages {
+                                    if let otherMessage = rhsMessage.associatedMessages[id] {
+                                        if otherMessage.stableVersion != message.stableVersion {
+                                            return false
+                                        }
                                     }
                                 }
                             }
-                        }
-                        if lhsMessage.associatedStories.count != rhsMessage.associatedStories.count {
-                            return false
-                        }
-                        if !lhsMessage.associatedStories.isEmpty {
-                            for (id, story) in lhsMessage.associatedStories {
-                                if let otherStory = rhsMessage.associatedStories[id] {
-                                    if story != otherStory {
+                            if lhsMessage.associatedStories.count != rhsMessage.associatedStories.count {
+                                return false
+                            }
+                            if !lhsMessage.associatedStories.isEmpty {
+                                for (id, story) in lhsMessage.associatedStories {
+                                    if let otherStory = rhsMessage.associatedStories[id] {
+                                        if story != otherStory {
+                                            return false
+                                        }
+                                    } else {
                                         return false
                                     }
-                                } else {
-                                    return false
                                 }
                             }
                         }
