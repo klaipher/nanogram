@@ -57,7 +57,7 @@ let package = Package(
                            .product(name: "SharedCore", package: "SharedCore"),
                            .product(name: "FFMpegBinding", package: "FFMpegBinding", condition: nil)],
             path: "Tests",
-            exclude: ["ChunkMediaPlayerV2LoopTests.swift", "ChunkMediaPlayerV2BackgroundTests.swift", "FFMpegLookaheadFileAccessTests.swift", "MediaPlayerStatusGenerationTests.swift", "ChunkMediaPlayerVideoRecoveryTests.swift", "ChunkMediaPlayerV2LiveSourceTests.swift", "MediaPlayerAudioFeatureTapTests.swift", "FFMpegSeekBoundsTests.swift"],
+            exclude: ["ChunkMediaPlayerV2LoopTests.swift", "ChunkMediaPlayerV2BackgroundTests.swift", "FFMpegLookaheadFileAccessTests.swift", "MediaPlayerStatusGenerationTests.swift", "ChunkMediaPlayerVideoRecoveryTests.swift", "ChunkMediaPlayerV2LiveSourceTests.swift", "MediaPlayerAudioFeatureTapTests.swift", "FFMpegSeekBoundsTests.swift", "UniversalSoftwareVideoSourceStartTests.swift"],
             resources: [.process("Resources")],
             linkerSettings: [
                 .unsafeFlags([

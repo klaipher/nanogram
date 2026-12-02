@@ -60,6 +60,10 @@
 - **`UniversalSoftwareVideoSource` reads a complete file through one handle** (`CompleteResourceFileReader`,
   looked up once per `readImage`), straight into FFmpeg's buffer. Partial files still go through
   `MediaBox.resourceData`.
+- **`UniversalSoftwareVideoSource` starts its thread only when the first bytes are on disk** (its callers never fetch
+  the header: chat first frames, gallery scrub previews). `UniversalSoftwareVideoSourceStartGate` keeps frame requests
+  until then. Do not start the thread in `init` again: its first read would park it on a semaphore, with the FFmpeg
+  contexts, for as long as the owner lives when nobody downloads the video.
 - **Message text and signatures are decoded from the value box memory** (`StrictUTF8String`, Postbox), not through
   a heap `Data` copy. It must keep returning nil for invalid UTF-8 and the Foundation result for byte-order marks
   (`StrictUTF8StringTests`).

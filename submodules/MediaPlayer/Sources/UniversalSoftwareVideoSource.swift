@@ -165,7 +165,8 @@ private final class UniversalSoftwareVideoSourceImpl {
         
         self.cancelRead = cancelInitialization
         
-        let ioBufferSize = 64 * 1024
+        // The start gate waits for this many first bytes before the thread runs.
+        let ioBufferSize = UniversalSoftwareVideoSourceStartGate<UniversalSoftwareVideoSourceTakeFrameParams>.firstReadLength
         
         let isSeekable: Bool
         switch source {
@@ -497,6 +498,13 @@ public final class UniversalSoftwareVideoSource {
     private let thread: Thread
     private let stateValue: ValuePromise<UniversalSoftwareVideoSourceState> = ValuePromise(.initializing, ignoreRepeated: true)
     private let cancelInitialization: ValuePromise<Bool> = ValuePromise(false)
+    private let startGate = UniversalSoftwareVideoSourceStartGate<UniversalSoftwareVideoSourceTakeFrameParams>()
+    private let firstBytesDisposable = MetaDisposable()
+    
+    /// Whether the decoding thread runs: it starts once the first bytes of the file are on disk.
+    var hasStartedThread: Bool {
+        return self.startGate.hasStarted
+    }
     
     public var ready: Signal<Bool, NoError> {
         return self.stateValue.get()
@@ -525,23 +533,72 @@ public final class UniversalSoftwareVideoSource {
     public init(mediaBox: MediaBox, source: Source, automaticallyFetchHeader: Bool = false, hintVP9: Bool = false, hardwareDecode: Bool = false) {
         self.thread = Thread(target: UniversalSoftwareVideoSourceThread.self, selector: #selector(UniversalSoftwareVideoSourceThread.entryPoint(_:)), object: UniversalSoftwareVideoSourceThreadParams(mediaBox: mediaBox, source: source, state: self.stateValue, cancelInitialization: self.cancelInitialization.get(), automaticallyFetchHeader: automaticallyFetchHeader, hintVP9: hintVP9, hardwareDecode: hardwareDecode))
         self.thread.name = "UniversalSoftwareVideoSource"
-        self.thread.start()
+        
+        let thread = self.thread
+        let startGate = self.startGate
+        let startThread: () -> Void = {
+            startGate.open(start: {
+                thread.start()
+            }, perform: { params in
+                UniversalSoftwareVideoSource.perform(params, on: thread)
+            })
+        }
+        
+        // Without a header fetch of its own the thread's first read waits for bytes someone else downloads, which may
+        // never happen (a chat video that is not downloaded, the gallery item next to the playing one). Wait for them
+        // here, on a MediaBox subscription, instead of on a parked thread with FFmpeg contexts. A file without a known
+        // size starts at once and fails as before.
+        let size: Int64?
+        switch source {
+        case let .file(_, _, fileReference):
+            size = fileReference.media.size
+        case let .direct(_, sizeValue):
+            size = sizeValue
+        }
+        if automaticallyFetchHeader {
+            startThread()
+        } else if let size, let firstRange = UniversalSoftwareVideoSourceStartGate<UniversalSoftwareVideoSourceTakeFrameParams>.firstRange(size: size) {
+            self.firstBytesDisposable.set((mediaBox.resourceData(source.resource, size: size, in: firstRange, mode: .partial)
+            |> filter { result in
+                return result.1
+            }
+            |> take(1)).start(next: { _ in
+                startThread()
+            }))
+        } else {
+            startThread()
+        }
     }
     
     deinit {
-        UniversalSoftwareVideoSourceThread.self.perform(#selector(UniversalSoftwareVideoSourceThread.stop), on: self.thread, with: nil, waitUntilDone: false)
+        self.firstBytesDisposable.dispose()
+        let closed = self.startGate.close()
+        if closed.wasStarted {
+            UniversalSoftwareVideoSourceThread.self.perform(#selector(UniversalSoftwareVideoSourceThread.stop), on: self.thread, with: nil, waitUntilDone: false)
+        }
         self.cancelInitialization.set(true)
+        // Requests that never reached a thread answer as a failed decode, as the thread does for a source it could not open.
+        for params in closed.dropped {
+            params.completion(nil)
+        }
+    }
+    
+    private static func perform(_ params: UniversalSoftwareVideoSourceTakeFrameParams, on thread: Thread) {
+        UniversalSoftwareVideoSourceThread.self.perform(#selector(UniversalSoftwareVideoSourceThread.takeFrame(_:)), on: thread, with: params, waitUntilDone: false)
     }
     
     public func takeFrame(at timestamp: Double) -> Signal<UniversalSoftwareVideoSourceTakeFrameResult, NoError> {
         return Signal { subscriber in
             let cancel = ValuePromise<Bool>(false)
-            UniversalSoftwareVideoSourceThread.self.perform(#selector(UniversalSoftwareVideoSourceThread.takeFrame(_:)), on: self.thread, with: UniversalSoftwareVideoSourceTakeFrameParams(timestamp: timestamp, completion: { image in
+            let thread = self.thread
+            self.startGate.submit(UniversalSoftwareVideoSourceTakeFrameParams(timestamp: timestamp, completion: { image in
                 subscriber.putNext(.image(image))
                 subscriber.putCompletion()
             }, cancel: cancel.get(), requiredDataIsNotLocallyAvailable: {
                 subscriber.putNext(.waitingForData)
-            }), waitUntilDone: false)
+            }), perform: { params in
+                UniversalSoftwareVideoSource.perform(params, on: thread)
+            })
             
             return ActionDisposable {
                 cancel.set(true)
