@@ -385,6 +385,9 @@ public final class MediaPlayerNode: ASDisplayNode {
                     strongSelf.layer.addSublayer(videoLayer)
                     
                     if #available(iOS 17.4, *) {
+                        if let previous = strongSelf.videoLayerReadyForDisplayObserver {
+                            NotificationCenter.default.removeObserver(previous)
+                        }
                         strongSelf.videoLayerReadyForDisplayObserver = NotificationCenter.default.addObserver(forName: NSNotification.Name.AVSampleBufferDisplayLayerReadyForDisplayDidChange, object: videoLayer, queue: .main, using: { [weak strongSelf] _ in
                             guard let strongSelf else {
                                 return
@@ -404,6 +407,11 @@ public final class MediaPlayerNode: ASDisplayNode {
     
     deinit {
         assert(Queue.mainQueue().isCurrent())
+        // The notification center keeps a block observer until it is removed: one was left behind per video layer
+        // (every inline video, GIF and round video shown).
+        if let observer = self.videoLayerReadyForDisplayObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
         self.videoLayer?.removeFromSuperlayer()
         
         if let _ = self.takeFrameAndQueue {
