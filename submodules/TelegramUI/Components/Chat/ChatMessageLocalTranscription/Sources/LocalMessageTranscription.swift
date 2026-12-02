@@ -320,7 +320,7 @@ public final class LocalMessageTranscription {
     /// not kept), marked as the device's, with what the quality gate had found on it.
     public static func restoreDeviceText(context: AccountContext, messageId: EngineMessage.Id, choice: TranscriptionServerChoice, serverText: TranscriptionServerText? = nil) {
         // The server's text stays beside it, so "Show Server Text" goes back without a request.
-        let _ = context.engine.messages.storeLocallyDerivedData(messageId: messageId, key: LocalMessageTranscription.serverTextKey, value: serverText.map { EngineCodableEntry($0) }).startStandalone()
+        let _ = context.engine.messages.storeLocallyDerivedData(messageId: messageId, key: LocalMessageTranscription.serverTextKey, value: serverText.flatMap { EngineCodableEntry($0) }).startStandalone()
         LocalMessageTranscription.storeMark(context: context, messageId: messageId)
         LocalMessageTranscription.storeQuality(choice.qualitySigns, context: context, messageId: messageId)
         let _ = context.engine.messages.storeLocallyDerivedData(messageId: messageId, key: LocalMessageTranscription.serverChoiceKey, value: nil).startStandalone()
