@@ -1,0 +1,10 @@
+# Hardware AES for the Mac's nanogram-rust archive (core-xprojects/nanogram-rust/build.sh runs cargo in this directory).
+# The `aes` crate (0.8) uses the ARMv8 AES instructions only with `--cfg aes_armv8`; without it the MTProto engine and
+# wallet-engine run the constant-time software AES (fixslice). Measured on an M4 with the engine's bench (1 GiB in
+# 512 KB parts, 5 rounds, median): 21.3 s of CPU instead of 1.6 s (13x), 99 instead of 772 MB/s. The Mac's
+# NanogramRustFFI.xcframework of 2026-11-14 has the fixslice code and no aese/aesd instruction.
+# The engine's own .cargo/config.toml does not apply here: Cargo reads configuration from the directory it runs in and
+# its parents, not from a dependency's. The iOS Bazel build gets the same cfg from MODULE.bazel (a crate annotation on
+# `aes`). An explicit RUSTFLAGS in the environment replaces this.
+[target.aarch64-apple-darwin]
+rustflags = ["--cfg", "aes_armv8"]

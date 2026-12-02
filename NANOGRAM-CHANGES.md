@@ -19,6 +19,27 @@ marked (check) were not re-verified against the code; correct them on the next c
 - Upstream: no (their CI uses other trade-offs).
 - Sync: expect conflicts in `MODULE.bazel(.lock)`, `versions.json`, `.gitmodules`; see docs/local-development.md "Keeping up with upstream".
 
+### Rust libraries: one archive (iOS), hardware AES in the Mac's archive (2026-12-02)
+- What: iOS links all of its Rust (MTProto engine FFI, wallet-engine, tlottie, tinyasr, tinylid) through ONE
+  `rust_static_library`, `//third-party/nanogram-rust:nanogram_rust_archive` (crate root `ios.rs`); the five crates are
+  `rust_library` targets and their objc_library wrappers depend on that archive. Upstream has one `rust_static_library`
+  per library. The Mac's single archive (`third-party/nanogram-rust`, Cargo) gets `--cfg aes_armv8` from
+  `third-party/nanogram-rust/.cargo/config.toml`.
+- Why: `release_arm64` passes rules_rust `lto=fat` (as upstream does), which LTO-s every `rust_static_library` on its
+  own: five internalized copies of std, +750 KB of `__text` against one archive, and ld's duplicate-symbol warning for
+  `_rust_eh_personality`. On the Mac, without the cfg the `aes` crate fell back to software AES: 13x the CPU time for
+  media downloads (CHANGELOG.md, Unreleased).
+- Where: `third-party/nanogram-rust/{BUILD,ios.rs,.cargo/config.toml,Cargo.lock}`, `third-party/mtproto-engine/BUILD`
+  (fork), `third-party/wallet-engine/BUILD`, `submodules/tlottie/BUILD`, `third-party/tinyasr/BUILD`,
+  `third-party/tinylid/BUILD`, `MODULE.bazel` (repin comment), docs/subsystems/mtproto-rust-engine.md,
+  `submodules/MTProtoRustEngine/CLAUDE.md`, `third-party/tinyasr/CLAUDE.md`.
+- Upstream: partly. Telegram's release build has the same duplicated std across its three Rust archives; the BUILD
+  change could go upstream without the speech libraries.
+- Sync: when upstream touches the Rust BUILD files or adds a Rust library, keep each crate a `rust_library` linked through
+  the one archive (add it to `ios.rs` and the archive's deps). Check a release build with
+  `third-party/mtproto-engine/scripts/verify-ios-link.sh <unstripped TelegramUI>` (one std, no duplicated std
+  functions, ARMv8 AES and SHA-256), and `nm` the archive for every header's functions.
+
 ### Strictness and guardrails
 - What: new modules use `strict_swift_library` (Swift 6 mode, warnings as errors); SwiftLint on changed lines; pre-push
   hook; crash guardrails (no runtime-trap removal flags); parity gate with the Mac app.
