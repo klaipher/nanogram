@@ -153,14 +153,32 @@ Code outside the screens reaches either one through `ChatListController` (Accoun
   update joins the rows' content or the extras, or an update carrying only it is dropped. A new view subscription's
   first update always goes through (it ends the request's wait).
 - **Only the current page's rows count as visible** (`ChatListV2PageView.setRowsVisible`, CoreList's
-  `reportsVisibleRows`): a neighbour page laid out one width beside the screen told its rows in its own viewport they were
-  visible, so their emoji (which loop while visible and tick the emoji renderer at 30 Hz), avatar videos and folder tags
-  animated unseen. Neighbours count as visible while a pager swipe shows them (`isPagerDragging`, `pagerFraction`); the
-  page that stops being current keeps them through the transition that slides it out. A row's typing dots follow the
-  same visibility (`ChatListInputActivitiesNode.isAnimationSuspended`, both screens): they ran at up to 60 Hz while the
-  row was merely in the window, preload band and neighbour pages included. Only in lists that report it
-  (`ChatListNodeInteraction.reportsRowVisibility`, set by the page's interaction host and by `ChatListNode`): rows laid
-  out outside a list (the Settings previews) are never told and keep their dots running.
+  `reportsVisibleRows`): a neighbour page laid out one width beside the screen told its rows in its own viewport they
+  were visible, so their emoji (which then looped while visible and ticked the emoji renderer at 30 Hz), avatar videos
+  and folder tags animated unseen. Neighbours count as visible while a pager swipe shows them (`isPagerDragging`,
+  `pagerFraction`); the page that stops being current keeps them through the transition that slides it out. A row's
+  typing dots follow the same visibility (`ChatListInputActivitiesNode.isAnimationSuspended`, both screens): they ran at
+  up to 60 Hz while the row was merely in the window, preload band and neighbour pages included. Only in lists that
+  report it (`ChatListNodeInteraction.reportsRowVisibility`, set by the page's interaction host and by `ChatListNode`):
+  rows laid out outside a list (the Settings previews) are never told and keep their dots running.
+- **Custom emoji play two loops, then stop** (owner decision 2026-12-02, `ChatListV2CustomEmoji.loopCount`): in the rows'
+  message previews and folder tags (the pages' `ChatListNodeInteraction.customEmojiLoopCount`, which `ChatListItem`
+  passes to `TextNodeWithEntities.Arguments.emojiLoopCount` and its tags' `MultilineTextWithEntitiesComponent`) and in
+  the folder tabs (`HorizontalTabsComponent.titleEmojiLoopCount`), as emoji statuses do (`InlineStickerItemLayer`'s
+  `loopCount`, `EmojiStatusComponent`'s `.count(2)`). Looping, one emoji on screen kept the emoji renderer's 30 Hz tick
+  (`DCTMultiAnimationRendererImpl`) running while the list sat idle; once every layer has played its loops, no target
+  animates and the tick stops. A row seen again (scrolled back, its page made current again) plays its loops again: the
+  layer resets its count when it stops; a changed preview keeps the layers of emoji it still has and plays a new one's;
+  the tabs play theirs when their title's layers are made. A layer stops on the frame its last loop wraps to (the first,
+  which for a seamless loop is the last one's pose). The old screen, search results and every other host of these views
+  keep looping (nil, the default). Anything new the chat list draws custom emoji in passes the count.
+- **A forum list's online count is asked only while the list is on screen** (owner decision 2026-12-02): the header's
+  `messages.getOnlines` poll (forums of more than 50 members, every 30 s) runs under `ChatListV2Screen.isOnScreen` (shown,
+  from the screen's making until `viewDidDisappear` and again from `viewDidAppear`, with the app in the foreground; the
+  inline forum's header reads the root screen's) through `recentOnline(..., isShown:)`. Hidden, nothing is subscribed and
+  the count shown stays; back on screen it is asked at once if the last answer is 30 s old, else when the 30 s end
+  (`RecentOnlinePolling`, the manager's contexts stop asking as soon as nothing subscribes). It was asked every 30 s for
+  as long as the screen existed, under a topic or in the background. The old screen still polls while it exists.
 - **One-time tips read their notice once** (`take(1)`; the stories tooltip through `ChatListV2TipCheck`): a notice is a
   live account-manager view, and the stories tooltip's read, made a second after every header and stories update, stayed
   open for good once the tip had been shown (one leaked view per typing change). The archive tooltip's read also re-ran
@@ -174,7 +192,9 @@ Code outside the screens reaches either one through `ChatListController` (Accoun
 
 - Host: `./build-input/bazel-9.2.0-darwin-arm64 test //submodules/TelegramUI/Components/ChatList/ChatListV2Model:ChatListV2ModelTests`
   (switch, window, scroll rules, folders and pager, selection, story order, scroll indicator, animation policy, window
-  requests).
+  requests and the moved window's edge distance, custom emoji loops), and
+  `//submodules/TemporaryCachedPeerDataManager:TemporaryCachedPeerDataManagerHostTests` (a forum header's online count
+  polling: only while shown, the resume delay).
 - iOS (`Make.py test --target`): `//submodules/TelegramUI/Components/ChatList/ChatListV2ListHost:ChatListV2ListHostTests`
   (offsets, scroll targets), `//submodules/TelegramUI/Components/MotionBake:MotionBakeTests` (the header's recording, shared
   with News), `//submodules/TelegramUI/Components/ListViewItemCoreListHost:ListViewItemCoreListHostTests`
@@ -202,9 +222,13 @@ reaches the console only with `OS_ACTIVITY_DT_MODE`):
   `org.telegram.chatlist.reenter` makes the header ask for an update from inside the screen's (the crash's re-entry:
   `CL-REENTER`, then `CL-DEFER` when it is deferred).
 - **A slow device's windows**: `TG_CHATLIST_WINDOW_DELAY_MS` delays moved windows, `TG_CHATLIST_WINDOW_COUNT` shrinks
-  them. With windows 800 ms late a fling brakes into a window's end and loses its momentum when it re-plans (400 ms did
-  nothing); real loads take 25-50 ms on the simulator, the iPhone Air and the Duo (2026-11-23), so it was not the Duo's
-  hitch.
+  them. With 160 rows per side (until 2026-12-02), windows 800 ms late made a fling brake into a window's end and lose its
+  momentum when it re-planned (400 ms did nothing); real loads take 25-50 ms on the simulator, the iPhone Air and the Duo
+  (2026-11-23), so it was not the Duo's hitch. With 80 per side (owner decision 2026-12-02) a window holds 79 rows past
+  the loaded end it is moved around, and one request runs at a time, so a fling reaches a window's end when it crosses
+  those rows and the 600 pt band within two loads: in `ChatListV2WindowTests`' simulation on the smallest rows (60 pt)
+  loads up to about 0.55 s hold at 12000 pt/s, 0.19 s at 20000 pt/s and 0.07 s for a 40000 pt/s fast-scroll streak
+  (about twice those with 160 per side). Computed, not measured: expect the delay probe's braking from about 200 ms.
 - **Trap: Debug Settings ▸ "Chat: CoreList scroll trace"** turns CoreList's trace on app-wide once any chat has opened
   (`makeCoreListChatHistoryBackend`). Its lines name their callers, which symbolicates a stack for every halt, and every
   page update halts each page's list: 100-500 ms turns while scrolling chat list v2. Measure with it off.
@@ -212,7 +236,9 @@ reaches the console only with `OS_ACTIVITY_DT_MODE`):
   screen and every page's list, 20-50 ms turns on the Duo; keyframe flights do not feel them, drags and stepped motion
   do. Since then pages skip passes that change nothing (`listedPass`), typing and other page state no longer reach the
   header (`ChatListV2HeaderPageState`) and updates that change no row stop before the main thread
-  (`ChatListV2RepeatFilter`); folder count changes still re-render the screen with an animated transition. Note that
-  `ChatListV2Window.navigationCount` (160) is Postbox's limit on each side of the anchor (`halfLimit`), so a moved window
-  holds up to 320 rows, the old screen's 80 per side twice over. A flight planned more than half a window past the loaded rows re-requests the same window on every update until
-  it slows (`chatListV2WindowRequest` centres the next window on the loaded end): up to 8 identical loads per fast fling.
+  (`ChatListV2RepeatFilter`); folder count changes still re-render the screen with an animated transition.
+  `ChatListV2Window.navigationCount` is Postbox's limit on each side of the anchor (`halfLimit`): 80 since 2026-12-02
+  (owner decision), so a moved window holds up to 160 rows as on the old screen (it was 160, up to 320 rows). A flight
+  planned more than half a window past the loaded rows re-requests the same window on every update until it slows
+  (`chatListV2WindowRequest` centres the next window on the loaded end): up to 8 identical loads per fast fling, measured
+  with 160 per side.
