@@ -139,6 +139,29 @@ Code outside the screens reaches either one through `ChatListController` (Accoun
   and the pager or the pop recognizer can hold the drag's begin while the finger stays down: `ChatListV2ListView` holds
   `onScrollingEnded` until the lift (`PhysicsScrollEngine.isTouchDown` / `onTouchUp`), or the screen snapped the list to
   the header's folds under the still finger. A drag that follows reports the end itself.
+- **The header follows only Edit/Done and the selection** (`ChatListV2HeaderPageState`, `distinctUntilChanged`), not the
+  page's whole `ChatListNodeState`: that state carries typing in every chat of the location, the revealed row, the hidden
+  row's reveal and pending removals, and each change re-rendered the whole screen with a 0.45 s spring and scheduled a
+  story-tooltip check (2026-12-02). Something new the header draws from the page's state joins that struct.
+- **A page's update that changes nothing on screen stops on the page's queue** (`ChatListV2RepeatFilter` in
+  `ChatListV2PageData`): same view subscription, every row `isEqual(to:)` the last delivered one, and equal
+  `ChatListV2PageUpdateExtras`. Typing in a chat outside the window, a read mark it does not show and the like re-emit all
+  of a page's rows; they used to be diffed on the main thread on all three pages. Anything new the page applies from an
+  update joins the rows' content or the extras, or an update carrying only it is dropped. A new view subscription's
+  first update always goes through (it ends the request's wait).
+- **Only the current page's rows count as visible** (`ChatListV2PageView.setRowsVisible`, CoreList's
+  `reportsVisibleRows`): a neighbour page laid out one width beside the screen told its rows in its own viewport they were
+  visible, so their emoji (which loop while visible and tick the emoji renderer at 30 Hz), avatar videos and folder tags
+  animated unseen. Neighbours count as visible while a pager swipe shows them (`isPagerDragging`, `pagerFraction`); the
+  page that stops being current keeps them through the transition that slides it out. A row's typing dots follow the
+  same visibility (`ChatListInputActivitiesNode.isAnimationSuspended`, both screens): they ran at up to 60 Hz while the
+  row was merely in the window, preload band and neighbour pages included.
+- **One-time tips read their notice once** (`take(1)`; the stories tooltip through `ChatListV2TipCheck`): a notice is a
+  live account-manager view, and the stories tooltip's read, made a second after every header and stories update, stayed
+  open for good once the tip had been shown (one leaked view per typing change). The archive tooltip's read also re-ran
+  its whole callback, a second push of the archive, when the tip was recorded as shown.
+- **A per-frame callback reads frames, not entries** (`loadedRowFrames`): `visibleRowsMaybeChanged` and the scroll
+  indicator run on every drag frame and flight tick; entries are read only when the visible range changed.
 - **`currentPageData` is a lookup**: `setSelectedFolder` makes a folder's page data (`pageData(for:)`, which starts its
   subscription and wires its host); reading the property never creates it.
 
@@ -182,5 +205,9 @@ reaches the console only with `OS_ACTIVITY_DT_MODE`):
   page update halts each page's list: 100-500 ms turns while scrolling chat list v2. Measure with it off.
 - **Open, measured 2026-11-23**: every header-model update (typing, the page's state, folder counts) re-renders the whole
   screen and every page's list, 20-50 ms turns on the Duo; keyframe flights do not feel them, drags and stepped motion
-  do. A flight planned more than half a window past the loaded rows re-requests the same window on every update until
+  do. Since then pages skip passes that change nothing (`listedPass`), typing and other page state no longer reach the
+  header (`ChatListV2HeaderPageState`) and updates that change no row stop before the main thread
+  (`ChatListV2RepeatFilter`); folder count changes still re-render the screen with an animated transition. Note that
+  `ChatListV2Window.navigationCount` (160) is Postbox's limit on each side of the anchor (`halfLimit`), so a moved window
+  holds up to 320 rows, the old screen's 80 per side twice over. A flight planned more than half a window past the loaded rows re-requests the same window on every update until
   it slows (`chatListV2WindowRequest` centres the next window on the loaded end): up to 8 identical loads per fast fling.
