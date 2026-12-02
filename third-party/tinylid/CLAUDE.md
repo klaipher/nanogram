@@ -44,8 +44,10 @@ and on-device message transcription use it to pick the language, and to correct 
 | 10 s | 123 ms | 468 ms |
 | 30 s | 456 ms | 468 ms |
 
-A check costs about 15 ms per second of audio on the host. The dictation re-checks a growing window for its first 30 s,
-which is why overdue checks collapse into one (the engine's `CLAUDE.md`).
+A check cost about 15 ms per second of audio on the host with the NEON kernel; with Accelerate ("Accelerate" below)
+about 2 ms (9.2 ms for 5 s, 99 ms for 28.7 s). The dictation re-checks a growing window for its first 30 s, which is
+why overdue checks collapse into one, then the latest 30 s at each pause after new speech (the owner, 2026-12-03; the
+engine's `CLAUDE.md`, Dictation).
 
 ## Accelerate (in the fork since 2026-12-03)
 

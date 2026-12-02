@@ -193,10 +193,16 @@ overturned. The app side is `ChatInputDictation` (`ChatInputDictationSession`, `
 ## Dictation (`DictationCoordinator`, guide §7.1)
 
 1. Recognition starts on the first audio, on the starting route; the whole capture is kept.
-2. With Auto-Detect (an identifier), tinylid hears all the speech so far (30 s at most, the first 30 s) at 1, 2, 5 and
-   10 s of speech and after each pause (1 s with no kept frame) that follows new speech, until a verdict has heard the
-   whole 30 s: a pause after that would hear the same speech again (450 ms of tinylid each on the host M4; a long
-   dictation re-ran it at every pause, `testNoPauseVerdictOnceAVerdictHeardTheWholeWindow`). One verdict at a time. Restricted (the user,
+2. With Auto-Detect (an identifier), tinylid hears the LATEST 30 s of the speech (all of it for the first 30 s;
+   `SpeechTrim.latestKeptRanges`) at 1, 2, 5 and 10 s of speech and after each pause (1 s with no kept frame) that
+   follows new speech. The owner, 2026-12-03: past 30 s a pause verdict hears the latest 30 s, not the first, so a
+   language the person turns to after 30 s is found and switched to (`testAPauseVerdictPastTheWindowHearsTheLatestSpeech`,
+   `testEachPausePastTheWindowHearsTheLatestThirtySeconds`); upstream (and our full-window rule of 2026-12-02 before
+   it) heard only the first 30 s. Nothing is judged twice: a pause whose window is exactly what the last verdict heard
+   (the trim's threshold fell in a long pause and earlier quiet sound now counts, so the speech seconds grew with
+   nothing new at the end) runs none (`testNoVerdictHearsWhatTheLastOneHeard`). Cost with Accelerate (tinylid at
+   `3e258cf`, host M4): ~9 ms per 5 s check, ~100 ms per 30 s window, so one per pause of a long dictation (it was 450 ms
+   on the NEON kernel). One verdict at a time. Restricted (the user,
    2026-11-26; the guide's §7.2, our rule from 2026-11-25 until then, listed every language a listed model writes) to
    the keyboards' languages (both of a two-language keyboard: it is two input modes, tagged `ml=1`, and
    `activeInputModes` lists both, checked on the iOS 27.0 simulator), the system language and the languages the models
@@ -223,7 +229,7 @@ overturned. The app side is `ChatInputDictation` (`ChatInputDictationSession`, `
 3. A sure language on another route: the recognizer is replaced and the new one gets the whole capture in 320 ms
    pieces (its text grows); on the same route it is confirmed. A confirmed language leads the next dictation.
 4. Stop: the recognizer finishes; with no language confirmed in the speech itself (none, or only `other`'s guess), one
-   more verdict on all the speech (a real language at 0.60 after at least 1 s → `route(for:)`, reported once its route
+   more verdict on the speech, its latest 30 s as above (`testTheStopsVerdictHearsTheLatestSpeech`; a real language at 0.60 after at least 1 s → `route(for:)`, reported once its route
    writes it; on a remembered start nothing else moves it; else `routeAmong`; else `other` at 0.60 with no real language at the floor
    → the fallback's route, unless `other` confirmed it already); another route → one full-context pass
    (`DictationFilePass`) whose text is the result.

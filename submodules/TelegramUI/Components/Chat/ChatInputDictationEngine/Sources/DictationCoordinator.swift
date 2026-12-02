@@ -4,10 +4,10 @@ import Foundation
 ///
 /// - Recognition starts at once, on the starting route (`SpeechRouting.startingRoute`), and the whole capture is kept.
 /// - Speech is found by energy (`SpeechTrim`); every time below is seconds of that speech.
-/// - With an identifier (Auto-Detect), tinylid hears all the speech so far (at most `languageWindow` of it, the first)
-///   at each of `verdictPoints`, and after each pause (`pauseSeconds` with no kept frame) that follows new speech, until
-///   a verdict has heard the whole window (later pauses would hear the same speech again). One verdict at a time;
-///   points passed meanwhile collapse into the next.
+/// - With an identifier (Auto-Detect), tinylid hears the latest `languageWindow` of the speech (all of it for the first
+///   30 s; the owner, 2026-12-03: a language the person turns to later is found) at each of `verdictPoints`, and after
+///   each pause (`pauseSeconds` with no kept frame) that follows new speech, unless it would hear just what the last
+///   verdict heard. One verdict at a time; points passed meanwhile collapse into the next.
 ///   - A sure language (`SpeechVerdict.judge`; `other` as the top class stands for `otherFallback`) on another route:
 ///     the recognizer is replaced, the new one gets the whole capture in pieces of at most `replayPiece`, and its text
 ///     replaces the old as it grows.
@@ -15,7 +15,7 @@ import Foundation
 ///     unless it was `other`'s fallback: that one confirms the route for this dictation only, and sets no switch bar
 ///     of its own (leaving it takes the last real confirmation's).
 /// - `finish()`: the recognizer finishes. If no language was ever confirmed in the speech itself (none, or only
-///   `other`'s guess), one more verdict on all the speech: a real language at `finalSureBar` or more (after at least a
+///   `other`'s guess), one more verdict on the speech (its latest `languageWindow`): a real language at `finalSureBar` or more (after at least a
 ///   second of speech) `routeFor`, reported only when it is sure at the live bar for that much speech and its route
 ///   writes it (the pass wrote, or none was needed); else `routeAmong`; else, with `other` on top at that bar, no
 ///   `other` confirmation yet and no real language at the floor, the fallback's route. A route that differs is one
@@ -49,7 +49,8 @@ public final class DictationCoordinator {
         public var remembered: String?
         public var verdictPoints: [Double] = [1.0, 2.0, 5.0, 10.0]
         public var pauseSeconds: Double = 1.0
-        /// Seconds of speech tinylid hears at most (it reads only the first 30 s).
+        /// Seconds of speech tinylid hears at most (it reads only the first 30 s of what it is given): the latest that
+        /// much of the dictation's speech.
         public var languageWindow: Double = 30.0
         /// The stop's verdict: sure at this, after at least `finalMinimumSpeech` seconds.
         public var finalSureBar: Double = 0.60
@@ -169,11 +170,13 @@ public final class DictationCoordinator {
     private var trim = SpeechTrim()
     private var didStart = false
     private var nextPoint = 0
-    /// The speech seconds the last verdict heard: a pause verdict needs speech after it.
+    /// The speech seconds when the last verdict ran (or a pause found nothing new to hear): a pause verdict needs
+    /// speech after it.
     private var lastVerdictSpeech: Double = 0.0
-    /// A verdict has heard the whole `languageWindow`: tinylid reads the first that much of the speech, so a pause after
-    /// it would hear the same again (a 30 s window is 450 ms of tinylid on the host M4) and none runs.
-    private var heardWholeWindow = false
+    /// The capture's ranges the last verdict heard. A pause whose window would be the same (the trim's threshold fell
+    /// and earlier quiet sound now counts, so the speech seconds grew with nothing new at the end) runs no verdict: no
+    /// tinylid pass on what it has already judged (30 s is ~100 ms of tinylid on the host M4 with Accelerate).
+    private var lastVerdictRanges: [Range<Int>] = []
 
     private var recognizer: DictationRecognizing?
     /// The route whose recognizer last became ready, and the language confirmed before a switch: a switch whose
@@ -332,10 +335,20 @@ public final class DictationCoordinator {
             self.runVerdict(.point)
             return
         }
-        if !self.heardWholeWindow, speech >= (points.first ?? 0.0), speech - self.lastVerdictSpeech > 0.1, let silence = self.trim.silenceAfterSpeechSeconds, silence >= self.configuration.pauseSeconds {
+        if speech >= (points.first ?? 0.0), speech - self.lastVerdictSpeech > 0.1, let silence = self.trim.silenceAfterSpeechSeconds, silence >= self.configuration.pauseSeconds {
+            if self.verdictRanges() == self.lastVerdictRanges {
+                // Nothing new at the end: the latest window is what the last verdict heard.
+                self.lastVerdictSpeech = speech
+                return
+            }
             self.log?("pause after \(String(format: "%.1f", speech)) s of speech")
             self.runVerdict(.pause)
         }
+    }
+
+    /// What a verdict hears: the latest `languageWindow` of the speech, as ranges of the capture.
+    private func verdictRanges() -> [Range<Int>] {
+        return self.trim.latestKeptRanges(limitSamples: Int(self.configuration.languageWindow * Double(DictationAudioStore.sampleRate)))
     }
 
     private func runVerdict(_ kind: VerdictKind) {
@@ -343,7 +356,7 @@ public final class DictationCoordinator {
             return
         }
         let rate = Double(DictationAudioStore.sampleRate)
-        let ranges = self.trim.keptRanges(limitSamples: Int(self.configuration.languageWindow * rate))
+        let ranges = self.verdictRanges()
         var samples: [Float] = []
         for range in ranges where range.upperBound <= self.capture.count {
             samples += self.capture[range]
@@ -356,9 +369,7 @@ public final class DictationCoordinator {
         }
         let window = Double(samples.count) / rate
         self.lastVerdictSpeech = self.trim.speechSeconds
-        if samples.count >= Int(self.configuration.languageWindow * rate) {
-            self.heardWholeWindow = true
-        }
+        self.lastVerdictRanges = ranges
         self.isIdentifying = true
         let start = CFAbsoluteTimeGetCurrent()
         let queue = self.queue

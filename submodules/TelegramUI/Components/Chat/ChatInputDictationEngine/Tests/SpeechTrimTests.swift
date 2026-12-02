@@ -62,6 +62,31 @@ final class SpeechTrimTests: XCTestCase {
         XCTAssertEqual(limited.reduce(0) { $0 + $1.count }, 16000)
     }
 
+    /// The dictation's verdicts hear the LATEST `languageWindow` of the speech (the owner, 2026-12-03): the kept ranges
+    /// taken from the end, the earliest of them cut at its start.
+    func testTheLatestKeptAudioIsTakenFromTheEnd() {
+        let audio = SpeechTrimTests.silence(frames: 17) + SpeechTrimTests.sine(frames: 33) + SpeechTrimTests.silence(frames: 23) + SpeechTrimTests.sine(frames: 13) + SpeechTrimTests.silence(frames: 30)
+        var trim = SpeechTrim()
+        trim.append(audio)
+        let all = trim.keptRanges()
+        XCTAssertEqual(all.count, 2)
+        let first = all[0]
+        let last = all[1]
+        // More than there is: all of it.
+        XCTAssertEqual(trim.latestKeptRanges(limitSamples: 10_000_000), all)
+        // Less than the last range: its end.
+        XCTAssertEqual(trim.latestKeptRanges(limitSamples: 1000), [last.upperBound - 1000 ..< last.upperBound])
+        // Exactly the last range.
+        XCTAssertEqual(trim.latestKeptRanges(limitSamples: last.count), [last])
+        // The last range and the end of the one before.
+        XCTAssertEqual(trim.latestKeptRanges(limitSamples: last.count + 2000), [first.upperBound - 2000 ..< first.upperBound, last])
+        // Nothing asked for, nothing kept.
+        XCTAssertEqual(trim.latestKeptRanges(limitSamples: 0), [])
+        XCTAssertEqual(SpeechTrim().latestKeptRanges(limitSamples: 16000), [])
+        // The same as the first ones while all of it fits.
+        XCTAssertEqual(trim.latestKeptRanges(limitSamples: first.count + last.count), trim.keptRanges(limitSamples: first.count + last.count))
+    }
+
     /// The dictation asks after every buffer (`DictationCoordinator.scheduleVerdict`): each answer is the whole
     /// recording's so far, as if trimmed at once. Mixed levels with runs of digital silence (many equal energies at the
     /// 10th percentile) and pieces that split frames; the same every run.

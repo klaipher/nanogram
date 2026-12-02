@@ -51,6 +51,12 @@ public struct SpeechTrim {
         return SpeechTrim.ranges(self.energies, quiet: quiet, limitSamples: limitSamples)
     }
 
+    /// The last `limitSamples` of the kept audio as sample ranges in order: the latest ranges, the earliest of them cut
+    /// at its start. What the dictation's verdicts hear (`DictationCoordinator`, the owner's rule of 2026-12-03).
+    public func latestKeptRanges(limitSamples: Int) -> [Range<Int>] {
+        return SpeechTrim.latest(self.keptRanges(), limitSamples: limitSamples)
+    }
+
     /// The kept audio's length.
     public var speechSeconds: Double {
         let samples = self.keptRanges().reduce(0) { $0 + $1.count }
@@ -80,6 +86,25 @@ public struct SpeechTrim {
             return []
         }
         return SpeechTrim.ranges(energies, quiet: quiet, limitSamples: limitSamples)
+    }
+
+    /// The last `limitSamples` of `ranges` (in order), the earliest kept one cut at its start.
+    static func latest(_ ranges: [Range<Int>], limitSamples: Int) -> [Range<Int>] {
+        var remaining = limitSamples
+        var result: [Range<Int>] = []
+        for range in ranges.reversed() {
+            guard remaining > 0 else {
+                break
+            }
+            if range.count <= remaining {
+                result.append(range)
+                remaining -= range.count
+            } else {
+                result.append(range.upperBound - remaining ..< range.upperBound)
+                remaining = 0
+            }
+        }
+        return result.reversed()
     }
 
     private static func energy(_ frame: ArraySlice<Float>) -> Double {

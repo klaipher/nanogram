@@ -5,11 +5,17 @@ import ChatInputDictationEngine
 /// Scores scripted by call index and the window's speech seconds; records every call.
 private final class FakeIdentifier: DictationLanguageIdentifying {
     private let lock = NSLock()
-    private let scores: (Int, Double) -> [String: Double]
+    private let scores: (Int, Double, Set<Int>) -> [String: Double]
     private var _windows: [Double] = []
+    private var _levels: [Set<Int>] = []
 
     init(_ scores: @escaping (_ call: Int, _ seconds: Double) -> [String: Double]) {
-        self.scores = scores
+        self.scores = { call, seconds, _ in scores(call, seconds) }
+    }
+
+    /// Answers by what the window holds: its tones' levels (`FakeIdentifier.levels`).
+    init(byLevels scores: @escaping (_ levels: Set<Int>) -> [String: Double]) {
+        self.scores = { _, _, levels in scores(levels) }
     }
 
     var windows: [Double] {
@@ -18,13 +24,52 @@ private final class FakeIdentifier: DictationLanguageIdentifying {
         return self._windows
     }
 
+    /// Each window's tones (`FakeIdentifier.levels`), in the order heard.
+    var levels: [Set<Int>] {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        return self._levels
+    }
+
+    /// The tones in `samples`, as their amplitudes in hundredths: the peak of each burst of sound (bursts are apart by
+    /// at least 10 ms of near silence) that lasts 10 ms or more, so a burst cut short at the window's edge doesn't count.
+    static func levels(_ samples: [Float]) -> Set<Int> {
+        var levels = Set<Int>()
+        var peak: Float = 0.0
+        var loud = 0
+        var quiet = 0
+        for sample in samples {
+            let magnitude = abs(sample)
+            if magnitude < 0.001 {
+                quiet += 1
+                if quiet >= 160 {
+                    if loud >= 160 {
+                        levels.insert(Int((peak * 100.0).rounded()))
+                    }
+                    peak = 0.0
+                    loud = 0
+                }
+                continue
+            }
+            quiet = 0
+            loud += 1
+            peak = max(peak, magnitude)
+        }
+        if loud >= 160 {
+            levels.insert(Int((peak * 100.0).rounded()))
+        }
+        return levels
+    }
+
     func identify(_ samples: [Float], exact: Bool, completion: @escaping ([String: Double]?) -> Void) {
         let seconds = Double(samples.count) / 16000.0
+        let levels = FakeIdentifier.levels(samples)
         self.lock.lock()
         let call = self._windows.count
         self._windows.append(seconds)
+        self._levels.append(levels)
         self.lock.unlock()
-        let result = self.scores(call, seconds)
+        let result = self.scores(call, seconds, levels)
         DispatchQueue.global().async {
             completion(result)
         }
@@ -240,11 +285,20 @@ final class DictationCoordinatorTests: XCTestCase {
         return coordinator
     }
 
-    /// Speech as the trim sees it: 270 ms of a -17 dBFS sine, 90 ms of silence (merged by the margins).
-    private static func speech(_ seconds: Double) -> [Float] {
+    /// Speech as the trim sees it: 270 ms of a -17 dBFS sine, 90 ms of silence (merged by the margins). `amplitude`
+    /// tells one stretch from another (`FakeIdentifier.levels`).
+    private static func speech(_ seconds: Double, amplitude: Double = 0.2) -> [Float] {
         let count = Int(seconds * 16000.0)
         return (0 ..< count).map { index in
-            index % 5760 < 4320 ? Float(0.2 * sin(Double(index) * 2.0 * Double.pi * 440.0 / 16000.0)) : 0.0
+            index % 5760 < 4320 ? Float(amplitude * sin(Double(index) * 2.0 * Double.pi * 440.0 / 16000.0)) : 0.0
+        }
+    }
+
+    /// A steady sine with no gaps (a hum at a low `amplitude`).
+    private static func tone(_ seconds: Double, amplitude: Double) -> [Float] {
+        let count = Int(seconds * 16000.0)
+        return (0 ..< count).map { index in
+            Float(amplitude * sin(Double(index) * 2.0 * Double.pi * 440.0 / 16000.0))
         }
     }
 
@@ -350,22 +404,90 @@ final class DictationCoordinatorTests: XCTestCase {
         XCTAssertEqual(self.makeRoutes.count, 1)
     }
 
-    /// tinylid hears the first `languageWindow` (30 s) of the speech, so once a verdict has heard all of it a later pause
-    /// would hand it the same speech again (450 ms of CPU on the host M4 for each, for nothing): none runs. Eight times
-    /// 5 s of speech and a pause: the pauses after 31 s, 36 s and 42 s of speech ran three 30 s windows before.
-    func testNoPauseVerdictOnceAVerdictHeardTheWholeWindow() {
+    /// The owner, 2026-12-03: past 30 s of speech a pause verdict hears the LATEST `languageWindow` (30 s) of it, not the
+    /// first, so a language the person turns to after 30 s is found. Seven times 5 s of English (level 20) with a pause,
+    /// then 5 s of Russian (level 30) and a pause: that pause's verdict hears 30 s ending with the Russian and the
+    /// dictation switches. On the first 30 s (upstream, and the full-window rule before) the Russian was never heard.
+    func testAPauseVerdictPastTheWindowHearsTheLatestSpeech() {
+        let identifier = FakeIdentifier(byLevels: { levels in
+            levels.contains(30) ? ["ru": 0.9, "en": 0.1] : DictationCoordinatorTests.unsure
+        })
+        let coordinator = self.makeCoordinator(candidates: ["en", "ru"], identifier: identifier)
+        var audio: [Float] = []
+        for _ in 0 ..< 7 {
+            audio += DictationCoordinatorTests.speech(5.0) + DictationCoordinatorTests.silence(1.5)
+        }
+        audio += DictationCoordinatorTests.speech(5.0, amplitude: 0.3) + DictationCoordinatorTests.silence(1.5)
+        self.feed(coordinator, audio)
+        self.waitUntil { self.made.count == 2 }
+        XCTAssertEqual(self.routes, [.pack(self.enru, languages: ["ru"])])
+        XCTAssertEqual(self.confirmed, ["ru"])
+        XCTAssertEqual(identifier.windows.last ?? 0.0, 30.0, accuracy: 0.01)
+        XCTAssertEqual(identifier.levels.last, [20, 30])
+        // No window before it held any Russian.
+        XCTAssertEqual(identifier.levels.dropLast().filter { $0.contains(30) }, [])
+    }
+
+    /// Past 30 s every pause that follows new speech hears the latest 30 s, each what the last one didn't (with
+    /// Accelerate tinylid costs ~9 ms per 5 s of speech, ~100 ms for 30 s, on the host M4). Eight times 5 s of speech,
+    /// each at its own level (11 ... 18), and a pause: the pauses after 32, 38 and 43 s of speech hear 30 s that end with
+    /// the newest speech and have let go of the oldest.
+    func testEachPausePastTheWindowHearsTheLatestThirtySeconds() {
         let identifier = FakeIdentifier { _, _ in DictationCoordinatorTests.unsure }
         let coordinator = self.makeCoordinator(candidates: ["en", "ru"], identifier: identifier)
         var audio: [Float] = []
-        for _ in 0 ..< 8 {
-            audio += DictationCoordinatorTests.speech(5.0) + DictationCoordinatorTests.silence(1.5)
+        for index in 0 ..< 8 {
+            audio += DictationCoordinatorTests.speech(5.0, amplitude: 0.11 + 0.01 * Double(index)) + DictationCoordinatorTests.silence(1.5)
         }
         self.feed(coordinator, audio)
-        let whole = identifier.windows.filter { $0 >= 29.99 }
-        XCTAssertEqual(whole.count, 1, "\(identifier.windows)")
+        let whole = zip(identifier.windows, identifier.levels).filter { $0.0 >= 29.99 }.map { $0.1 }
+        XCTAssertEqual(whole, [Set(11 ... 16), Set(12 ... 17), Set(13 ... 18)], "\(identifier.windows) \(identifier.levels)")
+        XCTAssertEqual(self.makeRoutes.count, 1)
+    }
+
+    /// No verdict hears what the last one heard (the owner, 2026-12-03: no repeated work when nothing new was heard).
+    /// The trim's threshold follows the quietest tenth of the recording, so a long pause can make earlier quiet sound
+    /// count as speech: the speech seconds grow in a pause with nothing new at its end. A hum (-40 dBFS) for 4 s, under
+    /// the threshold while it is the quietest tenth, then 31 s of speech and a pause: the verdict in the pause hears the
+    /// latest 30 s; as the pause goes on, its digital silence becomes the quietest tenth, the hum counts, the speech
+    /// grows by about 4 s, and the latest 30 s are still the same audio: no second verdict on them.
+    func testNoVerdictHearsWhatTheLastOneHeard() {
+        let speechEnd = Int(35.0 * 16000.0)
+        let audio = DictationCoordinatorTests.tone(4.0, amplitude: 0.0141) + DictationCoordinatorTests.tone(31.0, amplitude: 0.2) + DictationCoordinatorTests.silence(6.0)
+        // The premise, on the trim itself: the hum is cut 1.5 s into the pause and counts by its end.
+        var trim = SpeechTrim()
+        trim.append(Array(audio[0 ..< speechEnd + 24000]))
+        let atPause = trim.speechSeconds
+        let endAtPause = trim.keptRanges().last?.upperBound
+        XCTAssertGreaterThanOrEqual(trim.silenceAfterSpeechSeconds ?? 0.0, 1.0)
+        trim.append(Array(audio[(speechEnd + 24000)...]))
+        XCTAssertGreaterThan(trim.speechSeconds - atPause, 3.5)
+        // Nothing new at the end: the same last frame of speech.
+        XCTAssertEqual(trim.keptRanges().last?.upperBound, endAtPause)
+
+        let identifier = FakeIdentifier { _, _ in DictationCoordinatorTests.unsure }
+        let coordinator = self.makeCoordinator(candidates: ["en", "ru"], identifier: identifier)
+        self.feed(coordinator, audio)
+        // 1, 2, 5 and 10 s, then the pause's 30 s, once.
+        self.assertWindows(identifier.windows, [1.0, 2.0, 5.0, 10.0, 30.0])
+    }
+
+    /// The stop's verdict (no language confirmed) hears the latest 30 s as well: 34 s of English with no pause, 4 s of
+    /// Russian, and the stop at once; the Russian decides the stop's file pass.
+    func testTheStopsVerdictHearsTheLatestSpeech() {
+        let identifier = FakeIdentifier(byLevels: { levels in
+            levels.contains(30) ? ["ru": 0.7, "en": 0.3] : DictationCoordinatorTests.unsure
+        })
+        let coordinator = self.makeCoordinator(candidates: ["en", "ru"], identifier: identifier)
+        self.feed(coordinator, DictationCoordinatorTests.speech(34.0) + DictationCoordinatorTests.speech(4.0, amplitude: 0.3))
+        self.queue.sync {
+            coordinator.finish()
+        }
+        self.waitUntil { !self.finished.isEmpty }
         XCTAssertEqual(identifier.windows.last ?? 0.0, 30.0, accuracy: 0.01)
-        // Each pause before it still ran one.
-        XCTAssertGreaterThanOrEqual(identifier.windows.filter { $0 > 10.5 && $0 < 29.99 }.count, 3, "\(identifier.windows)")
+        XCTAssertEqual(identifier.levels.last, [20, 30])
+        XCTAssertEqual(self.fileRoutes.map(\.0), [.pack(self.enru, languages: ["ru"])])
+        XCTAssertEqual(self.finished, ["file ru"])
     }
 
     func testSureLanguageOnAnotherRouteReplaysTheCapture() {
