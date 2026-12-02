@@ -43,14 +43,15 @@ final class PostboxFixture {
         self.postbox = self.makePostbox(valueBox: valueBox!)
     }
 
-    private func makePostbox(valueBox: SqliteValueBox) -> Postbox {
+    /// A Postbox over `valueBox`: the fixture's own, or (with a base path and `isMainProcess`) another process's.
+    private func makePostbox(valueBox: SqliteValueBox, basePath: String? = nil, isMainProcess: Bool? = nil) -> Postbox {
         return Postbox(
             queue: self.queue,
-            basePath: self.basePath,
+            basePath: basePath ?? self.basePath,
             seedConfiguration: self.seedConfiguration,
             valueBox: valueBox,
             timestampForAbsoluteTimeBasedOperations: Int32(Date().timeIntervalSince1970),
-            isMainProcess: self.isMainProcess,
+            isMainProcess: isMainProcess ?? self.isMainProcess,
             isTemporary: true,
             tempDir: nil,
             useCaches: true
@@ -71,23 +72,53 @@ final class PostboxFixture {
             disposable.dispose()
         }
         self.disposables = []
-        // The media box opens its storage database on its own queue, lazily; deleting
-        // the directory while that open is in flight trips an assertion inside SQLite
-        // setup. A round trip through that queue makes sure the open has finished.
-        let storageReady = DispatchSemaphore(value: 0)
-        let disposable = self.postbox.mediaBox.storageBox.totalSize().start(next: { _ in
-            storageReady.signal()
-        })
-        let _ = storageReady.wait(timeout: .now() + 10.0)
-        disposable.dispose()
+        PostboxFixture.waitForStorage(of: self.postbox)
         // Its implementation is dropped on the queue, ahead of anything queued after this.
         self.postbox = nil
         self.queue.sync {
         }
     }
 
+    /// The media box opens its storage database on its own queue, lazily; deleting the directory while that open is in
+    /// flight trips an assertion inside SQLite setup. A round trip through that queue makes sure the open has finished.
+    private static func waitForStorage(of postbox: Postbox) {
+        let storageReady = DispatchSemaphore(value: 0)
+        let disposable = postbox.mediaBox.storageBox.totalSize().start(next: { _ in
+            storageReady.signal()
+        })
+        let _ = storageReady.wait(timeout: .now() + 10.0)
+        disposable.dispose()
+    }
+
+    // MARK: - Another process
+
+    private var otherProcesses: [Postbox] = []
+
+    /// Another process over the same database, opened as an extension opens it (the share extension, the notification
+    /// service): a second Postbox over this value box, with its own table caches and views. The app notices its writes at
+    /// the start of its next transaction (`PostboxImpl.afterBegin`: the transaction state version moved), drops its table
+    /// caches and refreshes its views (`ViewTracker.refreshViewsDueToExternalTransaction`). Closed with the fixture.
+    func openAnotherProcess() -> Postbox? {
+        guard let valueBox = self.storage?.valueBox else {
+            return nil
+        }
+        let postbox = self.makePostbox(valueBox: valueBox, basePath: self.basePath + "/process-\(self.otherProcesses.count + 1)", isMainProcess: false)
+        self.otherProcesses.append(postbox)
+        return postbox
+    }
+
+    private func releaseOtherProcesses() {
+        for postbox in self.otherProcesses {
+            PostboxFixture.waitForStorage(of: postbox)
+        }
+        self.otherProcesses = []
+        self.queue.sync {
+        }
+    }
+
     func close() {
-        // Release the Postbox first, so the value box outlives everything that uses it.
+        // Release the Postboxes first, so the value box outlives everything that uses it.
+        self.releaseOtherProcesses()
         self.releasePostbox()
         self.queue.sync {
             self.storage = nil
@@ -101,9 +132,15 @@ final class PostboxFixture {
     /// failed, if it did not finish in time (a hung queue must not take the process down).
     @discardableResult
     func transaction<T>(_ f: @escaping (Transaction) -> T, file: StaticString = #file, line: UInt = #line) -> T? {
+        return self.transaction(in: self.postbox, f, file: file, line: line)
+    }
+
+    /// `transaction(_:)` in `process`: the app's Postbox or one from `openAnotherProcess`.
+    @discardableResult
+    func transaction<T>(in process: Postbox, _ f: @escaping (Transaction) -> T, file: StaticString = #file, line: UInt = #line) -> T? {
         let semaphore = DispatchSemaphore(value: 0)
         var result: T?
-        let disposable = self.postbox.transaction(f).start(next: { value in
+        let disposable = process.transaction(f).start(next: { value in
             result = value
             semaphore.signal()
         })

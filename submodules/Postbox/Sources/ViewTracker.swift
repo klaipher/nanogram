@@ -351,6 +351,18 @@ final class ViewTracker {
             }
         }
         
+        // The tail counts replaced chat list views, which are refreshed above; they live in combined views, which are not
+        // otherwise, so after another process's write (the share extension adding a chat) they kept the old count until a
+        // transaction here changed the group's rows. The hole they name is named again.
+        if !self.chatListTailCountsViews.isEmpty {
+            for index in Array(self.chatListTailCountsViews.keys) {
+                if let record = self.combinedViews.get(index), record.0.refreshDueToExternalTransaction(postbox: postbox) {
+                    record.1.putNext(record.0.immutableView())
+                }
+            }
+            self.updateTrackedChatListHoles()
+        }
+        
         if updateTrackedHoles {
             self.updateTrackedHoles()
         }

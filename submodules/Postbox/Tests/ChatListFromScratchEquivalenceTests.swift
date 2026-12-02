@@ -12,6 +12,9 @@ import SwiftSignalKit
 ///   row as before, must give the same lists and index rows after every transaction.
 /// - `PostboxViewKey.chatListTailCounts`, kept live, must count what a tail view made from scratch shows, and name the
 ///   hole for the hole managers that the tail view names.
+///
+/// About one transaction in three runs in another process over the same database (`PostboxFixture.openAnotherProcess`, an
+/// extension's writes), which the app notices at the start of its next transaction.
 final class ChatListFromScratchEquivalenceTests: XCTestCase {
     private var fixtures: [PostboxFixture] = []
     private let namespace = PostboxFixture.messageNamespace
@@ -160,6 +163,19 @@ final class ChatListFromScratchEquivalenceTests: XCTestCase {
         return operations
     }
 
+    /// Whether a transaction runs in another process: about one in three, drawn from a generator of its own so the
+    /// operations of a seed stay what they were. Hidden chats are the app's own (held in memory, not in the database), so
+    /// a transaction that hides or shows one runs in the app.
+    private static func runsInAnotherProcess(_ operations: [Operation], _ random: inout FixtureRandom) -> Bool {
+        let draw = random.int(3) == 0
+        for operation in operations {
+            if case .toggleHidden = operation {
+                return false
+            }
+        }
+        return draw
+    }
+
     /// What one database has stored, to address its messages, holes and hidden chats.
     private struct Model {
         var nextMessageId: [PeerId: Int32] = [:]
@@ -205,9 +221,10 @@ final class ChatListFromScratchEquivalenceTests: XCTestCase {
         model = local
     }
 
-    private func apply(_ operations: [Operation], to fixture: PostboxFixture, model: inout Model, step: Int) {
+    /// Applies `operations` in one transaction of `process` (the app's Postbox when nil).
+    private func apply(_ operations: [Operation], to fixture: PostboxFixture, model: inout Model, step: Int, in process: Postbox? = nil) {
         var local = model
-        fixture.transaction { transaction in
+        fixture.transaction(in: process ?? fixture.postbox) { transaction in
             for operation in operations {
                 switch operation {
                 case let .message(i, after):
@@ -376,8 +393,13 @@ final class ChatListFromScratchEquivalenceTests: XCTestCase {
     /// Returns false after the first mismatch so one bad seed reports once.
     private func compareWrites(seed: UInt64, steps: Int) -> Bool {
         var random = FixtureRandom(seed: seed)
+        var processRandom = FixtureRandom(seed: seed &+ 1000)
         let everyRow = self.makeFixture()
         let changedRows = self.makeFixture()
+        guard let everyRowOtherProcess = everyRow.openAnotherProcess(), let changedRowsOtherProcess = changedRows.openAnotherProcess() else {
+            XCTFail("no value box")
+            return false
+        }
         var everyRowModel = Model()
         var changedRowsModel = Model()
         ChatListRowWriteTestHooks.writeUnchangedRows = true
@@ -389,11 +411,12 @@ final class ChatListFromScratchEquivalenceTests: XCTestCase {
         var history: [String] = []
         for step in 0 ..< steps {
             let operations = ChatListFromScratchEquivalenceTests.randomOperations(&random, peerCount: self.peerCount)
-            history.append("\(step): \(operations)")
+            let otherProcess = ChatListFromScratchEquivalenceTests.runsInAnotherProcess(operations, &processRandom)
+            history.append("\(step)\(otherProcess ? " (another process)" : ""): \(operations)")
             ChatListRowWriteTestHooks.writeUnchangedRows = true
-            self.apply(operations, to: everyRow, model: &everyRowModel, step: step)
+            self.apply(operations, to: everyRow, model: &everyRowModel, step: step, in: otherProcess ? everyRowOtherProcess : nil)
             ChatListRowWriteTestHooks.writeUnchangedRows = false
-            self.apply(operations, to: changedRows, model: &changedRowsModel, step: step)
+            self.apply(operations, to: changedRows, model: &changedRowsModel, step: step, in: otherProcess ? changedRowsOtherProcess : nil)
 
             let expected = self.readFromScratch(everyRow, configurations: configurations)
             let actual = self.readFromScratch(changedRows, configurations: configurations)
@@ -426,7 +449,12 @@ final class ChatListFromScratchEquivalenceTests: XCTestCase {
     /// Returns false after the first mismatch so one bad seed reports once.
     private func compareTailCounts(seed: UInt64, steps: Int) -> Bool {
         var random = FixtureRandom(seed: seed)
+        var processRandom = FixtureRandom(seed: seed &+ 1000)
         let fixture = self.makeFixture()
+        guard let otherProcess = fixture.openAnotherProcess() else {
+            XCTFail("no value box")
+            return false
+        }
         var model = Model()
         self.seed(fixture, model: &model)
 
@@ -440,6 +468,7 @@ final class ChatListFromScratchEquivalenceTests: XCTestCase {
         }
 
         func check(_ step: String) -> Bool {
+            // The app's next transaction, which notices another process's write.
             fixture.transaction { _ in }
             for ((groupId, count), recorder) in zip(windows, live) {
                 guard let counts = recorder.values.last else {
@@ -469,8 +498,9 @@ final class ChatListFromScratchEquivalenceTests: XCTestCase {
         var history: [String] = []
         for step in 0 ..< steps {
             let operations = ChatListFromScratchEquivalenceTests.randomOperations(&random, peerCount: self.peerCount)
-            history.append("\(step): \(operations)")
-            self.apply(operations, to: fixture, model: &model, step: step)
+            let inOtherProcess = ChatListFromScratchEquivalenceTests.runsInAnotherProcess(operations, &processRandom)
+            history.append("\(step)\(inOtherProcess ? " (another process)" : ""): \(operations)")
+            self.apply(operations, to: fixture, model: &model, step: step, in: inOtherProcess ? otherProcess : nil)
             if !check("step \(step)\nsteps: \(history.suffix(20).joined(separator: " | "))") {
                 return false
             }
