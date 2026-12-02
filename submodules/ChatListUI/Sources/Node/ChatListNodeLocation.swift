@@ -56,13 +56,7 @@ private func filteredCommunityChatListItems(_ items: [EngineChatList.Item]) -> [
     }
 }
 
-/// A list update without the communities that are not collapsed, and the collapsed communities it shows.
-private struct ChatListNodeViewUpdateBase {
-    let update: ChatListNodeViewUpdate
-    let communityIds: [EnginePeer.Id]
-}
-
-private func chatListNodeViewUpdateWithoutCommunitySummaries(_ update: ChatListNodeViewUpdate) -> ChatListNodeViewUpdateBase {
+private func chatListNodeViewUpdateWithCommunitySummaries(account: Account, update: ChatListNodeViewUpdate) -> Signal<ChatListNodeViewUpdate, NoError> {
     let baseItems = filteredCommunityChatListItems(update.list.items)
     let baseList = EngineChatList(
         items: baseItems,
@@ -77,60 +71,41 @@ private func chatListNodeViewUpdateWithoutCommunitySummaries(_ update: ChatListN
     let communityIds = baseItems.compactMap { item in
         return communityPeerId(item: item)
     }
-    return ChatListNodeViewUpdateBase(update: baseUpdate, communityIds: communityIds)
-}
-
-/// A base update with its collapsed communities' summaries (each shows the newest message and the unread count of its
-/// linked chats). The update's first output keeps its type and scroll position; a later one, for a changed summary, is
-/// `.Generic`.
-private func chatListNodeViewUpdate(base baseUpdate: ChatListNodeViewUpdate, summaries: [EnginePeer.Id: CommunityChatListItemSummary], isFirstSummary: Bool) -> ChatListNodeViewUpdate {
-    let updatedType: ViewUpdateType
-    let updatedScrollPosition: ChatListNodeViewScrollPosition?
-    if isFirstSummary {
-        updatedType = baseUpdate.type
-        updatedScrollPosition = baseUpdate.scrollPosition
-    } else {
-        updatedType = .Generic
-        updatedScrollPosition = nil
+    if communityIds.isEmpty {
+        return .single(baseUpdate)
     }
 
-    let baseList = baseUpdate.list
-    let items = baseList.items.map { item -> EngineChatList.Item in
-        guard let communityId = communityPeerId(item: item), let summary = summaries[communityId], summary.hasLinkedPeers else {
-            return item
+    var isFirstSummary = true
+    return communityChatListItemSummaries(postbox: account.postbox, communityIds: communityIds)
+    |> map { summaries -> ChatListNodeViewUpdate in
+        let updatedType: ViewUpdateType
+        let updatedScrollPosition: ChatListNodeViewScrollPosition?
+        if isFirstSummary {
+            updatedType = update.type
+            updatedScrollPosition = update.scrollPosition
+            isFirstSummary = false
+        } else {
+            updatedType = .Generic
+            updatedScrollPosition = nil
         }
-        let messages = summary.topMessage.map { [$0] } ?? item.messages
-        return item.withUpdatedCommunitySummary(messages: messages, readCounters: summary.readCounters ?? item.readCounters)
-    }
 
-    let list = EngineChatList(
-        items: items,
-        groupItems: baseList.groupItems,
-        additionalItems: baseList.additionalItems,
-        hasEarlier: baseList.hasEarlier,
-        hasLater: baseList.hasLater,
-        isLoading: baseList.isLoading
-    )
-    return ChatListNodeViewUpdate(list: list, type: updatedType, scrollPosition: updatedScrollPosition)
-}
-
-/// The list's updates with its collapsed communities' summaries. The summaries (three Postbox views) stay subscribed
-/// while consecutive updates show the same communities; they were made again for every update of the list.
-private func chatListNodeViewUpdatesWithCommunitySummaries(account: Account) -> (Signal<ChatListNodeViewUpdate, NoError>) -> Signal<ChatListNodeViewUpdate, NoError> {
-    return { updates in
-        return updates
-        |> map { update -> ChatListNodeViewUpdateBase in
-            return chatListNodeViewUpdateWithoutCommunitySummaries(update)
+        let items = baseItems.map { item -> EngineChatList.Item in
+            guard let communityId = communityPeerId(item: item), let summary = summaries[communityId], summary.hasLinkedPeers else {
+                return item
+            }
+            let messages = summary.topMessage.map { [$0] } ?? item.messages
+            return item.withUpdatedCommunitySummary(messages: messages, readCounters: summary.readCounters ?? item.readCounters)
         }
-        |> mapToSignalKeepingInner(key: { (base: ChatListNodeViewUpdateBase) -> Set<EnginePeer.Id>? in
-            return base.communityIds.isEmpty ? nil : Set(base.communityIds)
-        }, inner: { (communityIds: Set<EnginePeer.Id>) -> Signal<[EnginePeer.Id: CommunityChatListItemSummary], NoError> in
-            return communityChatListItemSummaries(postbox: account.postbox, communityIds: Array(communityIds))
-        }, withoutInner: { (base: ChatListNodeViewUpdateBase) -> ChatListNodeViewUpdate in
-            return base.update
-        }, combine: { (base: ChatListNodeViewUpdateBase, summaries: [EnginePeer.Id: CommunityChatListItemSummary], isFirstSummary: Bool) -> ChatListNodeViewUpdate in
-            return chatListNodeViewUpdate(base: base.update, summaries: summaries, isFirstSummary: isFirstSummary)
-        })
+
+        let list = EngineChatList(
+            items: items,
+            groupItems: baseList.groupItems,
+            additionalItems: baseList.additionalItems,
+            hasEarlier: baseList.hasEarlier,
+            hasLater: baseList.hasLater,
+            isLoading: baseList.isLoading
+        )
+        return ChatListNodeViewUpdate(list: list, type: updatedType, scrollPosition: updatedScrollPosition)
     }
 }
 
@@ -313,7 +288,9 @@ public func chatListViewForLocation(chatListLocation: ChatListControllerLocation
             |> map { view, updateType -> ChatListNodeViewUpdate in
                 return ChatListNodeViewUpdate(list: EngineChatList(view, accountPeerId: accountPeerId), type: updateType, scrollPosition: nil)
             }
-            |> chatListNodeViewUpdatesWithCommunitySummaries(account: account)
+            |> mapToSignal { update -> Signal<ChatListNodeViewUpdate, NoError> in
+                return chatListNodeViewUpdateWithCommunitySummaries(account: account, update: update)
+            }
         case let .navigation(index, _):
             guard case let .chatList(index) = index else {
                 return .never()
@@ -330,7 +307,9 @@ public func chatListViewForLocation(chatListLocation: ChatListControllerLocation
                 }
                 return ChatListNodeViewUpdate(list: EngineChatList(view, accountPeerId: accountPeerId), type: genericType, scrollPosition: nil)
             }
-            |> chatListNodeViewUpdatesWithCommunitySummaries(account: account)
+            |> mapToSignal { update -> Signal<ChatListNodeViewUpdate, NoError> in
+                return chatListNodeViewUpdateWithCommunitySummaries(account: account, update: update)
+            }
         case let .scroll(index, sourceIndex, scrollPosition, animated, _):
             guard case let .chatList(index) = index else {
                 return .never()
@@ -351,7 +330,9 @@ public func chatListViewForLocation(chatListLocation: ChatListControllerLocation
                 }
                 return ChatListNodeViewUpdate(list: EngineChatList(view, accountPeerId: accountPeerId), type: genericType, scrollPosition: scrollPosition)
             }
-            |> chatListNodeViewUpdatesWithCommunitySummaries(account: account)
+            |> mapToSignal { update -> Signal<ChatListNodeViewUpdate, NoError> in
+                return chatListNodeViewUpdateWithCommunitySummaries(account: account, update: update)
+            }
         }
     case let .forum(peerId):
         let viewKey: PostboxViewKey = .messageHistoryThreadIndex(
