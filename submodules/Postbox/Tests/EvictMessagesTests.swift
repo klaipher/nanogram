@@ -108,4 +108,23 @@ final class EvictMessagesTests: XCTestCase {
         let afterClose = self.references()
         XCTAssertEqual(afterClose?.messageIds.contains(self.id(12)), false)
     }
+
+    /// A combined view's keys that read a chat hold it: a history view key (a chat's messages read through a combined
+    /// view), a tag summary (a profile's media counts), a tag's info and a top message.
+    func testCombinedViewChatKeysHoldTheirChats() {
+        let history = MessageHistoryTableFixture.peerId(920)
+        let summary = MessageHistoryTableFixture.peerId(921)
+        let tagInfo = MessageHistoryTableFixture.peerId(922)
+        let top = MessageHistoryTableFixture.peerId(923)
+        let tag = MessageTags(rawValue: 1)
+        let keys: [PostboxViewKey] = [
+            .historyView(PostboxViewKey.HistoryView(peerId: history, threadId: nil, clipHoles: true, trackHoles: false, anchor: .upperBound, appendMessagesFromTheSameGroup: false, namespaces: .all, count: 10)),
+            .historyTagSummaryView(tag: tag, peerId: summary, threadId: nil, namespace: MessageHistoryTableFixture.messageNamespace, customTag: nil),
+            .historyTagInfo(peerId: tagInfo, tag: tag),
+            .topChatMessage(peerIds: [top])
+        ]
+        let view = self.fixture.observe(self.fixture.postbox.combinedView(keys: keys))
+        view.waitForValues(count: 1)
+        XCTAssertEqual(self.references()?.peerIds, [history, summary, tagInfo, top])
+    }
 }

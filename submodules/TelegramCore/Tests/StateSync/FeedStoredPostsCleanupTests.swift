@@ -40,8 +40,8 @@ final class FeedStoredPostsCleanupTests: XCTestCase {
     }
 
     /// A post stored as the feed stores it (`.Random`, under the channel's holes), recorded on `storedAt`'s day.
-    private func storeFeedPost(_ id: MessageId, tags: MessageTags = [], groupingKey: Int64? = nil, attributes: [MessageAttribute] = []) {
-        let message = StoreMessage(id: id, customStableId: nil, globallyUniqueId: nil, groupingKey: groupingKey, threadId: 1, timestamp: Int32(clamping: self.storedAt), flags: [], tags: tags, globalTags: [], localTags: [], forwardInfo: nil, authorId: nil, text: "post \(id.id)", attributes: attributes, media: [])
+    private func storeFeedPost(_ id: MessageId, tags: MessageTags = [], groupingKey: Int64? = nil, attributes: [MessageAttribute] = [], flags: StoreMessageFlags = [], localTags: LocalMessageTags = []) {
+        let message = StoreMessage(id: id, customStableId: nil, globallyUniqueId: nil, groupingKey: groupingKey, threadId: 1, timestamp: Int32(clamping: self.storedAt), flags: flags, tags: tags, globalTags: [], localTags: localTags, forwardInfo: nil, authorId: nil, text: "post \(id.id)", attributes: attributes, media: [])
         let storedAt = self.storedAt
         self.fixture.transaction { transaction -> Void in
             let _ = transaction.addMessages([message], location: .Random)
@@ -331,6 +331,165 @@ final class FeedStoredPostsCleanupTests: XCTestCase {
         XCTAssertEqual(result?.keptForNow, 2)
         XCTAssertTrue(self.isStored(self.id(50)))
         XCTAssertTrue(self.isStored(self.id(51)))
+    }
+
+    // MARK: - One test per safety rule (each fails when its check is removed)
+
+    /// A post a fill of one of its tag spaces took in (the channel's Photos tab was opened: its tag hole is gone while
+    /// the main one stays) stays for good: that list would have a gap no hole marks.
+    func testAPostInALoadedTagSpaceStaysForGood() {
+        self.seedChannel()
+        self.storeFeedPost(self.id(100), tags: [.photo])
+        self.storeFeedPost(self.id(101))
+        self.fixture.transaction { transaction -> Void in
+            transaction.removeHole(peerId: self.channel, threadId: nil, namespace: Namespaces.Message.Cloud, space: .tag(.photo), range: 1 ... 1000)
+        }
+        let result = self.runCleanup()
+        XCTAssertEqual(result?.forgotten, 1)
+        XCTAssertEqual(result?.evicted, 1)
+        XCTAssertTrue(self.isStored(self.id(100)))
+        XCTAssertFalse(self.isStored(self.id(101)))
+    }
+
+    /// A post a server count takes in (a tag summary whose range reaches it) stays for good: a removal lowers the count,
+    /// and storing it again does not raise it. One above the range goes (its store raised the count, its removal lowers
+    /// it back).
+    func testAPostACountTakesInStaysForGood() {
+        self.seedChannel()
+        self.storeFeedPost(self.id(102), tags: [.photo])
+        self.storeFeedPost(self.id(103), tags: [.photo])
+        self.fixture.transaction { transaction -> Void in
+            transaction.replaceMessageTagSummary(peerId: self.channel, threadId: nil, tagMask: .photo, namespace: Namespaces.Message.Cloud, customTag: nil, count: 5, maxId: 102)
+        }
+        let result = self.runCleanup()
+        XCTAssertEqual(result?.forgotten, 1)
+        XCTAssertEqual(result?.evicted, 1)
+        XCTAssertTrue(self.isStored(self.id(102)))
+        XCTAssertFalse(self.isStored(self.id(103)))
+    }
+
+    /// A channel a chat folder includes, pins or excludes keeps its posts for now.
+    func testAChannelInAFolderKeepsItsPostsForNow() {
+        let pinned = StateSyncFixture.channelPeerId(506)
+        let excluded = StateSyncFixture.channelPeerId(507)
+        self.seedChannel()
+        self.seedChannel(pinned)
+        self.seedChannel(excluded)
+        self.storeFeedPost(self.id(104))
+        self.storeFeedPost(self.id(104, peerId: pinned))
+        self.storeFeedPost(self.id(104, peerId: excluded))
+        let folder: ChatListFilter = .filter(id: 2, title: ChatFolderTitle(text: "Folder", entities: [], enableAnimations: true), emoticon: nil, data: ChatListFilterData(isShared: false, hasSharedLinks: false, categories: .contacts, excludeMuted: false, excludeRead: false, excludeArchived: false, includePeers: ChatListFilterIncludePeers(peers: [self.channel], pinnedPeers: [pinned]), excludePeers: [excluded], color: nil))
+        self.fixture.transaction { transaction -> Void in
+            let _ = updateChatListFiltersState(transaction: transaction, { state in
+                var state = state
+                state.filters = [folder]
+                return state
+            })
+        }
+        let result = self.runCleanup()
+        XCTAssertEqual(result?.keptForNow, 3)
+        XCTAssertTrue(self.isStored(self.id(104)))
+        XCTAssertTrue(self.isStored(self.id(104, peerId: pinned)))
+        XCTAssertTrue(self.isStored(self.id(104, peerId: excluded)))
+    }
+
+    /// A post in the stored Added window (filter 0, what News shows) stays for now.
+    func testAPostInTheStoredAddedWindowStaysForNow() {
+        self.seedChannel()
+        self.storeFeedPost(self.id(105))
+        self.storeFeedPost(self.id(106))
+        let added = CachedAddedFeed(entries: [EngineFeedEntry(position: EngineFeedPosition(date: 1, peerId: self.channel, id: 105), messageIds: [self.id(105)], groupingKey: nil)], readMaxPosition: nil)
+        self.fixture.transaction { transaction -> Void in
+            if let entry = CodableEntry(added) {
+                transaction.putItemCacheEntry(id: addedFeedCacheEntryId(filterId: 0), entry: entry)
+            }
+        }
+        let result = self.runCleanup()
+        XCTAssertEqual(result?.keptForNow, 1)
+        XCTAssertEqual(result?.evicted, 1)
+        XCTAssertTrue(self.isStored(self.id(105)))
+        XCTAssertFalse(self.isStored(self.id(106)))
+    }
+
+    /// A post a stored message of its channel was forwarded from, and the channel's pinned message (its cached data, not
+    /// the tag), stay for now.
+    func testAForwardSourceAndTheCachedPinnedMessageStayForNow() {
+        self.seedChannel()
+        self.storeFeedPost(self.id(107))
+        self.storeFeedPost(self.id(109))
+        self.storeFeedPost(self.id(110))
+        let date = Int32(clamping: self.storedAt)
+        self.storeMessage(.Id(self.id(108)), forwardInfo: StoreMessageForwardInfo(authorId: self.channel, sourceId: self.channel, sourceMessageId: self.id(107), date: date, authorSignature: nil, psaType: nil, flags: []))
+        self.fixture.transaction { transaction -> Void in
+            transaction.updatePeerCachedData(peerIds: [self.channel], update: { _, current in
+                return ((current as? CachedChannelData) ?? CachedChannelData()).withUpdatedPinnedMessageId(self.id(109))
+            })
+        }
+        let result = self.runCleanup()
+        XCTAssertEqual(result?.keptForNow, 2)
+        XCTAssertEqual(result?.evicted, 1)
+        XCTAssertTrue(self.isStored(self.id(107)))
+        XCTAssertTrue(self.isStored(self.id(109)))
+        XCTAssertFalse(self.isStored(self.id(110)))
+    }
+
+    /// A failed post and one with custom tags (a saved-message tag) stay for good; one with local tags stays for now.
+    func testFailedTaggedAndLocallyTaggedPostsStay() {
+        self.seedChannel()
+        let tag = ReactionsMessageAttribute(canViewList: false, isTags: true, reactions: [MessageReaction(value: .builtin("👍"), count: 1, chosenOrder: 0)], recentPeers: [], topPeers: [])
+        self.storeFeedPost(self.id(111), flags: [.Failed])
+        self.storeFeedPost(self.id(112), attributes: [tag])
+        self.storeFeedPost(self.id(113), localTags: [.OutgoingDeliveredToServer])
+        XCTAssertEqual(self.fixture.message(self.id(112))?.customTags.isEmpty, false)
+        let result = self.runCleanup()
+        XCTAssertEqual(result?.forgotten, 2)
+        XCTAssertEqual(result?.keptForNow, 1)
+        XCTAssertTrue(self.isStored(self.id(111)))
+        XCTAssertTrue(self.isStored(self.id(112)))
+        XCTAssertTrue(self.isStored(self.id(113)))
+    }
+
+    /// A channel with more stored messages than the scan reads is not scanned for references: its posts stay for now.
+    func testAChannelTooLargeToScanKeepsItsPostsForNow() {
+        self.seedChannel()
+        self.storeFeedPost(self.id(114))
+        self.storeFeedPost(self.id(115))
+        let verdicts = self.fixture.transaction { transaction -> [FeedStoredPostVerdict] in
+            let limited = FeedStoredPostsProtection(transaction: transaction, liveMessageIds: [], maxScannedMessages: 1)
+            let scanned = FeedStoredPostsProtection(transaction: transaction, liveMessageIds: [], maxScannedMessages: 2)
+            return [limited.verdict(self.id(114)), scanned.verdict(self.id(114))]
+        }
+        XCTAssertEqual(verdicts, [.keepForNow, .evict])
+    }
+
+    /// An album with one message in loaded history (outside its hole) stays for good as a whole.
+    func testAnAlbumWithAMessageInLoadedHistoryStaysForGood() {
+        self.seedChannel()
+        self.storeFeedPost(self.id(116), groupingKey: 3)
+        self.storeFeedPost(self.id(117), groupingKey: 3)
+        self.fixture.transaction { transaction -> Void in
+            transaction.removeHole(peerId: self.channel, threadId: nil, namespace: Namespaces.Message.Cloud, space: .everywhere, range: 117 ... 117)
+        }
+        let result = self.runCleanup()
+        XCTAssertEqual(result?.forgotten, 2)
+        XCTAssertTrue(self.isStored(self.id(116)))
+        XCTAssertTrue(self.isStored(self.id(117)))
+    }
+
+    /// A post its thread's fill took in (the thread's hole is gone around it, the chat's stays) stays for good; one still
+    /// under the thread's hole goes.
+    func testAPostInALoadedThreadStaysForGood() {
+        self.seedChannel()
+        self.storeFeedPost(self.id(118))
+        self.storeFeedPost(self.id(300))
+        self.fixture.transaction { transaction -> Void in
+            transaction.removeHole(peerId: self.channel, threadId: 1, namespace: Namespaces.Message.Cloud, space: .everywhere, range: 1 ... 200)
+        }
+        let result = self.runCleanup()
+        XCTAssertEqual(result?.forgotten, 1)
+        XCTAssertEqual(result?.evicted, 1)
+        XCTAssertTrue(self.isStored(self.id(118)))
+        XCTAssertFalse(self.isStored(self.id(300)))
     }
 
     /// A run looks at no more than its budget; the next run goes on.
