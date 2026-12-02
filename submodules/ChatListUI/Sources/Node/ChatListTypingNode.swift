@@ -14,10 +14,12 @@ final class ChatListInputActivitiesNode: ASDisplayNode {
     /// The activity line as shown ("typing…", "Alice is recording a voice message"), for the row's VoiceOver value.
     private(set) var displayedText: String?
     
-    /// The dots animate only while the row is seen (`ChatListItemNode.visibilityStatus`): a row loaded above or below the
-    /// screen, or on a folder page beside it, is in the window and ran them at up to 60 Hz. Starts still; the row's first
-    /// visibility report starts them.
-    var isAnimationSuspended: Bool = true {
+    /// Stops the dots while the row is not seen (`ChatListItemNode.updateInputActivitiesSuspension`, in lists that report
+    /// their rows' visibility): a row loaded above or below the screen, or on a folder page beside it, is in the window and
+    /// ran them at up to 60 Hz. Default off, as a row laid out outside a list is never told its visibility (the Settings
+    /// previews) and its dots must run; the row sets it before its typing line is laid out, so a row that starts unseen
+    /// never starts them.
+    var isAnimationSuspended: Bool = false {
         didSet {
             if self.isAnimationSuspended != oldValue {
                 self.activityNode.isAnimationSuspended = self.isAnimationSuspended
@@ -26,9 +28,7 @@ final class ChatListInputActivitiesNode: ASDisplayNode {
     }
     
     override init() {
-        let activityNode = ChatTitleActivityNode()
-        activityNode.isAnimationSuspended = true
-        self.activityNode = activityNode
+        self.activityNode = ChatTitleActivityNode()
         
         super.init()
         

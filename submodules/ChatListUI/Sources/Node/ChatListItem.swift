@@ -1969,7 +1969,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                     self.avatarVideoNode?.resetPlayback()
                 }
                 self.updateVideoVisibility()
-                self.inputActivitiesNode.isAnimationSuspended = !self.visibilityStatus
+                self.updateInputActivitiesSuspension()
                 
                 self.textNode.visibilityRect = self.visibilityStatus ? CGRect.infinite : nil
                 
@@ -2339,9 +2339,20 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
         item.interaction.activateChatPreview?(item, nil, self.contextContainer, nil, point)
     }
     
+    /// The typing dots run only while the row is seen, in a list that tells its rows (`ChatListNodeInteraction.reportsRowVisibility`).
+    /// A row there starts unseen (`visibility` is `.none` until the list reports more, and a row first reported `.none` is
+    /// never told), so this is set from the item before the apply lays the typing line out; elsewhere (the Settings
+    /// previews, never told their visibility) the dots run as they always did.
+    private func updateInputActivitiesSuspension() {
+        let followsVisibility = self.item?.interaction.reportsRowVisibility ?? false
+        self.inputActivitiesNode.isAnimationSuspended = followsVisibility && !self.visibilityStatus
+    }
+    
     func setupItem(item: ChatListItem, synchronousLoads: Bool) {
         let previousItem = self.item
         self.item = item
+        // Before the apply that follows: its typing line starts suspended when the row is not seen.
+        self.updateInputActivitiesSuspension()
         
         var storyState: ChatListItemContent.StoryState?
         if case let .peer(peerData) = item.content {

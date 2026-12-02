@@ -160,6 +160,11 @@ public final class ChatListNodeInteraction {
     public var isSideListMode: Bool = false
     public var openSideListAllThreads: (() -> Void)?
     public var inlineNavigationLocation: ChatListHighlightedLocation?
+    /// The list tells its rows their visibility (`ListViewItemNode.visibility`: ListView, chat list v2's CoreList host), so
+    /// a row's typing dots run only while it is seen (`ChatListItemNode.updateInputActivitiesSuspension`). Off by default: a
+    /// row laid out outside a list (the Settings theme, accent colour and text size previews) is never told, and its dots
+    /// run as they did.
+    public var reportsRowVisibility: Bool = false
     
     let animationCache: AnimationCache
     let animationRenderer: MultiAnimationRenderer
@@ -2214,6 +2219,8 @@ public final class ChatListNode: ListViewImpl {
         })
         nodeInteraction.isInlineMode = isInlineMode
         nodeInteraction.isSideListMode = isSideList
+        // The rows are in this ListView, which reports their visibility.
+        nodeInteraction.reportsRowVisibility = true
         nodeInteraction.openSideListAllThreads = { [weak self] in
             self?.sideListAllThreadsSelected?()
         }
