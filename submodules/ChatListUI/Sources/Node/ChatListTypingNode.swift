@@ -14,8 +14,20 @@ final class ChatListInputActivitiesNode: ASDisplayNode {
     /// The activity line as shown ("typing…", "Alice is recording a voice message"), for the row's VoiceOver value.
     private(set) var displayedText: String?
     
+    /// The dots animate only while the row is seen (`ChatListItemNode.visibilityStatus`): a row loaded above or below the
+    /// screen, or on a folder page beside it, is in the window and ran them at up to 60 Hz. Starts still; the row's first
+    /// visibility report starts them.
+    var isAnimationSuspended: Bool = true {
+        didSet {
+            if self.isAnimationSuspended != oldValue {
+                self.activityNode.isAnimationSuspended = self.isAnimationSuspended
+            }
+        }
+    }
+    
     override init() {
         self.activityNode = ChatTitleActivityNode()
+        self.activityNode.isAnimationSuspended = true
         
         super.init()
         

@@ -1969,6 +1969,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                     self.avatarVideoNode?.resetPlayback()
                 }
                 self.updateVideoVisibility()
+                self.inputActivitiesNode.isAnimationSuspended = !self.visibilityStatus
                 
                 self.textNode.visibilityRect = self.visibilityStatus ? CGRect.infinite : nil
                 

@@ -63,6 +63,16 @@ public class ChatTitleActivityNode: ASDisplayNode {
     private var contentNode: ChatTitleActivityContentNode?
     private var nextContentNode: ChatTitleActivityContentNode?
     
+    /// Suspends the indicator's animation, now and for every state that follows (`ChatTitleActivityIndicatorNode`).
+    /// Default off.
+    public var isAnimationSuspended: Bool = false {
+        didSet {
+            if self.isAnimationSuspended != oldValue {
+                self.contentNode?.isAnimationSuspended = self.isAnimationSuspended
+            }
+        }
+    }
+    
     override public init() {
         super.init()
     }
@@ -94,6 +104,9 @@ public class ChatTitleActivityNode: ASDisplayNode {
     }
     
     private func transitionToContentNode(_ node: ChatTitleActivityContentNode?, state: ChatTitleActivityNodeState, fromState: ChatTitleActivityNodeState, animation: ChatTitleActivityAnimationStyle = .crossfade, completion: @escaping () -> Void) {
+        if self.isAnimationSuspended {
+            node?.isAnimationSuspended = true
+        }
         if let previousContentNode = self.contentNode {
             if case .none = animation {
                 previousContentNode.removeFromSupernode()
