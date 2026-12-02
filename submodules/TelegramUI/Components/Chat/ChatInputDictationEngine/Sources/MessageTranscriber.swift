@@ -41,6 +41,9 @@ public final class MessageTranscriber {
         public var updateInterval: Double = 0.5
         /// Tests: tinylid's scores for the speech, in place of the model.
         public var identify: (([Float]) -> [String: Double]?)?
+        /// Nanogram: the engine choice, the chosen languages and Apple's recognizer (`MessageTranscriber.NanogramEngines`);
+        /// nil: upstream's route alone.
+        public var nanogram: NanogramEngines?
 
         public init() {
         }
@@ -118,6 +121,8 @@ public final class MessageTranscriber {
 
     private let lock = NSLock()
     private var cancelled = false
+    /// Fired by `cancel()`: stops a step blocking the queue on work elsewhere (Apple's recognizer).
+    private let cancellation = TranscriptionCancellation()
 
     /// `routing`: the packs, those downloaded, and the default candidates (`siblingRule` false, `systemLanguages`
     /// empty). `prepare`: makes a step's models available (the app downloads them), blocking, with its progress 0...1;
@@ -141,11 +146,12 @@ public final class MessageTranscriber {
         }
     }
 
-    /// Stops between tinyasr's pieces; `completion` then gets `.cancelled`.
+    /// Stops between tinyasr's pieces, or Apple's recognizer at once; `completion` then gets `.cancelled`.
     public func cancel() {
         self.lock.lock()
         self.cancelled = true
         self.lock.unlock()
+        self.cancellation.cancel()
     }
 
     private var isCancelled: Bool {
@@ -238,8 +244,112 @@ public final class MessageTranscriber {
         if self.isCancelled {
             return .cancelled
         }
-        let route = decision.route
-        if route == nil, let server = decision.server {
+        if let nanogram = self.configuration.nanogram {
+            return self.runNanogram(nanogram, samples: samples, scores: scores, decision: decision, routing: routing, start: start, callbackQueue: callbackQueue, downloadProgress: downloadProgress, update: update)
+        }
+        return self.writeWithTinyASR(route: decision.route, server: decision.server, samples: samples, start: start, callbackQueue: callbackQueue, downloadProgress: downloadProgress, update: update)
+    }
+
+    // MARK: - Nanogram: the engine choice (`NanogramTranscription.swift`)
+
+    /// The language from tinylid (or the first chosen one without it), never the device's locale; then each engine of
+    /// the plan in turn until one writes it (a missing model or a failed step goes to the next; silence doesn't).
+    private func runNanogram(_ nanogram: NanogramEngines, samples: [Float], scores: [String: Double]?, decision: Route, routing: SpeechRouting, start: CFAbsoluteTime, callbackQueue: DispatchQueue, downloadProgress: @escaping (Double?) -> Void, update: @escaping (String) -> Void) -> Outcome {
+        let apple = nanogram.appleLanguages()
+        let plan = TranscriptionEngineRouting.plan(scores: scores, sureBar: self.configuration.sureBar, choice: nanogram.choice, chosenLanguages: nanogram.chosenLanguages, packLanguages: nanogram.packLanguages, apple: apple)
+        self.log?("engine \(nanogram.choice == .automatic ? "Automatic" : "Apple First"): \(plan.language ?? "no language")\(plan.isUnsure ? " (unsure)" : "") → \(plan.engines.isEmpty ? "none" : plan.engines.map(MessageTranscriber.describe).joined(separator: ", then "))")
+        guard let language = plan.language, !plan.engines.isEmpty else {
+            nanogram.report(TranscriptionRouteReport(language: plan.language, isUnsure: plan.isUnsure, engine: nil))
+            return .server(plan.unwritten ?? .noModel)
+        }
+        var last: MessageServerReason = .failed
+        for engine in plan.engines {
+            if self.isCancelled {
+                return .cancelled
+            }
+            let outcome: Outcome
+            switch engine {
+            case .tinyasr:
+                // Upstream's route when it writes this language (one language a pass), else the language's pack.
+                let route: SpeechRoute?
+                if case let .pack(_, languages)? = decision.route, languages.contains(language) {
+                    route = decision.route
+                } else {
+                    route = routing.route(for: language, current: nil, isSure: true)
+                }
+                outcome = self.writeWithTinyASR(route: route, server: route == nil ? .noModel : nil, samples: samples, start: start, callbackQueue: callbackQueue, downloadProgress: downloadProgress, update: update)
+            case let .apple(module):
+                outcome = self.writeWithApple(nanogram, module: module, language: language, samples: samples, callbackQueue: callbackQueue, downloadProgress: downloadProgress, update: update)
+            }
+            switch outcome {
+            case .transcribed:
+                nanogram.report(TranscriptionRouteReport(language: language, isUnsure: plan.isUnsure, engine: engine))
+                return outcome
+            case .cancelled:
+                return outcome
+            case let .server(reason):
+                last = reason
+                if !TranscriptionEngineRouting.triesNext(after: reason) {
+                    nanogram.report(TranscriptionRouteReport(language: language, isUnsure: plan.isUnsure, engine: engine))
+                    return outcome
+                }
+                self.log?("\(MessageTranscriber.describe(engine)) didn't write \(language) (\(reason))")
+            }
+        }
+        nanogram.report(TranscriptionRouteReport(language: language, isUnsure: plan.isUnsure, engine: nil))
+        return .server(last)
+    }
+
+    private func writeWithApple(_ nanogram: NanogramEngines, module: AppleSpeechModule, language: String, samples: [Float], callbackQueue: DispatchQueue, downloadProgress: @escaping (Double?) -> Void, update: @escaping (String) -> Void) -> Outcome {
+        if self.isCancelled {
+            return .cancelled
+        }
+        let result = nanogram.apple(samples, language, module, { value in
+            callbackQueue.async {
+                downloadProgress(value)
+            }
+        }, self.cancellation)
+        callbackQueue.async {
+            downloadProgress(nil)
+        }
+        if self.isCancelled {
+            return .cancelled
+        }
+        switch result {
+        case let .text(text):
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty {
+                return .server(.noSpeech)
+            }
+            callbackQueue.async {
+                update(trimmed)
+            }
+            return .transcribed(language: language, text: trimmed, words: [])
+        case .noSpeech:
+            return .server(.noSpeech)
+        case .unavailable:
+            return .server(.noModel)
+        case .failed:
+            return .server(.failed)
+        }
+    }
+
+    private static func describe(_ engine: TranscriptionEngine) -> String {
+        switch engine {
+        case .tinyasr:
+            return "tinyasr"
+        case .apple(.speechTranscriber):
+            return "SpeechTranscriber"
+        case .apple(.dictationTranscriber):
+            return "DictationTranscriber"
+        }
+    }
+
+    // MARK: - tinyasr
+
+    private func writeWithTinyASR(route: SpeechRoute?, server: MessageServerReason?, samples: [Float], start: CFAbsoluteTime, callbackQueue: DispatchQueue, downloadProgress: @escaping (Double?) -> Void, update: @escaping (String) -> Void) -> Outcome {
+        let rate = Double(DictationAudioStore.sampleRate)
+        if route == nil, let server {
             return .server(server)
         }
         guard case let .pack(pack, languages)? = route else {

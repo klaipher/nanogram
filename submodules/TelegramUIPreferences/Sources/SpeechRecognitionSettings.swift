@@ -74,8 +74,11 @@ public struct SpeechRecognitionSettings: Codable, Equatable {
     /// state it is tapped in, Premium's or the one without, only. Cloud-based needs Premium: nil without it (the screen
     /// shows "Premium Required"). A value stored off without Premium (the switch before 2026-11-27 could) stays until
     /// On Device is chosen.
-    public func choosingVoiceMessageTranscription(onDevice: Bool, isPremium: Bool) -> SpeechRecognitionSettings? {
-        if !onDevice && !isPremium {
+    /// Nanogram: `hasServerTrial` (the weekly free transcriptions, `transcribe_audio_trial_weekly_number` > 0) also lets
+    /// Cloud-based be chosen without Premium, as Settings ▸ Nanogram Features ▸ On-Device Transcription allows turning
+    /// it off (the review of 2026-12-02: the two screens disagreed).
+    public func choosingVoiceMessageTranscription(onDevice: Bool, isPremium: Bool, hasServerTrial: Bool = false) -> SpeechRecognitionSettings? {
+        if !onDevice && !isPremium && !hasServerTrial {
             return nil
         }
         var result = self
@@ -87,12 +90,23 @@ public struct SpeechRecognitionSettings: Codable, Equatable {
         return result
     }
 
+    /// Nanogram: on by default with Premium too (the owner, 2026-12-02: on-device for everyone; Telegram's server only
+    /// when "Transcribe on Telegram Server" is tapped under a message). Upstream: off with Premium.
     public func transcribesLocally(isPremium: Bool) -> Bool {
         if isPremium {
-            return self.localTranscriptionPremium ?? false
+            return self.localTranscriptionPremium ?? true
         } else {
             return self.localTranscriptionFree ?? true
         }
+    }
+
+    /// Nanogram: Settings ▸ Nanogram Features ▸ On-Device Transcription, one switch for Premium and without (both values
+    /// set, so upstream's Data and Storage ▸ Transcription shows the same choice whichever the account is).
+    public func settingOnDeviceTranscription(_ onDevice: Bool) -> SpeechRecognitionSettings {
+        var result = self
+        result.localTranscriptionPremium = onDevice
+        result.localTranscriptionFree = onDevice
+        return result
     }
 
     // Speech to Text's language list is one checkmark list (the user, 2026-11-24): Auto-Detect, or the languages checked.

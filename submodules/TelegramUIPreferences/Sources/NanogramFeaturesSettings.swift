@@ -12,17 +12,32 @@ public struct NanogramFeaturesSettings: Codable, Equatable {
     /// Opus speech enhancement (LACE/NoLACE and bandwidth extension) while playing voice messages. Default off. Read when a
     /// decoder is opened, so a change applies from the next message played.
     public var voiceEnhancement: Bool
+    /// Voice Transcription ▸ Engine: `TranscriptionEngineChoice`'s raw value (0 Automatic, the default; 1 Apple First).
+    /// Whether messages are transcribed on the device at all is `SpeechRecognitionSettings`' switch, which upstream's
+    /// Data and Storage ▸ Transcription shares.
+    public var transcriptionEngine: Int32
+    /// Voice Transcription ▸ Languages: the languages (tinylid labels) prepared ahead, and the one taken while tinylid
+    /// isn't on the device yet (the first). English, Russian and Ukrainian by default.
+    public var transcriptionLanguages: [String]
+    /// Voice Transcription ▸ Show "Transcribe on Server" Button (on by default): under an on-device transcription, a tap
+    /// asks Telegram's server for it (Premium, a boosted group, or the free weekly trial).
+    public var transcribeOnServerButton: Bool
+
+    public static let defaultTranscriptionLanguages = ["en", "ru", "uk"]
 
     public static var defaultSettings: NanogramFeaturesSettings {
         return NanogramFeaturesSettings(searchOperators: true, stripTrackingParameters: false, confirmTelegramLinks: false, onDeviceTranslation: false, voiceEnhancement: false)
     }
 
-    public init(searchOperators: Bool, stripTrackingParameters: Bool, confirmTelegramLinks: Bool, onDeviceTranslation: Bool = false, voiceEnhancement: Bool = false) {
+    public init(searchOperators: Bool, stripTrackingParameters: Bool, confirmTelegramLinks: Bool, onDeviceTranslation: Bool = false, voiceEnhancement: Bool = false, transcriptionEngine: Int32 = 0, transcriptionLanguages: [String] = NanogramFeaturesSettings.defaultTranscriptionLanguages, transcribeOnServerButton: Bool = true) {
         self.searchOperators = searchOperators
         self.stripTrackingParameters = stripTrackingParameters
         self.confirmTelegramLinks = confirmTelegramLinks
         self.onDeviceTranslation = onDeviceTranslation
         self.voiceEnhancement = voiceEnhancement
+        self.transcriptionEngine = transcriptionEngine
+        self.transcriptionLanguages = transcriptionLanguages
+        self.transcribeOnServerButton = transcribeOnServerButton
     }
 
     public init(from decoder: Decoder) throws {
@@ -33,6 +48,9 @@ public struct NanogramFeaturesSettings: Codable, Equatable {
         self.confirmTelegramLinks = try container.decodeIfPresent(Bool.self, forKey: "confirmTelegramLinks") ?? defaults.confirmTelegramLinks
         self.onDeviceTranslation = try container.decodeIfPresent(Bool.self, forKey: "onDeviceTranslation") ?? defaults.onDeviceTranslation
         self.voiceEnhancement = try container.decodeIfPresent(Bool.self, forKey: "voiceEnhancement") ?? defaults.voiceEnhancement
+        self.transcriptionEngine = try container.decodeIfPresent(Int32.self, forKey: "transcriptionEngine") ?? defaults.transcriptionEngine
+        self.transcriptionLanguages = try container.decodeIfPresent([String].self, forKey: "transcriptionLanguages") ?? defaults.transcriptionLanguages
+        self.transcribeOnServerButton = try container.decodeIfPresent(Bool.self, forKey: "transcribeOnServerButton") ?? defaults.transcribeOnServerButton
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -42,6 +60,9 @@ public struct NanogramFeaturesSettings: Codable, Equatable {
         try container.encode(self.confirmTelegramLinks, forKey: "confirmTelegramLinks")
         try container.encode(self.onDeviceTranslation, forKey: "onDeviceTranslation")
         try container.encode(self.voiceEnhancement, forKey: "voiceEnhancement")
+        try container.encode(self.transcriptionEngine, forKey: "transcriptionEngine")
+        try container.encode(self.transcriptionLanguages, forKey: "transcriptionLanguages")
+        try container.encode(self.transcribeOnServerButton, forKey: "transcribeOnServerButton")
     }
 
     /// The value the app last read, for places that cannot wait for a signal (opening and copying a link).

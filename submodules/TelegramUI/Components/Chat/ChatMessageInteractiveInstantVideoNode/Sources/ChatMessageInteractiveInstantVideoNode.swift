@@ -1936,9 +1936,11 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
         }
         
         let transcriptionText = transcribedText(message: EngineMessage(item.message))
-        // On the device (the speech settings, on by default without Premium) no trial is needed; the server's
-        // transcription passes the trial check first (here, or before the device hands a message to the server).
-        if transcriptionText == nil && !LocalMessageTranscription.isEnabled(context: item.context, peerId: item.message.id.peerId) && !self.serverTranscriptionAllowed() {
+        // Nanogram: where Transcribe goes (`TranscribeButtonRoute`): on the device no trial is needed, nor when it can't
+        // run here now (the bubble says so, with the server line under it: never the server by itself). Only the
+        // server's way passes the trial check here.
+        let route = LocalMessageTranscription.transcribeRoute(context: item.context, message: EngineMessage(item.message))
+        if transcriptionText == nil && route == .server && !self.serverTranscriptionAllowed() {
             return
         }
         
@@ -1971,7 +1973,11 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
                 self.audioTranscriptionState = .inProgress
                 self.requestUpdateLayout(true)
                 
-                if LocalMessageTranscription.isEnabled(context: item.context, peerId: item.message.id.peerId) {
+                // Nanogram: a transcription the person asked the server for ("Transcribe on Telegram Server") stays the
+                // server's; with On-Device Transcription on but unable to run here, the bubble says so instead.
+                if route == .deviceUnavailable {
+                    LocalMessageTranscription.storeUnavailableOnDevice(context: item.context, messageId: item.message.id)
+                } else if route == .device {
                     // On the device with tinyasr, never the server (the user, 2026-11-24; a secret chat always): a message the device doesn't
                     // write keeps why, which the bubble says. The job outlives this node (the bubble's file node asking
                     // for the same message joins it).
@@ -2000,6 +2006,9 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
                         strongSelf.transcribeDisposable?.dispose()
                         strongSelf.transcribeDisposable = nil
                         
+                        if case .success = result, let item = strongSelf.item {
+                            LocalMessageTranscription.noteServerAnswer(context: item.context)
+                        }
                         if let item = strongSelf.item, !item.associatedData.isPremium && !item.associatedData.alwaysDisplayTranscribeButton.providedByGroupBoost {
                             Queue.mainQueue().after(0.1, {
                                 let _ = strongSelf.presentAudioTranscriptionTooltip(finished: true)

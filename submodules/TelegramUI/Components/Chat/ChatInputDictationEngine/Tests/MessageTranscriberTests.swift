@@ -16,7 +16,7 @@ final class MessageTranscriberTests: XCTestCase {
 
     /// `prepare`: what a step's models answer (the app downloads them); all present unless given. The default route's
     /// candidates are en, ru.
-    private func transcribe(_ samples: [Float], store: DictationModelStore? = nil, cancelAfterFirstUpdate: Bool = false, configure: (inout MessageTranscriber.Configuration) -> Void = { _ in }, prepare: ((MessageTranscriber.Need, (Double) -> Void) -> Bool)? = nil) -> Run {
+    private func transcribe(_ samples: [Float], store: DictationModelStore? = nil, cancelAfterFirstUpdate: Bool = false, configure: (inout MessageTranscriber.Configuration) -> Void = { _ in }, prepare: ((MessageTranscriber.Need, (Double) -> Void) -> Bool)? = nil, started: ((MessageTranscriber) -> Void)? = nil) -> Run {
         let queue = DispatchQueue(label: "MessageTranscriberTests")
         var run = Run()
         let needsLock = NSLock()
@@ -37,6 +37,7 @@ final class MessageTranscriberTests: XCTestCase {
             }
             print("TRANSCRIPTION \(line)")
         })
+        started?(transcriber)
         let done = self.expectation(description: "done")
         transcriber.transcribe(samples, callbackQueue: queue, downloadProgress: { value in
             run.downloadProgress.append(value)
@@ -222,6 +223,147 @@ final class MessageTranscriberTests: XCTestCase {
         }
         XCTAssertEqual(language, "ru")
         XCTAssertGreaterThanOrEqual(MessageTranscriberTests.share(text, 0x0400 ... 0x04FF), 0.8, text)
+    }
+
+    // MARK: - Nanogram: the engine choice (`runNanogram`)
+
+    private final class AppleCalls: @unchecked Sendable {
+        let lock = NSLock()
+        var languages: [String] = []
+        var modules: [AppleSpeechModule] = []
+        var reports: [TranscriptionRouteReport] = []
+    }
+
+    private func nanogram(_ choice: TranscriptionEngineChoice, chosen: [String] = ["en", "ru", "uk"], apple: AppleSpeechLanguages, answer: AppleTranscriptionOutcome, calls: AppleCalls) -> MessageTranscriber.NanogramEngines {
+        return MessageTranscriber.NanogramEngines(choice: choice, chosenLanguages: chosen, packLanguages: Set(TestResources.packLanguages.values.flatMap { $0 }), appleLanguages: {
+            return apple
+        }, apple: { _, language, module, progress, _ in
+            progress(1.0)
+            calls.lock.lock()
+            calls.languages.append(language)
+            calls.modules.append(module)
+            calls.lock.unlock()
+            return answer
+        }, report: { report in
+            calls.lock.lock()
+            calls.reports.append(report)
+            calls.lock.unlock()
+        })
+    }
+
+    /// Apple First with Apple's dictation model for Russian: Apple writes it, in Russian, and tinyasr isn't asked.
+    func testAppleFirstWritesWithApplesRecognizerInTinylidsLanguage() {
+        let calls = AppleCalls()
+        let run = self.transcribe(TestResources.clip("ru.wav"), configure: { configuration in
+            configuration.identify = { _ in ["ru": 0.9, "uk": 0.05] }
+            configuration.nanogram = self.nanogram(.appleFirst, apple: AppleSpeechLanguages(speechTranscriber: ["en"], dictationTranscriber: ["en", "ru"]), answer: .text(" Привет, как дела? "), calls: calls)
+        })
+        XCTAssertEqual(run.outcome, .transcribed(language: "ru", text: "Привет, как дела?", words: []), "\(run.logs)")
+        XCTAssertEqual(calls.languages, ["ru"])
+        XCTAssertEqual(calls.modules, [.dictationTranscriber])
+        XCTAssertEqual(calls.reports, [TranscriptionRouteReport(language: "ru", isUnsure: false, engine: .apple(.dictationTranscriber))])
+        XCTAssertFalse(run.needs.contains(.recognizer(TestResources.pack("en-ru-uk"))), "\(run.needs)")
+    }
+
+    /// Apple First where Apple lacks the language (Ukrainian): tinyasr writes it; Apple isn't asked.
+    func testAppleFirstLeavesUkrainianToTinyasr() {
+        let calls = AppleCalls()
+        let run = self.transcribe(TestResources.clip("ru.wav"), configure: { configuration in
+            configuration.identify = { _ in ["uk": 0.9, "ru": 0.05] }
+            configuration.nanogram = self.nanogram(.appleFirst, apple: AppleSpeechLanguages(speechTranscriber: ["en"], dictationTranscriber: ["en", "ru"]), answer: .text("never"), calls: calls)
+        })
+        guard case .transcribed(language: "uk", _, _)? = run.outcome else {
+            return XCTFail("\(String(describing: run.outcome)) \(run.logs)")
+        }
+        XCTAssertEqual(calls.languages, [])
+        XCTAssertEqual(calls.reports.first?.engine, .tinyasr)
+    }
+
+    /// Automatic: a language no pack writes goes to Apple in that language (upstream would stop at "German can't be
+    /// transcribed"); Apple failing to have its model ends as upstream's missing model.
+    func testAutomaticTakesAppleForALanguageNoPackWrites() {
+        let calls = AppleCalls()
+        let run = self.transcribe(TestResources.clip("ru.wav"), configure: { configuration in
+            configuration.identify = { _ in ["de": 0.9, "ru": 0.1] }
+            configuration.nanogram = self.nanogram(.automatic, apple: AppleSpeechLanguages(speechTranscriber: ["de"], dictationTranscriber: ["de"]), answer: .text("Guten Tag."), calls: calls)
+        })
+        XCTAssertEqual(run.outcome, .transcribed(language: "de", text: "Guten Tag.", words: []), "\(run.logs)")
+        XCTAssertEqual(calls.modules, [.speechTranscriber])
+        let unavailable = AppleCalls()
+        let failed = self.transcribe(TestResources.clip("ru.wav"), configure: { configuration in
+            configuration.identify = { _ in ["de": 0.9, "ru": 0.1] }
+            configuration.nanogram = self.nanogram(.automatic, apple: AppleSpeechLanguages(speechTranscriber: [], dictationTranscriber: ["de"]), answer: .unavailable, calls: unavailable)
+        })
+        XCTAssertEqual(failed.outcome, .server(.noModel), "\(failed.logs)")
+    }
+
+    /// Automatic with a pack for the language: tinyasr, as upstream; Apple only when tinyasr's models can't be had.
+    func testAutomaticFallsBackToAppleOnlyWhenTinyasrCantBeHad() {
+        let calls = AppleCalls()
+        let run = self.transcribe(TestResources.clip("ru.wav"), configure: { configuration in
+            configuration.identify = { _ in ["ru": 0.9] }
+            configuration.nanogram = self.nanogram(.automatic, apple: AppleSpeechLanguages(speechTranscriber: [], dictationTranscriber: ["ru"]), answer: .text("Apple"), calls: calls)
+        }, prepare: { need, _ in
+            return need == .languageIdentifier
+        })
+        XCTAssertEqual(run.outcome, .transcribed(language: "ru", text: "Apple", words: []), "\(run.logs)")
+        XCTAssertEqual(calls.reports.last?.engine, .apple(.dictationTranscriber))
+    }
+
+    /// No verdict (too little speech): the first chosen language, never the device's; reported unsure.
+    func testWithoutAVerdictTheFirstChosenLanguageIsWritten() {
+        let calls = AppleCalls()
+        let tone = (0 ..< 960).map { Float(0.2 * sin(Double($0) * 2.0 * Double.pi * 440.0 / 16000.0)) }
+        let run = self.transcribe(tone + [Float](repeating: 0.0, count: 32000), configure: { configuration in
+            configuration.nanogram = self.nanogram(.appleFirst, chosen: ["de", "en"], apple: AppleSpeechLanguages(speechTranscriber: ["de"], dictationTranscriber: []), answer: .noSpeech, calls: calls)
+        })
+        XCTAssertEqual(run.outcome, .server(.noSpeech), "\(run.logs)")
+        XCTAssertEqual(calls.languages, ["de"])
+        XCTAssertEqual(calls.reports, [TranscriptionRouteReport(language: "de", isUnsure: true, engine: .apple(.speechTranscriber))])
+    }
+
+    /// The review of 2026-12-02: no verdict (tinylid can't be had) and the first chosen language's pack can't be had
+    /// either (offline): Apple isn't handed the guessed language (its English model, already on the phone for the
+    /// keyboard, wrote Ukrainian audio as English); the bubble says the model is missing, with the server line.
+    func testWithoutAVerdictAGuessedLanguageIsNotHandedToApple() {
+        let calls = AppleCalls()
+        let run = self.transcribe(TestResources.clip("ru.wav"), configure: { configuration in
+            configuration.identifierWait = 0.5
+            configuration.nanogram = self.nanogram(.automatic, chosen: ["en", "ru", "uk"], apple: AppleSpeechLanguages(speechTranscriber: [], dictationTranscriber: ["en"]), answer: .text("No, no, no."), calls: calls)
+        }, prepare: { _, _ in
+            return false
+        })
+        XCTAssertEqual(run.outcome, .server(.noModel), "\(run.logs)")
+        XCTAssertEqual(calls.languages, [])
+    }
+
+    /// `cancel()` reaches Apple's recognizer while it runs (a dictation, a memory warning): the step is let go at once
+    /// and the job ends cancelled.
+    func testCancelReachesApplesRecognizer() {
+        final class Box: @unchecked Sendable {
+            var transcriber: MessageTranscriber?
+            var releasedByCancel = false
+        }
+        let box = Box()
+        let run = self.transcribe(TestResources.clip("ru.wav"), configure: { configuration in
+            configuration.identify = { _ in ["ru": 0.9] }
+            configuration.nanogram = MessageTranscriber.NanogramEngines(choice: .appleFirst, chosenLanguages: ["ru"], packLanguages: ["ru"], appleLanguages: {
+                return AppleSpeechLanguages(speechTranscriber: [], dictationTranscriber: ["ru"])
+            }, apple: { _, _, _, _, cancellation in
+                let semaphore = DispatchSemaphore(value: 0)
+                cancellation.onCancel {
+                    semaphore.signal()
+                }
+                box.transcriber?.cancel()
+                box.releasedByCancel = semaphore.wait(timeout: .now() + 10.0) == .success
+                return .text("never shown")
+            }, report: { _ in
+            })
+        }, started: { transcriber in
+            box.transcriber = transcriber
+        })
+        XCTAssertTrue(box.releasedByCancel)
+        XCTAssertEqual(run.outcome, .cancelled, "\(run.logs)")
     }
 
     func testNoPackGoesToTheServer() {
