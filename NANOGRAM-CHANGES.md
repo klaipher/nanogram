@@ -617,6 +617,27 @@ Patches to upstream bugs and one fix of our own code, found by the server-switch
 - Upstream: candidates for PRs (sticker sync double entry, chat-open double fetch, backup getConfig, derived-data no-op writes).
 - Sync: expect conflicts in AccountViewTracker.swift, ChatController.swift (~8209), TelegramEngineMessages.swift, UniversalVideoGalleryItem.swift, CachedStickerPack.swift/LoadedStickerPack.swift, Synchronize*Operation(s).swift, ManagedSynchronizePeerReadStates.swift, AudioSessionBackend.swift, MTRequestMessageService.m, Log.swift, EmojiPagerContentSignals.swift, ManagedAudioSession.swift, PeerInputActivityManager.swift, ManagedRecentStickers.swift, StoryStatesTable.swift.
 
+### Postbox chat list views keep their windows exactly (iOS and Mac, shared core, 2026-12-02)
+- What (differs from upstream): a chat list view's window (`ChatListViewSpaceState`) is maintained, not refilled. A half of
+  a space's window knows when it holds every chat of its side, so a chat that comes in beyond its farthest row goes in
+  without a query and a fill queries only a half that left a chat out. A folder decides again only for the chats a
+  transaction names (`recheckMembership`, `chatListFilterChangedPeerIds`), with the same test a fill uses
+  (`groupPredicate`); a contact list change rebuilds a filtered view. A view goes out only when its window changed
+  (including what a fill loaded), and a transaction with nothing to load rebuilds no window. Upstream refills every space
+  on every transaction (`if true || hadRemovals`) and re-sends identical views; it never decides a folder's chats again on
+  a rename or a contact change (they stay as they were until the folder is reopened), puts a hidden chat back on its next
+  read or message, drops from a fill a hole whose index names a hidden chat, and sends a chat its fill loaded only with
+  the next change.
+- Why: the chat-list round's P1-P3 (owner decision 2026-12-02): a folder that matches fewer chats than it shows scanned
+  its whole group per read and message, once per folder space.
+- Where: `submodules/Postbox/Sources/ChatListViewState.swift`, `ChatListView.swift` (`MutableChatListView.replay`); the
+  invariants are in `submodules/Postbox/CLAUDE.md`. Tests: `ChatListViewFillSkipTests` (random sessions against a fresh
+  view and the refill-every-time mode, the flags' cases, query and rebuild counts, benchmarks).
+- Upstream: no. A candidate for a PR (the staleness fixes are upstream bugs).
+- Sync: every entry path into a space goes through `insert(entry:)` and decides with `groupPredicate`; anything a folder's
+  filter starts to read must be named in `chatListFilterChangedPeerIds` or rebuild the view in `MutableChatListView.replay`.
+  Keep the fresh-view comparison of `testRandomTransactionsGiveTheSameViewsAsRefillingEveryTime` passing after an import.
+
 ### Postbox: write volume of 13.5's thread holes, transaction CPU time, cleanup-task reindex (iOS and Mac where shared core, 2026-12-02)
 - What (differs from upstream 13.5):
   - Postbox (shared core): a comment thread nothing has read keeps no hole index. `MessageHistoryThreadHoleIndexTable.add` writes nothing for a thread whose index is not initialized when the hole is in `.everywhere` of a namespace the seed gives threads (its first read makes it one hole over every id anyway); `addHoleInEverySpace` walks only threads with an initialized index (upstream: also every thread with stored history, initializing each); `.InOrder` delivery skips a thread with neither an initialized index nor a topic record (upstream initializes it and clears the batch's range; ours starts as one hole when first read, as before 13.5). Upstream wrote a hole row and a flag per comment thread a channel reset, a too-long answer, an update batch or a For you / story store reached (4,850 on the tester's device in 14 hours, 2,943 in one transaction).
