@@ -371,6 +371,13 @@ struct ChatHistoryWholeScan {
     var guestChatMessageId: EngineMessage.Id?
 }
 
+/// A message's translation into one language: a request in flight or waiting to be retried (`PerKeyRequestBackoff`).
+/// Another language is another request.
+private struct ChatTranslationRequestKey: Hashable {
+    let messageId: MessageId
+    let toLang: String
+}
+
 final class ChatHistoryTransactionOpaqueState {
     let historyView: ChatHistoryView
     var cachedWholeScan: ChatHistoryWholeScan?
@@ -704,6 +711,10 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
     private let translationProcessingManager = ChatMessageThrottledProcessingManager(submitInterval: 1.0)
     private let refreshStoriesProcessingManager = ChatMessageThrottledProcessingManager()
     private let factCheckProcessingManager = ChatMessageThrottledProcessingManager(submitInterval: 1.0)
+    /// The translation and fact-check requests in flight, and the wait before a message is asked again (5 s doubling to
+    /// 5 min, owner decision 2026-12-02).
+    private var translationRequests = PerKeyRequestBackoff<ChatTranslationRequestKey>(initialDelay: 5.0, maximumDelay: 300.0)
+    private var factCheckRequests = PerKeyRequestBackoff<MessageId>(initialDelay: 5.0, maximumDelay: 300.0)
     private let inlineGroupCallsProcessingManager = ChatMessageThrottledProcessingManager(submitInterval: 1.0)
     
     let prefetchManager: InChatPrefetchManager
@@ -1282,15 +1293,35 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
         self.refreshStoriesProcessingManager.process = { [weak context] messageIds in
             context?.account.viewTracker.refreshStoriesForMessageIds(messageIds: Set(messageIds.map(\.messageId)))
         }
+        // One request per message at a time, and the next after a wait that doubles (owner decision 2026-12-02): every
+        // visible-range change at least a second apart sent them again, also while the first was still on its way and
+        // after every failure.
         self.translationProcessingManager.process = { [weak self, weak context] messageIds in
-            if let context, let translationLang = self?.translationLang {
-                let _ = translateMessageIds(context: context, messageIds: Array(messageIds.map(\.messageId)), fromLang: translationLang.fromLang, toLang: translationLang.toLang).startStandalone()
+            guard let self, let context, let translationLang = self.translationLang else {
+                return
             }
+            let toLang = translationLang.toLang
+            let keys = self.translationRequests.begin(messageIds.map { ChatTranslationRequestKey(messageId: $0.messageId, toLang: toLang) }, now: CACurrentMediaTime())
+            if keys.isEmpty {
+                return
+            }
+            let _ = (translateMessageIds(context: context, messageIds: keys.map(\.messageId), fromLang: translationLang.fromLang, toLang: toLang)
+            |> deliverOnMainQueue).startStandalone(completed: { [weak self] in
+                self?.translationRequests.finish(keys, now: CACurrentMediaTime())
+            })
         }
-        self.factCheckProcessingManager.process = { [weak context] messageIds in
-            if let context {
-                let _ = context.engine.messages.getMessagesFactCheck(messageIds: Array(messageIds.map(\.messageId))).startStandalone()
+        self.factCheckProcessingManager.process = { [weak self, weak context] messageIds in
+            guard let self, let context else {
+                return
             }
+            let ids = self.factCheckRequests.begin(messageIds.map(\.messageId), now: CACurrentMediaTime())
+            if ids.isEmpty {
+                return
+            }
+            let _ = (context.engine.messages.getMessagesFactCheck(messageIds: ids)
+            |> deliverOnMainQueue).startStandalone(completed: { [weak self] in
+                self?.factCheckRequests.finish(ids, now: CACurrentMediaTime())
+            })
         }
         
         self.messageMentionProcessingManager.process = { [weak self, weak context] messageIds in
