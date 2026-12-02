@@ -4,9 +4,10 @@ import Foundation
 ///
 /// - Recognition starts at once, on the starting route (`SpeechRouting.startingRoute`), and the whole capture is kept.
 /// - Speech is found by energy (`SpeechTrim`); every time below is seconds of that speech.
-/// - With an identifier (Auto-Detect), tinylid hears all the speech so far (at most `languageWindow` of it) at each of
-///   `verdictPoints`, and after each pause (`pauseSeconds` with no kept frame) that follows new speech. One verdict at
-///   a time; points passed meanwhile collapse into the next.
+/// - With an identifier (Auto-Detect), tinylid hears all the speech so far (at most `languageWindow` of it, the first)
+///   at each of `verdictPoints`, and after each pause (`pauseSeconds` with no kept frame) that follows new speech, until
+///   a verdict has heard the whole window (later pauses would hear the same speech again). One verdict at a time;
+///   points passed meanwhile collapse into the next.
 ///   - A sure language (`SpeechVerdict.judge`; `other` as the top class stands for `otherFallback`) on another route:
 ///     the recognizer is replaced, the new one gets the whole capture in pieces of at most `replayPiece`, and its text
 ///     replaces the old as it grows.
@@ -170,6 +171,9 @@ public final class DictationCoordinator {
     private var nextPoint = 0
     /// The speech seconds the last verdict heard: a pause verdict needs speech after it.
     private var lastVerdictSpeech: Double = 0.0
+    /// A verdict has heard the whole `languageWindow`: tinylid reads the first that much of the speech, so a pause after
+    /// it would hear the same again (a 30 s window is 450 ms of tinylid on the host M4) and none runs.
+    private var heardWholeWindow = false
 
     private var recognizer: DictationRecognizing?
     /// The route whose recognizer last became ready, and the language confirmed before a switch: a switch whose
@@ -328,7 +332,7 @@ public final class DictationCoordinator {
             self.runVerdict(.point)
             return
         }
-        if speech >= (points.first ?? 0.0), speech - self.lastVerdictSpeech > 0.1, let silence = self.trim.silenceAfterSpeechSeconds, silence >= self.configuration.pauseSeconds {
+        if !self.heardWholeWindow, speech >= (points.first ?? 0.0), speech - self.lastVerdictSpeech > 0.1, let silence = self.trim.silenceAfterSpeechSeconds, silence >= self.configuration.pauseSeconds {
             self.log?("pause after \(String(format: "%.1f", speech)) s of speech")
             self.runVerdict(.pause)
         }
@@ -352,6 +356,9 @@ public final class DictationCoordinator {
         }
         let window = Double(samples.count) / rate
         self.lastVerdictSpeech = self.trim.speechSeconds
+        if samples.count >= Int(self.configuration.languageWindow * rate) {
+            self.heardWholeWindow = true
+        }
         self.isIdentifying = true
         let start = CFAbsoluteTimeGetCurrent()
         let queue = self.queue

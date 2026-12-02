@@ -350,6 +350,24 @@ final class DictationCoordinatorTests: XCTestCase {
         XCTAssertEqual(self.makeRoutes.count, 1)
     }
 
+    /// tinylid hears the first `languageWindow` (30 s) of the speech, so once a verdict has heard all of it a later pause
+    /// would hand it the same speech again (450 ms of CPU on the host M4 for each, for nothing): none runs. Eight times
+    /// 5 s of speech and a pause: the pauses after 31 s, 36 s and 42 s of speech ran three 30 s windows before.
+    func testNoPauseVerdictOnceAVerdictHeardTheWholeWindow() {
+        let identifier = FakeIdentifier { _, _ in DictationCoordinatorTests.unsure }
+        let coordinator = self.makeCoordinator(candidates: ["en", "ru"], identifier: identifier)
+        var audio: [Float] = []
+        for _ in 0 ..< 8 {
+            audio += DictationCoordinatorTests.speech(5.0) + DictationCoordinatorTests.silence(1.5)
+        }
+        self.feed(coordinator, audio)
+        let whole = identifier.windows.filter { $0 >= 29.99 }
+        XCTAssertEqual(whole.count, 1, "\(identifier.windows)")
+        XCTAssertEqual(identifier.windows.last ?? 0.0, 30.0, accuracy: 0.01)
+        // Each pause before it still ran one.
+        XCTAssertGreaterThanOrEqual(identifier.windows.filter { $0 > 10.5 && $0 < 29.99 }.count, 3, "\(identifier.windows)")
+    }
+
     func testSureLanguageOnAnotherRouteReplaysTheCapture() {
         let identifier = FakeIdentifier { call, _ in call == 1 ? ["es": 0.9, "en": 0.1] : DictationCoordinatorTests.unsure }
         let coordinator = self.makeCoordinator(candidates: ["en", "ru"], identifier: identifier)

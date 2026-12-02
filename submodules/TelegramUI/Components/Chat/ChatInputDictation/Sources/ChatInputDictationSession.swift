@@ -490,7 +490,7 @@ public final class ChatInputDictationSession {
                     completion(.failure(.unavailable))
                     return
                 }
-                TinyASRRecognizer.make(languages: languages, pack: pack, store: ChatInputDictationModels.store, beam: DictationDeviceCapability.beamWidth, preferredCodes: self.preferredPackCodes, callbacks: callbacks, completion: completion)
+                TinyASRRecognizer.make(languages: languages, pack: pack, store: ChatInputDictationModels.store, beam: DictationDeviceCapability.beamWidth, preferredCodes: self.preferredPackCodes, clock: DictationDeviceCapability.currentStreamClock, callbacks: callbacks, completion: completion)
             })
             holder.request = request
             self.modelRequests.append(request)
