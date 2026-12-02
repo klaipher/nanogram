@@ -49,6 +49,18 @@ final class FeedStoredPostsCleanupTests: XCTestCase {
         }
     }
 
+    private func reply(to target: MessageId) -> ReplyMessageAttribute {
+        return ReplyMessageAttribute(messageId: target, threadMessageId: nil, quote: nil, isQuote: false, innerSubject: nil)
+    }
+
+    /// A message stored as an update or a fill stores it (another chat's, unless the id says otherwise).
+    private func storeMessage(_ id: StoreMessageId, attributes: [MessageAttribute] = [], flags: StoreMessageFlags = [], forwardInfo: StoreMessageForwardInfo? = nil) {
+        let message = StoreMessage(id: id, customStableId: nil, globallyUniqueId: nil, groupingKey: nil, threadId: nil, timestamp: Int32(clamping: self.storedAt + 60), flags: flags, tags: [], globalTags: [], localTags: [], forwardInfo: forwardInfo, authorId: nil, text: "message", attributes: attributes, media: [])
+        self.fixture.transaction { transaction -> Void in
+            let _ = transaction.addMessages([message], location: .Random)
+        }
+    }
+
     @discardableResult
     private func runCleanup(now: Int64? = nil, live: Set<MessageId> = [], budget: Int = 2000, chunk: Int = 250) -> FeedStoredPostsCleanupResult? {
         let now = now ?? self.later
@@ -206,6 +218,87 @@ final class FeedStoredPostsCleanupTests: XCTestCase {
         XCTAssertTrue(self.isStored(self.id(40)))
         XCTAssertTrue(self.isStored(self.id(42)))
         XCTAssertTrue(self.isStored(self.id(43)))
+    }
+
+    /// A post a message of another chat replies to ("Reply in another chat", sent by anyone) stays for good, its whole
+    /// album with it: that message's reply header reads it from storage, and nothing fetches a reply target again once
+    /// it was stored when the reply came. Its record goes when the reply is stored.
+    func testAPostRepliedToFromAnotherChatIsKeptForGood() {
+        let group = StateSyncFixture.channelPeerId(504)
+        self.seedChannel()
+        self.seedChannel(group, participationStatus: .member, isBroadcast: false)
+        self.storeFeedPost(self.id(70))
+        self.storeFeedPost(self.id(71), groupingKey: 7)
+        self.storeFeedPost(self.id(72), groupingKey: 7)
+        self.storeFeedPost(self.id(73))
+        self.storeMessage(.Id(self.id(5, peerId: group)), attributes: [self.reply(to: self.id(70))])
+        self.storeMessage(.Id(self.id(6, peerId: group)), attributes: [self.reply(to: self.id(72))])
+        XCTAssertEqual(self.recordedIds(), [self.id(73)])
+
+        let result = self.runCleanup()
+        XCTAssertEqual(result?.evicted, 1)
+        XCTAssertTrue(self.isStored(self.id(70)))
+        XCTAssertTrue(self.isStored(self.id(71)))
+        XCTAssertTrue(self.isStored(self.id(72)))
+        XCTAssertFalse(self.isStored(self.id(73)))
+    }
+
+    /// The user's own reply from another chat (stored with a local id before it is sent) and an edit that makes a message
+    /// of another chat a reply keep the post too.
+    func testAPostTheUsersOwnReplyOrAnEditPointsToIsKeptForGood() {
+        let group = StateSyncFixture.channelPeerId(504)
+        self.seedChannel()
+        self.seedChannel(group, participationStatus: .member, isBroadcast: false)
+        self.storeFeedPost(self.id(74))
+        self.storeFeedPost(self.id(75))
+        self.storeMessage(.Partial(group, Namespaces.Message.Local), attributes: [self.reply(to: self.id(74))], flags: [.Unsent])
+        self.storeMessage(.Id(self.id(7, peerId: group)))
+        self.fixture.transaction { transaction -> Void in
+            transaction.updateMessage(self.id(7, peerId: group), update: { current in
+                return .update(StoreMessage(id: current.id, customStableId: nil, globallyUniqueId: current.globallyUniqueId, groupingKey: current.groupingKey, threadId: current.threadId, timestamp: current.timestamp, flags: StoreMessageFlags(current.flags), tags: current.tags, globalTags: current.globalTags, localTags: current.localTags, forwardInfo: nil, authorId: current.author?.id, text: current.text, attributes: current.attributes + [self.reply(to: self.id(75))], media: current.media))
+            })
+        }
+        XCTAssertEqual(self.recordedIds(), [])
+        self.runCleanup()
+        XCTAssertTrue(self.isStored(self.id(74)))
+        XCTAssertTrue(self.isStored(self.id(75)))
+    }
+
+    /// A reply draft in another chat (the chat's own or a thread's) keeps the post it replies to: the draft's reply panel
+    /// reads it from storage, and drops the reply when it is not there.
+    func testAPostAReplyDraftInAnotherChatPointsToIsKeptForGood() {
+        let chat = StateSyncFixture.userPeerId(77)
+        let forum = StateSyncFixture.channelPeerId(505)
+        self.seedChannel()
+        self.storeFeedPost(self.id(76))
+        self.storeFeedPost(self.id(77))
+        self.storeFeedPost(self.id(78))
+        let timestamp = Int32(clamping: self.storedAt)
+        func draft(_ target: MessageId) -> SynchronizeableChatInputState {
+            return SynchronizeableChatInputState(replySubject: EngineMessageReplySubject(messageId: target, quote: nil, innerSubject: nil), text: "draft", entities: [], timestamp: timestamp, textSelection: nil, messageEffectId: nil, suggestedPost: nil)
+        }
+        self.fixture.transaction { transaction -> Void in
+            _internal_updateChatInputState(transaction: transaction, peerId: chat, threadId: nil, inputState: draft(self.id(76)))
+            _internal_updateChatInputState(transaction: transaction, peerId: forum, threadId: 3, inputState: draft(self.id(77)))
+        }
+        XCTAssertEqual(self.recordedIds(), [self.id(78)])
+        let result = self.runCleanup()
+        XCTAssertEqual(result?.evicted, 1)
+        XCTAssertTrue(self.isStored(self.id(76)))
+        XCTAssertTrue(self.isStored(self.id(77)))
+        XCTAssertFalse(self.isStored(self.id(78)))
+    }
+
+    /// A reply inside one chat to a message of that chat is no reference from another chat: it changes no record.
+    func testAReplyWithinAnotherChatChangesNoRecord() {
+        let group = StateSyncFixture.channelPeerId(504)
+        self.seedChannel()
+        self.seedChannel(group, participationStatus: .member, isBroadcast: false)
+        self.storeFeedPost(self.id(79))
+        self.storeMessage(.Id(self.id(8, peerId: group)))
+        self.storeMessage(.Id(self.id(9, peerId: group)), attributes: [self.reply(to: self.id(8, peerId: group))])
+        XCTAssertEqual(self.recordedIds(), [self.id(79)])
+        XCTAssertEqual(self.runCleanup()?.evicted, 1)
     }
 
     /// An album goes or stays as a whole: one of its messages held keeps the other.
