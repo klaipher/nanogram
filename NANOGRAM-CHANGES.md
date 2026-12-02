@@ -82,6 +82,12 @@ marked (check) were not re-verified against the code; correct them on the next c
   window of 2000 ids (an older id counts as seen), container mappings pruned after 1 h, one shared availability poll on iOS and
   `nw_path_monitor` on macOS, `MTTimer` leeway min(10%, 1 s), the transport-scheme `lastResponseTimestamp` written at most every
   10 min; Low Data Mode Wi-Fi counts as cellular for automatic downloads (`NetworkType.swift`).
+- Rust engine gzip_packed (2026-12-02, through the klaipher/mtproto-engine fork): the engine's flate2 uses the system zlib
+  (`zlib` feature, Apple's libz) instead of miniz_oxide, and `gunzip` inflates in one call into one buffer; about half the
+  instructions per answer byte. iOS build side: `MODULE.bazel` (flate2 spec, libz-sys `gen_build_script = "off"`), the
+  engine's `BUILD` links `libz`, `third-party/nanogram-rust/Cargo.lock` (Mac). Upstream: Telegram's engine uses miniz_oxide.
+  Sync: the fork's NANOGRAM-CHANGES.md "gzip_packed through the system zlib"; after a repin keep the libz-sys annotation and
+  run `third-party/mtproto-engine/scripts/verify-ios-link.sh` on a linked binary (check 4).
 - Where: `submodules/MtProtoKit`, `submodules/MTProtoRustEngine/Sources/MTProtoRustEngineMapping/RustEngineMapping.swift`,
   `submodules/TelegramCore/Sources/Network/`, docs/subsystems/mtproto-rust-engine.md, docs/subsystems/network-telemetry-and-web-proxy.md.
 - Upstream: no for the items above. Sync: tests `RustEngineMappingTests` and the MtProtoKit tests for the session window, availability poll and timer leeway.
