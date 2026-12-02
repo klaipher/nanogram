@@ -374,8 +374,8 @@ private final class NewsGalleryItemView: UIView {
         }
     }
 
-    /// Sets the picture's signal if it is not set yet: the item is near the strip's visible part, or the media viewer
-    /// zooms out of it or back into it.
+    /// Sets the picture's signal if it is not set yet: the item is near the strip's visible part (or a transition is
+    /// asked of it, which today only the tapped item, already on screen, is).
     func loadIfNeeded() {
         guard let pendingLoad = self.pendingLoad else {
             return
@@ -490,7 +490,6 @@ private final class NewsHorizontalStripView: UIScrollView {
     }
 }
 
-/// One of the chat's message items in the row: its container (never animated, see `place`) and the item node.
 /// Nanogram: a list page of the News screen, which stays in the window while hidden (For you and Added side by side,
 /// the one not shown hidden): its rows' bubbles count as off screen and their time labels sleep while it is.
 public protocol NewsFeedPageVisibility: AnyObject {
@@ -547,6 +546,7 @@ struct NewsBubbleInputs {
     }
 }
 
+/// One of the chat's message items in the row: its container (never animated, see `place`) and the item node.
 private final class NewsBubbleSlot {
     let containerNode = ASDisplayNode()
     private(set) var itemNode: ListViewItemNode?
