@@ -1044,6 +1044,8 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
     
     private var refreshDisplayedItemRangeTimer: SwiftSignalKit.Timer?
     private var skippedDisplayedItemRangeRefresh = false
+    private var isApplicationInForeground = true
+    private var applicationInForegroundDisposable: Disposable?
     
     private var genericReactionEffect: String?
     private var genericReactionEffectDisposable: Disposable?
@@ -1354,17 +1356,28 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
             }
             // Chats lower in the navigation stack are out of the window; refreshing them re-requested
             // views, reactions and paid media for posts nobody sees. Catch up when shown again.
-            // The same while the chat cannot be read (the app in the background, a browser or web app in
-            // front, a notification being opened): its window stays, so the check above let every tick
-            // re-send views, reactions, translations and a recent-downloads transaction. Caught up when it
-            // can be read again.
-            if !strongSelf.isNodeLoaded || strongSelf.view.window == nil || !strongSelf.canReadHistoryValue {
+            // The same in the background: the window stays, so the check above let every tick re-send views,
+            // reactions, translations and a recent-downloads transaction for as long as the process ran.
+            // Caught up on return to the foreground.
+            if !strongSelf.isNodeLoaded || strongSelf.view.window == nil || !strongSelf.isApplicationInForeground {
                 strongSelf.skippedDisplayedItemRangeRefresh = true
                 return
             }
             strongSelf.listView.updateVisibleItemRange(force: true)
         }, queue: .mainQueue())
         self.refreshDisplayedItemRangeTimer?.start()
+        self.applicationInForegroundDisposable = (context.sharedContext.applicationBindings.applicationInForeground
+        |> distinctUntilChanged
+        |> deliverOnMainQueue).startStrict(next: { [weak self] inForeground in
+            guard let self else {
+                return
+            }
+            self.isApplicationInForeground = inForeground
+            if inForeground, self.skippedDisplayedItemRangeRefresh, self.isNodeLoaded, self.view.window != nil {
+                self.skippedDisplayedItemRangeRefresh = false
+                self.listView.updateVisibleItemRange(force: true)
+            }
+        })
         
         self.beginPresentationDataManagement(updated: updatedPresentationData.signal)
         
@@ -1550,6 +1563,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
         self.preloadAdPeerDisposable.dispose()
         self.preloadRecommendedChannelsDisposable.dispose()
         self.refreshDisplayedItemRangeTimer?.invalidate()
+        self.applicationInForegroundDisposable?.dispose()
         self.genericReactionEffectDisposable?.dispose()
         self.adMessagesDisposable?.dispose()
         self.presentationDataDisposable?.dispose()
@@ -2917,10 +2931,6 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
                     strongSelf.updateMessageReadTracker()
                     // Chat hidden, covered or in background: stop the periodic paid-media refresh; it refreshes again on return.
                     strongSelf.extendedMediaProcessingManager.setPaused(!value)
-                    if value, strongSelf.skippedDisplayedItemRangeRefresh, strongSelf.isNodeLoaded, strongSelf.view.window != nil {
-                        strongSelf.skippedDisplayedItemRangeRefresh = false
-                        strongSelf.listView.updateVisibleItemRange(force: true)
-                    }
                     
                     strongSelf.attemptReadingMentions()
                     strongSelf.attemptReadingReactions()
