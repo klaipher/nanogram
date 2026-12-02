@@ -85,6 +85,12 @@ public final class SeedConfiguration {
     /// An anchored chat's stored anchor as it is read, given the stored one: what it returns is stored and read instead (a
     /// channel's anchor an older build moved elsewhere, after a downgrade and an upgrade again).
     public let storedMessageHistoryAnchor: (Transaction, PeerId, MessageId.Namespace, MessageHistoryAnchor) -> MessageHistoryAnchor
+    /// Nanogram: the messages a transaction's stores name in a chat other than their own: an added or rewritten
+    /// message's `MessageAttribute.associatedMessageIds` (a reply, whichever path stored it) and a chat's or thread's
+    /// interface state's `associatedMessageIds` (a reply draft). Called once per transaction that named any, inside it,
+    /// just before it commits; nil collects nothing. TelegramCore's News feed cleanup keeps those messages
+    /// (`FeedStoredPostsCleanup.swift`): nothing fetches a reply target again once it was stored when the reply came.
+    public let messagesReferencedFromOtherChats: ((Transaction, Set<MessageId>) -> Void)?
 
     public init(
         globalMessageIdsPeerIdNamespaces: Set<GlobalMessageIdsNamespace>,
@@ -123,7 +129,8 @@ public final class SeedConfiguration {
         messageCounterKeptOutVersion: @escaping (MessageCounterKind, [MessageAttribute], [Media]) -> ([MessageAttribute], [Media]) = { _, attributes, media in (attributes, media) },
         messageHistoryAnchoredNamespaces: [PeerId.Namespace: Set<MessageId.Namespace>] = [:],
         initialMessageHistoryAnchor: @escaping (Transaction, PeerId, MessageId.Namespace) -> MessageHistoryAnchor = { _, _, _ in .none },
-        storedMessageHistoryAnchor: @escaping (Transaction, PeerId, MessageId.Namespace, MessageHistoryAnchor) -> MessageHistoryAnchor = { _, _, _, anchor in anchor }
+        storedMessageHistoryAnchor: @escaping (Transaction, PeerId, MessageId.Namespace, MessageHistoryAnchor) -> MessageHistoryAnchor = { _, _, _, anchor in anchor },
+        messagesReferencedFromOtherChats: ((Transaction, Set<MessageId>) -> Void)? = nil
     ) {
         self.globalMessageIdsPeerIdNamespaces = globalMessageIdsPeerIdNamespaces
         self.initializeChatListWithHole = initializeChatListWithHole
@@ -158,5 +165,6 @@ public final class SeedConfiguration {
         self.messageHistoryAnchoredNamespaces = messageHistoryAnchoredNamespaces
         self.initialMessageHistoryAnchor = initialMessageHistoryAnchor
         self.storedMessageHistoryAnchor = storedMessageHistoryAnchor
+        self.messagesReferencedFromOtherChats = messagesReferencedFromOtherChats
     }
 }

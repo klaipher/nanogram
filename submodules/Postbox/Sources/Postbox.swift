@@ -2158,6 +2158,9 @@ final class PostboxImpl {
     private var currentUpdatedCachedPeerData: [PeerId: (previous: CachedPeerData?, updated: CachedPeerData)] = [:]
     private var currentUpdatedPeerPresences: [PeerId: PeerPresence] = [:]
     private var currentUpdatedPeerChatListEmbeddedStates = Set<PeerId>()
+    /// Nanogram: what this transaction's messages and drafts name in other chats (`SeedConfiguration
+    /// .messagesReferencedFromOtherChats`), handed to the seed just before the commit.
+    private var currentMessagesReferencedFromOtherChats = Set<MessageId>()
     private var currentUpdatedTotalUnreadStates: [PeerGroupId: ChatListTotalUnreadState] = [:]
     private var currentUpdatedGroupTotalUnreadSummaries: [PeerGroupId: PeerGroupUnreadCountersCombinedSummary] = [:]
     private var currentPeerMergedOperationLogOperations: [PeerMergedOperationLogOperation] = []
@@ -2795,6 +2798,7 @@ final class PostboxImpl {
     }
     
     fileprivate func addMessages(transaction: Transaction, messages: [StoreMessage], location: AddMessagesLocation) -> [Int64: MessageId] {
+        self.noteMessagesReferencedFromOtherChats(messages)
         // R2 holes below each new message only: one already stored is where it was, its spaces as they were. Each
         // anchored chat's anchor is read before its batch is stored, so a first read's initial anchor (the seed's hook)
         // sees the store as it was and a first store above the history never takes itself as the anchor. The derived
@@ -3972,7 +3976,34 @@ final class PostboxImpl {
         self.currentUpdatedPeerChatStates.insert(id)
     }
     
+    /// Nanogram: collects what `messages` name in chats other than their own (`SeedConfiguration
+    /// .messagesReferencedFromOtherChats`); nothing when the seed has no hook.
+    private func noteMessagesReferencedFromOtherChats(_ messages: [StoreMessage]) {
+        if self.seedConfiguration.messagesReferencedFromOtherChats == nil {
+            return
+        }
+        for message in messages {
+            let peerId = message.id.peerId
+            for attribute in message.attributes {
+                for id in attribute.associatedMessageIds where id.peerId != peerId {
+                    self.currentMessagesReferencedFromOtherChats.insert(id)
+                }
+            }
+        }
+    }
+
+    /// Nanogram: the same for a draft of `peerId` (its interface state's `associatedMessageIds`).
+    private func noteMessagesReferencedFromOtherChats(peerId: PeerId, ids: [MessageId]) {
+        if self.seedConfiguration.messagesReferencedFromOtherChats == nil {
+            return
+        }
+        for id in ids where id.peerId != peerId {
+            self.currentMessagesReferencedFromOtherChats.insert(id)
+        }
+    }
+
     fileprivate func setPeerChatInterfaceState(_ id: PeerId, state: StoredPeerChatInterfaceState?) {
+        self.noteMessagesReferencedFromOtherChats(peerId: id, ids: state?.associatedMessageIds ?? [])
         let updatedState = state
         let (_, updatedEmbeddedState) = self.peerChatInterfaceStateTable.set(id, state: updatedState)
         if updatedEmbeddedState {
@@ -3981,6 +4012,7 @@ final class PostboxImpl {
     }
     
     fileprivate func setPeerChatThreadInterfaceState(_ id: PeerId, threadId: Int64, state: StoredPeerChatInterfaceState?) {
+        self.noteMessagesReferencedFromOtherChats(peerId: id, ids: state?.associatedMessageIds ?? [])
         let updatedState = state
         let _ = self.peerChatThreadInterfaceStateTable.set(PeerChatThreadId(peerId: id, threadId: threadId), state: updatedState)
         self.currentUpdatedPeerChatListEmbeddedStates.insert(id)
@@ -4011,6 +4043,7 @@ final class PostboxImpl {
         if let index = self.messageHistoryIndexTable.getIndex(id), let intermediateMessage = self.messageHistoryTable.getMessage(index) {
             let message = self.renderIntermediateMessage(intermediateMessage)
             if case let .update(updatedMessage) = update(message) {
+                self.noteMessagesReferencedFromOtherChats([updatedMessage])
                 self.messageHistoryTable.updateMessage(id, message: updatedMessage, operationsByPeerId: &self.currentOperationsByPeerId, updatedMedia: &self.currentUpdatedMedia, unsentMessageOperations: &self.currentUnsentOperations, updatedPeerReadStateOperations: &self.currentUpdatedSynchronizeReadStateOperations, globalTagsOperations: &self.currentGlobalTagsOperations, pendingActionsOperations: &self.currentPendingMessageActionsOperations, updatedMessageActionsSummaries: &self.currentUpdatedMessageActionsSummaries, updatedMessageTagSummaries: &self.currentUpdatedMessageTagSummaries, invalidateMessageTagSummaries: &self.currentInvalidateMessageTagSummaries, localTagsOperations: &self.currentLocalTagsOperations, timestampBasedMessageAttributesOperations: &self.currentTimestampBasedMessageAttributesOperations)
                 
                 if let bag = self.installedStoreOrUpdateMessageActionsByPeerId[id.peerId] {
@@ -4277,6 +4310,12 @@ final class PostboxImpl {
         let transaction = Transaction(queue: self.queue, postbox: self)
         self.afterBegin(transaction: transaction)
         let result = f(transaction)
+        if !self.currentMessagesReferencedFromOtherChats.isEmpty {
+            // Nanogram: inside the transaction, so what the seed's hook writes commits with what made the references.
+            let referenced = self.currentMessagesReferencedFromOtherChats
+            self.currentMessagesReferencedFromOtherChats.removeAll()
+            self.seedConfiguration.messagesReferencedFromOtherChats?(transaction, referenced)
+        }
         let (updatedTransactionState, updatedMasterClientId) = self.beforeCommit(currentTransaction: transaction)
         transaction.disposed = true
         self.valueBox.commit()

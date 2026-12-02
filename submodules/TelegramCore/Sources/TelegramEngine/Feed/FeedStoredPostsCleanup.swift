@@ -12,10 +12,12 @@ import SwiftSignalKit
 // the channel is still a broadcast channel the user is not a member of, not in the chat list, not in a chat folder and
 // not open in any view; the post is not in the stored For you snapshot or Added window, not held by a live feed or by
 // any open view, not in Downloads, not pinned, not replied to or forwarded from by a message stored in its channel, and
-// it still lies under a hole in every space of its channel (so no history the user has seen relies on it). The eviction
-// (`Transaction.evictMessages`) removes no media file and is not recorded as a deletion, so a later fetch stores the
-// post again. Stories never read a channel post from storage (a story's channel-post area asks the server,
-// `skipLocal`), and forwards (Saved Messages included) carry their own copy.
+// it still lies under a hole in every space of its channel (so no history the user has seen relies on it). A post that
+// a message or a draft of another chat names (a reply, a reply or forward draft) loses its record when that is stored
+// (`feedStoredPostsKeepReferenced`), so it is never evicted. The eviction (`Transaction.evictMessages`) removes no media
+// file and is not recorded as a deletion, so a later fetch stores the post again. Stories never read a channel post from
+// storage (a story's channel-post area asks the server, `skipLocal`), and forwards (Saved Messages included) carry their
+// own copy.
 
 /// How old, in days by the device clock, a record must be before the cleanup looks at its posts.
 let feedStoredPostsRetentionDays: Int64 = 7
@@ -84,6 +86,70 @@ func recordFeedStoredPosts(transaction: Transaction, ids: [MessageId], now: Int6
         }
         index.days.removeAll(where: { Int64(day) - Int64($0) > feedStoredPostsRecordMaxDays })
         index.days.sort()
+        if let entry = CodableEntry(index) {
+            transaction.putItemCacheEntry(id: indexId, entry: entry)
+        }
+    }
+}
+
+/// Keeps for good the recorded posts among `ids`, and their albums: their records go. `ids` are what a message or a draft
+/// of another chat names (`SeedConfiguration.messagesReferencedFromOtherChats`: a reply, from whichever path stored it,
+/// and a reply draft) or what a forward draft holds (`TelegramEngine.Peers.setOpaqueChatInterfaceState`). A reply's
+/// header and a draft's panel read the post from storage, and nothing fetches a reply target again once it was stored
+/// when the reply came, so the cleanup must never take such a post.
+func feedStoredPostsKeepReferenced(transaction: Transaction, ids: Set<MessageId>) {
+    var named = Set<MessageId>()
+    var isBroadcastChannel: [PeerId: Bool] = [:]
+    for id in ids where id.namespace == Namespaces.Message.Cloud && id.peerId.namespace == Namespaces.Peer.CloudChannel {
+        let isBroadcast: Bool
+        if let cached = isBroadcastChannel[id.peerId] {
+            isBroadcast = cached
+        } else {
+            if let channel = transaction.getPeer(id.peerId) as? TelegramChannel, case .broadcast = channel.info {
+                isBroadcast = true
+            } else {
+                isBroadcast = false
+            }
+            isBroadcastChannel[id.peerId] = isBroadcast
+        }
+        if isBroadcast {
+            named.insert(id)
+        }
+    }
+    if named.isEmpty {
+        return
+    }
+    let indexId = feedStoredPostsIndexEntryId()
+    guard var index = transaction.retrieveItemCacheEntry(id: indexId)?.get(FeedStoredPostsIndex.self), !index.days.isEmpty else {
+        return
+    }
+    // An album goes or stays as a whole.
+    var kept = named
+    for id in named {
+        for member in transaction.getMessageGroup(id) ?? [] {
+            kept.insert(member.id)
+        }
+    }
+    var emptiedDays = Set<Int32>()
+    for day in index.days {
+        let entryId = feedStoredPostsDayEntryId(day: day)
+        guard let record = transaction.retrieveItemCacheEntry(id: entryId)?.get(FeedStoredPostsDay.self) else {
+            continue
+        }
+        let recorded = record.messageIds
+        let remaining = recorded.filter { !kept.contains($0) }
+        if remaining.count == recorded.count {
+            continue
+        }
+        if remaining.isEmpty {
+            transaction.removeItemCacheEntry(id: entryId)
+            emptiedDays.insert(day)
+        } else if let entry = CodableEntry(FeedStoredPostsDay(messageIds: remaining)) {
+            transaction.putItemCacheEntry(id: entryId, entry: entry)
+        }
+    }
+    if !emptiedDays.isEmpty {
+        index.days.removeAll(where: { emptiedDays.contains($0) })
         if let entry = CodableEntry(index) {
             transaction.putItemCacheEntry(id: indexId, entry: entry)
         }

@@ -977,7 +977,9 @@ public final class ChatInterfaceState: Codable, Equatable {
                     opaqueData: updatedOpaqueData,
                     historyScrollMessageIndex: updatedState.historyScrollMessageIndex,
                     mediaDraftState: mediaDraftState,
-                    synchronizeableInputState: updatedState.synchronizeableInputState
+                    synchronizeableInputState: updatedState.synchronizeableInputState,
+                    // Nanogram: the forward draft's messages stay stored (the News feed's stored-post cleanup keeps them).
+                    forwardMessageIds: updatedState.forwardMessageIds ?? []
                 ))
         }
     }

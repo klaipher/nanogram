@@ -16,17 +16,22 @@ public final class OpaqueChatInterfaceState {
     public let historyScrollMessageIndex: MessageIndex?
     public let mediaDraftState: MediaDraftState?
     public let synchronizeableInputState: SynchronizeableChatInputState?
+    /// Nanogram: the messages the state's forward draft holds (kept inside `opaqueData`, which only the UI reads), given
+    /// when the state is set so the News feed's stored-post cleanup keeps them. Not stored apart; empty when read back.
+    public let forwardMessageIds: [MessageId]
 
     public init(
         opaqueData: Data?,
         historyScrollMessageIndex: MessageIndex?,
         mediaDraftState: MediaDraftState?,
-        synchronizeableInputState: SynchronizeableChatInputState?
+        synchronizeableInputState: SynchronizeableChatInputState?,
+        forwardMessageIds: [MessageId] = []
     ) {
         self.opaqueData = opaqueData
         self.historyScrollMessageIndex = historyScrollMessageIndex
         self.mediaDraftState = mediaDraftState
         self.synchronizeableInputState = synchronizeableInputState
+        self.forwardMessageIds = forwardMessageIds
     }
 }
 
@@ -1217,6 +1222,10 @@ public extension TelegramEngine {
 
         public func setOpaqueChatInterfaceState(peerId: PeerId, threadId: Int64?, state: OpaqueChatInterfaceState) -> Signal<Never, NoError> {
             return self.account.postbox.transaction { transaction -> Void in
+                // Nanogram (owner decision 2026-12-02, B2): the messages a forward draft holds stay stored (the News
+                // feed's cleanup of the posts it stored keeps them), as a reply draft's do through the stored state's
+                // `associatedMessageIds` (`SeedConfiguration.messagesReferencedFromOtherChats`).
+                feedStoredPostsKeepReferenced(transaction: transaction, ids: Set(state.forwardMessageIds))
                 // A cleared draft keeps when it was cleared, by the device's clock as a draft's timestamp is (the truth
                 // server's drafts, finding C'; owner, 2026-11-05: "Timestamp clears (Recommended)"): a server draft older
                 // than the clear does not undo it. A draft that stays empty keeps its earlier clear.

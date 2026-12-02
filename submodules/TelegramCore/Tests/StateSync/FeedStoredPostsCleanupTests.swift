@@ -255,7 +255,7 @@ final class FeedStoredPostsCleanupTests: XCTestCase {
         self.storeMessage(.Id(self.id(7, peerId: group)))
         self.fixture.transaction { transaction -> Void in
             transaction.updateMessage(self.id(7, peerId: group), update: { current in
-                return .update(StoreMessage(id: current.id, customStableId: nil, globallyUniqueId: current.globallyUniqueId, groupingKey: current.groupingKey, threadId: current.threadId, timestamp: current.timestamp, flags: StoreMessageFlags(current.flags), tags: current.tags, globalTags: current.globalTags, localTags: current.localTags, forwardInfo: nil, authorId: current.author?.id, text: current.text, attributes: current.attributes + [self.reply(to: self.id(75))], media: current.media))
+                return .update(StoreMessage(id: current.id, customStableId: nil, globallyUniqueId: current.globallyUniqueId, groupingKey: current.groupingKey, threadId: current.threadId, timestamp: current.timestamp, flags: StoreMessageFlags(current.flags), tags: current.tags, globalTags: current.globalTags, localTags: current.localTags, forwardInfo: nil, authorId: current.author?.id, text: current.text, attributes: current.attributes + [self.reply(to: self.id(75)) as MessageAttribute], media: current.media))
             })
         }
         XCTAssertEqual(self.recordedIds(), [])
@@ -287,6 +287,27 @@ final class FeedStoredPostsCleanupTests: XCTestCase {
         XCTAssertTrue(self.isStored(self.id(76)))
         XCTAssertTrue(self.isStored(self.id(77)))
         XCTAssertFalse(self.isStored(self.id(78)))
+    }
+
+    /// A forward draft's messages (`OpaqueChatInterfaceState.forwardMessageIds`, which
+    /// `TelegramEngine.Peers.setOpaqueChatInterfaceState` hands to `feedStoredPostsKeepReferenced`) stay for good, with
+    /// their albums; ids that are not recorded posts change nothing.
+    func testAPostAForwardDraftHoldsIsKeptForGood() {
+        let group = StateSyncFixture.channelPeerId(504)
+        self.seedChannel()
+        self.seedChannel(group, participationStatus: .member, isBroadcast: false)
+        self.storeFeedPost(self.id(90), groupingKey: 4)
+        self.storeFeedPost(self.id(91), groupingKey: 4)
+        self.storeFeedPost(self.id(92))
+        self.storeMessage(.Id(self.id(10, peerId: group)))
+        self.fixture.transaction { transaction -> Void in
+            feedStoredPostsKeepReferenced(transaction: transaction, ids: [self.id(91), self.id(10, peerId: group), self.id(99)])
+        }
+        XCTAssertEqual(self.recordedIds(), [self.id(92)])
+        XCTAssertEqual(self.runCleanup()?.evicted, 1)
+        XCTAssertTrue(self.isStored(self.id(90)))
+        XCTAssertTrue(self.isStored(self.id(91)))
+        XCTAssertFalse(self.isStored(self.id(92)))
     }
 
     /// A reply inside one chat to a message of that chat is no reference from another chat: it changes no record.

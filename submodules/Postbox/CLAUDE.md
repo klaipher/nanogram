@@ -229,3 +229,13 @@ the hole managers took it for an open view's and filled it (TelegramCore's core 
 every thread open's own, M5b). `isLoading` and the entries do not depend on `trackHoles`, which only gates
 `firstHole()`. Keep any other one-shot view read the same way (`TransactionHistoryViewStateHolesTests`).
 
+
+## What a transaction names in other chats (Nanogram)
+
+`SeedConfiguration.messagesReferencedFromOtherChats` is handed, once per transaction and inside it just before it
+commits, the messages that the transaction's stores name in a chat other than their own: every `addMessages` and
+`updateMessage` input's `MessageAttribute.associatedMessageIds` (a reply, whichever TelegramCore path stored it) and every
+chat or thread interface state's `associatedMessageIds` (a reply draft). Those are the only ways new attributes or drafts
+enter the database, so nothing that makes such a reference skips it. TelegramCore keeps the News feed's stored posts that
+are named (`FeedStoredPostsCleanup.swift`); a nil hook collects nothing. A new Postbox entry point that stores message
+attributes or interface states must call `noteMessagesReferencedFromOtherChats` too (`MessagesReferencedFromOtherChatsTests`).
