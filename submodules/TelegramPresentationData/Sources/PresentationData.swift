@@ -881,10 +881,10 @@ public func updatedPresentationData(accountManager: AccountManager<TelegramAccou
                         let (chatFontSize, listsFontSize) = resolveFontSize(settings: themeSettings)
                         let inputs = PresentationDataVolatileInputs(autoNightModeTriggered: autoNightModeTriggered, dateTimeFormat: dateTimeFormat, nameSortOrder: nameSortOrder, chatFontSize: chatFontSize, listsFontSize: listsFontSize)
                         return reuse.data(for: inputs, build: {
-                            let data = bubblelessPresentationData(mediaBox: accountManager.mediaBox, themeSettings: themeSettings, autoNightModeTriggered: autoNightModeTriggered, localizationSettings: localizationSettings, nameDisplayOrder: contactSettings.nameDisplayOrder, dateTimeFormat: dateTimeFormat, nameSortOrder: nameSortOrder, fontSizes: (chatFontSize, listsFontSize))
-                            // A cloud theme whose file is not on disk yet falls back to the default one; build it again
-                            // next time, as before.
-                            return (data, !bubblelessThemeIsCloud(themeSettings: themeSettings, autoNightModeTriggered: autoNightModeTriggered))
+                            let (data, themeIsFallback) = bubblelessPresentationDataReportingFallback(mediaBox: accountManager.mediaBox, themeSettings: themeSettings, autoNightModeTriggered: autoNightModeTriggered, localizationSettings: localizationSettings, nameDisplayOrder: contactSettings.nameDisplayOrder, dateTimeFormat: dateTimeFormat, nameSortOrder: nameSortOrder, fontSizes: (chatFontSize, listsFontSize))
+                            // A theme whose file is not on disk yet falls back to the default one; build it again next
+                            // time, as before.
+                            return (data, !themeIsFallback)
                         })
                     }
                 } else {
@@ -1017,8 +1017,13 @@ public func updatedPresentationData(accountManager: AccountManager<TelegramAccou
 
 // The presentation data with bubble mode off: the bubble-free theme on its plain page. Strings, formats, font sizes and
 // corners as with bubbles; no wallpaper or service colour is read.
-private func bubblelessPresentationData(mediaBox: MediaBox, themeSettings: PresentationThemeSettings, autoNightModeTriggered: Bool, localizationSettings: LocalizationSettings?, nameDisplayOrder: PresentationPersonNameOrder, dateTimeFormat: PresentationDateTimeFormat = currentDateTimeFormat(), nameSortOrder: PresentationPersonNameOrder = currentPersonNameSortOrder(), fontSizes: (chat: PresentationFontSize, lists: PresentationFontSize)? = nil) -> PresentationData {
-    let theme = makeBubblelessPresentationTheme(mediaBox: mediaBox, themeSettings: themeSettings, autoNightModeTriggered: autoNightModeTriggered)
+private func bubblelessPresentationData(mediaBox: MediaBox, themeSettings: PresentationThemeSettings, autoNightModeTriggered: Bool, localizationSettings: LocalizationSettings?, nameDisplayOrder: PresentationPersonNameOrder) -> PresentationData {
+    return bubblelessPresentationDataReportingFallback(mediaBox: mediaBox, themeSettings: themeSettings, autoNightModeTriggered: autoNightModeTriggered, localizationSettings: localizationSettings, nameDisplayOrder: nameDisplayOrder, dateTimeFormat: currentDateTimeFormat(), nameSortOrder: currentPersonNameSortOrder(), fontSizes: nil).data
+}
+
+// The data, and whether its theme fell back to the default one (see `makeBubblelessPresentationThemeReportingFallback`).
+private func bubblelessPresentationDataReportingFallback(mediaBox: MediaBox, themeSettings: PresentationThemeSettings, autoNightModeTriggered: Bool, localizationSettings: LocalizationSettings?, nameDisplayOrder: PresentationPersonNameOrder, dateTimeFormat: PresentationDateTimeFormat, nameSortOrder: PresentationPersonNameOrder, fontSizes: (chat: PresentationFontSize, lists: PresentationFontSize)?) -> (data: PresentationData, themeIsFallback: Bool) {
+    let (theme, themeIsFallback) = makeBubblelessPresentationThemeReportingFallback(mediaBox: mediaBox, themeSettings: themeSettings, autoNightModeTriggered: autoNightModeTriggered)
     
     let stringsValue: PresentationStrings
     if let localizationSettings = localizationSettings {
@@ -1031,16 +1036,7 @@ private func bubblelessPresentationData(mediaBox: MediaBox, themeSettings: Prese
     
     let chatBubbleCorners = PresentationChatBubbleCorners(settings: themeSettings.chatBubbleSettings)
     
-    return PresentationData(strings: stringsValue, theme: theme, autoNightModeTriggered: autoNightModeTriggered, chatWallpaper: bubblelessChatWallpaper(theme: theme), chatFontSize: chatFontSize, chatBubbleCorners: chatBubbleCorners, listsFontSize: listsFontSize, dateTimeFormat: dateTimeFormat, nameDisplayOrder: nameDisplayOrder, nameSortOrder: nameSortOrder, reduceMotion: themeSettings.reduceMotion, largeEmoji: themeSettings.largeEmoji)
-}
-
-// The bubble-free theme is made from a cloud theme's file when one is picked (see `makeBubblelessPresentationTheme`).
-private func bubblelessThemeIsCloud(themeSettings: PresentationThemeSettings, autoNightModeTriggered: Bool) -> Bool {
-    let reference = autoNightModeTriggered ? themeSettings.currentModeAutomaticThemeSwitchSetting.theme : themeSettings.currentModeTheme
-    if case .cloud = reference {
-        return true
-    }
-    return false
+    return (PresentationData(strings: stringsValue, theme: theme, autoNightModeTriggered: autoNightModeTriggered, chatWallpaper: bubblelessChatWallpaper(theme: theme), chatFontSize: chatFontSize, chatBubbleCorners: chatBubbleCorners, listsFontSize: listsFontSize, dateTimeFormat: dateTimeFormat, nameDisplayOrder: nameDisplayOrder, nameSortOrder: nameSortOrder, reduceMotion: themeSettings.reduceMotion, largeEmoji: themeSettings.largeEmoji), themeIsFallback)
 }
 
 /// What a presentation data reads besides the settings of the scope it is built in (shared data, service colour): the

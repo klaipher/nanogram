@@ -63,6 +63,8 @@ ios_unit_test(
     name = "TelegramPresentationDataTests",
     minimum_os_version = "26.0",
     runner = ":TelegramPresentationDataTestRunner",
+    # defaultPresentationData() (PresentationDataReuseTests) reads the English strings and their key table.
+    resources = ["//Telegram:InstantPagePreviewTestStrings"],
     deps = [
         ":TelegramPresentationDataTestsLib",
     ],
