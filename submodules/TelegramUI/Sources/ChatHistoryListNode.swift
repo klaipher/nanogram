@@ -1354,7 +1354,11 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
             }
             // Chats lower in the navigation stack are out of the window; refreshing them re-requested
             // views, reactions and paid media for posts nobody sees. Catch up when shown again.
-            if !strongSelf.isNodeLoaded || strongSelf.view.window == nil {
+            // The same while the chat cannot be read (the app in the background, a browser or web app in
+            // front, a notification being opened): its window stays, so the check above let every tick
+            // re-send views, reactions, translations and a recent-downloads transaction. Caught up when it
+            // can be read again.
+            if !strongSelf.isNodeLoaded || strongSelf.view.window == nil || !strongSelf.canReadHistoryValue {
                 strongSelf.skippedDisplayedItemRangeRefresh = true
                 return
             }
@@ -2913,6 +2917,10 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
                     strongSelf.updateMessageReadTracker()
                     // Chat hidden, covered or in background: stop the periodic paid-media refresh; it refreshes again on return.
                     strongSelf.extendedMediaProcessingManager.setPaused(!value)
+                    if value, strongSelf.skippedDisplayedItemRangeRefresh, strongSelf.isNodeLoaded, strongSelf.view.window != nil {
+                        strongSelf.skippedDisplayedItemRangeRefresh = false
+                        strongSelf.listView.updateVisibleItemRange(force: true)
+                    }
                     
                     strongSelf.attemptReadingMentions()
                     strongSelf.attemptReadingReactions()
