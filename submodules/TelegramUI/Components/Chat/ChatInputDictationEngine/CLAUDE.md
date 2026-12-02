@@ -193,8 +193,10 @@ overturned. The app side is `ChatInputDictation` (`ChatInputDictationSession`, `
 ## Dictation (`DictationCoordinator`, guide §7.1)
 
 1. Recognition starts on the first audio, on the starting route; the whole capture is kept.
-2. With Auto-Detect (an identifier), tinylid hears all the speech so far (30 s at most) at 1, 2, 5 and 10 s of speech
-   and after each pause (1 s with no kept frame) that follows new speech. One verdict at a time. Restricted (the user,
+2. With Auto-Detect (an identifier), tinylid hears all the speech so far (30 s at most, the first 30 s) at 1, 2, 5 and
+   10 s of speech and after each pause (1 s with no kept frame) that follows new speech, until a verdict has heard the
+   whole 30 s: a pause after that would hear the same speech again (450 ms of tinylid each on the host M4; a long
+   dictation re-ran it at every pause, `testNoPauseVerdictOnceAVerdictHeardTheWholeWindow`). One verdict at a time. Restricted (the user,
    2026-11-26; the guide's §7.2, our rule from 2026-11-25 until then, listed every language a listed model writes) to
    the keyboards' languages (both of a two-language keyboard: it is two input modes, tagged `ml=1`, and
    `activeInputModes` lists both, checked on the iOS 27.0 simulator), the system language and the languages the models
