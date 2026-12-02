@@ -5,8 +5,14 @@ import Foundation
 public enum ChatListV2Window {
     /// Rows in the first window (`ChatListNodeLocation.initial`).
     public static let initialCount: Int = 50
-    /// Rows in a window around a point (`chatListViewForLocation(navigationCount:)`).
-    public static let navigationCount: Int = 160
+    /// Rows on each side of the point a window is read around (`chatListViewForLocation(navigationCount:)`, Postbox's
+    /// `ChatListViewState.halfLimit`, the point itself on the older side): a moved window holds up to twice this, 160
+    /// rows, as the design (section 7) and the old screen have it (owner decision 2026-12-02; it was 160 per side, 320
+    /// rows). Moved around a loaded end, it holds 79 rows past that end. One request runs at a time, centred on the
+    /// loaded end when it goes out, so the window a flight runs on was asked for up to two loads ago: a fling reaches
+    /// its end only if it crosses those 79 rows and the preload band (5340 pt on the smallest rows) within two loads,
+    /// e.g. loads over 0.19 s at 20000 pt/s; measured loads take 25-50 ms (`ChatListV2WindowTests`, the edge distance).
+    public static let navigationCount: Int = 80
     /// Loaded rows within this many of an array end that has more beyond it move the window.
     public static let edgeThreshold: Int = 20
 }
