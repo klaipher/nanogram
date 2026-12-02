@@ -4,30 +4,45 @@ import Foundation
 /// selected): the newest post is checked again and newer posts load at the top, two `feed.getFeed`
 /// (`AddedFeedContext.revalidate`). Owner decision 2026-12-02: only while Added is the page shown, and at most once per
 /// `interval`, so a return from every post opened no longer sends both. News's first open, which sends Added's first page
-/// and its newest-post probe, counts as one. The New posts pill may show up to that much later. A pull, Reload Feed and
-/// the jump to the newest posts are the user's own requests and never wait.
-public enum NewsAddedRevalidation {
+/// and its newest-post probe, counts as one. A pull, Reload Feed and the jump to the newest posts are the user's own
+/// requests and never wait.
+///
+/// An ask within `interval` of the last revalidation is postponed to `interval` after it (`at`), not dropped: Added gets
+/// no posts pushed to it, and its top edge loads only what a revalidation found (`hasNewer`), so a dropped ask kept the
+/// New posts pill away, and an empty Added empty, for as long as Added stayed on screen. The pill shows at most
+/// `interval` later.
+public enum NewsAddedRevalidation: Equatable {
     public static let interval: Double = 30.0
+
+    /// Revalidate now.
+    case now
+    /// Revalidate at this time (the clock of `now`) if Added is still the page shown then.
+    case at(Double)
+    /// Added is not the page shown: nothing now, and nothing owed. Its next show asks again.
+    case notShown
 }
 
-/// Whether Added revalidates now. `isShown`: News is on screen with the Added page selected. `lastRevalidationTime`:
-/// the last revalidation's time, nil before any this launch; wall-clock seconds, and a clock set back past it counts as
-/// elapsed.
-public func newsAddedRevalidates(isShown: Bool, lastRevalidationTime: Double?, now: Double) -> Bool {
+/// When Added revalidates. `isShown`: News is on screen, in the foreground, with the Added page selected.
+/// `lastRevalidationTime`: the last revalidation's time, nil before any this launch; wall-clock seconds, and a clock set
+/// back past it counts as elapsed.
+public func newsAddedRevalidation(isShown: Bool, lastRevalidationTime: Double?, now: Double) -> NewsAddedRevalidation {
     guard isShown else {
-        return false
+        return .notShown
     }
     if let lastRevalidationTime, now >= lastRevalidationTime, now - lastRevalidationTime < NewsAddedRevalidation.interval {
-        return false
+        return .at(lastRevalidationTime + NewsAddedRevalidation.interval)
     }
-    return true
+    return .now
 }
 
-/// Whether the user is reading Added: News is on screen, uncovered and in the foreground (`isActive`), with the Added
-/// page selected and no search over it. Owner decision 2026-12-02: while it is, Added's read mark goes out at most every
-/// 3 s (`AddedFeedContext.markRead`); once it is not, the mark still pending goes out at once (`flushRead`).
-public func newsAddedIsBeingRead(isActive: Bool, isSearchActive: Bool, selectedPage: Int) -> Bool {
-    return isActive && !isSearchActive && selectedPage == 1
+/// Whether the user is reading Added: News is on screen, uncovered and in the foreground (`isActive`), the app active
+/// (`applicationIsActive`), with the Added page selected and no search over it. Owner decision 2026-12-02: while it is,
+/// Added's read mark goes out at most every 3 s (`AddedFeedContext.markRead`); once it is not, the mark still pending goes
+/// out at once (`flushRead`). The app resigns active before it goes to the background: in the app switcher, from which
+/// it is swiped away (the background, if it comes, comes right before the kill), and over Control Center or a system
+/// alert.
+public func newsAddedIsBeingRead(isActive: Bool, applicationIsActive: Bool, isSearchActive: Bool, selectedPage: Int) -> Bool {
+    return isActive && applicationIsActive && !isSearchActive && selectedPage == 1
 }
 
 /// What News does before it is first opened (owner decision 2026-12-02). The tab bar loads News beside the selected tab

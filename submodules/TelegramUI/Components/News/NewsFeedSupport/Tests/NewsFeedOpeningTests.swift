@@ -9,32 +9,40 @@ final class NewsFeedOpeningTests: XCTestCase {
 
     // MARK: A1, Added's revalidation
 
-    private func revalidates(isShown: Bool = true, lastAgo: Double?) -> Bool {
-        return newsAddedRevalidates(isShown: isShown, lastRevalidationTime: lastAgo.map { self.now - $0 }, now: self.now)
+    private func revalidation(isShown: Bool = true, lastAgo: Double?) -> NewsAddedRevalidation {
+        return newsAddedRevalidation(isShown: isShown, lastRevalidationTime: lastAgo.map { self.now - $0 }, now: self.now)
     }
 
     func testTheFirstShowOfAddedRevalidates() {
-        XCTAssertTrue(self.revalidates(lastAgo: nil))
+        XCTAssertEqual(self.revalidation(lastAgo: nil), .now)
     }
 
-    // For you on screen, or News not on screen: Added's two `feed.getFeed` wait until Added is shown.
+    // For you on screen, or News not on screen: Added's two `feed.getFeed` wait until Added is shown, and nothing is owed.
     func testAddedNotShownDoesNotRevalidate() {
-        XCTAssertFalse(self.revalidates(isShown: false, lastAgo: nil))
-        XCTAssertFalse(self.revalidates(isShown: false, lastAgo: 3600.0))
+        XCTAssertEqual(self.revalidation(isShown: false, lastAgo: nil), .notShown)
+        XCTAssertEqual(self.revalidation(isShown: false, lastAgo: 10.0), .notShown)
+        XCTAssertEqual(self.revalidation(isShown: false, lastAgo: 3600.0), .notShown)
     }
 
-    // A return from a post, a foreground or a switch back to Added within 30 s of the last revalidation sends nothing.
+    // At most one revalidation every 30 s.
     func testAddedRevalidatesAtMostEveryThirtySeconds() {
         XCTAssertEqual(NewsAddedRevalidation.interval, 30.0)
-        XCTAssertFalse(self.revalidates(lastAgo: 0.0))
-        XCTAssertFalse(self.revalidates(lastAgo: 29.9))
-        XCTAssertTrue(self.revalidates(lastAgo: 30.0))
-        XCTAssertTrue(self.revalidates(lastAgo: 600.0))
+        XCTAssertEqual(self.revalidation(lastAgo: 30.0), .now)
+        XCTAssertEqual(self.revalidation(lastAgo: 600.0), .now)
+    }
+
+    // A return from a post, a foreground or a switch back to Added within 30 s of the last revalidation is postponed to
+    // 30 s after it, not dropped: Added gets no posts pushed to it and its top edge loads only what a revalidation found,
+    // so a dropped one kept the New posts pill away for as long as Added stayed on screen.
+    func testAnAskWithinThirtySecondsIsPostponedToThirtySecondsAfterTheLast() {
+        XCTAssertEqual(self.revalidation(lastAgo: 0.0), .at(self.now + 30.0))
+        XCTAssertEqual(self.revalidation(lastAgo: 25.0), .at(self.now + 5.0))
+        XCTAssertEqual(self.revalidation(lastAgo: 29.5), .at(self.now + 0.5))
     }
 
     // A clock set back past the last revalidation would otherwise hold Added for as long as it was set back.
     func testAClockSetBackCountsAsElapsed() {
-        XCTAssertTrue(self.revalidates(lastAgo: -5.0))
+        XCTAssertEqual(self.revalidation(lastAgo: -5.0), .now)
     }
 
     // MARK: A2, Added's read mark
@@ -42,10 +50,17 @@ final class NewsFeedOpeningTests: XCTestCase {
     // Added is read only while News is on screen, uncovered, in the foreground, with Added shown and no search over it;
     // otherwise its pending read mark is sent at once.
     func testAddedIsReadOnlyWhileItIsTheListShown() {
-        XCTAssertTrue(newsAddedIsBeingRead(isActive: true, isSearchActive: false, selectedPage: 1))
-        XCTAssertFalse(newsAddedIsBeingRead(isActive: true, isSearchActive: false, selectedPage: 0))
-        XCTAssertFalse(newsAddedIsBeingRead(isActive: true, isSearchActive: true, selectedPage: 1))
-        XCTAssertFalse(newsAddedIsBeingRead(isActive: false, isSearchActive: false, selectedPage: 1))
+        XCTAssertTrue(newsAddedIsBeingRead(isActive: true, applicationIsActive: true, isSearchActive: false, selectedPage: 1))
+        XCTAssertFalse(newsAddedIsBeingRead(isActive: true, applicationIsActive: true, isSearchActive: false, selectedPage: 0))
+        XCTAssertFalse(newsAddedIsBeingRead(isActive: true, applicationIsActive: true, isSearchActive: true, selectedPage: 1))
+        XCTAssertFalse(newsAddedIsBeingRead(isActive: false, applicationIsActive: true, isSearchActive: false, selectedPage: 1))
+    }
+
+    // The app resigning active (the app switcher, from which it is swiped away; Control Center, a system alert) ends the
+    // reading: the mark goes out then, not 3 s later or at a background that a kill from the switcher may not leave time
+    // for.
+    func testAddedIsNotReadWhileTheAppIsInactive() {
+        XCTAssertFalse(newsAddedIsBeingRead(isActive: true, applicationIsActive: false, isSearchActive: false, selectedPage: 1))
     }
 
     // MARK: A3, News loaded before it is shown
