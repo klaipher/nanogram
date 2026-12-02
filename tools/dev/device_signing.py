@@ -44,6 +44,13 @@ APPSTORE_PROFILE_PREFIX = 'Nanogram App Store '
 # The app extensions Telegram/BUILD embeds (the Notification Content extension was removed; it gets no profile).
 EXTENSIONS = ['.Share', '.NotificationService', '.Widget', '.SiriIntents', '.BroadcastUpload']
 
+# Bundles that get profiles only once the owner has registered their App ID with its capability in the developer portal
+# (docs/release/apple-capabilities.md). Until then `profiles` and `appstore-signing` warn and go on, and the build has
+# no such bundle: Make.py embeds the WidgetRuntime extension only when WidgetRuntime.mobileprovision exists (Telegram/BUILD,
+# telegram_has_widget_runtime_extension). Enhanced Security cannot be switched on through the API, so Xcode's automatic
+# signing cannot finish this App ID by itself.
+OPTIONAL_EXTENSIONS = ['.WidgetRuntime']
+
 # The embedded Apple Watch app and its unread-widget extension (Telegram/WatchApp). They share the App Group
 # group.<bundle id>.watch (Shared/WatchUnreadSnapshot.swift), not the phone's group. Names match build-system/Make/BuildConfiguration.py.
 WATCH_TARGETS = [('WatchApp', '.watchkitapp'), ('WatchWidget', '.watchkitapp.widget')]
@@ -57,10 +64,21 @@ def is_watch_bundle(bundle_id, app_bundle_id):
     return any(bundle_id == app_bundle_id + suffix for _, suffix in WATCH_TARGETS)
 
 
+def is_optional_bundle(bundle_id, app_bundle_id):
+    return any(bundle_id == app_bundle_id + suffix for suffix in OPTIONAL_EXTENSIONS)
+
+
+def is_widget_runtime_bundle(bundle_id, app_bundle_id):
+    return bundle_id == app_bundle_id + '.WidgetRuntime'
+
+
 def target_groups(bundle_id, app_bundle_id):
-    """The App Groups one bundle asks for: the watch pair uses its own group, everything else the phone's."""
+    """The App Groups one bundle asks for: the watch pair uses its own group, the widget runtime none (it shares nothing
+    with the app: Telegram/BUILD signs it without a group), everything else the phone's."""
     if is_watch_bundle(bundle_id, app_bundle_id):
         return [watch_app_group(app_bundle_id)]
+    if is_widget_runtime_bundle(bundle_id, app_bundle_id):
+        return []
     return ['group.' + app_bundle_id]
 
 
@@ -107,6 +125,18 @@ ENHANCED_SECURITY_ENTRIES = [
     '<key>com.apple.security.hardened-process.enhanced-security-version-string</key><string>1</string>',
     '<key>com.apple.security.hardened-process.checked-allocations</key><true/>',
     '<key>com.apple.security.hardened-process.checked-allocations.soft-mode</key><true/>',
+]
+
+
+# The WidgetRuntime extension's own entitlements (WidgetRuntimeExtension/extension.bzl, `<name>_HardenedProcess`): full
+# Enhanced Security with no soft mode, read-only dyld data, the hardened heap and platform restrictions 2.
+WIDGET_RUNTIME_ENTRIES = [
+    '<key>com.apple.security.hardened-process</key><true/>',
+    '<key>com.apple.security.hardened-process.dyld-ro</key><true/>',
+    '<key>com.apple.security.hardened-process.enhanced-security-version-string</key><string>1</string>',
+    '<key>com.apple.security.hardened-process.hardened-heap</key><true/>',
+    '<key>com.apple.security.hardened-process.checked-allocations</key><true/>',
+    '<key>com.apple.security.hardened-process.platform-restrictions-string</key><string>2</string>',
 ]
 
 
@@ -198,7 +228,7 @@ def wants_notification_filtering(bundle_id, app_bundle_id):
 
 
 def entitlements_plist(groups, push, communication=False, enhanced_security=False, time_sensitive=False,
-                       notification_filtering=False):
+                       notification_filtering=False, widget_runtime=False):
     entries = ['<key>com.apple.security.application-groups</key><array><string>{}</string></array>'.format(g) for g in groups]
     if communication:
         # The main app is signed with it (Telegram/BUILD, communication_notifications_bundle_ids); a profile
@@ -214,6 +244,8 @@ def entitlements_plist(groups, push, communication=False, enhanced_security=Fals
         entries.append('<key>com.apple.developer.usernotifications.filtering</key><true/>')
     if enhanced_security:
         entries += ENHANCED_SECURITY_ENTRIES
+    if widget_runtime:
+        entries += WIDGET_RUNTIME_ENTRIES
     if push:
         # Development profiles only ever grant development push. The release_arm64 build `tg device`
         # signs with them registers its token with Telegram as production, so such an install gets
@@ -249,7 +281,8 @@ def write_project(directory, team_id, targets):
             f.write(entitlements_plist(target_groups(bundle_id, targets[0][1]), push, communication=(bundle_id == targets[0][1]),
                                        enhanced_security=wants_enhanced_security(bundle_id, targets[0][1]),
                                        time_sensitive=wants_time_sensitive(bundle_id, targets[0][1]),
-                                       notification_filtering=wants_notification_filtering(bundle_id, targets[0][1])))
+                                       notification_filtering=wants_notification_filtering(bundle_id, targets[0][1]),
+                                       widget_runtime=is_widget_runtime_bundle(bundle_id, targets[0][1])))
         build_file, product_ref, sources, target, config, config_list = (new_id() for _ in range(6))
         objects += [
             '{} = {{isa = PBXBuildFile; fileRef = {}; }};'.format(build_file, source_ref),
@@ -302,7 +335,7 @@ def first_physical_device(devicectl_output=None):
 
 def profile_targets(bundle_id):
     """(name, bundle id, push) of every bundle that gets a profile: the app, its extensions, the watch app and its widget."""
-    return ([('Telegram', bundle_id, True)] + [(suffix[1:], bundle_id + suffix, False) for suffix in EXTENSIONS]
+    return ([('Telegram', bundle_id, True)] + [(suffix[1:], bundle_id + suffix, False) for suffix in EXTENSIONS + OPTIONAL_EXTENSIONS]
             + [(name, bundle_id + suffix, False) for name, suffix in WATCH_TARGETS])
 
 
@@ -340,6 +373,10 @@ def cmd_profiles(args):
                 # An API key cannot sign the watch pair (App Group); TestFlight signs it with `appstore-signing`.
                 print('warning: ' + message + '\n(continuing: the watch app gets an ad-hoc signature for device runs)', flush=True)
                 continue
+            if is_optional_bundle(target_bundle_id, bundle_id):
+                print('warning: ' + message + '\n(continuing without {}: register its App ID with Enhanced Security first, '
+                      'docs/release/apple-capabilities.md)'.format(target_bundle_id), flush=True)
+                continue
             sys.exit(message)
 
     profiles_dir = os.path.join(CODESIGNING, 'profiles')
@@ -358,6 +395,9 @@ def cmd_profiles(args):
         if target_bundle_id not in found or profile['ExpirationDate'] > found[target_bundle_id][1]['ExpirationDate']:
             found[target_bundle_id] = (path, profile)
     for name, target_bundle_id, push in targets:
+        if target_bundle_id not in found and is_optional_bundle(target_bundle_id, bundle_id):
+            print('{:<20} no profile (optional; the build leaves it out)'.format(name))
+            continue
         if target_bundle_id not in found:
             sys.exit('No profile was created for ' + target_bundle_id)
         path, profile = found[target_bundle_id]
@@ -525,6 +565,9 @@ def cmd_appstore_signing(args):
             if read_profile(path).get('Name', '').startswith(APPSTORE_PROFILE_PREFIX):
                 os.remove(path)
         for _, target_bundle_id, _ in profile_targets(bundle_id):
+            if target_bundle_id not in bundle_ids and is_optional_bundle(target_bundle_id, bundle_id):
+                print('App ID {} is not registered: no App Store profile for it (optional)'.format(target_bundle_id), flush=True)
+                continue
             if target_bundle_id not in bundle_ids:
                 sys.exit('App ID {} is not registered; run `profiles` first'.format(target_bundle_id))
             name = appstore_profile_name(target_bundle_id)

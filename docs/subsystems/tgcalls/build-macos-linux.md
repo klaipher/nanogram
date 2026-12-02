@@ -13,17 +13,21 @@ This repo has been patched to support native macOS arm64 builds (`darwin_arm64` 
   own copts, and a binary whose parts disagree on `RTC_DCHECK_IS_ON` sees two layouts of one class (a stack smash, or an
   unresolved `UnreachableCodeReached`, under the `-c dbg` that `Make.py test` forces). absl follows the same select:
   its swiss tables change layout with `NDEBUG`, and a mismatch corrupts every `flat_hash_set`.
-  **Nanogram**: our abseil is the module, built with its own copts, so it does NOT follow that select: it has `NDEBUG`
-  only under `-c opt` (the toolchain's). A host build in fastbuild or dbg therefore mixes an abseil without `NDEBUG`
-  with a WebRTC and tgcalls with it (`ReentranceGuard` and the debug checks of `raw_hash_set.h` differ). The iOS app
-  agrees in dbg (neither) and opt (both). A blanket `--per_file_copt=external/abseil-cpp\+/.*@-DNDEBUG` is wrong: the
-  iOS debug app would then compile WebRTC without `NDEBUG` against an abseil with it, and WebRTC's swiss-table code
-  would need the out-of-line `ReentranceGuard` that abseil then leaves out. Open: give the host test command that
-  flag (only host targets), or build abseil in-package with `optimization_flags`. This is why
-  `//Tests/BroadcastRunner:harness_test` dies in `__stack_chk_fail` under `WebRtcVoiceEngine::RegisterSendChannel`
-  (2026-12-02, abseil d9b93ccc). A Starlark transition on `:absl`'s deps that added `-DNDEBUG` for host dbg/fastbuild
-  was tried and dropped: inside an iOS test bundle it still produced an iOS-simulator abseil with `-DNDEBUG` (the
-  out-of-line `ReentranceGuard` went missing at link), although cquery showed it evaluated with `ios_sim_arm64`.
+  **Nanogram**: our abseil is the module, built with its own copts, so on its own it does NOT follow that select: the
+  toolchain gives it `NDEBUG` only under `-c opt`. `:absl` in `third-party/webrtc/BUILD` therefore reaches the module
+  through `abseil_with_webrtc_ndebug` (`third-party/webrtc/abseil_ndebug.bzl`), a transition that adds `-DNDEBUG` to
+  abseil's copts where `optimization_flags` has it and the toolchain does not: the rule's `ndebug` attribute is the same
+  select on `:debug_build`, so the two cannot drift. Host dbg and fastbuild (and iOS fastbuild) get an `NDEBUG` abseil;
+  the iOS dbg app and every opt build keep their configuration and their cached abseil. Before it (2026-12-02, abseil
+  d9b93ccc) a host `-c dbg` binary linked abseil's out-of-line `ReentranceGuard` constructor into WebRTC's `NDEBUG`
+  swiss tables, which run it on a 1-byte guard: `//Tests/BroadcastRunner:harness_test` died in `__stack_chk_fail` under
+  `WebRtcVoiceEngine::RegisterSendChannel`, and the other host tests only survived by stack layout. A first version of
+  the transition read `cpu` and `platforms` to decide and gave the iOS-simulator test bundles an `NDEBUG` abseil (their
+  WebRTC then missed the out-of-line constructor at link); the select is the fix. A blanket
+  `--per_file_copt=external/abseil-cpp\+/.*@-DNDEBUG` is wrong: it also reaches the iOS dbg app. Never depend on
+  `@abseil-cpp//...` directly: a second path links a second abseil without the transition. Check with
+  `bazel cquery -c dbg 'deps(<test>) intersect @abseil-cpp//absl/container:raw_hash_set' --output=starlark
+  --starlark:expr='build_options(target)["//command_line_option:copt"]'` (host: `-DNDEBUG` last; iOS dbg: absent).
 - **The macOS host builds WebRTC without `WEBRTC_IOS`** (`macos_specific_flags`, the `@platforms//os:macos` branch of
   `arch_specific_cflags` in `third-party/webrtc/BUILD`), as tgcalls' host targets are built (`WEBRTC_MAC`; in tgcalls
   `WEBRTC_IOS` means the iOS app: its audio device and its options). The define changes the layout of WebRTC API types

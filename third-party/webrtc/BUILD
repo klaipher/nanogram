@@ -4,6 +4,7 @@ load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
 load("@rules_cc//cc:objc_library.bzl", "objc_library")
+load(":abseil_ndebug.bzl", "abseil_with_webrtc_ndebug")
 
 # //submodules/TgVoipWebrtc:dcsctp_registrations_test reads it: DcSctpTransport's registrations on its DTLS transport.
 exports_files(["webrtc/media/sctp/dcsctp_transport.cc"])
@@ -3187,8 +3188,15 @@ combined_objcpp_sources = [
 # used as the Bazel module `abseil-cpp`
 # (MODULE.bazel: local_path_override; .bazelignore keeps the main repository from loading it a second time).
 # Consumers add -Iexternal/abseil-cpp+ to their copts for the `#include <absl/...>` form (tgcalls uses it).
-cc_library(
-    name = "absl",
+# Everything reaches abseil through `:absl`, never `@abseil-cpp//...` directly: `:absl_modules` compiles it with the
+# NDEBUG that WebRTC has here (`ndebug` is `optimization_flags`' select), which the module's own flags only have under
+# -c opt (abseil_ndebug.bzl), and a second, direct path would link a second abseil.
+abseil_with_webrtc_ndebug(
+    name = "absl_modules",
+    ndebug = select({
+        ":debug_build": False,
+        "//conditions:default": True,
+    }),
     deps = [
         "@abseil-cpp//absl/algorithm",
         "@abseil-cpp//absl/algorithm:container",
@@ -3213,6 +3221,11 @@ cc_library(
         "@abseil-cpp//absl/types:optional",
         "@abseil-cpp//absl/types:variant",
     ],
+)
+
+cc_library(
+    name = "absl",
+    deps = [":absl_modules"],
     visibility = ["//visibility:public"],
 )
 

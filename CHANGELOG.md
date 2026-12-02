@@ -4,6 +4,9 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- Host tests: abseil is compiled with the `NDEBUG` WebRTC has (`third-party/webrtc/abseil_ndebug.bzl`: `:absl` reaches the module through a transition whose `ndebug` is WebRTC's own select on `:debug_build`). Host `-c dbg`/fastbuild binaries linked abseil's out-of-line `ReentranceGuard` constructor into WebRTC's `NDEBUG` swiss tables (a 16-byte write into a 1-byte guard on every `flat_hash_set` insert); `//Tests/BroadcastRunner:harness_test` died in `__stack_chk_fail`. The iOS dbg app and every opt build keep their abseil unchanged (cquery-checked); iOS fastbuild now agrees too. No app behaviour change. Docs: `docs/subsystems/tgcalls/build-macos-linux.md`.
+- Signing: `tools/dev/device_signing.py` makes the WidgetRuntime extension's profiles (`OPTIONAL_EXTENSIONS`: development profile `WidgetRuntime.mobileprovision` with the extension's own hardened entitlements, no group or push; its App Store profile) once the owner has registered `org.klaipher.Nanogram.WidgetRuntime` with Enhanced Security; until then `profiles` and `appstore-signing` warn and go on. Owner steps: `docs/release/apple-capabilities.md` § W. Tests: `WidgetRuntimeProfileTests` (the asked entitlements equal the ones `extension.bzl` signs with).
+
 ## 13.5 (202612021030) — 2026-12-02 — 9f85847ba (TestFlight; since 202612020733 / 275f7d916)
 
 Built from sync/13.5 9f85847ba. No WidgetRuntime extension in this build (no WidgetRuntime.mobileprovision yet), so Bot Widgets shows the "can't run in this version" note when on.

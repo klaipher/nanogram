@@ -353,4 +353,39 @@ class ExportOptionsTests(unittest.TestCase):
         self.assertEqual(options['signingStyle'], 'manual')
         self.assertEqual(options['signingCertificate'], 'Apple Distribution')
         self.assertEqual(options['provisioningProfiles']['org.example.App.watchkitapp'], 'Nanogram App Store org.example.App.watchkitapp')
-        self.assertEqual(len(options['provisioningProfiles']), 8)  # app, 5 extensions, watch app and widget
+        self.assertEqual(len(options['provisioningProfiles']), 9)  # app, 5 extensions, WidgetRuntime, watch app and widget
+
+
+class WidgetRuntimeProfileTests(unittest.TestCase):
+    # Bot widgets run only in the WidgetRuntime extension (owner, 2026-12-02); Make.py embeds it when
+    # WidgetRuntime.mobileprovision is in the profiles folder, so `profiles` makes it once the App ID exists.
+    APP = 'org.klaipher.Nanogram'
+
+    def test_it_gets_a_profile_named_for_make_py(self):
+        found = {name: bundle for name, bundle, _ in device_signing.profile_targets(self.APP)}
+        self.assertEqual(found['WidgetRuntime'], self.APP + '.WidgetRuntime')
+
+    def test_it_is_optional_and_nothing_else_is(self):
+        for name, bundle, _ in device_signing.profile_targets(self.APP):
+            self.assertEqual(device_signing.is_optional_bundle(bundle, self.APP), name == 'WidgetRuntime')
+
+    def test_it_asks_for_its_own_hardened_entitlements_and_nothing_shared(self):
+        bundle = self.APP + '.WidgetRuntime'
+        self.assertEqual(device_signing.target_groups(bundle, self.APP), [])
+        self.assertFalse(device_signing.wants_enhanced_security(bundle, self.APP))
+        self.assertFalse(device_signing.wants_time_sensitive(bundle, self.APP))
+        plist = device_signing.entitlements_plist([], push=False, widget_runtime=True)
+        for key in ['hardened-process.dyld-ro', 'hardened-process.hardened-heap', 'hardened-process.platform-restrictions-string']:
+            self.assertIn('com.apple.security.' + key, plist)
+        self.assertNotIn('soft-mode', plist)
+        self.assertNotIn('application-groups', plist)
+        self.assertNotIn('aps-environment', plist)
+
+    def test_the_entitlements_match_what_the_extension_is_signed_with(self):
+        import re
+        bzl = os.path.join(device_signing.REPO_ROOT, 'submodules', 'TelegramUI', 'Components', 'MessageWidget',
+                           'WidgetRuntimeExtension', 'extension.bzl')
+        with open(bzl) as f:
+            signed = set(re.findall(r'<key>(com\.apple\.security\.hardened-process[^<]*)</key>', f.read()))
+        asked = set(re.findall(r'<key>([^<]+)</key>', ''.join(device_signing.WIDGET_RUNTIME_ENTRIES)))
+        self.assertEqual(asked, signed)
