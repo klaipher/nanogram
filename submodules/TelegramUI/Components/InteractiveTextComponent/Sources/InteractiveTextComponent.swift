@@ -437,6 +437,16 @@ public final class InteractiveTextNodeLayout: NSObject {
     fileprivate let expandedBlocks: Set<Int>
     public let minWidth: CGFloat?
     
+    /// Whether every line carries its per-character rects (`computeCharacterRects`), which only a text reveal reads.
+    var hasCharacterRects: Bool {
+        for segment in self.segments {
+            for line in segment.lines where line.characterRects == nil {
+                return false
+            }
+        }
+        return true
+    }
+    
     fileprivate init(
         attributedString: NSAttributedString?,
         maximumNumberOfLines: Int,
@@ -2320,7 +2330,8 @@ open class InteractiveTextNode: ASDisplayNode, TextNodeProtocol, UIGestureRecogn
         return { arguments in
             var layout: InteractiveTextNodeLayout
             
-            if let existingLayout = existingLayout, existingLayout.constrainedSize == arguments.constrainedSize && existingLayout.maximumNumberOfLines == arguments.maximumNumberOfLines && existingLayout.truncationType == arguments.truncationType && existingLayout.cutout == arguments.cutout && existingLayout.explicitAlignment == arguments.alignment && existingLayout.lineSpacing.isEqual(to: arguments.lineSpacing) && existingLayout.expandedBlocks == arguments.expandedBlocks && existingLayout.minWidth == arguments.minWidth {
+            // A layout made without character rects is not reused for a caller that needs them (a text reveal).
+            if let existingLayout = existingLayout, existingLayout.constrainedSize == arguments.constrainedSize && existingLayout.maximumNumberOfLines == arguments.maximumNumberOfLines && existingLayout.truncationType == arguments.truncationType && existingLayout.cutout == arguments.cutout && existingLayout.explicitAlignment == arguments.alignment && existingLayout.lineSpacing.isEqual(to: arguments.lineSpacing) && existingLayout.expandedBlocks == arguments.expandedBlocks && existingLayout.minWidth == arguments.minWidth && (!arguments.computeCharacterRects || existingLayout.hasCharacterRects) {
                 let stringMatch: Bool
                 
                 var colorMatch: Bool = true
