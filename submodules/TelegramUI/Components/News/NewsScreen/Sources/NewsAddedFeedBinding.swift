@@ -59,6 +59,8 @@ final class NewsAddedFeedBinding {
     private var heldBack = Set<AnyHashable>()
     /// The last reveal: its posts and time, until `NewsFreshBlock.lifetime` later.
     private var freshReveal: (keys: Set<AnyHashable>, time: Double)?
+    /// When Added last revalidated on being shown (`revalidateOnAppear`), wall clock; nil before any this launch.
+    private var lastRevalidationTime: Double?
     var onPullRefreshEnded: ((NewsRefreshOutcome) -> Void)?
 
     /// What the list starts with is known: the stored window is read and, when it has posts, so are their messages. Its
@@ -159,8 +161,24 @@ final class NewsAddedFeedBinding {
         self.stateDisposable?.dispose()
     }
 
+    /// Nanogram (owner decision 2026-12-02): News appeared, came back to the foreground, or the Added tab was selected.
+    /// Added re-checks its newest post and loads newer posts at its top (`AddedFeedContext.revalidate`, two
+    /// `feed.getFeed`) only while it is the page shown (`isShown`), and at most once every 30 s
+    /// (`newsAddedRevalidates`): every return from a post opened sent both. A pull, Reload Feed and the jump to the newest
+    /// posts do not come here and never wait.
+    func revalidateOnAppear(isShown: Bool) {
+        let now = CFAbsoluteTimeGetCurrent()
+        guard newsAddedRevalidates(isShown: isShown, lastRevalidationTime: self.lastRevalidationTime, now: now) else {
+            return
+        }
+        self.lastRevalidationTime = now
+        self.feed.revalidate()
+    }
+
     /// News is shown for the first time: the feed's held requests go out.
     func releaseRequests() {
+        // Its first page and the newest-post probe go out now: that is a revalidation too.
+        self.lastRevalidationTime = CFAbsoluteTimeGetCurrent()
         self.feed.releaseRequests()
         self.ads.releaseRequests()
     }

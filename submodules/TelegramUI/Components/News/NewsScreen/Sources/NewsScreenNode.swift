@@ -379,7 +379,7 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
             } else {
                 // Only while News is on screen; didAppear revalidates when the user comes back to it.
                 if self.isScreenVisible {
-                    self.added.feed.revalidate()
+                    self.revalidateAddedIfShown()
                     self.forYou.refreshOnOpen()
                     self.feedEvents.uncover()
                 }
@@ -898,7 +898,7 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         self.releaseRequestsIfNeeded()
         self.isScreenVisible = true
         self.refreshController.isScreenVisible = true
-        self.added.feed.revalidate()
+        self.revalidateAddedIfShown()
         // For you fetches a new batch, put above the rows under its New posts pill.
         self.forYou.refreshOnOpen()
         self.updateReadMetricsState()
@@ -910,6 +910,12 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         self.refreshController.isScreenVisible = false
         self.updateReadMetricsState()
         self.feedEvents.cover()
+    }
+
+    /// Added revalidates when it is shown, at most every 30 s (owner decision 2026-12-02, `revalidateOnAppear`); with For
+    /// you on screen it waits for the Added tab.
+    private func revalidateAddedIfShown() {
+        self.added.revalidateOnAppear(isShown: self.isScreenVisible && self.selectedSegment == 1)
     }
 
     /// The tab bar's scroll to top, and a tap on the selected tab.
@@ -1007,7 +1013,7 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         // After the layout: revalidating can push the feed's state synchronously, and the Added list's update then
         // moves the header to its fold at once, leaving the animated layout nothing to animate.
         if index == 1 {
-            self.added.feed.revalidate()
+            self.revalidateAddedIfShown()
         } else {
             self.forYou.refreshOnOpen()
         }
