@@ -14,6 +14,7 @@ See docs/guardrails.md.
 import argparse
 import hashlib
 import json
+import ast
 import os
 import re
 import shutil
@@ -346,11 +347,63 @@ def test_targets_in_package(package, root=None):
     else:
         return []
     labels = []
-    for match in re.finditer(r'^(' + '|'.join(TEST_RULE_KINDS) + r')\(', text, re.M):
-        name = re.search(r'\bname\s*=\s*"([^"]+)"', text[match.end():])
-        if name:
+    for kind, block in rule_blocks(text):
+        if kind not in TEST_RULE_KINDS:
+            continue
+        name = re.search(r'\bname\s*=\s*"([^"]+)"', block)
+        if name and not is_manual(block, text):
             labels.append('//{}:{}'.format(package, name.group(1)))
     return labels
+
+
+def call_text(block):
+    """The rule call at the start of `block`, up to its closing parenthesis: a block runs to the next top-level rule,
+    which may be a list comprehension of rules (`[ios_unit_test(...) for ...]`) whose attributes are not this rule's."""
+    depth = 0
+    quote = None
+    i = 0
+    while i < len(block):
+        c = block[i]
+        if quote:
+            if c == '\\':
+                i += 1
+            elif c == quote:
+                quote = None
+        elif c in '"\'':
+            quote = c
+        elif c == '#':
+            end = block.find('\n', i)
+            i = len(block) if end < 0 else end
+            continue
+        elif c == '(':
+            depth += 1
+        elif c == ')':
+            depth -= 1
+            if depth == 0:
+                return block[:i + 1]
+        i += 1
+    return block
+
+
+def is_manual(block, text):
+    """Whether a test rule's `tags` hold "manual": Bazel leaves such a test out of wildcard runs, and so does the hook
+    (they are run by hand, e.g. the Opus DRED tests while libopus is built without DRED). The value is evaluated against
+    the BUILD file's module-level constants (booleans, flat lists); an expression that does not evaluate counts as not
+    manual, so the test still runs."""
+    tags = re.search(r'^\s*tags\s*=\s*(.+?),?\s*$', call_text(block), re.M)
+    if not tags:
+        return False
+    constants = {}
+    for name, value in re.findall(r'^(\w+)\s*=\s*(True|False|\[[^\]\n]*\])\s*$', text, re.M):
+        try:
+            constants[name] = ast.literal_eval(value)
+        except (ValueError, SyntaxError):
+            pass
+    try:
+        value = eval(compile(ast.parse(tags.group(1).strip(), mode='eval'), '<tags>', 'eval'), {'__builtins__': {}}, constants)
+    except Exception:
+        return False
+    return isinstance(value, (list, tuple)) and 'manual' in value
 
 
 def rule_blocks(text):

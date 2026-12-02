@@ -179,6 +179,23 @@ class AffectedTestsTests(RepoTestCase):
         self.assertEqual(tests, ['//submodules/A:ATests', '//submodules/F:FTests', '//submodules/D:DTests', '//submodules/D:DHostTests'])
         self.assertEqual(notes, [])
 
+    def test_manual_tests_are_left_out(self):
+        # `manual` tests are run by hand (`bazel test` skips them in wildcards); the hook does the same. Tags may be a
+        # literal list, a module-level name, or a conditional on module-level booleans.
+        write(self.repo, 'submodules/M/BUILD',
+              'dred_tags = ["manual"]\nENGINE = True\nOFF = False\n\n'
+              'cc_test(\n    name = "Plain",\n)\n\n'
+              'cc_test(\n    name = "Literal",\n    tags = ["manual", "exclusive"],\n)\n\n'
+              'cc_test(\n    name = "Named",\n    tags = dred_tags,\n)\n\n'
+              'cc_test(\n    name = "OnWhenEngine",\n    tags = [] if ENGINE else ["manual"],\n)\n\n'
+              'cc_test(\n    name = "ManualWhenOff",\n    tags = [] if OFF else ["manual"],\n)\n\n'
+              'cc_test(\n    name = "Unknown",\n    tags = some_macro(),\n)\n\n'
+              'ios_unit_test(\n    name = "BeforeAComprehension",\n    deps = [":L"],\n)\n\n'
+              '[ios_unit_test(\n    name = "Matrix" + v,\n    tags = ["manual"],\n) for v in ["1"]]\n')
+        self.assertEqual(tglint.test_targets_in_package('submodules/M', root=self.repo),
+                         ['//submodules/M:Plain', '//submodules/M:OnWhenEngine', '//submodules/M:Unknown',
+                          '//submodules/M:BeforeAComprehension'])
+
     def test_many_dependents_are_capped(self):
         write(self.repo, 'submodules/Core/BUILD', 'swift_library(\n    name = "Core",\n)\n')
         for i in range(tglint.MAX_DEPENDENT_TESTS + 1):
