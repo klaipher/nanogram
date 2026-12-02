@@ -178,7 +178,12 @@ Code outside the screens reaches either one through `ChatListController` (Accoun
   inline forum's header reads the root screen's) through `recentOnline(..., isShown:)`. Hidden, nothing is subscribed and
   the count shown stays; back on screen it is asked at once if the last answer is 30 s old, else when the 30 s end
   (`RecentOnlinePolling`, the manager's contexts stop asking as soon as nothing subscribes). It was asked every 30 s for
-  as long as the screen existed, under a topic or in the background. The old screen still polls while it exists.
+  as long as the screen existed, covered or in the background. The old screen still polls while it exists. **Not under
+  a topic**: a topic's chat title subscribes the same forum's count (`ChatControllerContentData`, `recentOnline` without
+  `isShown`, upstream's, unchanged) and the manager runs one poll per chat while anything subscribes, so with a topic of
+  that forum open the poll goes on every 30 s (in the background too). The topic's side list (a `.forum` screen made
+  before its first open, `ChatControllerSideList.prewarmSideListPanel`) counts as shown while closed; it adds no
+  request only because it shares that poll. Whether the topic title's count is gated too is open (owner).
 - **One-time tips read their notice once** (`take(1)`; the stories tooltip through `ChatListV2TipCheck`): a notice is a
   live account-manager view, and the stories tooltip's read, made a second after every header and stories update, stayed
   open for good once the tip had been shown (one leaked view per typing change). The archive tooltip's read also re-ran
@@ -224,11 +229,16 @@ reaches the console only with `OS_ACTIVITY_DT_MODE`):
 - **A slow device's windows**: `TG_CHATLIST_WINDOW_DELAY_MS` delays moved windows, `TG_CHATLIST_WINDOW_COUNT` shrinks
   them. With 160 rows per side (until 2026-12-02), windows 800 ms late made a fling brake into a window's end and lose its
   momentum when it re-planned (400 ms did nothing); real loads take 25-50 ms on the simulator, the iPhone Air and the Duo
-  (2026-11-23), so it was not the Duo's hitch. With 80 per side (owner decision 2026-12-02) a window holds 79 rows past
-  the loaded end it is moved around, and one request runs at a time, so a fling reaches a window's end when it crosses
-  those rows and the 600 pt band within two loads: in `ChatListV2WindowTests`' simulation on the smallest rows (60 pt)
-  loads up to about 0.55 s hold at 12000 pt/s, 0.19 s at 20000 pt/s and 0.07 s for a 40000 pt/s fast-scroll streak
-  (about twice those with 160 per side). Computed, not measured: expect the delay probe's braking from about 200 ms.
+  (2026-11-23), so it was not the Duo's hitch. With 80 per side (owner decision 2026-12-02) one request runs at a time,
+  from the rows loaded when it goes out, so a fling reaches a window's end when it crosses the rows that window holds
+  past the loaded rows within two loads. Centred on the loaded end, a window held 79 such rows, and a fast-scroll streak
+  (CoreList's repeated-flick multiplier, up to 16, applied to the whole flight) reached its end with measured loads:
+  60000 pt/s (the seventh flick at 8000 pt/s) with 50 ms loads. A flight's window is therefore moved ahead of it
+  (`chatListV2WindowRequest`: it starts `edgeThreshold + 1 + leadSlack`, 24, rows above the loaded rows, or ends that
+  far below them moving up, about 100 rows past them on a phone). In `ChatListV2WindowTests`' simulation on the smallest
+  rows (60 pt) a window's end is reached from 70000 pt/s with 50 ms loads (160 per side: 105000), 98000 at 35 ms, 143000
+  at 25 ms, and by a 20000 pt/s fling from 0.26 s loads (160 per side: about 1 s). Computed, not measured: expect the
+  delay probe's braking from about 250 ms at 20000 pt/s, and from 35-50 ms with repeated quick flicks (8 or more).
 - **Trap: Debug Settings ▸ "Chat: CoreList scroll trace"** turns CoreList's trace on app-wide once any chat has opened
   (`makeCoreListChatHistoryBackend`). Its lines name their callers, which symbolicates a stack for every halt, and every
   page update halts each page's list: 100-500 ms turns while scrolling chat list v2. Measure with it off.
@@ -240,5 +250,6 @@ reaches the console only with `OS_ACTIVITY_DT_MODE`):
   `ChatListV2Window.navigationCount` is Postbox's limit on each side of the anchor (`halfLimit`): 80 since 2026-12-02
   (owner decision), so a moved window holds up to 160 rows as on the old screen (it was 160, up to 320 rows). A flight
   planned more than half a window past the loaded rows re-requests the same window on every update until it slows
-  (`chatListV2WindowRequest` centres the next window on the loaded end): up to 8 identical loads per fast fling, measured
-  with 160 per side.
+  (`chatListV2WindowRequest` places the next window from the loaded rows, ahead of the flight since 2026-12-02): up to 8
+  identical loads per fast fling, measured with 160 per side, centred on the loaded end. The page reads its windows and
+  leads its flights with one count, `ChatListV2PageData.navigationCount` (the DEBUG override included).
