@@ -4,6 +4,43 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- **Speech: tinyasr and tinylid from klaipher forks with Accelerate; tinylid hears the latest 30 s of a dictation**
+  (branch perf/speech: merges perf/speech-build-flags and perf/speech-pipeline below, owner decisions 2026-12-02/03;
+  not built with Bazel, the engine's host suite run with swiftc + xctest against cargo builds of the fork commits).
+  - 7931981bc Submodules move to klaipher/tinyasr `nanogram` 901eb45 (upstream 58acbfd, Telegram-iOS 13.5's pin,
+    library version 6, + the cargo feature `accelerate`) and klaipher/tinylid `nanogram` 3e258cf (upstream dc720ee +
+    the same feature); `.gitmodules` url + branch, `shared` -> nanogram-deps 74ed1dc (local branch perf/speech: both
+    manifest entries `kind: fork`), `tools/dev/upstream-sync` names the forks. The BUILD flags from perf/speech-build-
+    flags now take effect: f32 products on `cblas_sgemm` (AMX / SME), M4 one thread tinyasr file -17%, stream -8%,
+    tinylid 5 s check 54 -> 9.2 ms. Version 7 (chore/speech-libs-update, bcf0eb1) is not taken. Upstream tinyasr
+    rewrote its history on 2026-12-02 (58acbfd on no upstream ref; a fresh clone got it only while GitHub kept the
+    object): the fork holds it. Checked with rustup 1.99.1 (the app's rustc): `cargo test --release --lib --features
+    accelerate` tinyasr 14 / tinylid 5 passed; `aarch64-apple-ios` staticlibs built with BUILD's flags export the 18 /
+    7 C functions and reference `_cblas_sgemm`. Push order: klaipher/tinyasr `nanogram`, klaipher/tinylid `nanogram`,
+    nanogram-deps `main` (74ed1dc), then this repository.
+  - 33bd33e30 Dictation: every tinylid verdict hears the LATEST 30 s of speech (`SpeechTrim.latestKeptRanges`), so a
+    language the person turns to after 30 s is found and switched to; past 30 s each pause after new speech runs one
+    (~100 ms of tinylid with Accelerate). This replaces perf/speech-pipeline's full-window rule (no pause verdict once
+    the first 30 s had been heard), which kept that blind spot. Nothing is judged twice: a pause whose window equals
+    what the last verdict heard runs none (`lastVerdictRanges`; the trim can count earlier quiet sound in a long pause).
+    The stop's verdict (no language confirmed) hears the latest 30 s too; voice messages keep the first 30 s. Tests
+    first (`DictationCoordinatorTests`: switch after 30 s, latest windows, the hum case, the stop; `SpeechTrimTests`).
+  - 3c1824b2a Found by the host suite on the fork builds: with Accelerate a threaded stream's end-of-utterance
+    probability differs in the third decimal from one thread's (ru.wav 0.853-0.856 vs 0.857; words, times, other
+    events and files unchanged), so `TinyLibrariesTests.testAStreamOnThreadsWritesAsOnOne` (4/4 setups failing, 2/2
+    runs; passes without the feature) compares `p` to 0.01 and its decision exactly. Owner to judge: a `p` within
+    rounding of 0.5 could end a sentence on one thread count and not another.
+  - Review nits: 4f6a2431f `OggOpusPCMDecoder`'s end trim converted a crafted granule (up to `Int64.max`) with
+    `(granule - preskip) * rate / 48000`, overflowing signed 64-bit (UB; in practice 0 samples decoded for 2^62 + 312):
+    now split by 48000, exact and overflow-free (`testAGranuleFarPastTheEndTrimsNothing`, `testTheEndTrimAtThePreSkip`;
+    host run with signed-overflow traps, 14 OpusBinding tests pass). c964a28dd `TinyASRClockTests` no longer compares
+    two machine-speed-dependent streams: the paced clock is checked against CLOCK_UPTIME_RAW exactly, and a paced
+    stream only for writing the clip.
+  - Host suite on the final tree: `ChatInputDictationEngineTests` (swiftc + xctest, tinyasr and tinylid from cargo
+    at the fork commits with `accelerate`, the real models): 377 tests, 0 failures, 1 skipped (a manual memory
+    measurement). Before the threads-test change: 4 failures, all in `testAStreamOnThreadsWritesAsOnOne`. The iOS
+    unit-test targets (`ChatInputDictationModelsTests`, `OpusBindingTests` on the simulator) not run by the agent;
+    `OpusBindingTests` ran on the host (14 tests). Not built with Bazel.
 - **Speech libraries: compiler flags measured, matrix multiplies prepared for the CPU's matrix unit** (branch
   perf/speech-build-flags; BUILD unbuilt by the agent; crate tests run with host cargo, the app's Swift tests not run).
   - Flags: tinyasr and tinylid stay at `-Copt-level=3 -Ccodegen-units=1 -Cpanic=abort`, no LTO, `apple-a12`. Measured
@@ -13,11 +50,11 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
     tinylid (duplicate `_rust_eh_personality`, `std::panicking::EMPTY_PANIC`), which is what the BUILD's "one std"
     comment meant; rules_rust already passes `-Cembed-bitcode=no`. PGO not measured (needs the toolchain's own
     llvm-profdata; unlikely to pay with the time in SIMD kernels).
-  - Accelerate: a cargo feature `accelerate` in both crates (local submodule branches `nanogram/accelerate-gemm`:
-    tinyasr 901eb45, tinylid 3e258cf; not published, needs klaipher forks) runs f32 products on `cblas_sgemm`
-    (AMX / SME). M4, one thread: tinyasr 28.7 s file 632 -> 527 ms (sdot path 615 -> 503), stream 3413 -> 3158 ms,
-    same transcripts; tinylid 5 s check 54 -> 9.2 ms, 28.7 s 475 -> 99 ms, max |dp| 2.4e-7. `BUILD` enables the
-    feature and links `Accelerate.framework` now; at the upstream pins that is a no-op (byte-identical archives).
+  - Accelerate: a cargo feature `accelerate` in both crates (tinyasr 901eb45, tinylid 3e258cf; published as the
+    klaipher forks' `nanogram` branches by perf/speech above) runs f32 products on `cblas_sgemm` (AMX / SME). M4, one
+    thread: tinyasr 28.7 s file 632 -> 527 ms (sdot path 615 -> 503), stream 3413 -> 3158 ms, same transcripts;
+    tinylid 5 s check 54 -> 9.2 ms, 28.7 s 475 -> 99 ms, max |dp| 2.4e-7. `BUILD` enables the feature and links
+    `Accelerate.framework`; on this branch alone, at the upstream pins, that was a no-op (byte-identical archives).
 
 - **On-device speech, lighter on CPU, memory and battery (branch perf/speech-pipeline; app code only, no library or
   pin change; measured on the host M4, a phone may differ)**.
@@ -33,8 +70,9 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
   (2) 7052d6df6 The dictation's speech trim keeps its frame energies sorted instead of sorting them all for every
   query (two per audio buffer, on the main queue): a 300 s dictation 1412 -> 96 ms of CPU, same answers
   (`testEveryAnswerAfterEachAppendIsTheWholeRecordingsSoFar`).
-  (3) 21ecf2d4e No tinylid pause re-check once a verdict has heard the whole 30 s window (tinylid reads the first
-  30 s of speech, so each later pause re-ran 450 ms of tinylid on the same audio).
+  (3) 21ecf2d4e No tinylid pause re-check once a verdict has heard the whole 30 s window (tinylid read the first
+  30 s of speech, so each later pause re-ran 450 ms of tinylid on the same audio). Superseded on perf/speech
+  (33bd33e30): verdicts hear the latest 30 s, so later pauses hear new speech.
   (4) 661a33ba4 In Low Power Mode or at thermal state serious/critical the live stream gets a clock at twice the wall
   clock's rate, so tinyasr re-decodes the open sentence half as often: 16-31% less CPU (live costs 256 ms per second
   of audio against 17 ms in file mode), words final under 0.1 s later, the same text (`TinyASRClockTests`).
@@ -43,7 +81,9 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
   costs 17-38 ms and 118-302 ms. Test written, not run (iOS unit test).
   The engine's whole host suite ran with swiftc + xctest (tinyasr and tinylid from cargo, the real models): 370 tests,
   0 failures. Rejected with numbers: Apple's Compression for the model gunzip (160 ms against zlib's 92 ms for 33 MB),
-  GPU/AMX/Neural Engine for tinyasr in the app (the engine guide's "Hardware paths").
+  GPU / Neural Engine for tinyasr, and AMX/SME for its int4 / int8 weights as app code (the engine guide's "Hardware
+  paths"). AMX/SME for the f32 products the libraries already have IS adopted, inside the libraries (the `accelerate`
+  feature, perf/speech-build-flags and perf/speech).
 
 ## 13.5 (202612022013) — 2026-12-02 — a4694ba23 (TestFlight; since 202612021030 / 9f85847ba)
 

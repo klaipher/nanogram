@@ -374,31 +374,40 @@ Merge d1da73746 of `release-13.5` (91a390571), follow-ups up to 8b64e8b2f; detai
 - Engine details: without a tinylid verdict (tinylid not on the phone yet, too little speech) only the guessed language's first engine is tried, so Automatic never hands a guessed language to Apple when tinyasr's pack can't be had (that was the original "No, no, no..." bug on a phone offline). Apple's pass is cancelled with the job (a dictation, a memory warning): `TranscriptionCancellation` cancels its task and download and lets the transcriber's queue go at once; its audio is converted 10 s at a time as the analyzer reads it. Data and Storage > Transcription lets Cloud-based be chosen without Premium when the weekly trial exists, as our switch does, and its footer points to Voice Transcription.
 - Where: `ChatInputDictationEngine/Sources/NanogramTranscription.swift` (routing, quality gate, server-button rules, gate; tests `NanogramTranscriptionTests`), `MessageTranscriber.swift` (`runNanogram`), `MessageTranscriberNanogram.swift`, `ChatInputDictation/Sources/NanogramAppleSpeech.swift`, `NanogramTranscriptionDownloads.swift`, `NanogramTranscriptionNotes.swift`, `ChatInputDictationMessageTranscriber.swift`, `LocalMessageTranscription.swift`, `ChatMessageInteractiveFileNode.swift` (the lines under the text, `transcriptionActionAtPoint`), `ChatMessageFileBubbleContentNode`/`ChatMessageInstantVideoBubbleContentNode` (taps), `NanogramFeaturesController.swift`, `NanogramFeaturesSettings` (`transcriptionEngine`, `transcriptionLanguages`, `transcribeOnServerButton`), `SpeechRecognitionSettings` (Premium default, `settingOnDeviceTranscription`), `NanogramTranscriptionMigration.swift`, `Localizable.strings` (`Message.AudioTranscription.TranscribeOnServer*`, `MayBeInaccurate`, `ShowOnDeviceText`, `ShowServerText`, `TranscribeOnServerFree`, `ErrorUnavailableOnDevice`, `SpeechToText.VoiceMessagesInfoNanogram`), `LocalTranscriptionFailure` (`unavailable`), `ChatMessageBubbleContentNode.nanogramAccessibilityCustomActions`, `SpeechToTextSettingsScreen` (trial allows Cloud-based).
 - Upstream: 13.5 transcribes on the device with tinyasr only, never asks the server for a message while on-device is on, gates it with `speech_to_text`, and leaves it off for Premium by default.
-- Sync: `MessageTranscriber.run` hands over to `runNanogram` after upstream's `decide`; keep the tinyasr pass as `writeWithTinyASR`. `LocalMessageTranscription.isEnabled` uses `NanogramOnDeviceGate`. Re-apply the file node's suffix lines (search "Nanogram: under a finished on-device transcription") and the two bubble taps. tinyasr stays at upstream's pin.
+- Sync: `MessageTranscriber.run` hands over to `runNanogram` after upstream's `decide`; keep the tinyasr pass as `writeWithTinyASR`. `LocalMessageTranscription.isEnabled` uses `NanogramOnDeviceGate`. Re-apply the file node's suffix lines (search "Nanogram: under a finished on-device transcription") and the two bubble taps. tinyasr and tinylid come from klaipher forks since 2026-12-03 (upstream's pins plus Accelerate; "Speech libraries on the matrix unit" below).
 
 ### On-device speech pipeline: lighter decode, fewer re-checks, release in the background (2026-12-02)
 - What: (1) a voice message's Ogg Opus is decoded by libopus straight at 16 kHz for on-device transcription
   (`OggOpusPCMDecoder`, new in OpusBinding; `VoiceMessageAudio` in ChatMessageLocalTranscription) instead of
   upstream's Opus -> AAC .m4a (`convertOpusToAAC`) -> `MessageAudioDecoder`, which stays the fallback for anything that
-  isn't one Ogg Opus stream and for video messages; the log's level is vDSP's, off the main queue. (2) `SpeechTrim`
-  keeps its frame energies sorted (same answers, no full sort per query). (3) `DictationCoordinator` runs no pause
-  verdict once one has heard the whole `languageWindow` (upstream re-runs tinylid on the same first 30 s at every
-  pause). (4) In Low Power Mode or at thermal state serious/critical a dictation's tinyasr stream gets
+  isn't one Ogg Opus stream and for video messages; the log's level is vDSP's, off the main queue. A granule position
+  past the audio (a crafted file, up to `Int64.max`) trims nothing and can't overflow (`OggOpusPCMDecoderAtRate`). (2)
+  `SpeechTrim` keeps its frame energies sorted (same answers, no full sort per query). (3) `DictationCoordinator`'s
+  verdicts hear the LATEST `languageWindow` (30 s) of the speech (`SpeechTrim.latestKeptRanges`), so a language the
+  person turns to after 30 s is found and switched to (the owner, 2026-12-03); upstream hands tinylid the first 30 s at
+  every pause, the same audio again past 30 s. A pause whose window is exactly what the last verdict heard runs none
+  (`lastVerdictRanges`; the trim can count earlier quiet sound as speech in a long pause). The stop's verdict hears the
+  latest 30 s too. (4) In Low Power Mode or at thermal state serious/critical a dictation's tinyasr stream gets
   `TinyASRClock.paced` (twice the wall clock's rate: half as many re-decodes of the open sentence;
   `DictationDeviceCapability.streamClock`, passed by `ChatInputDictationSession` to `TinyASRRecognizer.make(clock:)`).
   (5) `ChatInputDictationModels` releases the loaded models when the app goes to the background unless in use, and at
   once when a use ends there (upstream: a 60 s main-queue timer, which doesn't fire while suspended).
-- Why: the owner (2026-12-02): speech recognition fast and light on battery, CPU and memory. Numbers (host M4): 58 s
-  voice message 206 -> 30 ms CPU and +20.5 -> +3.9 MB peak; 300 s dictation's trim 1412 -> 96 ms; a 30 s tinylid
-  re-check 450 ms each; live stream 256 ms CPU per second of audio, paced 177-208; loaded models 34 + 55.5 MB.
-- Upstream: 13.5's engine has none of these; tinyasr and tinylid stay at upstream's pins, no library code changed.
+- Why: the owner (2026-12-02): speech recognition fast and light on battery, CPU and memory; (3) the owner,
+  2026-12-03: detect a language switch after 30 s. Numbers (host M4): 58 s voice message 206 -> 30 ms CPU and +20.5 ->
+  +3.9 MB peak; 300 s dictation's trim 1412 -> 96 ms; a 30 s tinylid check ~100 ms with Accelerate (450 ms on the
+  NEON kernel), one per pause past 30 s; live stream 256 ms CPU per second of audio, paced 177-208; loaded models 34 +
+  55.5 MB.
+- Upstream: 13.5's engine has none of these. The libraries' own change (Accelerate) is "Speech libraries on the
+  matrix unit" below.
 - Sync: keep `VoiceMessageAudio.decodeOggOpus` first for `file.isVoice` in `LocalMessageTranscription.work` (search
-  "Telegram's voice messages are Ogg Opus"); `SpeechTrim.sortedEnergies`; `heardWholeWindow` in `DictationCoordinator`
-  (`scheduleVerdict`, `runVerdict`); `TinyASRClock.paced`/`function` and the `clock:` argument of
-  `TinyASRRecognizer.make`; `appDidEnterBackground`/`appWillEnterForeground`/`releaseLoadedModels` in
-  `ChatInputDictationModels`. Tests: `OggOpusPCMDecoderTests`, `SpeechTrimTests
-  .testEveryAnswerAfterEachAppendIsTheWholeRecordingsSoFar`, `DictationCoordinatorTests
-  .testNoPauseVerdictOnceAVerdictHeardTheWholeWindow`, `TinyASRClockTests`, `ChatInputDictationModelsTests
+  "Telegram's voice messages are Ogg Opus"); `SpeechTrim.sortedEnergies` and `latestKeptRanges`; `verdictRanges` and
+  `lastVerdictRanges` in `DictationCoordinator` (`scheduleVerdict`, `runVerdict`); `TinyASRClock.paced`/`function` and
+  the `clock:` argument of `TinyASRRecognizer.make`; `appDidEnterBackground`/`appWillEnterForeground`/
+  `releaseLoadedModels` in `ChatInputDictationModels`. Tests: `OggOpusPCMDecoderTests` (incl.
+  `testAGranuleFarPastTheEndTrimsNothing`), `SpeechTrimTests.testEveryAnswerAfterEachAppendIsTheWholeRecordingsSoFar`
+  and `testTheLatestKeptAudioIsTakenFromTheEnd`, `DictationCoordinatorTests.testAPauseVerdictPastTheWindowHearsTheLatestSpeech`,
+  `testEachPausePastTheWindowHearsTheLatestThirtySeconds`, `testNoVerdictHearsWhatTheLastOneHeard`,
+  `testTheStopsVerdictHearsTheLatestSpeech`, `TinyASRClockTests`, `ChatInputDictationModelsTests
   .testEnteringTheBackgroundReleasesWhatNothingUses`. Details and the hardware assessment: the engine's `CLAUDE.md`.
 
 ### Live location: stationary-aware updates
@@ -758,20 +767,31 @@ Entries below were in the code and CHANGELOG.md but not here; each was checked a
 - What: visible chat stickers re-read the loop setting live and on foreground (`Chat/StickerPlaybackPolicy`, 1db5dcc6d).
 - Upstream: no.
 
-### Speech libraries on the matrix unit (tinyasr, tinylid; iOS)
-- What: `third-party/tinyasr/BUILD` and `third-party/tinylid/BUILD` build the crates with the cargo feature
-  `accelerate` and link `Accelerate.framework` (`sdk_frameworks` on `TinyASR` / `TinyLID`). With it, tinyasr's f32
-  products and every tinylid multiply run on `cblas_sgemm` (AMX / SME) instead of the crates' NEON panel kernels. The
-  feature exists only on the local submodule branches `nanogram/accelerate-gemm` (tinyasr 901eb45, tinylid 3e258cf); at
-  the upstream pins (58acbfd, dc720ee) it is a no-op and the archives are byte-identical. The BUILD comments also record
-  why there is no LTO, no `apple-a13` and no other opt-level (measured).
-- Why: battery and speed. M4 host, one thread: tinyasr file -17%, stream -8%; tinylid a pass ~5x faster (54 -> 9.2 ms
-  for 5 s). Results agree to float rounding.
-- Where: `third-party/tinyasr/BUILD`, `third-party/tinylid/BUILD`, their `CLAUDE.md` ("Accelerate", "Build flags,
-  measured"); branch `perf/speech-build-flags`.
-- Upstream: partly. The crates' feature could go to dkaraush/tinyasr and tinylid as is; publishing it here needs klaipher
-  forks first (owner decision). Upstream's BUILD files have neither the feature nor the framework.
-- Sync: an upstream BUILD change conflicts in `crate_features` / the objc targets: keep `accelerate` and
-  `sdk_frameworks`. When the pins move to the fork, check `nm --no-llvm-bc -u` of the archives lists `_cblas_sgemm` and
-  the engine's host tests (`ChatInputDictationEngineTests`) pass; crate tests: `cargo test --release --lib --features
-  accelerate` in each submodule.
+### Speech libraries on the matrix unit (tinyasr, tinylid from klaipher forks; iOS)
+- What: the submodules `third-party/tinyasr/tinyasr` and `third-party/tinylid/tinylid` come from our forks
+  klaipher/tinyasr and klaipher/tinylid, branch `nanogram` (`.gitmodules`, `shared/shared-libraries.json` `kind: fork`):
+  upstream Telegram-iOS 13.5's pins (tinyasr 58acbfd, library version 6; tinylid dc720ee) plus one commit each, the
+  cargo feature `accelerate` (tinyasr 901eb45, tinylid 3e258cf). `third-party/tinyasr/BUILD` and
+  `third-party/tinylid/BUILD` build the crates with that feature and link `Accelerate.framework` (`sdk_frameworks` on
+  `TinyASR` / `TinyLID`): tinyasr's f32 products (attention, f32 weights, Silero VAD) and every tinylid multiply run on
+  `cblas_sgemm` (AMX / SME) instead of the crates' NEON panel kernels; tinyasr's int4 / int8 weights stay on its own
+  kernels. The BUILD comments also record why there is no LTO, no `apple-a13` and no other opt-level (measured).
+- Why: battery and speed (owner decision 2026-12-02/03; version 6 kept, tinyasr's version 7 not taken). M4 host, one
+  thread: tinyasr file -17%, stream -8%, the same transcripts; tinylid a pass ~5x faster (54 -> 9.2 ms for 5 s). Also,
+  upstream tinyasr rewrote its history on 2026-12-02 and 58acbfd is on no upstream ref any more: the fork holds it.
+  Results agree with the NEON kernels to float rounding, but not bit for bit across thread counts any more: a
+  threaded step splits the f32 products, and a stream's end-of-utterance probability differs in the third decimal
+  (`TinyLibrariesTests.testAStreamOnThreadsWritesAsOnOne` compares it to 0.01; words and times are the same).
+- Where: `.gitmodules`, `shared` (nanogram-deps 74ed1dc), `third-party/tinyasr/BUILD`, `third-party/tinylid/BUILD`,
+  their `CLAUDE.md` ("Pinned", "Accelerate", "Build flags, measured", "Thread count is no longer bit-exact"),
+  `tools/dev/upstream-sync/upstream-sync.json` (both pins name the fork); branches `perf/speech-build-flags`,
+  `perf/speech` (7931981bc, 3c1824b2a).
+- Upstream: partly. The crates' feature could go to dkaraush/tinyasr and tinylid as is. Upstream's BUILD files have
+  neither the feature nor the framework, and its `.gitmodules` points at dkaraush.
+- Sync: `.gitmodules` keeps the klaipher URLs and `branch = nanogram` (upstream's say dkaraush); an upstream BUILD change
+  conflicts in `crate_features` / the objc targets: keep `accelerate` and `sdk_frameworks`. When upstream moves a pin
+  (`tg sync-upstream` reports whether it is in the fork's `nanogram`), merge that commit into `nanogram`
+  (`--allow-unrelated-histories` for tinyasr after the rewrite; never rebase: the branch only fast-forwards), then move
+  the manifest and the pin. Check: `cargo test --release --lib --features accelerate` in each submodule, an
+  `aarch64-apple-ios` staticlib's `nm --no-llvm-bc -gU` (18 / 7 C functions) and `-u` (`_cblas_sgemm`), the engine's
+  host tests (`ChatInputDictationEngineTests`), `python3 shared/check_shared.py --side ios`.

@@ -515,7 +515,8 @@ there is no ru/uk double pass.
   (`DictationDeviceCapability.streamClock`, read when the recognizer is made, logged on its ready line). The live
   stream is dictation's biggest cost: 256 ms of CPU per second of audio on the host M4 (one thread, en-ru-uk, 63 s of
   Russian in 100 ms pushes) against 17 ms in file mode; paced, 177-208 (load ~10 / 30-45), words final 0.02-0.09 s
-  later, the same text (`TinyASRClockTests`).
+  later, the same text on that clip (a measurement; `TinyASRClockTests` checks the clock exactly and that a paced
+  stream writes the clip, since two streams on machine-timed clocks can't be compared in a test).
 - **Loaded models and the background (Nanogram, 2026-12-02):** `ChatInputDictationModels` releases what is loaded when
   the app goes to the background, unless a dictation, the message queue or a story's captions hold it, and a use that
   ends in the background releases at once (the idle timer doesn't fire in a suspended app); nothing is loaded ahead
@@ -597,9 +598,12 @@ One Zipformer-sized layer (k 384-1536, n 384-2048), per call:
 
 - **Live dictation:** nothing beats the CPU kernel at 8 rows; dispatch costs more than the layer. The lever is how
   often the stream re-decodes (the paced clock above; a re-decode policy is tinyasr's).
-- **AMX/SME through Accelerate:** 3.7-6.1x per matrix product in file mode, but public BLAS is f32 (8x the int4 bytes:
-  a 55 MB pack would hold ~0.4 GB) or f16 (4x); matrix products are about two thirds of the pass, so at most about 2x
-  overall. The M4's SME has int8 outer products (`SME_I8I32`) that could keep int4 weights, but that is a hand-written
+- **AMX/SME through Accelerate:** adopted where the libraries already compute in f32: since 2026-12-03 tinyasr's f32
+  products (attention, f32 weights, Silero VAD) and all of tinylid run on `cblas_sgemm` through the forks' `accelerate`
+  feature (`third-party/tinyasr/CLAUDE.md` "Accelerate"; file -17%, stream -8%, tinylid ~5x). What is NOT worth it is
+  moving the int4 / int8 weights there: 3.7-6.1x per matrix product in file mode, but public BLAS is f32 (8x the int4
+  bytes: a 55 MB pack would hold ~0.4 GB) or f16 (4x); matrix products are about two thirds of the pass, so at most
+  about 2x overall. The M4's SME has int8 outer products (`SME_I8I32`) that could keep int4 weights, but that is a hand-written
   streaming-mode kernel inside tinyasr (Rust's SME support is unstable), only on chips with SME (the M4; which iPhones
   have it is unverified here).
 - **GPU (Metal/MPSGraph):** 3-11x per layer (64-500 rows) when a whole pass is chained, but it means the whole encoder
