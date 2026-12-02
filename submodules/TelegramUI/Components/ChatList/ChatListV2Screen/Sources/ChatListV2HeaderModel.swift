@@ -15,6 +15,7 @@ import TooltipUI
 import ChatListUI
 import ChatTitleView
 import AvatarNode
+import ChatListV2Model
 
 /// The header's per-location state (design section 4: `ChatListLocationContext` rewritten for v2, from the same
 /// signals): the title with the network status, proxy, lock and emoji status; the buttons (Edit/Done, Compose, the story
@@ -167,6 +168,13 @@ final class ChatListV2HeaderModel {
                 return (state, filterId)
             }
         }
+        // What the title and buttons read of it (`ChatListV2HeaderPageState`): typing and the rest of the page's state
+        // change rows, not the header, and each of their changes re-rendered the whole screen.
+        let headerPageState: Signal<ChatListV2HeaderPageState<EnginePeer.Id, Int64>, NoError> = stateAndFilterId
+        |> map { stateAndFilterId -> ChatListV2HeaderPageState<EnginePeer.Id, Int64> in
+            return ChatListV2HeaderPageState(editing: stateAndFilterId.state.editing, selectedChats: stateAndFilterId.state.selectedPeerIds, selectedThreads: stateAndFilterId.state.selectedThreadIds)
+        }
+        |> distinctUntilChanged
 
         switch location {
         case .chatList:
@@ -175,12 +183,12 @@ final class ChatListV2HeaderModel {
                     networkState,
                     hasProxy,
                     passcode,
-                    stateAndFilterId,
+                    headerPageState,
                     isReorderingTabs,
                     peerStatus,
                     presentationDataSignal,
                     storyPostingAvailable
-                ).startStrict(next: { [weak self] networkState, proxy, passcode, stateAndFilterId, isReorderingTabs, peerStatus, presentationData, storyPostingAvailable in
+                ).startStrict(next: { [weak self] networkState, proxy, passcode, pageState, isReorderingTabs, peerStatus, presentationData, storyPostingAvailable in
                     guard let self else {
                         return
                     }
@@ -188,7 +196,7 @@ final class ChatListV2HeaderModel {
                         networkState: networkState,
                         proxy: proxy,
                         passcode: passcode,
-                        stateAndFilterId: stateAndFilterId,
+                        pageState: pageState,
                         isReorderingTabs: isReorderingTabs,
                         peerStatus: peerStatus,
                         presentationData: presentationData,
@@ -242,10 +250,10 @@ final class ChatListV2HeaderModel {
             self.titleDisposable = (combineLatest(queue: Queue.mainQueue(),
                 peerView.get(),
                 onlineMemberCount,
-                stateAndFilterId,
+                headerPageState,
                 presentationDataSignal
             )
-            |> deliverOnMainQueue).startStrict(next: { [weak self] peerView, onlineMemberCount, stateAndFilterId, presentationData in
+            |> deliverOnMainQueue).startStrict(next: { [weak self] peerView, onlineMemberCount, pageState, presentationData in
                 guard let self else {
                     return
                 }
@@ -253,7 +261,7 @@ final class ChatListV2HeaderModel {
                     peerId: peerId,
                     peerView: peerView,
                     onlineMemberCount: onlineMemberCount,
-                    stateAndFilterId: stateAndFilterId,
+                    pageState: pageState,
                     presentationData: presentationData
                 )
             })
@@ -416,10 +424,10 @@ final class ChatListV2HeaderModel {
         peerId: EnginePeer.Id,
         peerView: EngineRawPeerView,
         onlineMemberCount: (total: Int32?, recent: Int32?),
-        stateAndFilterId: (state: ChatListNodeState, filterId: Int32?),
+        pageState: ChatListV2HeaderPageState<EnginePeer.Id, Int64>,
         presentationData: PresentationData
     ) {
-        if stateAndFilterId.state.editing && stateAndFilterId.state.selectedThreadIds.count > 0 {
+        if pageState.editing && pageState.selectedThreads.count > 0 {
             self.chatTitleComponent = ChatTitleComponent(
                 context: self.context,
                 theme: presentationData.theme,
@@ -428,7 +436,7 @@ final class ChatListV2HeaderModel {
                 dateTimeFormat: presentationData.dateTimeFormat,
                 nameDisplayOrder: presentationData.nameDisplayOrder,
                 displayBackground: false,
-                content: .custom(title: [ChatTitleContent.TitleTextItem(id: AnyHashable(0), content: .text(presentationData.strings.ChatList_SelectedTopics(Int32(stateAndFilterId.state.selectedThreadIds.count))))], subtitle: nil, isEnabled: false),
+                content: .custom(title: [ChatTitleContent.TitleTextItem(id: AnyHashable(0), content: .text(presentationData.strings.ChatList_SelectedTopics(Int32(clamping: pageState.selectedThreads.count))))], subtitle: nil, isEnabled: false),
                 activities: nil,
                 networkState: nil,
                 tapped: {
@@ -481,7 +489,7 @@ final class ChatListV2HeaderModel {
             )
         }
 
-        if stateAndFilterId.state.editing {
+        if pageState.editing {
             self.rightButton = NavigationBarComponent.Button(id: "done",
                 content: .text(title: presentationData.strings.Common_Done, isBold: true),
                 action: { [weak self] _ in
@@ -506,7 +514,7 @@ final class ChatListV2HeaderModel {
             )
         }
 
-        if self.screen?.isSideList == true, !stateAndFilterId.state.editing {
+        if self.screen?.isSideList == true, !pageState.editing {
             // The side list's header: the menu on the left, the parent's avatar on the right.
             self.leftButton = self.sideListMoreButton() ?? self.rightButton
             self.rightButton = nil
@@ -626,7 +634,7 @@ final class ChatListV2HeaderModel {
         networkState: AccountNetworkState,
         proxy: (Bool, Bool),
         passcode: (Bool, Bool),
-        stateAndFilterId: (state: ChatListNodeState, filterId: Int32?),
+        pageState: ChatListV2HeaderPageState<EnginePeer.Id, Int64>,
         isReorderingTabs: Bool,
         peerStatus: NetworkStatusTitle.Status?,
         presentationData: PresentationData,
@@ -645,21 +653,21 @@ final class ChatListV2HeaderModel {
         case .savedMessagesChats:
             defaultTitle = ""
         }
-        let previousEditingAndNetworkState = self.previousEditingAndNetworkStateValue.swap((stateAndFilterId.state.editing, networkState))
+        let previousEditingAndNetworkState = self.previousEditingAndNetworkStateValue.swap((pageState.editing, networkState))
         
         var titleContent: NetworkStatusTitle
         
-        if stateAndFilterId.state.editing {
+        if pageState.editing {
             if case .chatList(.root) = self.location {
                 self.rightButton = nil
                 self.storyButton = nil
                 self.proxyButton = nil
             }
-            let title = !stateAndFilterId.state.selectedPeerIds.isEmpty ? presentationData.strings.ChatList_SelectedChats(Int32(stateAndFilterId.state.selectedPeerIds.count)) : defaultTitle
+            let title = !pageState.selectedChats.isEmpty ? presentationData.strings.ChatList_SelectedChats(Int32(clamping: pageState.selectedChats.count)) : defaultTitle
             
             var animated = false
             if let (previousEditing, previousNetworkState) = previousEditingAndNetworkState {
-                if previousEditing != stateAndFilterId.state.editing, previousNetworkState == networkState, case .online = networkState {
+                if previousEditing != pageState.editing, previousNetworkState == networkState, case .online = networkState {
                     animated = true
                 }
             }
@@ -725,7 +733,7 @@ final class ChatListV2HeaderModel {
                         }
                     )
                 } else {
-                    if stateAndFilterId.state.editing {
+                    if pageState.editing {
                         self.leftButton = NavigationBarComponent.Button(id: "done",
                             content: .text(title: presentationData.strings.Common_Done, isBold: true),
                             action: { [weak self] _ in
@@ -872,12 +880,15 @@ final class ChatListV2HeaderModel {
             self.ready.set(.single(true))
         }
         
-        Queue.mainQueue().after(1.0, { [weak self] in
-            guard let self else {
-                return
-            }
-            self.screen?.maybeDisplayStoryTooltip()
-        })
+        // Only while the stories tooltip may still show: once its notice says it was shown, no wake-up a second later.
+        if self.screen?.storyTooltipCheck.needsCheck == true {
+            Queue.mainQueue().after(1.0, { [weak self] in
+                guard let self else {
+                    return
+                }
+                self.screen?.maybeDisplayStoryTooltip()
+            })
+        }
     }
     
     /// VoiceOver: the connection status the title shows ("Connecting...", "Updating...", "Waiting for network...") is

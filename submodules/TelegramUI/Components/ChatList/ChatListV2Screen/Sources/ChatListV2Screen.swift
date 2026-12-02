@@ -92,6 +92,8 @@ public final class ChatListV2Screen: ViewControllerComponentContainer, ChatListC
     var storyCameraTooltip: TooltipScreen?
     var currentTooltipUpdateTimer: Foundation.Timer?
     var displayedStoriesTooltip = false
+    /// The stories tooltip's notice: one read at a time, none once it was shown (`ChatListV2TipCheck`).
+    var storyTooltipCheck = ChatListV2TipCheck()
     weak var emojiStatusSelectionController: ViewController?
     var previousEmojiSetupTimestamp: Double?
     weak var storyTooltip: TooltipScreen?
