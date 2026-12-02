@@ -294,7 +294,8 @@ public func stringWithAppliedEntities(_ text: String, entities: [MessageTextEnti
             fontAttributeMask[i].formUnion(attributes)
         }
     }
-    
+    var reachedFontPass = false
+
     for i in 0 ..< entities.count {
         if skipEntity {
             skipEntity = false
@@ -521,7 +522,15 @@ public func stringWithAppliedEntities(_ text: String, entities: [MessageTextEnti
             default:
                 break
         }
-        
+
+        reachedFontPass = true
+    }
+
+    // The font pass gives every character the font of its combined attributes, so it overwrites any font an entity set
+    // (a mention's `linkFont`). It used to run at the end of every entity that got this far (O(entities x length));
+    // only the last run counted, and entities that leave the loop early add no font attributes, so one run over the
+    // final mask is the same string.
+    if reachedFontPass {
         func setFont(range: NSRange, fontAttributes: ChatTextFontAttributes) {
             var font: UIFont
             
