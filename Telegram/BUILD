@@ -2277,5 +2277,6 @@ filegroup(
     visibility = [
         "//Tests/ComposerHarness:__pkg__",
         "//submodules/ChatListUI:__pkg__",
+        "//submodules/TelegramStringFormatting:__pkg__",
     ],
 )
