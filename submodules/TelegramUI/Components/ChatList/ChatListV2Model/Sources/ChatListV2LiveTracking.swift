@@ -29,26 +29,34 @@ public enum ChatListV2PinnedTintAction: Equatable {
     /// An immediate report while a pass is tracked (a data pass): the link's next frame sets it; CoreList's frames lack the
     /// rows' own slides and would flicker it.
     case leaveToLink
+    /// An animated report that moved no row (a folder switch lays the new current page out unchanged): set it now with the
+    /// report's own animation, which the pages and the tabs take too. No link: the rows are where they will stay.
+    case setAnimated
 }
 
-/// `passDuration`: the report's animation, nil for an immediate one. Flights are not reports (the flight owns the header
-/// and sets the tint from its own sampling ticks).
-public func chatListV2PinnedTintAction(passDuration: Double?, isTracking: Bool, linkRunning: Bool) -> ChatListV2PinnedTintAction {
+/// `passDuration`: the animation of a pass that moves rows, nil for an immediate report or one that moved none
+/// (`chatListV2PinnedTintPassDuration`). `reportAnimated`: the report's transition is animated. Flights are not reports
+/// (the flight owns the header and sets the tint from its own sampling ticks).
+public func chatListV2PinnedTintAction(passDuration: Double?, reportAnimated: Bool = false, isTracking: Bool, linkRunning: Bool) -> ChatListV2PinnedTintAction {
     if let passDuration {
         return .trackPass(duration: passDuration)
     }
     if isTracking {
         return linkRunning ? .stopLinkAndSetNow : .setNow
     }
-    return linkRunning ? .leaveToLink : .setNow
+    if linkRunning {
+        return .leaveToLink
+    }
+    return reportAnimated ? .setAnimated : .setNow
 }
 
 /// The animated duration an offset report gives the pinned tint (`chatListV2PinnedTintAction`'s `passDuration`). A report
 /// of a layout that was not passed on (`ChatListV2ListView.reportLayout`: the list's size, insets and rows unchanged) moved
 /// no row, so it is no pass to follow, whatever its transition: every screen update the chat list's data makes (a folder
 /// count, typing, stories) reports the current page that way with the update's 0.2-0.45 s transition, and each one ran
-/// the tint's link at the display's full rate for that long while nothing moved. While an inline forum is open or leaving,
-/// the root page's report keeps its transition: it carries the header through the forum's slide.
+/// the tint's link at the display's full rate for that long while nothing moved. Such a report still sets the tint with
+/// its transition (`.setAnimated`): a folder switch's is the pages' spring. While an inline forum is open or leaving, the
+/// root page's report keeps its transition: it carries the header through the forum's slide.
 public func chatListV2PinnedTintPassDuration(transitionDuration: Double?, rowsMoved: Bool, inlineForumShown: Bool) -> Double? {
     guard let transitionDuration else {
         return nil

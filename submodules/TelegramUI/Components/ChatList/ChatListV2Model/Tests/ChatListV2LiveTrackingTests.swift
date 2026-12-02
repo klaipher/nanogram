@@ -69,8 +69,27 @@ final class ChatListV2PinnedTintPassDurationTests: XCTestCase {
 
     func test_aReportWithoutAPass_isNotTracked() {
         XCTAssertNil(chatListV2PinnedTintPassDuration(transitionDuration: 0.2, rowsMoved: false, inlineForumShown: false))
-        // So the tint is set at once (or left to a link already running), not followed for 0.2 s.
-        XCTAssertEqual(chatListV2PinnedTintAction(passDuration: chatListV2PinnedTintPassDuration(transitionDuration: 0.2, rowsMoved: false, inlineForumShown: false), isTracking: false, linkRunning: false), .setNow)
+        // So no link follows it for 0.2 s: the tint is set once, with the report's animation.
+        XCTAssertEqual(chatListV2PinnedTintAction(passDuration: chatListV2PinnedTintPassDuration(transitionDuration: 0.2, rowsMoved: false, inlineForumShown: false), reportAnimated: true, isTracking: false, linkRunning: false), .setAnimated)
+    }
+
+    /// A folder switch (a tab's tap, a swipe's release or cancel) lays the new current page out unchanged: its report moved
+    /// no row but carries the switch's spring, which the pages and the tabs take. The tint goes with them; set at once it
+    /// jumped to the new folder's colour in the first frame (2026-12-02 review of e16615bb9).
+    func test_anAnimatedReportWithoutAPass_setsItWithTheReportsAnimation() {
+        let passDuration = chatListV2PinnedTintPassDuration(transitionDuration: 0.35, rowsMoved: false, inlineForumShown: false)
+        XCTAssertEqual(chatListV2PinnedTintAction(passDuration: passDuration, reportAnimated: true, isTracking: false, linkRunning: false), .setAnimated)
+    }
+
+    /// A link already following a pass stays the one writer; a finger's frame is still the truth.
+    func test_anAnimatedReportWithoutAPass_leavesARunningLinkAndAFingerAlone() {
+        XCTAssertEqual(chatListV2PinnedTintAction(passDuration: nil, reportAnimated: true, isTracking: false, linkRunning: true), .leaveToLink)
+        XCTAssertEqual(chatListV2PinnedTintAction(passDuration: nil, reportAnimated: true, isTracking: true, linkRunning: false), .setNow)
+        XCTAssertEqual(chatListV2PinnedTintAction(passDuration: nil, reportAnimated: true, isTracking: true, linkRunning: true), .stopLinkAndSetNow)
+    }
+
+    func test_anImmediateReportWithoutAPass_setsItNow() {
+        XCTAssertEqual(chatListV2PinnedTintAction(passDuration: nil, reportAnimated: false, isTracking: false, linkRunning: false), .setNow)
     }
 
     func test_aReportWithoutAPass_isTrackedWhileAnInlineForumSlides() {

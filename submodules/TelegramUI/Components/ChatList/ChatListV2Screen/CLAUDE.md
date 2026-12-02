@@ -74,7 +74,10 @@ Code outside the screens reaches either one through `ChatListController` (Accoun
   Anything new a pass must re-read joins the `listedPass` check, or it reaches the list only with the next update. A
   skipped pass still reports the offset with the layout's transition (`ChatListV2ListView.reportLayout`): the header and
   its pinned tint follow those reports, and without the root page's animated one a forum opening or closing inline cut
-  the header's crossfade short (the forum list's first report, immediate, came first).
+  the header's crossfade short (the forum list's first report, immediate, came first). The tint takes such a report's
+  transition as one animated set, not the per-frame link, as no row moves (`chatListV2PinnedTintAction`'s `.setAnimated`;
+  the link stays for an inline forum's slide): set at once, a folder switch's tint jumped in the switch's first frame
+  while the pages sprang (2026-12-02).
 - **Neighbour pages** load once the screen has appeared and are matched to the header's fold while a swipe runs; only
   the current page has callbacks wired and is visible to VoiceOver.
 - **The chat side list** (`isSideList`) uses inline side-list rows, the "All Messages" row of Saved Messages and direct
