@@ -182,6 +182,82 @@ final class OggOpusPCMDecoderTests: XCTestCase {
         }
     }
 
+    /// `data` with the granule position of its last page (bytes 6-13, little-endian) set to `granule` and that page's
+    /// checksum redone: a crafted file.
+    private static func withLastGranule(_ data: Data, _ granule: Int64) -> Data {
+        var file = data
+        var offset = 0
+        var last: (start: Int, end: Int)?
+        while offset + 27 <= file.count {
+            let segments = Int(file[offset + 26])
+            var body = 0
+            for i in 0 ..< segments {
+                body += Int(file[offset + 27 + i])
+            }
+            let end = offset + 27 + segments + body
+            last = (offset, end)
+            offset = end
+        }
+        guard let (start, end) = last else {
+            XCTFail("no page")
+            return data
+        }
+        let bits = UInt64(bitPattern: granule)
+        for i in 0 ..< 8 {
+            file[start + 6 + i] = UInt8(truncatingIfNeeded: bits >> (8 * i))
+        }
+        file.replaceSubrange(start + 22 ..< start + 26, with: [0, 0, 0, 0])
+        let crc = OggOpusPCMDecoderTests.oggChecksum(file[start ..< end])
+        let crcBytes = (0 ..< 4).map { UInt8(truncatingIfNeeded: crc >> (8 * $0)) }
+        file.replaceSubrange(start + 22 ..< start + 26, with: crcBytes)
+        return file
+    }
+
+    /// A crafted last granule position far past the audio, up to `Int64.max`, trims nothing: the count is what the
+    /// packets decode to, as for any granule past the end. Converting it to the decoding rate (times 8000-48000) used to
+    /// overflow signed 64-bit arithmetic (the review of the pipeline round): undefined behaviour, in practice a negative
+    /// count and nothing decoded. The host build traps on signed overflow in the decoder.
+    func testAGranuleFarPastTheEndTrimsNothing() {
+        let data = OggOpusPCMDecoderTests.voiceMessage(frames: 50)
+        for rate: Int32 in [8000, 16000, 48000] {
+            let real = OggOpusPCMDecoder(data: data, sampleRate: rate)?.sampleCount ?? -1
+            // Past the end but far from overflowing: the untrimmed length.
+            guard let untrimmed = OggOpusPCMDecoder(data: OggOpusPCMDecoderTests.withLastGranule(data, 1 << 40), sampleRate: rate)?.sampleCount else {
+                XCTFail("\(rate): not read")
+                continue
+            }
+            XCTAssertGreaterThanOrEqual(untrimmed, real, "\(rate)")
+            XCTAssertLessThan(untrimmed - real, Int(rate) / 50, "\(rate): at most the last packet's padding")
+            for granule: Int64 in [Int64.max, Int64.max - 1, Int64.max / 8000 + 1, Int64.max / 48000 + 1, 1 << 62, (1 << 62) + 312, 1 << 48] {
+                let crafted = OggOpusPCMDecoderTests.withLastGranule(data, granule)
+                guard let decoder = OggOpusPCMDecoder(data: crafted, sampleRate: rate) else {
+                    XCTFail("\(rate), \(granule): not read")
+                    continue
+                }
+                XCTAssertEqual(decoder.sampleCount, untrimmed, "\(rate), \(granule)")
+                if rate == 16000, granule == Int64.max {
+                    XCTAssertEqual(OggOpusPCMDecoderTests.decode(crafted, sampleRate: rate)?.count, untrimmed)
+                }
+            }
+        }
+    }
+
+    /// The end trim at the edges: a last granule at the pre-skip or just past it keeps nothing or a sample's worth; one
+    /// under the pre-skip (no audio by the granule) is not a trim.
+    func testTheEndTrimAtThePreSkip() {
+        let data = OggOpusPCMDecoderTests.voiceMessage(frames: 20)
+        let untrimmed = OggOpusPCMDecoder(data: OggOpusPCMDecoderTests.withLastGranule(data, 1 << 40), sampleRate: 16000)?.sampleCount ?? -1
+        XCTAssertGreaterThan(untrimmed, 0)
+        // The header's pre-skip (48 kHz samples): OpusHead is the first page's packet, the pre-skip its bytes 10-11.
+        let head = 27 + Int(data[26])
+        XCTAssertEqual(data.subdata(in: head ..< head + 8), Data("OpusHead".utf8))
+        let preSkip = Int64(data[head + 10]) | (Int64(data[head + 11]) << 8)
+        XCTAssertGreaterThan(preSkip, 0)
+        XCTAssertEqual(OggOpusPCMDecoder(data: OggOpusPCMDecoderTests.withLastGranule(data, preSkip), sampleRate: 16000)?.sampleCount, 0)
+        XCTAssertEqual(OggOpusPCMDecoder(data: OggOpusPCMDecoderTests.withLastGranule(data, preSkip + 3), sampleRate: 16000)?.sampleCount, 1)
+        XCTAssertEqual(OggOpusPCMDecoder(data: OggOpusPCMDecoderTests.withLastGranule(data, preSkip - 1), sampleRate: 16000)?.sampleCount, untrimmed)
+    }
+
     /// Ogg's page checksum: CRC-32, polynomial 0x04c11db7, no reflection, initial 0 (RFC 3533).
     private static func oggChecksum(_ bytes: Data) -> UInt32 {
         var crc: UInt32 = 0

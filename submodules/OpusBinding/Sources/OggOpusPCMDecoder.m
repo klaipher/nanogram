@@ -15,6 +15,19 @@ typedef struct {
     int gain;
 } OggOpusPCMHeader;
 
+/// `samples48k` 48 kHz samples (0 or more) as samples at `sampleRate` (at most 48000), rounded down, for ANY value up to
+/// INT64_MAX: a granule position is the file's to say, and `samples48k * sampleRate` overflowed signed 64-bit arithmetic
+/// from 1.9e14 on (undefined behaviour; in practice a negative count and nothing decoded). Split by 48000 it is exact:
+/// q * rate + (r * rate) / 48000 = floor(samples48k * rate / 48000), never more than `samples48k`, with no step past it.
+static int64_t OggOpusPCMDecoderAtRate(int64_t samples48k, int32_t sampleRate) {
+    if (samples48k <= 0) {
+        return 0;
+    }
+    int64_t whole = samples48k / 48000;
+    int64_t part = samples48k % 48000;
+    return whole * sampleRate + part * sampleRate / 48000;
+}
+
 /// The identification header (RFC 7845, 5.1); false for anything but version 0.x, mapping family 0, 1 or 2 channels.
 static bool OggOpusPCMDecoderParseHead(const unsigned char *packet, long length, OggOpusPCMHeader *header) {
     if (length < 19 || memcmp(packet, "OpusHead", 8) != 0) {
@@ -154,12 +167,12 @@ static bool OggOpusPCMDecoderWalk(NSData *data, OggOpusPCMHeader *header, int64_
         if (!read) {
             return nil;
         }
-        _skip = (int64_t)_header.preskip * sampleRate / 48000;
+        _skip = OggOpusPCMDecoderAtRate(_header.preskip, sampleRate);
         int64_t count = decoded - _skip;
         if (lastGranule >= _header.preskip) {
             // The last granule position counts 48 kHz samples from the stream's start, the pre-skip included: what is
-            // decoded past it is the encoder's padding of the last packet.
-            int64_t byGranule = (lastGranule - _header.preskip) * sampleRate / 48000;
+            // decoded past it is the encoder's padding of the last packet. A crafted one far past the audio trims nothing.
+            int64_t byGranule = OggOpusPCMDecoderAtRate(lastGranule - _header.preskip, sampleRate);
             count = MIN(count, byGranule);
         }
         _sampleCount = (NSInteger)MAX((int64_t)0, count);
