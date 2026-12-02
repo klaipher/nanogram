@@ -125,6 +125,9 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
     var isScreenVisible = false
     /// The feeds' held requests went out (`didAppear`, the first time News is shown).
     private var didReleaseRequests = false
+    /// Nanogram (owner decision 2026-12-02): News loaded beside the selected tab before it is shown builds only the page
+    /// it opens on, and its rows load no posts' media, until it is first shown (`NewsPreload`).
+    private var preload = NewsPreload()
     private var isInForeground = true
     /// Another screen is over News (the media viewer, the in-app browser): its reads end until it is back.
     private var isCovered = false
@@ -242,6 +245,7 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
 
         self.forYouList.reduceMotion = self.presentationData.reduceMotion
         self.forYouList.accentColor = self.presentationData.theme.list.itemAccentColor
+        self.forYouList.setLoadsMedia(self.preload.loadsMedia)
 
         self.forYouList.onEdgeReached = { [weak self] edge in
             if edge == .bottom {
@@ -898,6 +902,11 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         self.releaseRequestsIfNeeded()
         self.isScreenVisible = true
         self.refreshController.isScreenVisible = true
+        if self.preload.open() {
+            // The rows built before News was first shown ask for their posts' media now.
+            self.forYouList.setLoadsMedia(true)
+            self.addedList.setLoadsMedia(true)
+        }
         self.revalidateAddedIfShown()
         // For you fetches a new batch, put above the rows under its New posts pill.
         self.forYou.refreshOnOpen()
@@ -1563,6 +1572,7 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
     }
 
     private func bindAddedList(_ list: NewsFeedListView) {
+        list.setLoadsMedia(self.preload.loadsMedia)
         list.reduceMotion = self.presentationData.reduceMotion
         list.accentColor = self.presentationData.theme.list.itemAccentColor
         list.onEdgeReached = { [weak self] edge in
@@ -1615,7 +1625,8 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
     }
 
     private func updateForYouList(transition: CoreListTransition, anchorMode: CoreListAnchorMode = .automatic, animatesInsertions: Bool = true) {
-        guard let (layout, _) = self.validLayout else {
+        // Nanogram: not built before it is shown (`NewsPreload`).
+        guard let (layout, _) = self.validLayout, self.preload.buildsPage(0, selectedPage: self.selectedSegment) else {
             return
         }
         let environment = self.itemEnvironment(list: self.forYouList)
@@ -1646,7 +1657,10 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
     }
 
     private func updateAddedList(transition: CoreListTransition, anchorMode: CoreListAnchorMode = .preserveVisibleContent, animatesInsertions: Bool = true) {
-        guard let (layout, _) = self.validLayout else {
+        // Nanogram (owner decision 2026-12-02): the page is built when it is first shown, not while News opens on For you
+        // or is only loaded beside the selected tab (`NewsPreload`). Its feed's state is kept meanwhile; a window
+        // replaced before then positions the list at its first build (`pendingAddedReposition`).
+        guard let (layout, _) = self.validLayout, self.preload.buildsPage(1, selectedPage: self.selectedSegment) else {
             return
         }
         if self.added.jump == .loading && self.appliedAddedJump == nil {

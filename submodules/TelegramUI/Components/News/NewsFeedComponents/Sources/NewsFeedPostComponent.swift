@@ -353,6 +353,9 @@ public final class NewsFeedPostComponent: Component {
         private var component: NewsFeedPostComponent?
         private weak var state: EmptyComponentState?
         private var thumbnailMediaId: EngineMedia.Id?
+        /// Nanogram: the last update left a post's media unloaded, its list not loading media yet (News loaded before it
+        /// is shown, `NewsFeedRowLoading.loadsMedia`): `mediaLoadingAllowed` updates the row once it does.
+        private var hasDeferredMedia = false
         /// The thumbnail draws its whole picture (`newsThumbnailDrawingSize`), so it can travel into the gallery's
         /// first photo.
         private var thumbnailDrawsWholePicture = false
@@ -1141,6 +1144,17 @@ public final class NewsFeedPostComponent: Component {
             self.refreshTimeIfStale()
         }
 
+        /// Nanogram (owner decision 2026-12-02): the row's list loads media now (News was opened for the first time). A
+        /// row built before that left its post's media unloaded (`NewsFeedRowLoading.loadsMedia`) and is updated once,
+        /// which asks for its pictures and gives an expanded post's bubble the user's automatic downloads.
+        public func mediaLoadingAllowed() {
+            guard self.hasDeferredMedia, let component = self.component, component.loading.loadsMedia else {
+                return
+            }
+            self.hasDeferredMedia = false
+            self.state?.updated(transition: .immediate)
+        }
+
         /// The compact row (Feed2's): the channel line, up to three lines of text and a thumbnail on the right.
         /// The "Ad ⋮" badge laid out for `component`; its size.
         private func updateAdBadge(component: NewsFeedPostComponent) -> CGSize {
@@ -1338,12 +1352,18 @@ public final class NewsFeedPostComponent: Component {
                 (appears ? ComponentTransition.immediate : transition).setFrame(view: self.thumbnailView, frame: thumbnailFrame)
                 var dimensions = thumbnailFrame.size
                 var videoDuration: Double?
+                // Nanogram: no picture is asked for (nor its spoiler's blur) until the list loads media; the square stays
+                // empty meanwhile, laid out as it will be.
+                let loadsMedia = component.loading.loadsMedia
+                if !loadsMedia {
+                    self.hasDeferredMedia = true
+                }
                 switch media {
                 case let .image(image):
                     if let largest = largestImageRepresentation(image.representations) {
                         dimensions = largest.dimensions.cgSize
                     }
-                    if self.thumbnailMediaId != media.mediaId {
+                    if loadsMedia, self.thumbnailMediaId != media.mediaId {
                         self.thumbnailMediaId = media.mediaId
                         self.thumbnailView.setSignal(mediaGridMessagePhoto(account: component.context.account, userLocation: .peer(message.id.peerId), photoReference: .message(message: MessageReference(message._asMessage()), media: image), fullRepresentationSize: CGSize(width: 188.0, height: 188.0)), attemptSynchronously: false)
                     }
@@ -1354,7 +1374,7 @@ public final class NewsFeedPostComponent: Component {
                     if !file.isAnimated, let duration = file.duration, duration > 0.0 {
                         videoDuration = duration
                     }
-                    if self.thumbnailMediaId != media.mediaId {
+                    if loadsMedia, self.thumbnailMediaId != media.mediaId {
                         self.thumbnailMediaId = media.mediaId
                         // Not `mediaGridMessageVideo(postbox:)`: `PostboxImportCheck` rejects `.postbox` access here.
                         self.thumbnailView.setSignal(chatMessageVideoThumbnail(account: component.context.account, userLocation: .peer(message.id.peerId), fileReference: .message(message: MessageReference(message._asMessage()), media: file)), attemptSynchronously: false)
@@ -1379,9 +1399,12 @@ public final class NewsFeedPostComponent: Component {
                     engineMedia = .file(file)
                 }
                 let isConcealed = component.spoilerReveals?.isMediaConcealed(messageId: message.id, hasSpoiler: message.attributes.contains(where: { $0 is MediaSpoilerMessageAttribute })) ?? false
-                self.updateThumbnailSpoiler(isConcealed: isConcealed, context: component.context, message: message, media: engineMedia, dimensions: dimensions)
+                if loadsMedia {
+                    self.updateThumbnailSpoiler(isConcealed: isConcealed, context: component.context, message: message, media: engineMedia, dimensions: dimensions)
+                }
 
-                if let videoDuration {
+                // With its picture: "▶ 0:12" on an empty square would show alone.
+                if let videoDuration, loadsMedia {
                     // A text shadow, not a layer shadow: no offscreen pass for every video row while scrolling.
                     self.videoLabel.attributedText = newsVideoDurationString(duration: videoDuration)
                     let labelSize = self.videoLabel.sizeThatFits(CGSize(width: thumbnailFrame.width, height: 100.0))
@@ -1457,6 +1480,10 @@ public final class NewsFeedPostComponent: Component {
             // except on a fresh row's tint and under the highlight view: the swipe's surface, or a compact row's
             // highlight still fading after a switch to expanded (an expanded row is not highlighted).
             let revealBacking = component.fresh == nil && self.revealView.highlightView.superview == nil ? theme.list.plainBackgroundColor : nil
+            if !component.loading.loadsMedia {
+                // The gallery's pictures and the bubble's automatic downloads wait (`NewsExpandedPostContentView`).
+                self.hasDeferredMedia = true
+            }
             let layout = contentView.update(component: component, content: content, width: width, timeSize: timeSize, synchronousLoad: component.loading.isSynchronous, revealBacking: revealBacking, transition: transition)
             contentFrameTransition.setFrame(view: contentView, frame: CGRect(origin: CGPoint(), size: CGSize(width: width, height: layout.height)))
 
@@ -2031,6 +2058,8 @@ public final class NewsFeedPostComponent: Component {
             defer {
                 self.updateTimeTimer()
             }
+            // Set again below by whatever this update leaves unloaded.
+            self.hasDeferredMedia = false
 
             let rowSize: CGSize
             let separatorFrame: CGRect

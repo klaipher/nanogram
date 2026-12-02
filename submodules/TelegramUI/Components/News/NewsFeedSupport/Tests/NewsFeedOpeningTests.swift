@@ -47,4 +47,37 @@ final class NewsFeedOpeningTests: XCTestCase {
         XCTAssertFalse(newsAddedIsBeingRead(isActive: true, isSearchActive: true, selectedPage: 1))
         XCTAssertFalse(newsAddedIsBeingRead(isActive: false, isSearchActive: false, selectedPage: 1))
     }
+
+    // MARK: A3, News loaded before it is shown
+
+    // Loaded beside the selected tab, News builds the page it opens on, not the other.
+    func testOnlyThePageNewsOpensOnIsBuiltBeforeItIsOpened() {
+        var preload = NewsPreload()
+        XCTAssertTrue(preload.buildsPage(0, selectedPage: 0))
+        XCTAssertFalse(preload.buildsPage(1, selectedPage: 0))
+        XCTAssertFalse(preload.loadsMedia)
+    }
+
+    // The other page is built when it is first shown, and stays built (it keeps up with its feed while hidden).
+    func testAPageIsBuiltOnceShownAndStaysBuilt() {
+        var preload = NewsPreload()
+        XCTAssertTrue(preload.buildsPage(0, selectedPage: 0))
+        let _ = preload.open()
+        XCTAssertFalse(preload.buildsPage(1, selectedPage: 0))
+        XCTAssertTrue(preload.buildsPage(1, selectedPage: 1))
+        XCTAssertTrue(preload.buildsPage(1, selectedPage: 0))
+        XCTAssertTrue(preload.buildsPage(0, selectedPage: 1))
+        XCTAssertEqual(preload.builtPages, [0, 1])
+    }
+
+    // Posts' media load once News is opened; the first open is reported once, so the rows built before it load theirs
+    // then.
+    func testMediaLoadsOnceNewsIsOpened() {
+        var preload = NewsPreload()
+        XCTAssertFalse(preload.loadsMedia)
+        XCTAssertTrue(preload.open())
+        XCTAssertTrue(preload.loadsMedia)
+        XCTAssertFalse(preload.open())
+        XCTAssertTrue(preload.loadsMedia)
+    }
 }

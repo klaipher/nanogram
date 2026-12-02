@@ -29,3 +29,44 @@ public func newsAddedRevalidates(isShown: Bool, lastRevalidationTime: Double?, n
 public func newsAddedIsBeingRead(isActive: Bool, isSearchActive: Bool, selectedPage: Int) -> Bool {
     return isActive && !isSearchActive && selectedPage == 1
 }
+
+/// What News does before it is first opened (owner decision 2026-12-02). The tab bar loads News beside the selected tab
+/// about 0.6 s after launch, so that a swipe finds its rows built (`TabBarControllerImpl.preloadNeighbour`). Until News
+/// is first shown it builds only the page it opens on (0 For you, 1 Added), and its rows load no posts' media
+/// (thumbnails, gallery pictures, the chat bubble's downloads), which may then show a moment after the first open. A
+/// page not shown is built when it is first shown, and from then on stays built.
+public struct NewsPreload {
+    /// News has been shown (`NewsScreenNode.didAppear`).
+    public private(set) var wasOpened = false
+    /// The pages whose rows have been built.
+    public private(set) var builtPages = Set<Int>()
+
+    public init() {
+    }
+
+    /// Rows load their posts' media once News has been opened.
+    public var loadsMedia: Bool {
+        return self.wasOpened
+    }
+
+    /// Whether the rows of `page` are built now, `selectedPage` being the page shown (or the one News opens on).
+    public mutating func buildsPage(_ page: Int, selectedPage: Int) -> Bool {
+        if self.builtPages.contains(page) {
+            return true
+        }
+        guard page == selectedPage else {
+            return false
+        }
+        self.builtPages.insert(page)
+        return true
+    }
+
+    /// News appeared. True the first time only: the rows built before it load their media then.
+    public mutating func open() -> Bool {
+        if self.wasOpened {
+            return false
+        }
+        self.wasOpened = true
+        return true
+    }
+}
