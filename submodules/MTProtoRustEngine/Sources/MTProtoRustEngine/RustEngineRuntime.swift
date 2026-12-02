@@ -120,6 +120,13 @@ private func rustEngineEventCallback(context: UnsafeMutableRawPointer?, session:
     runtime.dispatch(handle: session, event: copied)
 }
 
+/// The levels `rustEngineLogCallback` keeps: errors and warnings always, the rest only with network logging on.
+/// The engine asks before formatting its per-call query trace (`mt_engine_set_log_filter`), so with logging off
+/// it no longer formats two lines per call only for them to be dropped here.
+private func rustEngineLogFilter(context: UnsafeMutableRawPointer?, level: Int32) -> UInt8 {
+    return (level <= 1 || MTLogEnabled()) ? 1 : 0
+}
+
 private func rustEngineLogCallback(context: UnsafeMutableRawPointer?, level: Int32, message: MTString) {
     if level > 1 && !MTLogEnabled() {
         return
@@ -175,6 +182,9 @@ final class RustEngineRuntime: NSObject, MTNetworkAvailabilityDelegate {
         let workerThreads: UInt32 = 0
         #endif
         self.engine = mt_engine_create(workerThreads, Unmanaged.passUnretained(self).toOpaque(), rustEngineEventCallback, rustEngineLogCallback)
+        if let engine = self.engine {
+            mt_engine_set_log_filter(engine, rustEngineLogFilter)
+        }
     }
 
     private func start() {

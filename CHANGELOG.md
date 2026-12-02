@@ -4,6 +4,39 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- **Rust MTProto engine: the same work for about a quarter less CPU** (branch perf/rust-hotpath; engine
+  klaipher/mtproto-engine `nanogram/hotpath` e368d69, on the baseline fc25d081/a54fb84 = 39ca2bc4 + the measurement
+  harness; Swift: `RustEngineRuntime.swift`). Why: the owner (2026-12-02): "Роби по раст ядру все ... міряй все і
+  вмикай всі оптимізації"; the baseline's hotspots: media = AES-IGE decrypt 51% + msg_key SHA-256 25%, small calls =
+  query-trace formatting, SipHash of ids, allocations, getsockopt. How (engine commits; each A/B-measured alone, tests
+  first): (1) 0356924 AES-IGE chaining in vector registers (no GPR round trip on the serial chain: decrypt 2.94 -> 2.11,
+  encrypt 3.09 -> 2.22 cycles/byte) and `decrypt_message` decrypts straight from the packet and hashes msg_key in 256-byte
+  pieces as they come out, in the AES chain's shadow (512 KB: 4.41 -> 2.40 cycles/byte); (2) 4124c79 the per-call query
+  trace (two Info lines per call) is not formatted when the host drops Info: new C function `mt_engine_set_log_filter`
+  (additive, ABI 5), installed by `RustEngineRuntime` with the same rule as its log callback (levels 0-1 always, the
+  rest while `MTLogEnabled()`, still live) -> -31% instructions for small calls with network logging off;
+  (3) 7832bac/9aacee9 ids the client makes hash with a folded multiply (`IdMap`) instead of SipHash (-7%, -2.6%);
+  (4) 4a60403 one copy fewer per received byte and two per sent byte (-2.2% media instructions); (5) af93855 one
+  `getsockopt(SO_NWRITE)` per I/O turn and none while the queue is known empty (-1% media, -12% instructions for
+  sequential calls); (6) b706679/14594b4 kept buffers for RPC events and the dispatch snapshot, no per-call
+  `BTreeMap` for the submission order (-4.3%, -1.8%); (7) a883403 gunzip inflates straight into the declared size
+  (-1.6 to -2.0% instructions per byte). Numbers (`bench/nanogram-perf.sh --candidate`, baseline a54fb84 against
+  b706679, 5 rounds alternated, median; M4 at load 22-48, so mostly E-core time; instructions are the stable column):
+  1M small calls 33762 -> 20213 M instructions (-40%), 15819 -> 11717 M cycles, 5.11 -> 3.90 s CPU, 7.70 -> 5.87 J;
+  100k calls 3337 -> 1909 M (-43%), 0.51 -> 0.37 s; 2000 sequential calls 390 -> 308 M (-21%); 1 GiB in 512 KB parts
+  6791 -> 5046 M cycles (-26%; -40% in a run with more P-core time), 2.14 -> 1.64 s, 2.74 -> 1.90 J; 256 MiB in
+  128 KB parts 1794 -> 1320 M cycles, 0.88 -> 0.59 J; mixed 3360 -> 2341 M cycles, 1.00 -> 0.72 s. Idle wake-ups,
+  polls and packets unchanged (nanogram-idle, 40 s). 14594b4 measured on its own (small calls -1.6 to -1.8%). Tests:
+  `cargo test --workspace` in the engine (new tests listed in its CHANGELOG); Swift change not built here (no builds by
+  agents). Caveats: an M4 is not an A13-A18 (the IGE gain is latency-bound and should carry over, the SHA overlap
+  depends on the core's out-of-order window); on iOS randomness comes from CCRandomGenerateBytes, not getentropy.
+  Not done (measured or judged not worth it now): AES-CTR (already 0.32 cycles/byte, throughput-bound), the AES key
+  schedule per message (4.5% of small calls; needs unsafe or a forked `aes`), zero-copy result bodies and frames
+  (~5% of a download; changes the event and transport types), skipping the EAGAIN read (under 1%).
+  Integration: same fork switch as perf/rust-baseline (`.gitmodules`, `upstream-sync.json`; identical hunks);
+  `shared/shared-libraries.json` must list the fork; the Mac's NanogramRustFFI.xcframework must be rebuilt from this
+  engine before its Swift sees `mt_engine_set_log_filter`.
+
 ## 13.5 (202612022013) — 2026-12-02 — a4694ba23 (TestFlight; since 202612021030 / 9f85847ba)
 
 Built from sync/13.5 a4694ba23 (= main). Still no WidgetRuntime extension (its App ID is not registered yet).
