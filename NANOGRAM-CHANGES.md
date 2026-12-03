@@ -608,6 +608,24 @@ Merge d1da73746 of `release-13.5` (91a390571), follow-ups up to 8b64e8b2f; detai
 - Where: `submodules/TelegramCore/Sources/TelegramEngine/Feed/` (`ForYouFeedWindow.swift`, `ForYouFeedContext.swift`, `FeedStoredPostsCleanup.swift`, `FeedPageStorage.swift`, `FeedCache.swift`, `TelegramEngineFeed.swift`), `submodules/TelegramCore/Sources/Account/Account.swift` (`feedLiveReferences`), `submodules/Postbox/Sources/` (`Postbox.swift`, `MessageHistoryTable.swift` `recordsDeletion`, `ViewTracker.swift`, `SeedConfiguration.swift`), `submodules/TelegramCore/Sources/SyncCore/SyncCore_StandaloneAccountTransaction.swift` (the seed's hook), `submodules/TelegramCore/Sources/TelegramEngine/Peers/TelegramEnginePeers.swift` (`OpaqueChatInterfaceState.forwardMessageIds`, `setOpaqueChatInterfaceState`), `submodules/ChatInterfaceState/Sources/ChatInterfaceState.swift` (`update`), `submodules/TelegramUI/Components/News/` (`NewsScreen/Sources/NewsForYouFeedBinding.swift`, `NewsScreenNode.swift`; `NewsFeedSupport/Sources/NewsForYouWindow.swift`, `NewsForYouInterests.swift`), `submodules/TelegramUI/Sources/AppDelegate.swift` (`runCacheReindexTasks`). Records: CHANGELOG (c1f8044ad, 7b3b11efd, 03b86f498, 169bdd27e, b1f182680, c76ce680e); docs/subsystems/channel-post-and-news-feed.md; submodules/Postbox/CLAUDE.md (the seed's hook).
 - Upstream: no. Sync: upstream changes to `ForYouFeedContext`, `storeFeedMessages`, `MessageHistoryTable.removeMessages`, `ViewTracker`'s view bags, `PostboxImpl.addMessages`/`updateMessage`/the interface state setters/`internalTransaction`, `setOpaqueChatInterfaceState`, `ChatInterfaceState.update` or the BG cleanup task conflict with these; keep the window, the recording and the eviction rules (never evict a post outside a hole in any of its spaces, or one another chat's message or draft names). A new Postbox view kind that holds messages or a chat's history by id belongs in `ViewTracker.openViewReferences`; a new Postbox entry point that stores message attributes or interface states calls `noteMessagesReferencedFromOtherChats`. Tests: `ForYouFeedWindowTests`, `FeedStoredPostsCleanupTests` (TelegramCoreTests), `EvictMessagesTests`, `MessagesReferencedFromOtherChatsTests` (PostboxTests), `NewsForYouWindowTests` (NewsFeedSupportTests).
 
+### Share sheet: subscriptions end when the sheet closes (iOS, 2026-12-03)
+- What: `ShareScreenState` takes every subscription (recent peers, messaging requirements, page details, folders, the
+  account peer, folder pages, community and topics) from a `ShareScreenSubscriptions` slot, and `stop()` ends them all
+  and starts none after it. It runs when the sheet is dismissed (`ShareScreen.dismiss`, the host's
+  `dismiss(completion:)` / `dismiss(animated:completion:)`), on the share extension's account switch and in both
+  deinits. Upstream disposes them only in the state's `deinit`.
+- Why: in the field a closed sheet's state outlived it, with about 440 Postbox views per use (one `multiplePeers`, ~174
+  `peer`, ~173 `cachedPeerData`, ~92 `basicPeer`), each updated by every transaction, up to ten sets at once
+  (APPCRIT-01, owner's log report of 2026-12-03). The holder is not proven; this defuses it.
+- Where: `submodules/TelegramUI/Components/ShareScreen/Sources/{ShareScreenSubscriptions,ShareScreenState,ShareScreen}.swift`
+  (6008b9525, 69cc4456a; tests 13d4302c0). Records: CHANGELOG.
+- Upstream: partly. The helper and the dismissal hooks could be sent as they are; worth sending once the Memory Graph
+  shows whether upstream code holds the state.
+- Sync: when upstream touches `ShareScreenState`, every new `MetaDisposable` there must be `self.subscriptions.slot()`
+  (a plain one is not ended by `stop()`), new entry points that subscribe check `subscriptions.isStopped`, and the
+  `deinit` stays `self.subscriptions.stop()`; keep the `stop()` calls in `ShareScreen.dismiss`, the host's two
+  `dismiss` overrides and the account switch. Test: `ShareScreenSubscriptionsTests` (ShareScreenTests).
+
 ### iOS 26.0 minimum (deliberate difference from upstream)
 
 - What: `minimum_os_version` is "26.0" in `Telegram/BUILD` (upstream: 15.0). Nanogram-added code (Glance widgets and activities, App Intents, the Apple speech recognizers for voice transcription (`NanogramAppleSpeech`), the `Camera*Policy` files, `AllWidgets` in `TodayViewController.swift`, the live-location backend) has no iOS < 26 availability gates, except the iOS 17/18 checks around `CLServiceSession` in `LiveLocationUpdates.init` and `stop()` (still to remove; the session properties are typed `AnyObject`). Upstream-origin checks (`SharedWakeupManager` 26.0 guards, `Camera.swift` attribute, the 13.0/16.0 blocks in `LocalAudioTranscription.swift`) stay as upstream wrote them.
