@@ -57,13 +57,18 @@ did not write. `install-hook --uninstall` removes it.
 
 Before the per-ref steps the hook runs the repository-wide checks, and any failure stops the push:
 `tools/dev/parity/parity.py push` (Mac parity), `tools/dev/native/check_shared.py --side ios` (shared library pins
-against `shared/shared-libraries.json`), and `tools/dev/native/check_accelerate.py` once per pushed commit. The last
-reads tinyasr's and tinylid's pins from that commit and requires the fork's Accelerate code at each pin
-(`src/kernels.rs` declares `mod accelerate;` behind the feature's cfg and calls into it; `src/kernels/accelerate.rs`
-calls `cblas_sgemm`) and both `BUILD` files to keep `crate_features` `accelerate` and `sdk_frameworks` `Accelerate`. A
-fork merge that takes upstream's kernels would otherwise build green without Accelerate. A submodule that is not
-initialised or lacks the pinned commit is skipped with the fetch command; BUILD is still checked. An upstream import
-commit (trailer `Upstream-Commit:`, the `upstream` branch) is upstream's tree and is skipped; the merge into ours is not.
+against `shared/shared-libraries.json`), and `tools/dev/native/check_accelerate.py` on the tip of each pushed ref whose
+push changes `third-party/tinyasr/` or `third-party/tinylid/` (a BUILD file or a pin; a ref the remote already has, or
+a push that leaves both alone, cannot drop the feature and is not checked). The last reads tinyasr's and tinylid's pins
+from that commit and requires the fork's Accelerate code at each pin (`src/kernels.rs` declares `mod accelerate;`
+behind the feature's cfg and calls into it; `src/kernels/accelerate.rs` calls `cblas_sgemm`) and both `BUILD` files to
+keep `crate_features` `accelerate` and `sdk_frameworks` `Accelerate`. A fork merge that takes upstream's kernels would
+otherwise build green without Accelerate. A submodule that is not initialised or lacks the pinned commit is skipped with
+the fetch command; BUILD is still checked. Submodule stores are per worktree (a linked worktree keeps its own under
+`.git/worktrees/<name>/modules`), so the fork side is checked only from a checkout that initialised tinyasr and tinylid
+(any that built). An upstream import commit (an `Upstream-Commit` trailer, one parent: the `upstream` branch) is
+upstream's tree and is skipped; the merge into ours is not. A commit from before the crates (no BUILD, no pin, none in
+its history) is skipped as "predates it"; one whose history had them fails.
 
 For each pushed ref the hook:
 

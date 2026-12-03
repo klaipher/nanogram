@@ -11,19 +11,31 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
   `third-party/tinyasr/CLAUDE.md` would see it). How: `tools/dev/native/check_accelerate.py` reads each pin from the
   superproject commit (`git ls-tree <rev>`, not the submodule's checkout) and, at that pin, requires `src/kernels.rs` to
   declare `mod accelerate;` behind a cfg on `feature = "accelerate"` and route to it (`accelerate::`), and
-  `src/kernels/accelerate.rs` to declare `cblas_sgemm` in an extern block and call it (comments do not count). From the
+  `src/kernels/accelerate.rs` to declare `cblas_sgemm` in an extern block and call it. Comments are stripped by a small
+  left-to-right lexer (nested block comments; `//` and `/*` inside string, raw string and char literals are text), and a
+  route or call written inside a string literal does not count; only a `feature = "accelerate"` inside a `not(...)`
+  rejects the gate, so `all(feature = "accelerate", not(target_os = "watchos"))` passes (e1f8f8fe8). From the
   same commit, `third-party/tinyasr/BUILD` and `third-party/tinylid/BUILD` (parsed with `ast`) must list `"accelerate"` in
   the crate's `crate_features` and `"Accelerate"` in `TinyASR` / `TinyLID`'s `sdk_frameworks`. A submodule that is not
   initialised, or whose store lacks the pinned commit, is skipped with the fetch command; BUILD is still checked
-  (8f313ac12). An upstream import (`tg sync-upstream`'s snapshot, trailer `Upstream-Commit:`, pushed on `upstream`) is
-  upstream's tree and is skipped with a note; the merge into ours is checked (0f8d3e562). `tglint.py pre-push` runs it next to
-  `check_shared.py`, once per pushed commit, and stops the push on a failure (1c0ee2b94). Checked on real commits:
-  5ad05ac38 (BUILD already enabling the feature, pins still upstream's `58acbfd` / `dc720ee`: the no-op case) fails
-  with 6 problems, the import 91a390571 is skipped, 7931981bc and HEAD pass; a dry run of `tglint.py pre-push` with
-  5ad05ac38 as the pushed ref stops. Tests (run, pass): `tools/dev/tests/test_check_accelerate.py` (35, with temporary
-  git repositories; d9a05ceed, 0f8d3e562), `AccelerateCheckTests` in `tools/dev/lint/tests` (3). Not covered:
-  the built archive itself; the `nm -u libnanogram_rust.a` check for `_cblas_sgemm` still belongs in the owner's build
-  pipeline.
+  (8f313ac12). An upstream import (`tg sync-upstream`'s snapshot: an `Upstream-Commit` trailer in the trailer block,
+  read with `%(trailers:...)`, on a commit with at most one parent) is upstream's tree and is skipped with a note; the
+  merge into ours is checked (0f8d3e562, 2a7535e4a). A revision with neither the BUILD file nor the pin is skipped as
+  "predates it" when its history (`git log --full-history`) never had them, and fails as "removed or moved" when it did
+  (2a7535e4a). `tglint.py pre-push` runs it next to `check_shared.py`, on the tip of each pushed ref whose push
+  (`push_base..tip`) changes `third-party/tinyasr/` or `third-party/tinylid/`, and stops the push on a failure
+  (1c0ee2b94, b3974e10c). A ref the remote already has, or a push that leaves both crates alone, is not checked: before
+  b3974e10c every archived pre-13.5 branch or tag was stopped. Checked on real commits: 5ad05ac38 (BUILD already
+  enabling the feature, pins still upstream's `58acbfd` / `dc720ee`: the no-op case) fails with 6 problems, the import
+  91a390571 is skipped, the archive tag d7fac95f4 gives 2 "predates" skips, 7931981bc and HEAD pass. Dry runs of
+  `tglint.py pre-push` (nothing pushed): an unreferenced commit on top of HEAD that moves the tinyasr pin back to
+  `58acbfd`, pushed to main from origin/main, stops; the local, never-pushed chore/speech-libs-update (tinyasr pin
+  `bcf0eb1`, upstream's version 7 without the Accelerate commit, and BUILD without the feature) stops; the archive tag,
+  HEAD and an `upstream` push of 91a390571 pass. Over every local branch, tag and origin branch, a push of the ref would
+  stop only chore/speech-libs-update. Tests (run, pass): `tools/dev/tests/test_check_accelerate.py` (48, with temporary
+  git repositories; d9a05ceed, 0f8d3e562, 2a7535e4a, e1f8f8fe8), `AccelerateCheckTests` in `tools/dev/lint/tests` (7,
+  through `cmd_pre_push` against a temporary remote). Not covered: the built archive itself; the
+  `nm -u libnanogram_rust.a` check for `_cblas_sgemm` still belongs in the owner's build pipeline.
 
 ## 13.5 (202612031543) — 2026-12-03 — 7d60c02d5 (TestFlight; since 202612022013 / a4694ba23)
 
