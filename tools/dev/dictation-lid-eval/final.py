@@ -1,8 +1,15 @@
-"""Before (the rule at origin/main) and after (the track) on the same scenarios."""
-import sys, json, statistics
+"""Before (the rule at origin/main) and after (the track) on the same scenarios, the track without taking a turn at a
+sentence end before its run, and the track as first written (5b2a585cd: a switch kept only the words tinyasr had
+committed, and took the turn at the run's start), to show what each part adds."""
+import sys
 import lidlib, scenarios, sim, evaluate
 lid = lidlib.TinyLID()
-CHOSEN = {}  # TrackRule's defaults: the rule as shipped
+RULES = [
+    ("before (origin/main)", sim.CurrentRule, {}),
+    ("after (the track)", sim.TrackRule, {}),
+    ("the track, the turn at the run's start", sim.TrackRule, dict(snap=0.0)),
+    ("the track keeping committed words only, the turn at the run's start (5b2a585cd)", sim.TrackRule, dict(keeps_unsure=False, snap=0.0)),
+]
 
 def table(rows, label):
     groups = {}
@@ -27,9 +34,9 @@ def main():
           ("FLEURS split 1 (held out)", scenarios.fleurs_scenarios(1) + scenarios.fleurs_scenarios(1, profile="enru") + scenarios.background_scenarios(1)),
           ("FLEURS split 0 (tuning)", scenarios.fleurs_scenarios(0) + scenarios.fleurs_scenarios(0, profile="enru") + scenarios.background_scenarios(0))]
   for label, scs in sets:
-    for rule, kw in [(sim.CurrentRule, {}), (sim.TrackRule, CHOSEN)]:
+    for name, rule, kw in RULES:
         rows = evaluate.run(rule, scs, lid, verbose="v" in sys.argv[1:], **kw)
-        table(rows, "%s: %s" % (label, "before (origin/main)" if rule is sim.CurrentRule else "after (track)"))
+        table(rows, "%s: %s" % (label, name))
 
 if __name__ == "__main__":
     main()
