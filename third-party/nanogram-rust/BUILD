@@ -11,7 +11,7 @@ load("@rules_rust//rust:defs.bzl", "rust_static_library")
 # `std::panicking::EMPTY_PANIC` (ld warns "duplicate symbol"). Measured on cargo-built aarch64-apple-ios archives with
 # these flags (rustc 1.99.1, -Ctarget-cpu=apple-a12, a dead-stripped test link that takes the address of every exported
 # C symbol, 2026-12-02; corrected by review 2026-12-03). In the App Store link mode:
-#   five separate fat-LTO archives (the release build before this target):  __text 4,410,836 B
+#   five separate fat-LTO archives (cargo-built, the release layout before): __text 4,410,836 B
 #   all five in one fat-LTO archive (this target):                          __text 3,574,612 B (-836 KB)
 # About 44 KB of that is cargo building the crates the engine and wallet-engine share (aes, sha2, zeroize) once, which
 # Bazel's two crate hubs do not; the integration's measurement gives -792 KB (4,298,328 -> 3,506,668 B), and the Bazel
@@ -28,9 +28,10 @@ load("@rules_rust//rust:defs.bzl", "rust_static_library")
 # the same flags): 22,400 M instructions from this archive against 22,432 M from its own (median, -0.1%).
 # An executable (the app, an extension) that references only one library's symbols still dead-strips the rest
 # (tlottie alone, measured with the earlier engine + wallet + tlottie archive: 627.5 KB of __text from its own fat
-# archive, 629.9 KB from the combined one), so it pays nothing extra. Executables only: a dylib or framework linked
-# without an exported-symbols list exports every global of the one object, so it keeps the whole object and needs
-# every library that object references (libz for the engine, Accelerate for tinyasr and tinylid).
+# archive, 629.9 KB from the combined one), so it pays nothing extra; so does a framework linked with an
+# exported-symbols list (release TelegramCore, TelegramUI, WidgetRuntime in Telegram/BUILD). A dylib, framework or test
+# bundle linked without one exports every global of the one object, so it keeps the whole object and needs every
+# library that object references (libz for the engine, Accelerate for tinyasr and tinylid).
 # third-party/mtproto-engine/scripts/verify-ios-link.sh <unstripped binary> fails when std is duplicated.
 #
 # Without LTO (every configuration except release_arm64) the archive bundles the crates' rlibs and one std, exactly as
@@ -43,9 +44,10 @@ load("@rules_rust//rust:defs.bzl", "rust_static_library")
 #
 # Frameworks: a rust_static_library cannot carry sdk_frameworks; the objc_library wrappers do (wallet_engine:
 # Foundation, Security). A crate feature that needs a framework (tinyasr/tinylid `accelerate`) puts it on its wrapper; in an LTO
-# build every binary that links one wrapper loads the whole object. In an executable ld's -dead_strip drops the
-# unreferenced code before it checks undefined symbols; a dylib or framework without an exported-symbols list keeps
-# it, so watch those links for undefined `_inflate`/`_deflate` (libz) and `_cblas_sgemm` (Accelerate).
+# build every binary that links one wrapper loads the whole object. In an executable, or a framework linked with an
+# exported-symbols list, ld's -dead_strip drops the unreferenced code before it checks undefined symbols; a dylib,
+# framework or test bundle without an exported-symbols list keeps it, so watch those links for undefined
+# `_inflate`/`_deflate` (libz) and `_cblas_sgemm` (Accelerate).
 #
 # -Copt-level=3 pinned: in release this crate's opt-level drives the fat-LTO pipeline. -Cpanic=abort as everywhere.
 rust_static_library(

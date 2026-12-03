@@ -105,10 +105,12 @@ Load-bearing, and none of it shows up as a build error:
   liveness whenever queries, state or resend requests are outstanding (`uses_fast_liveness`, now
   `was_busy` alone in the fork, was `online || was_busy`; for a worker `online` touches nothing else: `ping_disconnect_delay`,
   `reads_excuse_pings` and the HTTP long polls look at it on the main session only), so a transfer
-  in progress keeps round-trip-paced liveness. Not quite as before: a worker's first query after an idle
-  shorter than about a quarter of the disconnect delay its last ping gave the server takes no ping along
-  (`refresh_busy` counts the start of the wait as a read, and off the online main session reads stand in
-  for pings in `may_ping`), so the L08 probe cuts a dead link about 2.0 s after that query, not 1.0 s.
+  in progress keeps round-trip-paced liveness. Not quite as before: a worker's first query takes no ping
+  along when its last ping went out less than about a quarter of the disconnect delay that ping gave the
+  server before it (about 35 s for a worker), however long or short the idle was: `refresh_busy` counts
+  the start of the wait as a read, and off the online main session reads stand in for pings, so in
+  `may_ping` only the time since the last ping is left. Then the L08 probe cuts a dead link about 2.0 s
+  after that query, not 1.0 s.
   Idle, it pings at the offline 60 s pace and closes after 60 s. tdlib does the same for its non-primary
   sessions (`Session::connection_online_update`).
   Cost: a transfer connection that died silently while idle is found once the next request is on
