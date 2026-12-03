@@ -24,46 +24,39 @@ come from TelegramCore around it. Four facts keep the critical path at one `mess
   fill that closes the hole to the top advances the channel state's `synchronizedUntilMessageId`, so
   the chat's re-subscription after a fill does not wipe it and the poll does not seed a gap hole over it.
 
-## News feed: parked at layer 232 (`TELEGRAM_NEWS_FEED_API`)
+## News feed API switch (`TELEGRAM_NEWS_FEED_API`): on
 
-Since 2026-10-16 the news feed is parked server-side and the app talks layer 232, whose schema has no feed API:
-no `feed.*` types or methods, no `updateReadFeed`, no `channels.editChannelNews`, `channels.joinChannel` without
-`for_news`, and a `channel` constructor without `in_news`. That constructor keeps `pinned_msg_id` and is still
-`#7ad15240`: a TL constructor id ignores `?true` fields. All News code stays in the app, so the feature comes back
-by defining one compile-time condition, not by restoring code. None of this shows up as a build error:
+The feed API is on: the schema (layer 236) has it again (`feed.*`, `updateReadFeed`, `channels.editChannelNews`,
+`channels.joinChannel`'s `for_news`, the `channel` constructor's `in_news`), and the condition is defined for TelegramCore
+and its tests (`"-DTELEGRAM_NEWS_FEED_API"` in both `copts` of `submodules/TelegramCore/BUILD`, and
+`.define("TELEGRAM_NEWS_FEED_API")` in both targets of its `Package.swift`), since the upstream 13.5 import (91a390571).
+From 2026-10-16 the feed was parked server-side at layer 232, whose schema had none of it; the switch stays so that it
+can be parked again by removing the define, not code. How a parked API behaves and what to change is in
+`submodules/TelegramApi/CLAUDE.md`, "Parking an API". What matters for the feed:
 
-- **`TELEGRAM_NEWS_FEED_API` is defined nowhere.** TelegramCore wraps only the lines that use a removed API symbol,
-  or read the removed `in_news` bit, in `#if TELEGRAM_NEWS_FEED_API`. Each `#else` sends nothing and answers with an
-  empty success (an empty For you batch, an empty Added page, a read mark kept local, interests left unchanged), so
-  no context retries. The feed models, contexts, page storage, grouping, caches and read state stay compiled. Code
-  inside an inactive `#if` is not type-checked, which is why the blocks are kept that small.
+- **Parked, TelegramCore answers with empty successes.** Only the lines that use a feed Api symbol, or read the
+  `in_news` bit, are wrapped in `#if TELEGRAM_NEWS_FEED_API`; each `#else` sends nothing (an empty For you batch, an
+  empty Added page, a read mark kept local, interests left unchanged), so no context retries. The feed models, contexts,
+  page storage, grouping, caches and read state compile either way.
 - **One gate hides News.** TelegramCore exports `newsFeedApiIsAvailable` (Swift defines are per module, so the app
   cannot test the condition itself), and `isNewsFeedEnabled(appConfiguration:apiIsAvailable:)` in `NewsFeedSupport`
   returns false while it is false, before the `dev` flag and the `news_feed_enabled` kill switch. Every News surface
   outside the News modules reads that gate: the tab (`ApplicationContext` → `TelegramRootController`), the channel
-  bar (Join or Mute/Unmute instead of the island, also for a channel a 233 build stored with `in_news`) and the
-  title's mute badge. `NewsScreen` is still created, like the hidden Calls tab, but never loads, so no feed context
-  starts. There is no `#if` on the app side: a new News entry point must go through the gate.
-- **A raw bit read compiles silently.** The parse of a channel's `flags2` bit 21 is a bit test, not an accessor, so
-  nothing would have caught it; `ParkedNewsFeedApiTests` pins that the parked build ignores it.
-- **Stays on:** the pinned-message skeleton (fed by the constructor's `pinned_msg_id` and by `channelFull`'s), no
-  read state for unjoined channels (below), and the history-open request chain (above).
-
-To bring the feed back:
-
-1. restore its entries in `swift_scheme.tl`, with `in_news`, `for_news` and `editChannelNews` as the server has them;
-2. define the condition for **both** TelegramCore and its tests: `"-DTELEGRAM_NEWS_FEED_API"` in the `copts` of
-   `TelegramCore` and `TelegramCoreTestsLib` in `submodules/TelegramCore/BUILD`, and
-   `.define("TELEGRAM_NEWS_FEED_API")` in the `swiftSettings` of both the `TelegramCore` and `TelegramCoreTests`
-   targets in its `Package.swift`. The tests are their own module. Without the define there, the parked tests
-   (`FeedApiConversionTests`, the `in_news` cases of `ChannelInNewsFlagTests` and `ChannelInNewsLocalChangeTests`)
-   stay compiled out, `ParkedNewsFeedApiTests` skips itself, and bit 21 is tested by nothing;
-3. set `Serialization.currentLayer()` to the server's layer;
-4. run `submodules/TelegramApi/generate-swiftpm.sh`.
+  bar (Join or Mute/Unmute instead of the island) and the title's mute badge. Parked, `NewsScreen` is still created,
+  like the hidden Calls tab, but never loads, so no feed context starts. There is no `#if` on the app side: a new News
+  entry point must go through the gate.
+- **The tests are their own module.** The define must be in both TelegramCore targets: without it in the tests' target
+  the feed's tests wrapped in the condition (`FeedApiConversionTests`, `FeedEventReporterTests`,
+  `NewsTelemetryMockServerTests`, `AddedFeedReadCoalescingTests`, `AddedFeedReadWriteTests`, parts of
+  `FeedSponsoredMessagesContextTests` and `ReadMetricsContractTests`) compile out silently; `ParkedApiTests` fails when
+  the two targets disagree. The parse of a channel's `flags2` bit 21 is a bit test, not an accessor, so a raw read
+  compiles in a parked build too.
+- **Stays on either way:** the pinned-message skeleton (fed by the constructor's `pinned_msg_id` and by
+  `channelFull`'s), no read state for unjoined channels (below), and the history-open request chain (above).
 
 ## Opening a post from the News feed: the cached post first
 
-Reachable only while the feed is on (see "News feed: parked at layer 232" above).
+Reachable only while the feed is on (see "News feed API switch" above).
 The feed stores every post it shows into the channel's history (inside the hole). Opening a post
 from the feed passes `cachedAnchor: true` in `ChatControllerSubject.message`, which the history
 view turns into `includeAnchorWhileLoading`: a Postbox view opened around a message that is stored
@@ -149,6 +142,11 @@ narrow on purpose:
 - **Only what the feed added.** `storeFeedMessages` records a post it adds (it was not stored before; `.Random`) of a
   broadcast channel the user is not a member of, by day, in the feed's cache collection (kinds 5, a day's posts, and 6,
   the days). A post stored before by anything else is never recorded. Records past 90 days go unexamined.
+- **Not the posts of earlier builds (NEWS-60).** Recording started with B2, so the posts the feed stored before it (about
+  a thousand a day of News use, some 60,000 after two months) have no record and are never cleaned: the database does
+  not shrink below what was there at the update, and the first runs evict nothing (their records are not 7 days old).
+  Whether to clean that backlog with a one-off backfill is decided after the "FeedCleanup" log of a night on the
+  charger (device check NEWS-D09).
 - **When.** The BG processing task (on a charger) runs `TelegramEngine.Feed.cleanupStoredPosts` before its database
   optimization (`AppDelegate.runCacheReindexTasks`): records 7 days old or more by the device clock, at most 2000 posts a
   run in transactions of 250, asking before each whether the task's time is up or the user is back. A "FeedCleanup" log

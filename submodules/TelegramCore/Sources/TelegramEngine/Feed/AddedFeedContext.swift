@@ -454,7 +454,7 @@ final class AddedFeedContextImpl {
             return
         }
         sendAddedFeedRead(services: self.services, filterId: self.filterId, position: position)
-        // Nanogram: the window is not stored again here. Upstream rewrote it (up to 200 entries, about 30 KB of WAL) at
+        // Nanogram: the window is not stored again here. Upstream rewrote it (up to 200 entries, about 45 KB of WAL) at
         // every commit, up to twice a second while the user read Added, only to move its mark; the read state above
         // keeps the mark, and the window's read folds it in (`addedFeedSnapshotReadMark`).
     }
