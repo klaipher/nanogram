@@ -321,6 +321,35 @@ test_archive_prints_telegramui_uuid() {
   check "archive_dsyms prints the TelegramUI UUID" grep -q "TelegramUI UUID $uuid" "$TMP/out"
 }
 
+# run_tg_test <args...>: tg test with a stub Make.py; its arguments, one per line, in $TMP/make_args.
+run_tg_test() {
+  rm -f "$TMP/make_args"
+  (
+    # shellcheck source=../tg
+    source "$TG"
+    require_config() { :; }
+    make_py() { printf '%s\n' "$@" > "$TMP/make_args"; }
+    cmd_test ${@+"$@"}
+  ) > "$TMP/out" 2> "$TMP/err"
+  STATUS=$?
+}
+
+# The pre-push hook hands every affected test target to one tg test (one bazel run, Make.py's TEST_SUITE_JOBS at once).
+test_tg_test_labels() {
+  run_tg_test //a:ATests //b:BTests -//c:CTests
+  check "tg test with several labels succeeds" [ "$STATUS" -eq 0 ]
+  check "each label becomes a --target of one Make.py run" \
+    [ "$(grep -- '^--target=' "$TMP/make_args" | tr '\n' ' ')" = "--target=//a:ATests --target=//b:BTests --target=-//c:CTests " ]
+  run_tg_test //a:ATests
+  check "one label is one --target" [ "$(grep -c -- '^--target=' "$TMP/make_args")" -eq 1 ]
+  run_tg_test --suite sync
+  check "--suite is passed on unchanged" [ "$(grep -A1 -x -- '--suite' "$TMP/make_args" | tail -1)" = "sync" ]
+  check "--suite adds no --target" not grep -q -- '^--target' "$TMP/make_args"
+  run_tg_test
+  check "no label runs Make.py's default suite" not grep -q -- '^--\(target\|suite\)' "$TMP/make_args"
+}
+
+test_tg_test_labels
 test_notes_failure_after_upload
 test_build_rejected_after_upload
 test_upload_failure
