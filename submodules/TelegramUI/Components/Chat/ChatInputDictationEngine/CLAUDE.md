@@ -273,7 +273,10 @@ overturned. The app side is `ChatInputDictation` (`ChatInputDictationSession`, `
    0.80 for 30 s of speech after it) is rewritten in the returning language.
    The whole capture is still heard inside the window, with nothing confirmed (the start was a guess, so its text is no
    better than the new language's; past the window such a switch needs 0.80, `SpeechVerdict.switchBar`, as it rewrites
-   the whole recording on 30 s of it: SO-86, the owner, 2026-12-03), and when no timed word ends before the turn (Apple's text without times; words
+   the whole recording on 30 s of it, and so does the stop's verdict there, whose pass would rewrite it too: only a
+   real language at 0.80 moves it, never `routeAmong` or `other`'s fallback; SO-86, pending the owner; tests
+   `testALateSwitchWithNothingConfirmedNeedsTheSwitchBar`, `testAStopAfterALateVerdictUnderTheSwitchBarRewritesNothing`),
+   and when no timed word ends before the turn (Apple's text without times; words
    kept at an earlier switch stay kept then). A failed switch goes back to the working route with the words that route
    kept (none when it heard the whole capture). A late switch takes the evidence any switch takes: leaving a confirmed
    language needs 0.80 (`SpeechVerdict.switchBar`) over the window, whose 30 s of speech have the lowest bar (0.50)

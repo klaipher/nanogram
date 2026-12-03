@@ -13,8 +13,10 @@ Every repository we maintain keeps two files at its root. Identical text in both
 | klaipher/tinylid | dkaraush/tinylid (Telegram-iOS 13.5's pin `dc720ee`) | `nanogram` (iOS) | new (2026-12-03) | new (2026-12-03) |
 | klaipher/nanogram-releases | none (downloads and Sparkle feed) | `main` | public notes only | not needed |
 
-Every fork an app pins is in `shared/shared-libraries.json` (`kind: fork`); this table lists the ones that keep these
-records. klaipher/mperf is not part of Nanogram.
+Every fork an app pins is in `shared/shared-libraries.json` (`kind: fork`). This table lists the app repositories and
+the calls, opus and speech forks; the other forks keep the same two files too (in this checkout: sqlcipher, libprisma,
+quickjs-ng, twidget, widget-sandbox, rnnoise, libyuv, wallet-engine, openh264, boringssl, ffmpeg). klaipher/mperf is not
+part of Nanogram.
 
 ## NANOGRAM-CHANGES.md
 
