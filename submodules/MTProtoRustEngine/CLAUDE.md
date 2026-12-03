@@ -27,10 +27,14 @@ Load-bearing, and none of it shows up as a build error:
 - **Hardware crypto is re-applied by hand** in `MODULE.bazel`, because Bazel reads neither `.cargo/config.toml` nor
   target-specific Cargo features: `--cfg aes_armv8` is a `crate.annotation` on `aes`, and sha2's `asm` is in the spec.
   Without them crypto silently runs ~15x slower. The crates holding non-generic hot code (`aes`, `sha1`, `sha2`,
-  `flate2`, `miniz_oxide`, `adler2`, `simd-adler32`, `crc32fast`, `num-bigint`, `num-integer`) also carry
+  `flate2`, `crc32fast`, `num-bigint`, `num-integer`) also carry
   `-Copt-level=3` annotations: rules_rust otherwise builds them at opt-level 0 under `--configuration=debug_*`.
-  `third-party/mtproto-engine/scripts/verify-ios-link.sh <unstripped binary>` checks both crypto settings and the
-  single std.
+  `third-party/mtproto-engine/scripts/verify-ios-link.sh <unstripped binary>` checks both crypto settings, the
+  single std and the system zlib (next item).
+- **gzip_packed inflates with the system zlib** (flate2's `zlib` feature; Apple's libz takes about half the
+  instructions of miniz_oxide). libz-sys's build script is off (`gen_build_script = "off"` annotation): where its
+  probe fails it would compile its bundled zlib into the engine archive, and those unprefixed `inflate`/`deflate`
+  would take over MtProtoKit's too. `MTProtoEngineFFI` links `libz` (`sdk_dylibs`).
 - **Repin only the engine's crates:** `CARGO_BAZEL_REPIN=1 CARGO_BAZEL_REPIN_ONLY=mtproto_engine_crates`. A bare
   `CARGO_BAZEL_REPIN=1` also re-resolves the wallet's loosely pinned crates.
 - `third-party/mtproto-engine/.gitignore` ignores `/build/`, not `/build`: on a case-insensitive file system the bare
