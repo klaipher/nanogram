@@ -428,7 +428,12 @@ Three rules keep News's requests and work to what is on screen. The decisions ar
   automatic downloads (`ChatMessageFeedItemActions.loadsMedia`, cellular and Wi-Fi off in its settings). The first open
   turns it on (`NewsFeedListView.setLoadsMedia`) and each row that left something unloaded updates once
   (`mediaLoadingAllowed`, `hasDeferredMedia`; one coalesced CoreList remeasure), so thumbnails can show a moment after
-  the first open; a bubble made without downloads is made again (`NewsBubbleInputs.loadsMedia`). Not covered: avatars
+  the first open; a bubble made without downloads is made again (`NewsBubbleMediaInputs.loadsMedia`), as is a kept bubble
+  after a change in automatic downloads (Data and Storage) or in Power Saving (autoplay, also when the battery or the
+  system turns it on): `NewsBubbleMediaInputs`, compared in `NewsBubbleInputs`, at the row's next update (NEWS-12).
+  `NewsBubbleMediaInputsTests` pin only the struct's fields and `==`; that `isSame` compares `media` and that the view
+  passes the energy settings in effect (`sharedContext.energyUsageSettings`, not the stored ones the downloads carry)
+  is checked by review. Not covered: avatars
   (the chat list's cache, small), custom emoji in the text, and what the chat bubble loads itself regardless of
   automatic downloads (a link preview's or a file's small preview, a sticker). The search, the menu's card and lists
   made after the first open load media as before.

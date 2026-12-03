@@ -6,9 +6,17 @@ final class FeedReadStateTests: XCTestCase {
     private let channel = PeerId(namespace: Namespaces.Peer.CloudChannel, id: PeerId.Id._internalFromInt64Value(5))
 
     // The feed's caches share one TelegramCore collection, which must stay below the app-specific range
-    // (applicationSpecificItemCacheCollectionId starts at 64).
+    // (applicationSpecificItemCacheCollectionId starts at 64). Every kind is here, the ads' (4) and the stored posts'
+    // records (5, a day's posts; 6, the days) included: a key one of them shares would overwrite another's entry.
     func testFeedCachesShareOneCollectionWithDistinctKeys() {
-        let ids = [addedFeedCacheEntryId(filterId: 0), addedFeedCacheEntryId(filterId: 1), feedReadStateEntryId(filterId: 0), feedReadStateEntryId(filterId: 1), forYouFeedCacheEntryId(), feedInterestCategoriesEntryId()]
+        let ids = [
+            addedFeedCacheEntryId(filterId: 0), addedFeedCacheEntryId(filterId: 1),
+            feedReadStateEntryId(filterId: 0), feedReadStateEntryId(filterId: 1),
+            forYouFeedCacheEntryId(), feedInterestCategoriesEntryId(),
+            feedSponsoredMessagesEntryId(.forYou), feedSponsoredMessagesEntryId(.added),
+            feedStoredPostsDayEntryId(day: 0), feedStoredPostsDayEntryId(day: 1), feedStoredPostsDayEntryId(day: 20_000),
+            feedStoredPostsIndexEntryId()
+        ]
         XCTAssertEqual(Set(ids.map(\.collectionId)), [Namespaces.CachedItemCollection.feed])
         XCTAssertLessThan(Namespaces.CachedItemCollection.feed, 64)
         XCTAssertEqual(Set(ids).count, ids.count)

@@ -29,7 +29,8 @@ final class AddedFeedReadWriteTests: StateSyncTestCase {
         let queue = Queue()
         var feed: AddedFeedContextImpl?
         queue.sync {
-            feed = AddedFeedContextImpl(queue: queue, services: services, filterId: 0, requestsHeld: false)
+            // A short interval: the commit's writes are what this checks, not its 3 s timer (AddedFeedReadCoalescingTests).
+            feed = AddedFeedContextImpl(queue: queue, services: services, filterId: 0, requestsHeld: false, readCommitInterval: 0.1)
         }
         // The first page (empty) is stored as the window.
         self.fixture.eventually {

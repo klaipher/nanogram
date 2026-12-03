@@ -8,6 +8,7 @@ import ComponentFlow
 import AccountContext
 import TelegramCore
 import TelegramPresentationData
+import TelegramUIPreferences
 import TelegramStringFormatting
 import TextFormat
 import PhotoResources
@@ -514,9 +515,9 @@ public func newsFeedPageIsHidden(containing view: UIView) -> Bool {
 }
 
 /// What a bubble's chat item is made of (Nanogram): the post's messages, where its text is cut, the presentation, the
-/// account, the search's query and the width. With all of it the same, the item laid out last is still what the bubble
-/// should show, and the row's update (the time label's tick every minute, the fresh mark, a swipe) need not build a new
-/// item and lay the chat's bubble out again. Upstream did that on every update of an expanded row. A post whose text can
+/// account, the search's query, the width and the settings its media follow. With all of it the same, the item laid
+/// out last is still what the bubble should show, and the row's update (the time label's tick every minute, the fresh
+/// mark, a swipe) need not build a new item and lay the chat's bubble out again. Upstream did that on every update of an expanded row. A post whose text can
 /// be selected (the menu's card) always gets a new item: its selection is an object of its own.
 struct NewsBubbleInputs {
     let context: AccountContext
@@ -527,9 +528,10 @@ struct NewsBubbleInputs {
     let searchQuery: String?
     let width: CGFloat
     let hasTextSelection: Bool
-    /// The item was made with the user's automatic downloads, or with none while News is only loaded beside the
-    /// selected tab (`NewsFeedRowLoading.loadsMedia`): the first open makes the item again, with them.
-    let loadsMedia: Bool
+    /// The settings the item's media follow: the user's automatic downloads (none while News is only loaded beside the
+    /// selected tab, `NewsFeedRowLoading.loadsMedia`: the first open makes the item again, with them), autoplay and
+    /// Power Saving. A change in Data and Storage or Power Saving makes the item again (NEWS-12).
+    let media: NewsBubbleMediaInputs
 
     /// Messages, context and presentation by identity: a message that changed is another object (the feed's messages
     /// view renders it again), a presentation change is another `PresentationData`. Held strongly, so an identity is
@@ -541,7 +543,7 @@ struct NewsBubbleInputs {
         if self.context !== other.context || self.presentationData !== other.presentationData {
             return false
         }
-        if self.cutLength != other.cutLength || self.width != other.width || self.searchQuery != other.searchQuery || self.accountPeer != other.accountPeer || self.loadsMedia != other.loadsMedia {
+        if self.cutLength != other.cutLength || self.width != other.width || self.searchQuery != other.searchQuery || self.accountPeer != other.accountPeer || self.media != other.media {
             return false
         }
         if self.messages.count != other.messages.count {
@@ -1136,7 +1138,9 @@ final class NewsExpandedPostContentView: UIView {
                 self.fadeOutSnapshot(of: view, transition: transition)
             }
         }
-        let bubbleInputs = NewsBubbleInputs(context: context, messages: component.messages, cutLength: cutLength, presentationData: content.presentationData, accountPeer: content.accountPeer, searchQuery: component.searchQuery, width: bubbleWidth, hasTextSelection: content.textSelection != nil, loadsMedia: loadsMedia)
+        // The energy settings in effect, not `currentAutomaticMediaDownloadSettings.energyUsageSettings` (the stored ones):
+        // Power Saving turned on by the battery or the system changes only these. No test covers this line (NEWS-12).
+        let bubbleInputs = NewsBubbleInputs(context: context, messages: component.messages, cutLength: cutLength, presentationData: content.presentationData, accountPeer: content.accountPeer, searchQuery: component.searchQuery, width: bubbleWidth, hasTextSelection: content.textSelection != nil, media: NewsBubbleMediaInputs(downloads: context.sharedContext.currentAutomaticMediaDownloadSettings, energy: context.sharedContext.energyUsageSettings, loadsMedia: loadsMedia))
         if !bubbleMessages.isEmpty {
             if !self.bubble.shows(bubbleInputs) {
                 self.bubble.update(item: context.sharedContext.makeChatMessageFeedItem(context: context, messages: bubbleMessages, presentationData: content.presentationData, accountPeer: content.accountPeer, actions: actions), inputs: bubbleInputs, width: bubbleWidth, synchronousLoad: synchronousLoad)
