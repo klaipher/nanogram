@@ -126,7 +126,8 @@ final class MessageHistoryTableFixture {
     /// `holeTags`: tag spaces every hole-tracking peer namespace keeps; `threadHoles`: threads keep holes;
     /// `holePeerNamespaces`: the peer namespaces whose messages keep holes (0 by default).
     /// `globalNotificationSettings`: the account's global notification settings (none stored by default).
-    static func makeSeedConfiguration(anchoredNamespaces: [PeerId.Namespace: Set<MessageId.Namespace>] = [:], initialAnchor: @escaping (Transaction, PeerId, MessageId.Namespace) -> MessageHistoryAnchor = { _, _, _ in .none }, holeTags: Set<MessageTags> = [], threadHoles: Bool = false, holePeerNamespaces: [Int32] = [0], globalNotificationSettings: @escaping (Transaction) -> PostboxGlobalNotificationSettings? = { _ in nil }) -> SeedConfiguration {
+    /// `messagesReferencedFromOtherChats`: the seed's hook for what a transaction names in other chats; none by default.
+    static func makeSeedConfiguration(anchoredNamespaces: [PeerId.Namespace: Set<MessageId.Namespace>] = [:], initialAnchor: @escaping (Transaction, PeerId, MessageId.Namespace) -> MessageHistoryAnchor = { _, _, _ in .none }, holeTags: Set<MessageTags> = [], threadHoles: Bool = false, holePeerNamespaces: [Int32] = [0], globalNotificationSettings: @escaping (Transaction) -> PostboxGlobalNotificationSettings? = { _ in nil }, messagesReferencedFromOtherChats: ((Transaction, Set<MessageId>) -> Void)? = nil) -> SeedConfiguration {
         var messageHoles: [PeerId.Namespace: [MessageId.Namespace: Set<MessageTags>]] = [:]
         for peerNamespace in holePeerNamespaces {
             messageHoles[PeerId.Namespace._internalFromInt32Value(peerNamespace)] = [messageNamespace: holeTags]
@@ -199,7 +200,8 @@ final class MessageHistoryTableFixture {
                 return (attributes, seen)
             },
             messageHistoryAnchoredNamespaces: anchoredNamespaces,
-            initialMessageHistoryAnchor: initialAnchor
+            initialMessageHistoryAnchor: initialAnchor,
+            messagesReferencedFromOtherChats: messagesReferencedFromOtherChats
         )
     }
 

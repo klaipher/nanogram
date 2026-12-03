@@ -9,6 +9,10 @@ private enum FeedCacheKind: UInt8 {
     case interestCategories = 2
     case readState = 3
     case sponsoredMessages = 4
+    /// Nanogram (B2): the posts the feed added to the database on one day (`FeedStoredPostsDay`).
+    case storedPosts = 5
+    /// Nanogram (B2): the days with such a record (`FeedStoredPostsIndex`).
+    case storedPostsIndex = 6
 }
 
 private func feedCacheEntryId(_ kind: FeedCacheKind, filterId: Int32? = nil) -> ItemCacheEntryId {
@@ -42,6 +46,15 @@ func feedSponsoredMessagesEntryId(_ feed: EngineFeedSponsoredMessagesFeed) -> It
 
 func feedInterestCategoriesEntryId() -> ItemCacheEntryId {
     return feedCacheEntryId(.interestCategories)
+}
+
+/// The record of the posts the feed added on `day` (days since 1970 by the device clock): the kind, then the day.
+func feedStoredPostsDayEntryId(day: Int32) -> ItemCacheEntryId {
+    return feedCacheEntryId(.storedPosts, filterId: day)
+}
+
+func feedStoredPostsIndexEntryId() -> ItemCacheEntryId {
+    return feedCacheEntryId(.storedPostsIndex)
 }
 
 struct CachedAddedFeed: Codable, Equatable {

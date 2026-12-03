@@ -547,10 +547,14 @@ final class MessageHistoryTable: Table {
         return self.recentlyDeletedMessages.contains(id, matchesGlobalId: matchesGlobalId)
     }
 
-    func removeMessages(_ messageIds: [MessageId], operationsByPeerId: inout [PeerId: [MessageHistoryOperation]], updatedMedia: inout [MediaId: Media?], unsentMessageOperations: inout [IntermediateMessageHistoryUnsentOperation], updatedPeerReadStateOperations: inout [PeerId: PeerReadStateSynchronizationOperation?], globalTagsOperations: inout [GlobalMessageHistoryTagsOperation], pendingActionsOperations: inout [PendingMessageActionsOperation], updatedMessageActionsSummaries: inout [PendingMessageActionsSummaryKey: Int32], updatedMessageTagSummaries: inout [MessageHistoryTagsSummaryKey: MessageHistoryTagNamespaceSummary], invalidateMessageTagSummaries: inout [InvalidatedMessageHistoryTagsSummaryEntryOperation], localTagsOperations: inout [IntermediateMessageHistoryLocalTagsOperation], timestampBasedMessageAttributesOperations: inout [TimestampBasedMessageAttributesOperation], forEachMedia: ((Media) -> Void)?) {
+    func removeMessages(_ messageIds: [MessageId], operationsByPeerId: inout [PeerId: [MessageHistoryOperation]], updatedMedia: inout [MediaId: Media?], unsentMessageOperations: inout [IntermediateMessageHistoryUnsentOperation], updatedPeerReadStateOperations: inout [PeerId: PeerReadStateSynchronizationOperation?], globalTagsOperations: inout [GlobalMessageHistoryTagsOperation], pendingActionsOperations: inout [PendingMessageActionsOperation], updatedMessageActionsSummaries: inout [PendingMessageActionsSummaryKey: Int32], updatedMessageTagSummaries: inout [MessageHistoryTagsSummaryKey: MessageHistoryTagNamespaceSummary], invalidateMessageTagSummaries: inout [InvalidatedMessageHistoryTagsSummaryEntryOperation], localTagsOperations: inout [IntermediateMessageHistoryLocalTagsOperation], timestampBasedMessageAttributesOperations: inout [TimestampBasedMessageAttributesOperation], forEachMedia: ((Media) -> Void)?, recordsDeletion: Bool = true) {
         // Every requested id, stored or not: a fetch in flight may be bringing back one never stored here.
-        // The bulk removals (clearHistory, removeAllMessagesWith...) pass the ids they remove.
-        self.recentlyDeletedMessages.add(ids: messageIds)
+        // The bulk removals (clearHistory, removeAllMessagesWith...) pass the ids they remove. A local eviction
+        // (`Transaction.evictMessages`, `recordsDeletion: false`) is no deletion: the server still has the messages and the
+        // next fetch must store them again.
+        if recordsDeletion {
+            self.recentlyDeletedMessages.add(ids: messageIds)
+        }
         for (peerId, messageIds) in self.messageIdsByPeerId(messageIds) {
             // The unread counters: a deleted id that is not stored leaves the chat's keys (its thread is unknown, so
             // thread keys drop it). Stored ids are the operations' removals below.

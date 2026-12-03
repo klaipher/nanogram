@@ -306,3 +306,13 @@ operation.
   replace; a folder view with a hole in its window keeps a stale `earlierIndex` after a contacts change and does not
   add a chat a rename makes match below the hole; the archive row keeps an archived chat's peer after a rename; a pin
   change and a message to a chat in one transaction trip `add`'s "Inserting an existing index" assertion.
+
+## What a transaction names in other chats (Nanogram)
+
+`SeedConfiguration.messagesReferencedFromOtherChats` is handed, once per transaction and inside it just before it
+commits, the messages that the transaction's stores name in a chat other than their own: every `addMessages` and
+`updateMessage` input's `MessageAttribute.associatedMessageIds` (a reply, whichever TelegramCore path stored it) and every
+chat or thread interface state's `associatedMessageIds` (a reply draft). Those are the only ways new attributes or drafts
+enter the database, so nothing that makes such a reference skips it. TelegramCore keeps the News feed's stored posts that
+are named (`FeedStoredPostsCleanup.swift`); a nil hook collects nothing. A new Postbox entry point that stores message
+attributes or interface states must call `noteMessagesReferencedFromOtherChats` too (`MessagesReferencedFromOtherChatsTests`).

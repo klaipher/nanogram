@@ -3,8 +3,9 @@ import TelegramCore
 
 /// For you always shows exactly one "What are you interested in?" block: where the server put it, or on
 /// top when the server sent none. Without it an account with no interests selected gets an empty feed
-/// and no way to pick any.
-public func newsForYouItemsShowingInterests(_ items: [EngineForYouItem]) -> [EngineForYouItem] {
+/// and no way to pick any. `hasBlockOutside`: the feed's block lies above or below the window `items` are
+/// (`ForYouFeedContext.State.hasInterestsOutsideWindow`), so none is added on top (Nanogram, B1).
+public func newsForYouItemsShowingInterests(_ items: [EngineForYouItem], hasBlockOutside: Bool = false) -> [EngineForYouItem] {
     var result: [EngineForYouItem] = []
     var hasInterests = false
     for item in items {
@@ -16,7 +17,7 @@ public func newsForYouItemsShowingInterests(_ items: [EngineForYouItem]) -> [Eng
         }
         result.append(item)
     }
-    if !hasInterests {
+    if !hasInterests && !hasBlockOutside {
         result.insert(.interests, at: 0)
     }
     return result

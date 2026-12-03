@@ -301,6 +301,11 @@ public let telegramPostboxSeedConfiguration: SeedConfiguration = {
         },
         storedMessageHistoryAnchor: { transaction, peerId, _, anchor in
             return storedMessageHistoryAnchor(transaction: transaction, peerId: peerId, anchor: anchor)
+        },
+        // Nanogram (owner decision 2026-12-02, B2): a post the News feed stored that another chat's message or draft
+        // names is never taken by the feed's stored-post cleanup.
+        messagesReferencedFromOtherChats: { transaction, ids in
+            feedStoredPostsKeepReferenced(transaction: transaction, ids: ids)
         }
     )
 }()

@@ -118,7 +118,70 @@ rows read their messages through a `MessagesView`, which re-reads a message only
 a peer write, so an unwritten post would keep the channel as the view first read it. A channel change stored by another
 path (the update stream, a chat opened) still reaches an unwritten post's row only when the feed's ids change. The device check is the "Postbox WAL writes by transaction" log line (frames per commit by
 call site). The batch sizes (`forYouRefreshBatchLimit` 100 on every open after 10 minutes, load-more 40, search 50) are
-what moves the total.
+what moves the total; the owner kept 100 (2026-12-02).
+
+## For you in memory: a window of 300 (owner decision 2026-12-02, B1)
+
+`ForYouFeedContext` keeps what the feed knows in `ForYouFeedWindow`: `all`, in feed order, as references (no message is
+read for them), and the window `all[lowerBound ..< upperBound]` its state publishes as `items` (at most
+`forYouWindowLimit` = 300). A batch that grows the window past that drops what lies farthest from the reading position
+(`setReadingPosition`, the topmost post row on screen): it keeps the 300 items centred on that post as far as the
+window's ends allow, so a refresh read at the top drops the bottom and a load-more read at the bottom drops the top.
+Without a reading position in the window, a refresh keeps the top and a load-more the bottom. A refresh landing while the
+window is below the top leaves what it shows; its posts wait above (`itemsAbove`, and the New posts pill counts them).
+The window's top edge brings back up to 100 dropped items (`loadAbove()`); its bottom edge does the same in `loadMore()`
+before anything is asked from the server; `showTop()` puts the feed's top in the window (a scroll to the top, a pull,
+Reload Feed). `all` keeps at most `forYouRetainedLimit` = 900 items: past that the items farthest from the window go,
+from the end first, never the window or the top 300, which is what is stored (`forYouSnapshotLimit`), so a relaunch still
+opens on the newest posts. The screen resolves messages and builds rows for the window only.
+
+## Stored posts of channels the user is not in go again (owner decision 2026-12-02, B2)
+
+Upstream has no mechanism for it: a non-member channel's stored history is cleared only when the chat is left or cleared
+(`_internal_clearHistory`), so the feed's ~1000 posts a day stayed forever. The rule (`FeedStoredPostsCleanup.swift`) is
+narrow on purpose:
+
+- **Only what the feed added.** `storeFeedMessages` records a post it adds (it was not stored before; `.Random`) of a
+  broadcast channel the user is not a member of, by day, in the feed's cache collection (kinds 5, a day's posts, and 6,
+  the days). A post stored before by anything else is never recorded. Records past 90 days go unexamined.
+- **When.** The BG processing task (on a charger) runs `TelegramEngine.Feed.cleanupStoredPosts` before its database
+  optimization (`AppDelegate.runCacheReindexTasks`): records 7 days old or more by the device clock, at most 2000 posts a
+  run in transactions of 250, asking before each whether the task's time is up or the user is back. A "FeedCleanup" log
+  line counts what a run looked at, evicted, kept and forgot.
+- **Kept for good** (the record goes): the channel was joined since or is not a broadcast channel; the post (or a
+  message of its album) is not under a hole in every space of its channel: the main history, each of its tags the seed
+  tracks holes for, and its thread (`feedStoredPostLiesUnderHoles`); a fill made it part of a history the user saw, and
+  removing it would leave a gap no hole marks (docs/state-sync.md, the no-hidden-gap rules); a tag summary's range takes
+  it in (`feedStoredPostRemovalChangesACount`: Postbox subtracts one per removal but adds one on a store only above the
+  range, so the profile's counts would drift); it is unsent, failed or carries custom tags.
+- **Kept for good when another chat names it** (the record goes as soon as that is stored, before any run): a message of
+  another chat replies to the post or a message of its album ("Reply in another chat", by anyone, the user's own sent or
+  unsent reply, an edit that adds one), or a draft of another chat replies to it or forwards it. Nothing fetches a reply
+  target again once it was stored when the reply came (`withResolvedAssociatedMessages` and `resolveAssociatedMessages`
+  skip stored targets), so an evicted target would lose that reply's header for good, and a draft's panel drops a reply or
+  forward whose message is gone. Postbox hands every transaction's references to another chat to the seed
+  (`SeedConfiguration.messagesReferencedFromOtherChats`: the `associatedMessageIds` of every `addMessages` and
+  `updateMessage` input and of every chat or thread interface state set, the only ways new attributes and drafts enter
+  the database); TelegramCore's seed passes them to `feedStoredPostsKeepReferenced`. A forward draft's ids live in the
+  UI's opaque data, so `ChatInterfaceState.update` hands them over in `OpaqueChatInterfaceState.forwardMessageIds`, and
+  `setOpaqueChatInterfaceState` calls the same function. The channel's own fill does not protect the post: the first open
+  of a channel outside the chat list in a launch holes its whole history again (`AccountViewTracker`'s channel history
+  view).
+- **Kept for now** (looked at again next run): the channel is in the chat list, in a chat folder (included, pinned or
+  excluded) or open in a view (`Transaction.openViewReferences`: a history view, its profile's media counts); the post or
+  a message of its album is in the stored For you snapshot or Added window (filter 0), held by a live feed
+  (`Account.feedLiveReferences`: For you's kept items) or an open view (feed rows, search results, a message view), in
+  Downloads, pinned (tag or the channel's pinned message), carries local tags, or a stored message of its channel replies
+  to it or was forwarded from it (`MessageAttribute.associatedMessageIds`, the forward source; a channel with more than
+  5000 stored messages is not scanned and keeps its posts).
+- **Evicted** otherwise, with `Transaction.evictMessages`: removed as a deletion removes it, but no media file is touched
+  (Downloads and saved media keep theirs) and it is not recorded in `RecentlyDeletedMessages`, so a history fill within
+  five minutes still stores it and a later feed batch stores it again.
+- Not checked, by design: sent forwards in other chats (Saved Messages included) carry their own copy; a story's
+  channel-post area asks the server (`getMessagesLoadIfNecessary`, `skipLocal`).
+- Not covered: a reference stored while the post was not stored (its fetch failed for good, or leaving the channel
+  removed its history, as upstream does) is not seen when the feed stores the post again later: that reply's header was
+  missing before, and an eviction leaves it so. Seeing it would take an index of every stored reply by its target.
 
 **Owner decisions 2026-12-02** (details in `submodules/TelegramUI/Components/News/CLAUDE.md`, "What opening News costs").
 The For you refresh batch stays at 100. Added's read commit (the read state row and `feed.readFeed`) runs at most once

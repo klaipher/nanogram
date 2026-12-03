@@ -4,7 +4,7 @@ import SwiftSignalKit
 import MtProtoKit
 internal import TelegramApi
 
-private let forYouSnapshotLimit = 300
+let forYouSnapshotLimit = 300
 
 #if TELEGRAM_NEWS_FEED_API
 /// `refresh` marks a batch the user asked for anew (`ForYouFeedContext.refresh()`), not the next one of a load-more.
@@ -100,8 +100,12 @@ private final class ForYouFeedContextImpl {
     private let queue: Queue
     private let account: Account
 
-    private var state = ForYouFeedContext.State(items: [], isLoadingMore: false, isRefreshing: false, isExhausted: false, hasError: false, didLoadSnapshot: false)
+    private var state = ForYouFeedContext.State(items: [], itemsAbove: [], hasItemsBelow: false, hasInterestsOutsideWindow: false, isLoadingMore: false, isRefreshing: false, isExhausted: false, hasError: false, didLoadSnapshot: false)
     private let statePromise = Promise<ForYouFeedContext.State>()
+    /// Nanogram (B1): every item the feed holds and the window of them the screen shows (`ForYouFeedWindow`).
+    private var window = ForYouFeedWindow(items: [])
+    /// The post the user reads (`setReadingPosition`): what a window too long keeps around it.
+    private var readingPosition: MessageId?
 
     private let cacheDisposable = MetaDisposable()
     private let loadMoreDisposable = MetaDisposable()
@@ -127,10 +131,10 @@ private final class ForYouFeedContextImpl {
             guard let self else {
                 return
             }
-            self.state.items = cached?.items ?? []
+            self.window = ForYouFeedWindow(items: cached?.items ?? [])
             self.state.didLoadSnapshot = true
-            self.pushState()
-            if self.state.items.isEmpty {
+            self.windowUpdated()
+            if self.window.all.isEmpty {
                 self.loadMore()
             }
         }))
@@ -140,23 +144,43 @@ private final class ForYouFeedContextImpl {
         self.cacheDisposable.dispose()
         self.loadMoreDisposable.dispose()
         self.refreshDisposable.dispose()
+        self.account.feedLiveReferences.set(ObjectIdentifier(self), ids: [])
     }
 
     private func pushState() {
         self.statePromise.set(.single(self.state))
     }
 
+    /// The window changed: its items go into the state, which is pushed, and the stored-post cleanup learns what the
+    /// feed holds (B2: the items the window dropped are kept for scrolling back, so their posts must stay stored).
+    private func windowUpdated() {
+        self.state.items = self.window.items
+        self.state.itemsAbove = self.window.itemsAbove
+        self.state.hasItemsBelow = self.window.hasItemsBelow
+        self.state.hasInterestsOutsideWindow = self.window.hasInterestsOutsideWindow
+        self.pushState()
+        self.account.feedLiveReferences.set(ObjectIdentifier(self), ids: self.window.allMessageIds)
+    }
+
     func loadMore() {
         if self.hold.keepIfHeld({ [weak self] in self?.loadMore() }) {
             return
         }
-        guard self.state.didLoadSnapshot, !self.state.isLoadingMore, !self.state.isRefreshing, !self.state.isExhausted else {
+        guard self.state.didLoadSnapshot else {
+            return
+        }
+        // Nanogram (B1): items the window dropped come back first, from what the feed holds; nothing is asked.
+        if self.window.extendBelow(readingPosition: self.readingPosition) {
+            self.windowUpdated()
+            return
+        }
+        guard !self.state.isLoadingMore, !self.state.isRefreshing, !self.state.isExhausted else {
             return
         }
         self.state.isLoadingMore = true
         self.state.hasError = false
         self.pushState()
-        self.loadMoreDisposable.set((fetchForYouBatch(account: self.account, query: nil, limit: forYouBatchLimit(for: self.state.items), refresh: false)
+        self.loadMoreDisposable.set((fetchForYouBatch(account: self.account, query: nil, limit: forYouBatchLimit(for: self.window.all), refresh: false)
         |> deliverOn(self.queue)).start(next: { [weak self] batch in
             guard let self else {
                 return
@@ -167,12 +191,10 @@ private final class ForYouFeedContextImpl {
                 self.pushState()
                 return
             }
-            let updated = appendingForYouBatch(self.state.items, batch)
-            if forYouPostCount(updated) == forYouPostCount(self.state.items) {
+            if self.window.append(batch, readingPosition: self.readingPosition) == 0 {
                 self.state.isExhausted = true
             }
-            self.state.items = updated
-            self.pushState()
+            self.windowUpdated()
             self.persist()
         }))
     }
@@ -199,19 +221,44 @@ private final class ForYouFeedContextImpl {
                 self.pushState()
                 return
             }
-            self.state.items = prependingForYouBatch(self.state.items, batch)
+            self.window.prepend(batch, readingPosition: self.readingPosition)
             self.state.isExhausted = false
-            self.pushState()
+            self.windowUpdated()
             self.persist()
         }))
+    }
+
+    /// Nanogram (B1): the window's top edge was reached; items it dropped come back above it.
+    func loadAbove() {
+        guard self.state.didLoadSnapshot else {
+            return
+        }
+        if self.window.extendAbove(readingPosition: self.readingPosition) {
+            self.windowUpdated()
+        }
+    }
+
+    /// Nanogram (B1): the window shows the feed's top again.
+    func showTop() {
+        guard self.state.didLoadSnapshot else {
+            return
+        }
+        if self.window.moveToTop() {
+            self.windowUpdated()
+        }
+    }
+
+    func setReadingPosition(_ messageId: MessageId?) {
+        self.readingPosition = messageId
     }
 
     func releaseRequests() {
         self.hold.release()
     }
 
+    /// The top `forYouSnapshotLimit` items of the whole feed, not the window: a relaunch opens on the newest posts.
     private func persist() {
-        let cached = CachedForYouFeed(items: forYouSnapshotItems(self.state.items, maxItems: forYouSnapshotLimit))
+        let cached = CachedForYouFeed(items: forYouSnapshotItems(self.window.all, maxItems: forYouSnapshotLimit))
         let entryId = forYouFeedCacheEntryId()
         let _ = self.account.postbox.transaction({ transaction -> Void in
             if let entry = CodableEntry(cached) {
@@ -222,10 +269,20 @@ private final class ForYouFeedContextImpl {
 }
 
 /// The For you feed (`feed.getForYou`). Every batch the server hands out is never returned again, so the
-/// list is kept and persisted; new batches come only from `loadMore()` and `refresh()`.
+/// list is kept and persisted; new batches come only from `loadMore()` and `refresh()`. Nanogram (B1): the state's
+/// `items` are a window of at most `forYouWindowLimit` items around the reading position (`ForYouFeedWindow`); its edges
+/// bring back what it dropped (`loadAbove()`, `loadMore()`).
 public final class ForYouFeedContext {
     public struct State: Equatable {
+        /// What the list shows: at most `forYouWindowLimit` items around the reading position (Nanogram, B1).
         public var items: [EngineForYouItem]
+        /// The items above the window, dropped from it to keep it short: references only, no message is read for
+        /// them. `loadAbove()` and `showTop()` bring them back.
+        public var itemsAbove: [EngineForYouItem]
+        /// Items below the window were dropped from it: `loadMore()` brings them back before asking the server.
+        public var hasItemsBelow: Bool
+        /// The feed's interests block is above or below the window, not in it.
+        public var hasInterestsOutsideWindow: Bool
         public var isLoadingMore: Bool
         public var isRefreshing: Bool
         /// The last batch added no posts; cleared by `refresh()`.
@@ -274,6 +331,30 @@ public final class ForYouFeedContext {
     public func refresh() {
         self.impl.with { impl in
             impl.refresh()
+        }
+    }
+
+    /// The window's top edge was reached: up to `forYouRestoreChunk` items it dropped come back above it, from what
+    /// the feed holds (no request).
+    public func loadAbove() {
+        self.impl.with { impl in
+            impl.loadAbove()
+        }
+    }
+
+    /// The window shows the feed's top again (a scroll to the top, a pull, Reload Feed): the first
+    /// `forYouWindowLimit` items.
+    public func showTop() {
+        self.impl.with { impl in
+            impl.showTop()
+        }
+    }
+
+    /// The post the user reads (its first message): a window that grows past `forYouWindowLimit` drops what lies
+    /// farthest from it.
+    public func setReadingPosition(_ messageId: EngineMessage.Id?) {
+        self.impl.with { impl in
+            impl.setReadingPosition(messageId)
         }
     }
 }

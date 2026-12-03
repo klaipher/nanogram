@@ -129,6 +129,24 @@ public extension TelegramEngine {
             return _internal_searchForYouPosts(account: self.account, query: query, limit: limit)
         }
 
+        /// Nanogram (owner decision 2026-12-02, B2): one run of the stored feed post cleanup (`FeedStoredPostsCleanup.swift`),
+        /// for the background maintenance task: posts the feed added for channels the user is not a member of, recorded 7
+        /// days ago or more, that nothing needs any more are evicted. At most `budget` posts are looked at; `shouldContinue`
+        /// is asked before each transaction (the task's time is up, the user is back). Completes when the run ends.
+        public func cleanupStoredPosts(budget: Int = 2000, shouldContinue: @escaping () -> Bool = { true }) -> Signal<Never, NoError> {
+            let account = self.account
+            let liveReferences = account.feedLiveReferences
+            return _internal_cleanupFeedStoredPosts(postbox: account.postbox, liveMessageIds: {
+                return liveReferences.all
+            }, now: Int64(Date().timeIntervalSince1970), budget: budget, shouldContinue: shouldContinue)
+            |> mapToSignal { result -> Signal<Never, NoError> in
+                if result.examined != 0 {
+                    Logger.shared.log("FeedCleanup", "examined \(result.examined), evicted \(result.evicted), kept for now \(result.keptForNow), forgotten \(result.forgotten)")
+                }
+                return .complete()
+            }
+        }
+
         /// `feed.likePost`. Completes when the server answered or the request failed.
         public func likePost(id: EngineMessage.Id) -> Signal<Never, NoError> {
             return _internal_voteFeedPost(account: self.account, id: id, like: true)
