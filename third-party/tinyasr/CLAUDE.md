@@ -74,7 +74,8 @@ transcription use it, instead of Apple's recognizers, for every language a serve
   `dotprod`, else floats); int4 weights stay int4 in memory (~46 MB loaded for a 38 MB model). Nothing to call.
 - **`054bd19`, threads (opt-in):** `tinyasr_set_threads(m, n)` (the library's own n - 1 extra threads) or
   `tinyasr_set_parallel_for(m, f, user, n)` (the host's pool), set on the models while nothing runs on them (right
-  after `tinyasr_load`); a file's results are the same to the bit for any n. Without either, every call runs on the
+  after `tinyasr_load`); a file is written with the same words for any n (to the bit without the `accelerate`
+  feature; with it the f32 products round per row split, "Thread count is no longer bit-exact" below). Without either, every call runs on the
   caller's thread. n sets how finely tinyasr splits a step (about four tasks a thread, `par.rs`'s `block_rows`), **not
   how many run at once**: that is the parallel-for's. **The app uses `tinyasr_set_parallel_for` on GCD**
   (`TinyASRModels(threads:)`), with n = the performance cores (`DictationDeviceCapability.tinyASRThreads`,

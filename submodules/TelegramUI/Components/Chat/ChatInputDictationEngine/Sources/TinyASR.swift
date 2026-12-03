@@ -262,8 +262,9 @@ public enum TinyASRClock: Equatable {
     /// The wall clock at twice its rate: re-decodes come twice as far apart, as on a phone half as fast. Live dictation
     /// in Low Power Mode or on a hot phone (`DictationDeviceCapability.streamClock`). Host M4, en-ru-uk, 63 s of Russian
     /// in 100 ms pushes: 258 -> 177 ms of CPU per second of audio at load average ~10, 249 -> 208 at 30-45 (a busy CPU
-    /// already spaces re-decodes on the wall clock); words final 0.02-0.09 s later on average; the same text
-    /// (`TinyASRClockTests`). Three times the rate saved 29-41% for 0.1-0.2 s.
+    /// already spaces re-decodes on the wall clock); words final 0.02-0.09 s later on average; the same text on that
+    /// clip (a measurement: two streams on machine-timed clocks can't be compared in a test; `TinyASRClockTests` checks
+    /// the clock exactly and that a paced stream writes the clip). Three times the rate saved 29-41% for 0.1-0.2 s.
     case paced
     /// A clock that never moves: re-decodes are paced by the audio alone, so a stream writes the same events however
     /// long decoding takes (tests).
