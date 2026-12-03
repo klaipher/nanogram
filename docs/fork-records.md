@@ -8,9 +8,13 @@ Every repository we maintain keeps two files at its root. Identical text in both
 | klaipher/nanogram-macos | telegram-macos (released code only) | `nanogram/integration` | exists, private | `NANOGRAM.md` stays the overview, new `NANOGRAM-CHANGES.md` has the detail |
 | klaipher/tgcalls | TelegramMessenger/tgcalls (`development`) | `nanogram` (iOS + Mac + Android; renamed from `nanogram-shared` on 2026-11-14) | new | new |
 | klaipher/webrtc | ali-fareed/webrtc `M123` (the WebRTC tree Telegram-iOS builds) | `nanogram` (iOS + Mac + Android) | new | new |
+| klaipher/opus | xiph/opus (tag `v1.6.1`; fixes cherry-picked from `main`) | `nanogram` (iOS + Android; the Mac through its core pin, after its 13.5 sync) | new (2026-12-03) | new (2026-12-03) |
+| klaipher/tinyasr | dkaraush/tinyasr (Telegram-iOS 13.5's pin `58acbfd`; upstream rewrote its history on 2026-12-02) | `nanogram` (iOS; `main` mirrors upstream) | new (2026-12-03) | new (2026-12-03) |
+| klaipher/tinylid | dkaraush/tinylid (Telegram-iOS 13.5's pin `dc720ee`) | `nanogram` (iOS) | new (2026-12-03) | new (2026-12-03) |
 | klaipher/nanogram-releases | none (downloads and Sparkle feed) | `main` | public notes only | not needed |
 
-klaipher/mperf and the other repositories under klaipher are not part of Nanogram.
+Every fork an app pins is in `shared/shared-libraries.json` (`kind: fork`); this table lists the ones that keep these
+records. klaipher/mperf is not part of Nanogram.
 
 ## NANOGRAM-CHANGES.md
 
