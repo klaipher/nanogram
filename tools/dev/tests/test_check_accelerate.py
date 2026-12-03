@@ -216,11 +216,11 @@ class BuildTests(unittest.TestCase):
             self.assertEqual(accel.build_problems(text, target.crate, target.objc), [], target.build)
 
 
-def git(cwd, *args):
+def git(cwd, *args, input=None):
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     result = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false",
                              "-c", "init.defaultBranch=main"] + list(args),
-                            cwd=cwd, env=env, check=True, capture_output=True, text=True)
+                            cwd=cwd, env=env, check=True, capture_output=True, text=True, input=input)
     return result.stdout.strip()
 
 
@@ -354,12 +354,75 @@ class GitTests(unittest.TestCase):
         self.assertEqual(len(skips), 1, skips)
         self.assertIn("upstream import", skips[0])
 
+    def test_a_trailer_like_line_in_the_body_is_not_an_import(self):
+        """Only the trailer block counts: a line in the middle of the message does not make a commit an import."""
+        self.pins["tinyasr"] = self.fork_commit("tinyasr", UPSTREAM_KERNELS, ACCELERATE_RS)
+        bad = self.commit_pins("Speech: take upstream's kernels\n\nUpstream-Commit: " + "f" * 40 + "\nwas the base.\n\n"
+                               "More text, no trailers.\n")
+        problems, skips = accel.check(self.root, [bad])
+        self.assertTrue(problems)
+        self.assertEqual(skips, [])
+
+    def test_a_merge_with_the_trailer_is_checked(self):
+        """The merge of an import into ours is checked even when its message carries the trailer."""
+        git(self.root, "switch", "-q", "-c", "side")
+        side = self.commit_pins("side")
+        git(self.root, "switch", "-q", "main")
+        self.pins["tinyasr"] = self.fork_commit("tinyasr", UPSTREAM_KERNELS, ACCELERATE_RS)
+        self.commit_pins("Speech: take upstream's kernels")
+        git(self.root, "merge", "-q", "--no-ff", "-m", "Merge upstream\n\nUpstream-Commit: " + "f" * 40, side)
+        problems, skips = accel.check(self.root, ["HEAD"])
+        self.assertTrue(problems)
+        self.assertEqual(skips, [])
+
     def test_gitlink_gone_fails(self):
         git(self.root, "rm", "-q", "--cached", "third-party/tinylid/tinylid")
         git(self.root, "commit", "-q", "-m", "drop")
         problems, _ = accel.check(self.root, ["HEAD"])
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("third-party/tinylid/tinylid", problems[0])
+
+    def test_a_revision_from_before_the_crates_is_a_skip(self):
+        """An archived branch or tag from before 13.5 never had the crates: nothing there can drop the feature."""
+        blob = git(self.root, "hash-object", "-w", "--stdin", input="old\n")
+        tree = git(self.root, "mktree", input="100644 blob {}\tREADME\n".format(blob))
+        old = git(self.root, "commit-tree", tree, "-m", "before the speech crates")
+        problems, skips = accel.check(self.root, [old])
+        self.assertEqual(problems, [])
+        self.assertEqual(len(skips), 2, skips)
+        self.assertTrue(all("predates" in s for s in skips), skips)
+
+    def test_a_crate_dropped_by_a_merge_from_a_side_branch_fails(self):
+        """The first parent never had tinylid, the merged side did, and the merge dropped it: still a removal."""
+        blob = git(self.root, "hash-object", "-w", "--stdin", input=lid_build(BUILD))
+        readme = git(self.root, "hash-object", "-w", "--stdin", input="old\n")
+
+        def tree(*entries):
+            return git(self.root, "mktree", input="".join("{} {} {}\t{}\n".format(*e) for e in entries))
+
+        plain = tree(("100644", "blob", readme, "README"))
+        crate = tree(("100644", "blob", blob, "BUILD"), ("160000", "commit", self.pins["tinylid"], "tinylid"))
+        with_crate = tree(("100644", "blob", readme, "README"),
+                          ("040000", "tree", tree(("040000", "tree", crate, "tinylid")), "third-party"))
+        base = git(self.root, "commit-tree", plain, "-m", "base")
+        ours = git(self.root, "commit-tree", plain, "-p", base, "-m", "ours")
+        side = git(self.root, "commit-tree", with_crate, "-p", base, "-m", "side adds tinylid")
+        merge = git(self.root, "commit-tree", plain, "-p", ours, "-p", side, "-m", "merge, dropping tinylid")
+        problems, skips = accel.check(self.root, [merge])
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("tinylid", problems[0])
+        self.assertIn("removed", problems[0])
+        self.assertEqual(len(skips), 1, skips)  # tinyasr was never there
+        self.assertIn("predates", skips[0])
+
+    def test_a_crate_removed_later_fails(self):
+        """A revision whose history had the crate and lost both BUILD and pin (a move, a bad merge) is not a skip."""
+        git(self.root, "rm", "-q", "--cached", "third-party/tinylid/tinylid", "third-party/tinylid/BUILD")
+        git(self.root, "commit", "-q", "-m", "drop tinylid")
+        problems, skips = accel.check(self.root, ["HEAD"])
+        self.assertEqual(skips, [])
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("removed", problems[0])
 
     def test_main_exit_codes(self):
         def main(*args):

@@ -16,11 +16,15 @@ then enables nothing). This check catches that without a build. It reads the pin
 (`git ls-tree <rev> <submodule>`), never the submodule's checkout, and the BUILD files from the same commit.
 
 A submodule that is not initialised, or whose object store lacks the pinned commit or file (a shallow clone of another
-commit), is skipped with a note, not failed; its BUILD file is still checked. An upstream import (`tg sync-upstream`'s
-snapshot commit, trailer `Upstream-Commit:`, pushed on the `upstream` branch) is upstream's tree, which has neither the
-fork's kernel nor our BUILD lines: it is skipped with a note too. The merge that brings it into ours is checked. The pre-push hook (tools/dev/lint/
-tglint.py) runs it for every pushed commit. The final proof stays the built archive: `nm --no-llvm-bc -u
-libnanogram_rust.a` lists `_cblas_sgemm` (third-party/tinyasr/CLAUDE.md "Accelerate").
+commit), is skipped with a note, not failed; its BUILD file is still checked. Submodule stores are per worktree (a
+linked worktree keeps its own under .git/worktrees/<name>/modules), so the fork side is checked only where the
+submodules were initialised. An upstream import (`tg sync-upstream`'s snapshot commit: an `Upstream-Commit` trailer and
+one parent, pushed on the `upstream` branch) is upstream's tree, which has neither the fork's kernel nor our BUILD
+lines: it is skipped with a note too. The merge that brings it into ours is checked. A revision with neither the BUILD
+file nor the pin, whose history never had them (a branch or tag from before 13.5), predates the crate and is skipped;
+one whose history had them lost the crate and fails. The pre-push hook (tools/dev/lint/tglint.py) runs it on the tip of
+each pushed ref whose push changes third-party/tinyasr/ or third-party/tinylid/. The final proof stays the built
+archive: `nm --no-llvm-bc -u libnanogram_rust.a` lists `_cblas_sgemm` (third-party/tinyasr/CLAUDE.md "Accelerate").
 
 Usage (repo root): python3 tools/dev/native/check_accelerate.py [--rev REV ...] [--root PATH] [--quiet]
 Exit status: 0 ok (skips included), 1 a check failed, 2 a revision or the repository could not be read.
@@ -59,7 +63,7 @@ FEATURE = "accelerate"
 FRAMEWORK = "Accelerate"
 RUST_RULES = ("rust_library", "rust_static_library", "rust_shared_library")
 DOCS = 'third-party/tinyasr/CLAUDE.md "Accelerate"'
-UPSTREAM_IMPORT = re.compile(r"^Upstream-Commit: ", re.M)  # tg sync-upstream's trailer, as tglint.upstream_imports
+UPSTREAM_TRAILER = "Upstream-Commit"  # tg sync-upstream's trailer (tools/dev/tg cmd_sync_upstream)
 
 
 class RevisionError(Exception):
@@ -230,13 +234,24 @@ def check_target(root: Path, target: Target, rev: str, label: str) -> tuple[list
     skips: list[str] = []
 
     build = tree_entry(root, rev, target.build)
+    link = tree_entry(root, rev, target.submodule)
+    if build is None and link is None:
+        # --full-history: a side branch that had the crate counts, even behind a merge that kept the other side.
+        if not git(root, "log", "-1", "--full-history", "--format=%H", rev, "--", target.build, target.submodule).stdout.strip():
+            skips.append(f"{target.name}: {label} predates it (no {target.build}, no submodule at {target.submodule}, "
+                         f"nor in its history); skipped")
+        else:
+            problems.append(f"{target.name}: {label} has neither {target.build} nor the submodule at {target.submodule}, "
+                            f"which its history had: the crate was removed or moved (update TARGETS in "
+                            f"tools/dev/native/check_accelerate.py if it moved)")
+        return problems, skips
+
     if build is None or build[0] != "blob":
         problems.append(f"{target.build} at {label}: missing")
     else:
         problems += [f"{target.build} at {label}: {p}" for p in build_problems(blob_text(root, build[1]),
                                                                                target.crate, target.objc)]
 
-    link = tree_entry(root, rev, target.submodule)
     if link is None or link[0] != "commit":
         problems.append(f"{target.name}: {label} has no submodule at {target.submodule} (update TARGETS in "
                         f"tools/dev/native/check_accelerate.py if it moved)")
@@ -281,7 +296,11 @@ def resolve(root: Path, rev: str) -> str:
 
 
 def is_upstream_import(root: Path, commit: str) -> bool:
-    return bool(UPSTREAM_IMPORT.search(git(root, "log", "-1", "--format=%B", commit).stdout))
+    """tg sync-upstream's snapshot: an Upstream-Commit trailer in the message's trailer block (a line elsewhere does not
+    count) on a commit with at most one parent (the merge that brings an import into ours is never one)."""
+    out = git(root, "log", "-1", f"--format=%P%x00%(trailers:key={UPSTREAM_TRAILER},valueonly)", commit).stdout
+    parents, _, value = out.partition("\0")
+    return len(parents.split()) <= 1 and bool(value.strip())
 
 
 def check(root: Path, revs: list[str], targets: tuple[Target, ...] = TARGETS) -> tuple[list[str], list[str]]:
