@@ -30,7 +30,9 @@ Each keeps what is drawn and when; each has a test.
   rate, and 30/60 fps together, share a wake; 24/25 fps keep exact times), a late wake fires once and keeps the phase.
   A tick sends all due frames to the main thread in one block; a renderer's queue work goes through
   `AnimationRenderHopBatch.dispatch` so the tick's frames make one hop each way. Paused, stopped and off-screen stickers
-  are not registered; the driver parks its timer when none is, and in the background.
+  are not registered; the driver parks its timer when none is, and in the background. The driver holds a playback
+  weakly: whoever started it keeps it (the node's holder), and a released one stops; never give the driver a strong
+  reference to it again (a node that goes before its queued `play()` block runs would leave it ticking for good).
   `//submodules/AnimatedStickerNode:AnimatedStickerNodeTests` (`AnimatedStickerFrameScheduleTests`, `AnimatedStickerFrameDriverTests`).
 - **A visible timer sleeps until the next visible change.** Compute when the text or shape next changes and arm one
   precise timer for it, instead of polling: the quiz countdown (`PollBubbleTimerSchedule`: a display link only in its
@@ -43,4 +45,5 @@ Each keeps what is drawn and when; each has a test.
   earliest cap (`capDeadline`), updated once per entry point; ending all reads never arms one (a deinit cannot form the
   weak reference). `MessageReadMetricsHeartbeatTests`, `ReadMetricsContractTests`.
 - **A covered screen whose rows change is redrawn at most once per 10 s** (`NavigationPopPreparation.contentRefreshInterval`);
-  a swipe back in between draws the rows at its start. `NavigationPopPreparationTests`.
+  a pop in between, by swipe or back button, draws the changed rows as it shows the screen (the back button only when
+  rows changed: `popNeedsSynchronousDisplay`). `NavigationPopPreparationTests`, `NavigationContainerPopDisplayTests`.
