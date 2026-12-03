@@ -63,8 +63,12 @@ For each pushed ref the hook:
    library names the package directly. Tests from other packages are added only when there are at
    most 3 of them (Postbox and TelegramCore have 14 and 23). `TG_PRE_PUSH_ALL_TESTS=1` runs them all.
    A package with no such tests falls back to its direct dependents' tests;
-3. runs them one at a time with `tools/dev/tg test <label>`, and runs the Python suites when
-   `tools/dev/lint/` or `build-system/Make/` changed.
+3. runs them all in one `tools/dev/tg test <label> <label> ...`: one bazel run, four tests at a time
+   (`TEST_SUITE_JOBS`; one at a time, 41 targets took over 2 hours), with the output shown as it comes. The failed
+   targets are read from bazel's test summary: a target passed only when it says `PASSED` (`FLAKY`, `TIMEOUT`,
+   `NO STATUS`, `FAILED TO BUILD` fail), and a failed run that names no failed target fails them all. Below the
+   cache policy's soft free-space floor the passed targets' test bundles are removed after the run. It also runs the
+   Python suites when `tools/dev/lint/` or `build-system/Make/` changed.
 
 Tests run on the working tree. The hook warns when the working tree has uncommitted changes.
 `TG_PRE_PUSH_TESTS=0 git push` lints only, `TG_PRE_PUSH=0` turns the hook off, and

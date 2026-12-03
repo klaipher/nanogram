@@ -412,12 +412,108 @@ class SwiftLintRulesTests(RepoTestCase):
         ])
 
 
-if __name__ == '__main__':
-    unittest.main()
+# Bazel's test summary as `tg test` prints it, after the logs of the failed tests (--test_output=errors).
+SUMMARY = """\
+FAIL: //b:BTests (Exit 1) (see /private/var/tmp/testlogs/b/BTests/test.log)
+==================== Test output for //b:BTests:
+//b:BTests: a log line is not a summary line
+//c:CTests PASSED
+================================================================================
+INFO: Build completed, 5 tests FAILED, 120 total actions
+//a:ATests                                                               PASSED in 12.3s
+//b:BTests                                                               FAILED in 4.0s
+  /private/var/tmp/testlogs/b/BTests/test.log
+//c:CTests                                                               NO STATUS
+//d:DTests                                                               TIMEOUT in 300.0s
+//e:ETests                                                     FLAKY, failed in 1 out of 2 in 3.4s
+//f:FTests                                                               FAILED TO BUILD
+//g:GTests                                                      (cached) PASSED in 0.1s
+\x1b[32m//h:HTests\x1b[0m                                                   \x1b[32mPASSED\x1b[0m in 1.0s
+@@//i:ITests                                                             PASSED in 1.0s
+//j/JTests:JTests                                                        PASSED in 2.0s
+
+Executed 9 out of 10 tests: 5 tests pass, 4 fail locally and 1 was skipped.
+"""
+
+
+class TestSummaryTests(unittest.TestCase):
+    """The pre-push hook runs every affected test in one `tg test`; bazel's summary says which of them failed."""
+
+    def test_every_status_is_read_and_the_summary_wins_over_log_lines(self):
+        self.assertEqual(tglint.test_summary_statuses(SUMMARY), {
+            '//a:ATests': 'PASSED', '//b:BTests': 'FAILED', '//c:CTests': 'NO STATUS', '//d:DTests': 'TIMEOUT',
+            '//e:ETests': 'FLAKY', '//f:FTests': 'FAILED TO BUILD', '//g:GTests': 'PASSED', '//h:HTests': 'PASSED',
+            '//i:ITests': 'PASSED', '//j/JTests:JTests': 'PASSED',
+        })
+
+    def test_labels_compare_in_their_canonical_form(self):
+        self.assertEqual(tglint.canonical_label('//j/JTests'), '//j/JTests:JTests')
+        self.assertEqual(tglint.canonical_label('@@//a:ATests'), '//a:ATests')
+        self.assertEqual(tglint.canonical_label('@//a:ATests'), '//a:ATests')
+        self.assertEqual(tglint.canonical_label('//a:ATests'), '//a:ATests')
+
+    def test_only_passed_counts_as_passed(self):
+        labels = ['//a:ATests', '//b:BTests', '//c:CTests', '//d:DTests', '//e:ETests', '//f:FTests', '//g:GTests',
+                  '//j/JTests']
+        self.assertEqual(tglint.failed_test_labels(labels, SUMMARY, 3),
+                         ['//b:BTests', '//c:CTests', '//d:DTests', '//e:ETests', '//f:FTests'])
+
+    def test_a_flaky_test_fails_even_when_bazel_exits_0(self):
+        self.assertEqual(tglint.failed_test_labels(['//a:ATests', '//e:ETests'], SUMMARY, 0), ['//e:ETests'])
+
+    def test_a_passing_run_passes_every_label(self):
+        self.assertEqual(tglint.failed_test_labels(['//a:ATests', '//g:GTests'], SUMMARY, 0), [])
+        # Exit 0 with no line for a label (a test_suite, or a terse summary): bazel says every test passed.
+        self.assertEqual(tglint.failed_test_labels(['//a:ATests', '//z:ZTests'], SUMMARY, 0), [])
+
+    def test_a_label_missing_from_a_failed_run_failed(self):
+        self.assertEqual(tglint.failed_test_labels(['//a:ATests', '//z:ZTests'], SUMMARY, 1), ['//z:ZTests'])
+
+    def test_a_failed_run_with_no_failed_label_fails_every_label(self):
+        labels = ['//a:ATests', '//b:BTests']
+        # Make.py stopped before bazel (an import check), or bazel failed without a summary.
+        self.assertEqual(tglint.failed_test_labels(labels, 'PostboxImportCheck: 1 file imports Postbox\n', 1), labels)
+        # Every label passed, yet the run failed: nothing to pin it on.
+        self.assertEqual(tglint.failed_test_labels(['//a:ATests', '//g:GTests'], SUMMARY, 1),
+                         ['//a:ATests', '//g:GTests'])
+
+
+class RunTestsTests(unittest.TestCase):
+    def run_tests(self, labels, returncode=0, output=''):
+        self.commands = []
+
+        def run_command(command):
+            self.commands.append(command)
+            return returncode, output
+
+        with mock.patch('sys.stdout', new_callable=io.StringIO):
+            return tglint.run_tests(labels, free_gb=lambda: 200, floor_gb=50, bin_dirs=lambda: [],
+                                    run_command=run_command)
+
+    def test_every_label_runs_in_one_tg_test(self):
+        failed = self.run_tests(['//a:ATests', '//b:BTests'], 3, SUMMARY)
+        self.assertEqual(self.commands, [[os.path.join(tglint.ROOT, 'tools', 'dev', 'tg'), 'test',
+                                          '//a:ATests', '//b:BTests']])
+        self.assertEqual(failed, ['//b:BTests'])
+
+    def test_no_labels_runs_nothing(self):
+        # `tg test` with no label would run the whole suite.
+        self.assertEqual(self.run_tests([]), [])
+        self.assertEqual(self.commands, [])
+
+    def test_the_output_is_streamed_and_kept(self):
+        out = io.StringIO()
+        code = 'import sys; print("//a:ATests  PASSED in 1.0s", flush=True); print("on stderr", file=sys.stderr); sys.exit(3)'
+        returncode, output = tglint.run_streaming([sys.executable, '-c', code], out=out)
+        self.assertEqual(returncode, 3)
+        self.assertIn('//a:ATests  PASSED in 1.0s\n', output)
+        self.assertIn('on stderr\n', output)
+        self.assertEqual(out.getvalue(), output)
 
 
 class LowDiskTestBundleTests(unittest.TestCase):
-    """Below the soft free-space floor a passed target's test bundle is removed after its test; a failed one is kept."""
+    """Below the soft free-space floor, after the run, the passed targets' test bundles are removed; a failed target
+    keeps its bundle."""
 
     def make_bin(self):
         root = tempfile.mkdtemp(prefix='tglint-bin-')
@@ -445,24 +541,50 @@ class LowDiskTestBundleTests(unittest.TestCase):
                                  'FooTests.__internal__.__test_bundle.zip',
                                  'FooTests.__internal__.__test_bundle_archive-root'])
 
-    def run_one(self, returncode, free):
+    def run_both(self, returncode, summary, free):
+        """FooTests and FooTestsBar in one run."""
         root, package = self.make_bin()
-        with mock.patch.object(tglint.subprocess, 'run', return_value=mock.Mock(returncode=returncode)), \
-                mock.patch('sys.stdout', new_callable=io.StringIO):
-            failed = tglint.run_tests(['//submodules/Foo:FooTests'], free_gb=lambda: free, floor_gb=50,
-                                      bin_dirs=lambda: [root])
+        self.free_checked_after_the_run = []
+
+        def run_command(command):
+            return returncode, summary
+
+        def free_gb():
+            self.free_checked_after_the_run.append(True)
+            return free
+
+        with mock.patch('sys.stdout', new_callable=io.StringIO):
+            failed = tglint.run_tests(['//submodules/Foo:FooTests', '//submodules/Foo:FooTestsBar'], free_gb=free_gb,
+                                      floor_gb=50, bin_dirs=lambda: [root], run_command=run_command)
         return failed, sorted(os.listdir(package))
 
+    BOTH_PASSED = ('//submodules/Foo:FooTests        PASSED in 1.0s\n'
+                   '//submodules/Foo:FooTestsBar     PASSED in 1.0s\n')
+    BAR_FAILED = ('//submodules/Foo:FooTests        PASSED in 1.0s\n'
+                  '//submodules/Foo:FooTestsBar     FAILED in 1.0s\n')
+
     def test_low_disk_removes_a_passed_bundle_and_keeps_the_rest(self):
-        failed, left = self.run_one(0, 10)
+        failed, left = self.run_both(0, self.BOTH_PASSED, 10)
         self.assertEqual(failed, [])
-        self.assertEqual(left, ['FooTestsBar.__internal__.__test_bundle.zip', 'FooTestsLib.a', 'libFoo.a'])
+        self.assertEqual(left, ['FooTestsLib.a', 'libFoo.a'])
 
     def test_a_failed_target_keeps_its_bundle(self):
-        failed, left = self.run_one(1, 10)
-        self.assertEqual(failed, ['//submodules/Foo:FooTests'])
+        failed, left = self.run_both(3, self.BAR_FAILED, 10)
+        self.assertEqual(failed, ['//submodules/Foo:FooTestsBar'])
+        self.assertEqual(left, ['FooTestsBar.__internal__.__test_bundle.zip', 'FooTestsLib.a', 'libFoo.a'])
+
+    def test_a_run_that_failed_without_a_summary_keeps_every_bundle(self):
+        failed, left = self.run_both(1, '', 10)
+        self.assertEqual(failed, ['//submodules/Foo:FooTests', '//submodules/Foo:FooTestsBar'])
         self.assertIn('FooTests.__internal__.__test_bundle.zip', left)
+        self.assertIn('FooTestsBar.__internal__.__test_bundle.zip', left)
 
     def test_enough_disk_keeps_every_bundle(self):
-        failed, left = self.run_one(0, 200)
+        failed, left = self.run_both(0, self.BOTH_PASSED, 200)
         self.assertIn('FooTests.__internal__.__test_bundle.zip', left)
+        self.assertIn('FooTestsBar.__internal__.__test_bundle.zip', left)
+        self.assertEqual(len(self.free_checked_after_the_run), 1)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -533,8 +533,9 @@ def parse_push_refs(text):
 
 # A test target's bundle outputs (rules_apple): the .xctest, its zip and the unprocessed archive, about 1.5 GB for a UI
 # module's debug test. A push that touches widely used modules affects ~100 such targets, which do not all fit on a
-# small disk; below the cache policy's soft free-space floor a passed target's bundle is removed right after its test.
-# Every test still runs; Bazel relinks a removed bundle when it is needed again. A failed target keeps its bundle.
+# small disk; below the cache policy's soft free-space floor the passed targets' bundles are removed after the run (all
+# tests run in one bazel run, so not between tests). Bazel relinks a removed bundle when it is needed again. A failed
+# target keeps its bundle.
 def soft_free_floor_gb(root=None):
     path = os.path.join(root or ROOT, 'shared', 'cache-policy.json')
     try:
@@ -590,16 +591,78 @@ def remove_output(path):
     return size
 
 
-def run_tests(labels, free_gb=free_disk_gb, floor_gb=None, bin_dirs=bazel_bin_dirs):
+# A line of bazel's test summary: "//pkg:Name   PASSED in 3.1s", "(cached) PASSED", "FAILED in 4.0s", "FAILED TO
+# BUILD", "NO STATUS", "TIMEOUT in 300.0s", "FLAKY, failed in 1 out of 2". The summary comes last, after the logs of the
+# failed tests, so a later line for a label wins over an earlier one.
+TEST_SUMMARY_LINE = re.compile(r'^(?:@@?)?(//\S+)\s+(?:\(cached\)\s+)?'
+                               r'(PASSED|FLAKY|FAILED TO BUILD|FAILED|TIMEOUT|NO STATUS|INCOMPLETE|SKIPPED|REMOTE FAILURE)\b')
+ANSI_ESCAPE = re.compile(r'\x1b\[[0-9;]*[A-Za-z]')
+
+
+def canonical_label(label):
+    """`//pkg/Name` and `@@//pkg/Name:Name` are `//pkg/Name:Name`, the form bazel's summary prints."""
+    label = label.strip()
+    if label.lstrip('@').startswith('//'):
+        label = label.lstrip('@')
+    package, colon, name = label.partition(':')
+    if not colon:
+        name = package.rsplit('/', 1)[-1]
+    return package + ':' + name
+
+
+def test_summary_statuses(output):
+    statuses = {}
+    for line in output.splitlines():
+        match = TEST_SUMMARY_LINE.match(ANSI_ESCAPE.sub('', line))
+        if match:
+            statuses[canonical_label(match.group(1))] = match.group(2)
+    return statuses
+
+
+def failed_test_labels(labels, output, returncode):
+    """The labels of one `tg test` run that did not pass. A label passed only when bazel's summary says PASSED (FLAKY,
+    TIMEOUT, NO STATUS, FAILED TO BUILD fail), or when the run passed and the summary has no line for it. A failed run
+    that names no failed label (Make.py stopped before bazel, bazel failed without a summary) fails every label."""
+    statuses = test_summary_statuses(output)
     failed = []
+    for label in labels:
+        status = statuses.get(canonical_label(label))
+        if status == 'PASSED' or (status is None and returncode == 0):
+            continue
+        failed.append(label)
+    if returncode != 0 and not failed:
+        return list(labels)
+    return failed
+
+
+def run_streaming(command, cwd=ROOT, out=None):
+    """Runs `command` with its output (stdout and stderr) passed through to `out` line by line as it comes. Returns the
+    exit code and the output."""
+    out = out or sys.stdout
+    lines = []
+    with subprocess.Popen(command, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                          errors='replace', bufsize=1) as process:
+        for line in process.stdout:
+            out.write(line)
+            out.flush()
+            lines.append(line)
+    return process.returncode, ''.join(lines)
+
+
+def run_tests(labels, free_gb=free_disk_gb, floor_gb=None, bin_dirs=bazel_bin_dirs, run_command=run_streaming):
+    """Runs every label in one `tg test`: one bazel run, Make.py's TEST_SUITE_JOBS tests at once (a serial `tg test` per
+    label took over 2 hours for 41 targets). Returns the labels that did not pass, from bazel's test summary."""
+    if not labels:
+        return []  # `tg test` without a label runs the whole suite
     tg = os.path.join(ROOT, 'tools', 'dev', 'tg')
     floor = soft_free_floor_gb() if floor_gb is None else floor_gb
-    for label in labels:
-        print('tglint: tg test ' + label, flush=True)
-        if subprocess.run([tg, 'test', label], cwd=ROOT).returncode != 0:
-            failed.append(label)
-            continue
-        if free_gb() < floor:
+    print('tglint: tg test ' + ' '.join(labels), flush=True)
+    returncode, output = run_command([tg, 'test'] + list(labels))
+    failed = failed_test_labels(labels, output, returncode)
+    if free_gb() < floor:
+        for label in labels:
+            if label in failed:
+                continue
             freed = sum(remove_output(p) for p in test_bundle_paths(label, bin_dirs()))
             if freed:
                 print('tglint: low disk: removed the test bundle of {} ({:.1f} GB)'.format(label, freed / 1024 ** 3), flush=True)
