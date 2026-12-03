@@ -10,15 +10,20 @@ public struct DiskWriteLedger: Codable, Equatable, Sendable {
         /// The Postbox transaction call sites that appended the most WAL that day (`DiskWriteLedger.keptSites`).
         public var siteBytes: [String: Int64]
         public var siteWrites: [String: Int64]
-        /// `DiskWriteAccounting.addCounter` totals of that day (launch and resume histograms).
+        /// `DiskWriteAccounting.addCounter` totals of that day (launch and resume histograms) from a reporter that does
+        /// not know its build, and from every build before the counters were kept per build.
         public var counters: [String: Int64]
+        /// The same counters per app build (`CFBundleVersion`), from the app's reporter: a day with an update keeps the
+        /// builds apart.
+        public var countersByBuild: [String: [String: Int64]]
 
-        public init(bytes: [String: Int64] = [:], writes: [String: Int64] = [:], siteBytes: [String: Int64] = [:], siteWrites: [String: Int64] = [:], counters: [String: Int64] = [:]) {
+        public init(bytes: [String: Int64] = [:], writes: [String: Int64] = [:], siteBytes: [String: Int64] = [:], siteWrites: [String: Int64] = [:], counters: [String: Int64] = [:], countersByBuild: [String: [String: Int64]] = [:]) {
             self.bytes = bytes
             self.writes = writes
             self.siteBytes = siteBytes
             self.siteWrites = siteWrites
             self.counters = counters
+            self.countersByBuild = countersByBuild
         }
 
         private enum CodingKeys: String, CodingKey {
@@ -27,6 +32,7 @@ public struct DiskWriteLedger: Codable, Equatable, Sendable {
             case siteBytes
             case siteWrites
             case counters
+            case countersByBuild
         }
 
         public init(from decoder: any Decoder) throws {
@@ -36,8 +42,24 @@ public struct DiskWriteLedger: Codable, Equatable, Sendable {
             self.siteBytes = try container.decodeIfPresent([String: Int64].self, forKey: .siteBytes) ?? [:]
             self.siteWrites = try container.decodeIfPresent([String: Int64].self, forKey: .siteWrites) ?? [:]
             self.counters = try container.decodeIfPresent([String: Int64].self, forKey: .counters) ?? [:]
+            self.countersByBuild = try container.decodeIfPresent([String: [String: Int64]].self, forKey: .countersByBuild) ?? [:]
         }
 
+        /// Leaves `countersByBuild` out when it is empty, so a ledger without build-keyed counters (the Mac's, older
+        /// days) keeps its shape.
+        public func encode(to encoder: any Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(self.bytes, forKey: .bytes)
+            try container.encode(self.writes, forKey: .writes)
+            try container.encode(self.siteBytes, forKey: .siteBytes)
+            try container.encode(self.siteWrites, forKey: .siteWrites)
+            try container.encode(self.counters, forKey: .counters)
+            if !self.countersByBuild.isEmpty {
+                try container.encode(self.countersByBuild, forKey: .countersByBuild)
+            }
+        }
+
+        /// The day's writes and its unkeyed counters; the per-build counters are in `countersByBuild`.
         public var snapshot: DiskWriteSnapshot {
             return DiskWriteSnapshot(bytes: self.bytes, writes: self.writes, siteBytes: self.siteBytes, siteWrites: self.siteWrites, counters: self.counters)
         }
@@ -55,18 +77,30 @@ public struct DiskWriteLedger: Codable, Equatable, Sendable {
         self.days = days
     }
 
-    public mutating func add(_ delta: DiskWriteSnapshot, day: String) {
+    /// Adds what was written since the last report to `day`. With a `build`, the delta's counters go to that build's
+    /// entry of `countersByBuild`; without one, to the day's unkeyed `counters`.
+    public mutating func add(_ delta: DiskWriteSnapshot, day: String, build: String? = nil) {
         if delta.isEmpty {
             return
         }
-        let updated = (self.days[day]?.snapshot ?? DiskWriteSnapshot()).adding(delta)
+        var countersByBuild = self.days[day]?.countersByBuild ?? [:]
+        var unkeyedDelta = delta
+        if let build, !build.isEmpty, !delta.counters.isEmpty {
+            var counters = countersByBuild[build] ?? [:]
+            for (key, value) in delta.counters {
+                counters[key, default: 0] += value
+            }
+            countersByBuild[build] = counters
+            unkeyedDelta.counters = [:]
+        }
+        let updated = (self.days[day]?.snapshot ?? DiskWriteSnapshot()).adding(unkeyedDelta)
         var siteBytes: [String: Int64] = [:]
         var siteWrites: [String: Int64] = [:]
         for entry in updated.topSites(limit: DiskWriteLedger.keptSites) {
             siteBytes[entry.site] = entry.bytes
             siteWrites[entry.site] = entry.commits
         }
-        self.days[day] = Day(bytes: updated.bytes, writes: updated.writes, siteBytes: siteBytes, siteWrites: siteWrites, counters: updated.counters)
+        self.days[day] = Day(bytes: updated.bytes, writes: updated.writes, siteBytes: siteBytes, siteWrites: siteWrites, counters: updated.counters, countersByBuild: countersByBuild)
         if self.days.count > DiskWriteLedger.keptDays {
             for key in self.days.keys.sorted().prefix(self.days.count - DiskWriteLedger.keptDays) {
                 self.days.removeValue(forKey: key)
@@ -105,6 +139,12 @@ public struct DiskWriteLedger: Codable, Equatable, Sendable {
             if !snapshot.counters.isEmpty {
                 line += "\n  Counters: " + snapshot.counters.sorted(by: { $0.key < $1.key }).map { "\($0.key)=\($0.value)" }.joined(separator: ", ")
             }
+            for build in day.countersByBuild.keys.sorted(by: >) {
+                guard let counters = day.countersByBuild[build], !counters.isEmpty else {
+                    continue
+                }
+                line += "\n  Counters, build \(build): " + counters.sorted(by: { $0.key < $1.key }).map { "\($0.key)=\($0.value)" }.joined(separator: ", ")
+            }
             lines.append(line)
         }
         return lines.joined(separator: "\n")
@@ -117,6 +157,8 @@ public struct DiskWriteLedger: Codable, Equatable, Sendable {
 public final class DiskWriteAccountingReporter: @unchecked Sendable {
     private let accounting: DiskWriteAccounting
     private let ledgerPath: String?
+    /// The app build (`CFBundleVersion`) the launch and resume counters are filed under; nil keeps them per day only.
+    public let build: String?
     private let now: @Sendable () -> Date
     private let launchDate: Date
     private let lock = NSLock()
@@ -126,9 +168,10 @@ public final class DiskWriteAccountingReporter: @unchecked Sendable {
     /// The in-memory ledger has totals the file does not (a report that did not save).
     private var hasUnsavedChanges = false
 
-    public init(accounting: DiskWriteAccounting = .shared, ledgerPath: String?, now: @escaping @Sendable () -> Date = { Date() }) {
+    public init(accounting: DiskWriteAccounting = .shared, ledgerPath: String?, now: @escaping @Sendable () -> Date = { Date() }, build: String? = nil) {
         self.accounting = accounting
         self.ledgerPath = ledgerPath
+        self.build = build
         self.now = now
         self.launchDate = now()
         self.lastReportDate = self.launchDate
@@ -157,7 +200,7 @@ public final class DiskWriteAccountingReporter: @unchecked Sendable {
 
         var ledger = self.ledger ?? self.ledgerPath.map(DiskWriteLedger.load(path:)) ?? DiskWriteLedger()
         let dayKey = DiskWriteAccountingReporter.dayKey(date)
-        ledger.add(delta, day: dayKey)
+        ledger.add(delta, day: dayKey, build: self.build)
         self.ledger = ledger
         if let ledgerPath = self.ledgerPath {
             if !delta.isEmpty {
@@ -193,13 +236,23 @@ public final class DiskWriteAccountingReporter: @unchecked Sendable {
         return self.report(reason: reason)
     }
 
-    /// The ledger as of the last report, plus what was written since (for Debug Settings and log exports).
-    public func summary() -> String {
+    /// The ledger as of the last report, plus what was counted since; nothing is saved.
+    public func currentLedger() -> DiskWriteLedger {
+        return self.currentLedgerAndSnapshot().ledger
+    }
+
+    private func currentLedgerAndSnapshot() -> (ledger: DiskWriteLedger, current: DiskWriteSnapshot) {
         let current = self.accounting.snapshot()
         self.lock.lock()
         var ledger = self.ledger ?? self.ledgerPath.map(DiskWriteLedger.load(path:)) ?? DiskWriteLedger()
-        ledger.add(current.subtracting(self.lastSnapshot), day: DiskWriteAccountingReporter.dayKey(self.now()))
+        ledger.add(current.subtracting(self.lastSnapshot), day: DiskWriteAccountingReporter.dayKey(self.now()), build: self.build)
         self.lock.unlock()
+        return (ledger, current)
+    }
+
+    /// The ledger as of the last report, plus what was written since (for Debug Settings and log exports).
+    public func summary() -> String {
+        let (ledger, current) = self.currentLedgerAndSnapshot()
         return "Since launch: \(DiskWriteSnapshot.formatBytes(current.totalBytes)); \(current.formattedCategories(limit: 20))\n\nBy day:\n\(ledger.formattedDays(limit: 20))"
     }
 }
@@ -218,8 +271,9 @@ public enum DiskWriteAccountingReporting {
 
     private static let holder = Holder()
 
+    /// `build` (the app's `CFBundleVersion`) files the launch and resume counters per build; the first call wins.
     @discardableResult
-    public static func install(ledgerPath: String) -> DiskWriteAccountingReporter {
+    public static func install(ledgerPath: String, build: String? = nil) -> DiskWriteAccountingReporter {
         let holder = DiskWriteAccountingReporting.holder
         holder.lock.lock()
         defer {
@@ -228,7 +282,7 @@ public enum DiskWriteAccountingReporting {
         if let reporter = holder.reporter {
             return reporter
         }
-        let reporter = DiskWriteAccountingReporter(ledgerPath: ledgerPath)
+        let reporter = DiskWriteAccountingReporter(ledgerPath: ledgerPath, build: build)
         holder.reporter = reporter
         holder.ledgerPath = ledgerPath
         return reporter
