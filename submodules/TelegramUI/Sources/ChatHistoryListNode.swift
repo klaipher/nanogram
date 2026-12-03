@@ -371,13 +371,6 @@ struct ChatHistoryWholeScan {
     var guestChatMessageId: EngineMessage.Id?
 }
 
-/// A message's translation into one language: a request in flight or waiting to be retried (`PerKeyRequestBackoff`).
-/// Another language is another request.
-private struct ChatTranslationRequestKey: Hashable {
-    let messageId: MessageId
-    let toLang: String
-}
-
 final class ChatHistoryTransactionOpaqueState {
     let historyView: ChatHistoryView
     var cachedWholeScan: ChatHistoryWholeScan?
@@ -711,10 +704,11 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
     private let translationProcessingManager = ChatMessageThrottledProcessingManager(submitInterval: 1.0)
     private let refreshStoriesProcessingManager = ChatMessageThrottledProcessingManager()
     private let factCheckProcessingManager = ChatMessageThrottledProcessingManager(submitInterval: 1.0)
-    /// The translation and fact-check requests in flight, and the wait before a message is asked again (5 s doubling to
-    /// 5 min, owner decision 2026-12-02).
+    /// The translation and fact-check requests in flight, and the wait before a message is asked the same again after an
+    /// attempt that did not help (5 s doubling to 5 min, owner decision 2026-12-02). Keyed by the content asked about, so
+    /// an edited message is asked at once (review 2026-12-03).
     private var translationRequests = PerKeyRequestBackoff<ChatTranslationRequestKey>(initialDelay: 5.0, maximumDelay: 300.0)
-    private var factCheckRequests = PerKeyRequestBackoff<MessageId>(initialDelay: 5.0, maximumDelay: 300.0)
+    private var factCheckRequests = PerKeyRequestBackoff<ChatFactCheckRequestKey>(initialDelay: 5.0, maximumDelay: 300.0)
     private let inlineGroupCallsProcessingManager = ChatMessageThrottledProcessingManager(submitInterval: 1.0)
     
     let prefetchManager: InChatPrefetchManager
@@ -1295,32 +1289,45 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
         }
         // One request per message at a time, and the next after a wait that doubles (owner decision 2026-12-02): every
         // visible-range change at least a second apart sent them again, also while the first was still on its way and
-        // after every failure.
+        // after every failure. Only an attempt that did not help makes the next wait, and the key is the content asked
+        // about (review 2026-12-03): an edit drops the translation and brings a new fact-check, and the edited message
+        // waited for every attempt made for its old content, up to 5 min. A message no longer in the history on
+        // screen when the batch goes out is not asked.
         self.translationProcessingManager.process = { [weak self, weak context] messageIds in
             guard let self, let context, let translationLang = self.translationLang else {
                 return
             }
             let toLang = translationLang.toLang
-            let keys = self.translationRequests.begin(messageIds.map { ChatTranslationRequestKey(messageId: $0.messageId, toLang: toLang) }, now: CACurrentMediaTime())
+            let messages = self.currentHistoryMessages(Set(messageIds.map(\.messageId)))
+            let keys = self.translationRequests.begin(messages.values.compactMap { ChatTranslationRequestKey(message: $0, toLang: toLang) }, now: CACurrentMediaTime())
             if keys.isEmpty {
                 return
             }
             let _ = (translateMessageIds(context: context, messageIds: keys.map(\.messageId), fromLang: translationLang.fromLang, toLang: toLang)
-            |> deliverOnMainQueue).startStandalone(completed: { [weak self] in
-                self?.translationRequests.finish(keys, now: CACurrentMediaTime())
+            |> map { _ -> Set<ChatTranslationRequestKey> in }
+            |> then(ChatHistoryListNodeImpl.requestsThatHelped(context: context, keys: keys, messageId: { $0.messageId }, stillNeeded: { message, key in
+                return ChatTranslationRequestKey(message: message, toLang: key.toLang) != nil
+            }))
+            |> deliverOnMainQueue).startStandalone(next: { [weak self] helped in
+                self?.translationRequests.finish(keys, helped: helped, now: CACurrentMediaTime())
             })
         }
         self.factCheckProcessingManager.process = { [weak self, weak context] messageIds in
             guard let self, let context else {
                 return
             }
-            let ids = self.factCheckRequests.begin(messageIds.map(\.messageId), now: CACurrentMediaTime())
-            if ids.isEmpty {
+            let messages = self.currentHistoryMessages(Set(messageIds.map(\.messageId)))
+            let keys = self.factCheckRequests.begin(messages.values.compactMap { ChatFactCheckRequestKey(message: $0) }, now: CACurrentMediaTime())
+            if keys.isEmpty {
                 return
             }
-            let _ = (context.engine.messages.getMessagesFactCheck(messageIds: ids)
-            |> deliverOnMainQueue).startStandalone(completed: { [weak self] in
-                self?.factCheckRequests.finish(ids, now: CACurrentMediaTime())
+            let _ = (context.engine.messages.getMessagesFactCheck(messageIds: keys.map(\.messageId))
+            |> map { _ -> Set<ChatFactCheckRequestKey> in }
+            |> then(ChatHistoryListNodeImpl.requestsThatHelped(context: context, keys: keys, messageId: { $0.messageId }, stillNeeded: { message, _ in
+                return ChatFactCheckRequestKey(message: message) != nil
+            }))
+            |> deliverOnMainQueue).startStandalone(next: { [weak self] helped in
+                self?.factCheckRequests.finish(keys, helped: helped, now: CACurrentMediaTime())
             })
         }
         
@@ -4472,6 +4479,49 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
             }
         }
         return nil
+    }
+    
+    /// The messages with these ids in the history the list shows now (a message of an album too); one no longer in it is
+    /// left out. One pass over the entries.
+    private func currentHistoryMessages(_ ids: Set<MessageId>) -> [MessageId: Message] {
+        var result: [MessageId: Message] = [:]
+        guard !ids.isEmpty, let historyView = self.historyView else {
+            return result
+        }
+        for entry in historyView.filteredEntries {
+            if case let .MessageEntry(message, _, _, _, _, _) = entry {
+                if ids.contains(message.id) {
+                    result[message.id] = message
+                }
+            } else if case let .MessageGroupEntry(_, messages, _) = entry {
+                for (message, _, _, _, _) in messages {
+                    if ids.contains(message.id) {
+                        result[message.id] = message
+                    }
+                }
+            }
+            if result.count == ids.count {
+                break
+            }
+        }
+        return result
+    }
+    
+    /// The keys of a finished translation or fact-check request whose message no longer needs it: it got what was asked,
+    /// or it is gone (`PerKeyRequestBackoff.finish`'s `helped`). Read from Postbox after the request's own write, not from
+    /// the history on screen, which can still show the message as it was.
+    private static func requestsThatHelped<Key: Hashable>(context: AccountContext, keys: [Key], messageId: @escaping (Key) -> MessageId, stillNeeded: @escaping (Message, Key) -> Bool) -> Signal<Set<Key>, NoError> {
+        return context.engine.data.get(EngineDataMap(keys.map { TelegramEngine.EngineData.Item.Messages.Message(id: messageId($0)) }))
+        |> map { messages -> Set<Key> in
+            var helped = Set<Key>()
+            for key in keys {
+                if let message = messages[messageId(key)] ?? nil, stillNeeded(message._asMessage(), key) {
+                    continue
+                }
+                helped.insert(key)
+            }
+            return helped
+        }
     }
     
     public func messageGroupInCurrentHistoryView(_ id: MessageId) -> [Message]? {

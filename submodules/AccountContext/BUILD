@@ -47,6 +47,7 @@ swift_library(
     ]),
     deps = [
         ":AccountContext",
+        "//submodules/Postbox:Postbox",
         "//submodules/TelegramCore:TelegramCore",
         "//submodules/InAppPurchaseManager:InAppPurchaseManager",
         "//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit",

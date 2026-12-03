@@ -3,7 +3,8 @@ import AccountContext
 
 // Owner decision 2026-12-02: a chat's translation and fact-check requests go out once per message at a time, and after
 // an attempt that did not help the next waits 5 s, doubling to 5 min. They were sent again on every visible-range
-// change at least a second apart, also while the first was still on its way and after every failure.
+// change at least a second apart, also while the first was still on its way and after every failure. An attempt that
+// helped leaves no wait (review 2026-12-03).
 final class PerKeyRequestBackoffTests: XCTestCase {
     private typealias Backoff = PerKeyRequestBackoff<Int>
 
@@ -46,6 +47,59 @@ final class PerKeyRequestBackoffTests: XCTestCase {
             now = retryTime
         }
         XCTAssertEqual(waits, [5, 10, 20, 40, 80, 160, 300, 300, 300])
+    }
+
+    // Review 2026-12-03: an answer that helped counted like one that did not, so a message asked again later (its
+    // translation dropped by an edit, the language switched away and back) waited 5 s, then 10, ... up to 5 min.
+    func testAnAttemptThatHelpedLeavesNoWait() {
+        var backoff = Backoff(initialDelay: 5.0, maximumDelay: 300.0)
+        var now = 0.0
+        for _ in 0 ..< 6 {
+            XCTAssertEqual(backoff.begin([1], now: now), [1], "a key whose earlier answers helped had to wait")
+            backoff.finish([1], helped: [1], now: now + 1.0)
+            XCTAssertFalse(backoff.isInFlight(1))
+            XCTAssertNil(backoff.retryTime(for: 1), "an answer that helped left a wait")
+            now += 2.0
+        }
+        // After answers that helped, one that did not waits the first delay, not a doubled one.
+        XCTAssertEqual(backoff.begin([1], now: now), [1])
+        backoff.finish([1], now: now)
+        XCTAssertEqual(backoff.retryTime(for: 1), now + 5.0)
+    }
+
+    func testAnAttemptThatHelpedClearsEarlierFailures() {
+        var backoff = Backoff(initialDelay: 5.0, maximumDelay: 300.0)
+        var now = 0.0
+        for _ in 0 ..< 3 {
+            XCTAssertEqual(backoff.begin([1], now: now), [1])
+            backoff.finish([1], now: now)
+            guard let retryTime = backoff.retryTime(for: 1) else {
+                XCTFail("no wait after an attempt that did not help")
+                return
+            }
+            now = retryTime
+        }
+        XCTAssertEqual(backoff.begin([1], now: now), [1])
+        backoff.finish([1], helped: [1], now: now)
+        XCTAssertEqual(backoff.begin([1], now: now), [1], "the failures before an answer that helped still held the key back")
+        backoff.finish([1], now: now)
+        XCTAssertEqual(backoff.retryTime(for: 1), now + 5.0, "the count went on from the failures before the answer that helped")
+    }
+
+    func testOnlyTheKeysThatHelpedAreForgotten() {
+        var backoff = Backoff(initialDelay: 5.0, maximumDelay: 300.0)
+        XCTAssertEqual(backoff.begin([1, 2], now: 0.0), [1, 2])
+        backoff.finish([1, 2], helped: [1], now: 0.0)
+        XCTAssertEqual(backoff.begin([1, 2], now: 0.0), [1])
+        XCTAssertEqual(backoff.retryTime(for: 2), 5.0)
+    }
+
+    func testAHelpedKeyThatWasNotInFlightChangesNothing() {
+        var backoff = Backoff(initialDelay: 5.0, maximumDelay: 300.0)
+        let _ = backoff.begin([1], now: 0.0)
+        backoff.finish([1], now: 0.0)
+        backoff.finish([1], helped: [1], now: 0.0)
+        XCTAssertEqual(backoff.begin([1], now: 1.0), [], "a stray finish cleared the wait of a key it had not begun")
     }
 
     func testOtherKeysAreIndependent() {

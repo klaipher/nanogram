@@ -85,6 +85,12 @@ The send animation (`submodules/TelegramUI/Sources/ChatMessageTransitionNode.swi
   never refreshed. The Mac keeps the view-based refresh (flag off). Tests: `PollRefreshRegistrationsTests`,
   `ShownItemsReportTests`.
 - **Translations and fact-checks: one request per message at a time, then a doubling wait** (`PerKeyRequestBackoff`, 5 s
-  to 5 min; translation keyed by message and target language). The requests swallow their errors, so every finished
-  attempt counts; one that helped takes the message out of the candidates. Do not send them from the range handler
-  without the gate: each visible-range change at least a second apart sent them again. Test: `PerKeyRequestBackoffTests`.
+  to 5 min). The requests swallow their errors, so after each one the chat reads the messages back from Postbox: an
+  attempt helped when its message has the translation (the fact-check is no longer pending) or is gone, and leaves no
+  wait; only the others count. The key is the content asked about (`ChatTranslationRequestKey`: message, target
+  language, text and last edit date; `ChatFactCheckRequestKey`: message and the pending fact-check's hash; never the
+  message's version, which views, reactions and the pending write itself bump). An edit drops the translation
+  (`mergedServerMessageUpdate`) and brings a new fact-check hash, and with a key by message alone the edited message
+  waited for every earlier attempt, up to 5 min (review 2026-12-03). The batch is keyed from the messages in the history
+  on screen when it goes out. Do not send them from the range handler without the gate: each visible-range change at
+  least a second apart sent them again. Tests: `PerKeyRequestBackoffTests`, `ChatMessageRequestKeysTests`.
