@@ -347,6 +347,8 @@ public extension Postbox {
             guard let self else {
                 return .never()
             }
+            // `transaction` runs its block inline only when the Postbox queue is the main queue; every Postbox runs on
+            // `Postbox.sharedQueue` (`openPostbox`), so the read is always queued behind the update's own transaction.
             return self.transaction { transaction -> LinkedChatsSummaryView in
                 return transaction.linkedChatsSummary(peerIds: peerIds)
             }
