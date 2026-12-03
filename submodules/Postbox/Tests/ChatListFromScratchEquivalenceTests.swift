@@ -6,7 +6,8 @@ import SwiftSignalKit
 /// Random transactions against what the tables hold, read from scratch after each one (every table cache dropped, then
 /// new views): read states and marks, peers (renames, a channel whose associated peer is a user, which a list leaves
 /// out), notification settings, contacts, cached data, preferences, drafts, hidden chats, pins, moves between the main
-/// list and the archive, chat list holes, folders with fewer matches than their window, and windows larger than the list.
+/// list and the archive, chat list holes (some naming a test chat, which may be hidden), folders with fewer matches than
+/// their window, and windows larger than the list.
 ///
 /// - The chat list rows are written only when they change (`ChatListRowWriteTestHooks`): two databases, one writing every
 ///   row as before, must give the same lists and index rows after every transaction.
@@ -109,8 +110,9 @@ final class ChatListFromScratchEquivalenceTests: XCTestCase {
         case draft(peer: Int, overrideOffset: Int32?, byte: UInt8)
         case pin([Int])
         case move(peer: Int, toArchive: Bool, notIncluded: Bool)
-        /// A chat list hole below the newest message; `remove` takes the last one added away instead.
-        case hole(archive: Bool, before: Int32, remove: Bool)
+        /// A chat list hole below the newest message; `remove` takes the last one added away instead. With `peer`, the
+        /// hole's index names that chat, as a real hole names the chat at its edge, which may be hidden (CL-78).
+        case hole(archive: Bool, before: Int32, remove: Bool, peer: Int?)
         case preferences(key: Int, byte: UInt8)
         case itemCache(byte: UInt8)
     }
@@ -147,7 +149,11 @@ final class ChatListFromScratchEquivalenceTests: XCTestCase {
         case 16:
             return .move(peer: i, toArchive: random.bool(), notIncluded: random.int(5) == 0)
         case 17:
-            return .hole(archive: random.int(3) == 0, before: Int32(truncatingIfNeeded: random.int(300)), remove: random.int(3) == 0)
+            // The same draws as before, so the other operations of a seed stay what they were.
+            let archive = random.int(3) == 0
+            let before = Int32(truncatingIfNeeded: random.int(300))
+            let remove = random.int(3) == 0
+            return .hole(archive: archive, before: before, remove: remove, peer: before % 2 == 0 ? i : nil)
         case 18:
             return .preferences(key: random.int(3), byte: UInt8(truncatingIfNeeded: random.next()))
         default:
@@ -285,12 +291,13 @@ final class ChatListFromScratchEquivalenceTests: XCTestCase {
                     transaction.setPinnedItemIds(groupId: .root, itemIds: pinned)
                 case let .move(i, toArchive, notIncluded):
                     transaction.updatePeerChatListInclusion(self.peerId(i), inclusion: notIncluded ? .notIncluded : .ifHasMessagesOrOneOf(groupId: toArchive ? self.archive : .root, pinningIndex: nil, minTimestamp: nil))
-                case let .hole(archive, before, remove):
+                case let .hole(archive, before, remove, peer):
                     let groupId: PeerGroupId = archive ? self.archive : .root
                     if remove, let index = local.holes[groupId]?.popLast() {
                         transaction.replaceChatListHole(groupId: groupId, index: index, hole: nil)
                     } else {
-                        let index = MessageIndex(id: MessageId(peerId: MessageHistoryTableFixture.peerId(0), namespace: 0, id: 1), timestamp: Int32(clamping: Int64(local.timestamp) - Int64(before)))
+                        let holePeerId = peer.map { self.peerId($0) } ?? MessageHistoryTableFixture.peerId(0)
+                        let index = MessageIndex(id: MessageId(peerId: holePeerId, namespace: 0, id: 1), timestamp: Int32(clamping: Int64(local.timestamp) - Int64(before)))
                         local.holes[groupId, default: []].append(index)
                         transaction.addChatListHole(groupId: groupId, hole: ChatListHole(index: index))
                     }
