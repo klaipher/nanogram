@@ -17,8 +17,13 @@ public struct EnergyCounters: Equatable, Sendable {
     public var diskWriteBytes: UInt64?
     /// Package idle wake-ups plus interrupt wake-ups.
     public var wakeups: UInt64?
+    /// Memory footprint now (`ri_phys_footprint`). A gauge, not a counter: never summed into totals.
+    public var footprintBytes: UInt64?
+    /// The largest footprint of the process's life (`ri_lifetime_max_phys_footprint`, the same kernel ledger as
+    /// `task_vm_info.ledger_phys_footprint_peak`, the critical log's `Memory …: peak`). Never summed into totals.
+    public var peakFootprintBytes: UInt64?
 
-    public init(cpuUserSeconds: Double = 0, cpuSystemSeconds: Double = 0, taskEnergyNanojoules: UInt64? = nil, billedEnergyNanojoules: UInt64? = nil, instructions: UInt64? = nil, cycles: UInt64? = nil, diskWriteBytes: UInt64? = nil, wakeups: UInt64? = nil) {
+    public init(cpuUserSeconds: Double = 0, cpuSystemSeconds: Double = 0, taskEnergyNanojoules: UInt64? = nil, billedEnergyNanojoules: UInt64? = nil, instructions: UInt64? = nil, cycles: UInt64? = nil, diskWriteBytes: UInt64? = nil, wakeups: UInt64? = nil, footprintBytes: UInt64? = nil, peakFootprintBytes: UInt64? = nil) {
         self.cpuUserSeconds = cpuUserSeconds
         self.cpuSystemSeconds = cpuSystemSeconds
         self.taskEnergyNanojoules = taskEnergyNanojoules
@@ -27,10 +32,87 @@ public struct EnergyCounters: Equatable, Sendable {
         self.cycles = cycles
         self.diskWriteBytes = diskWriteBytes
         self.wakeups = wakeups
+        self.footprintBytes = footprintBytes
+        self.peakFootprintBytes = peakFootprintBytes
     }
 
     /// The counters of a process at exec: every counter exists and is 0.
     public static let zero = EnergyCounters(taskEnergyNanojoules: 0, billedEnergyNanojoules: 0, instructions: 0, cycles: 0, diskWriteBytes: 0, wakeups: 0)
+}
+
+/// One reading of the two clocks a window is measured with.
+public struct EnergyClockReading: Equatable, Sendable {
+    /// Seconds on a clock that keeps running while the device sleeps (`CLOCK_MONOTONIC_RAW`, `mach_continuous_time`):
+    /// a window's wall-clock length. It does not step with the time of day.
+    public var wall: Double
+    /// Seconds on a clock that stops while the device sleeps (`CLOCK_UPTIME_RAW`, the clock of
+    /// `ProcessInfo.systemUptime`; a window measured on it alone leaves device sleep out).
+    public var awake: Double
+
+    public init(wall: Double, awake: Double) {
+        self.wall = wall
+        self.awake = awake
+    }
+
+    public static func now() -> EnergyClockReading {
+        return EnergyClockReading(
+            wall: Double(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)) / 1_000_000_000.0,
+            awake: Double(clock_gettime_nsec_np(CLOCK_UPTIME_RAW)) / 1_000_000_000.0
+        )
+    }
+}
+
+/// What the app was doing, to split a window's wall-clock time.
+public enum EnergyActivity: String, Codable, Sendable, CaseIterable {
+    /// On screen.
+    case foreground
+    /// In the background with something keeping it running: a background task, audio, location, a push's window
+    /// (the phone app: its database writes are enabled).
+    case backgroundAwake
+    /// In the background with nothing keeping it running: iOS suspends it, and the device may sleep. A short wakeup
+    /// that takes no background time also counts here.
+    case suspended
+
+    /// The phone app's activity from its wakeup state (`SharedWakeupManager`): on screen, else in the background with
+    /// or without something that keeps writes enabled.
+    public static func app(inForeground: Bool, holdsBackgroundTime: Bool) -> EnergyActivity {
+        if inForeground {
+            return .foreground
+        }
+        return holdsBackgroundTime ? .backgroundAwake : .suspended
+    }
+}
+
+/// Wall-clock seconds per activity.
+public struct EnergyActivitySeconds: Codable, Equatable, Sendable {
+    public var foreground: Double
+    public var backgroundAwake: Double
+    public var suspended: Double
+
+    public init(foreground: Double = 0, backgroundAwake: Double = 0, suspended: Double = 0) {
+        self.foreground = foreground
+        self.backgroundAwake = backgroundAwake
+        self.suspended = suspended
+    }
+
+    public var total: Double {
+        return self.foreground + self.backgroundAwake + self.suspended
+    }
+
+    public mutating func add(_ seconds: Double, to activity: EnergyActivity) {
+        switch activity {
+        case .foreground:
+            self.foreground += seconds
+        case .backgroundAwake:
+            self.backgroundAwake += seconds
+        case .suspended:
+            self.suspended += seconds
+        }
+    }
+
+    public static func + (lhs: EnergyActivitySeconds, rhs: EnergyActivitySeconds) -> EnergyActivitySeconds {
+        return EnergyActivitySeconds(foreground: lhs.foreground + rhs.foreground, backgroundAwake: lhs.backgroundAwake + rhs.backgroundAwake, suspended: lhs.suspended + rhs.suspended)
+    }
 }
 
 public enum EnergyPowerState: String, Codable, Sendable {
@@ -78,7 +160,13 @@ public struct EnergyContext: Equatable, Codable, Sendable {
 /// Sums of the counters over a window. Adds up across launches, so a window that started with a switch change can
 /// span app restarts.
 public struct EnergyTotals: Codable, Equatable, Sendable {
+    /// Wall-clock length of the window, device sleep included (awake time only in windows saved without
+    /// `awakeSeconds`, by builds that measured on `systemUptime`).
     public var wallSeconds: Double = 0
+    /// The part of `wallSeconds` the device was awake; nil in windows saved by older builds.
+    public var awakeSeconds: Double?
+    /// Where `wallSeconds` went; nil when nobody told the monitor (the watch) or in windows saved by older builds.
+    public var activitySeconds: EnergyActivitySeconds?
     public var onBatterySeconds: Double = 0
     public var cpuUserSeconds: Double = 0
     public var cpuSystemSeconds: Double = 0
@@ -101,6 +189,11 @@ public struct EnergyTotals: Codable, Equatable, Sendable {
         return self.wallSeconds > 0 ? min(1.0, self.onBatterySeconds / self.wallSeconds) : 1.0
     }
 
+    /// The part of the window the device slept.
+    public var asleepSeconds: Double? {
+        return self.awakeSeconds.map { max(0, self.wallSeconds - $0) }
+    }
+
     private static func sum(_ lhs: UInt64?, _ rhs: UInt64?) -> UInt64? {
         switch (lhs, rhs) {
         case (nil, nil): return nil
@@ -108,9 +201,22 @@ public struct EnergyTotals: Codable, Equatable, Sendable {
         }
     }
 
+    /// A breakdown of the window's time sums only when both sides have it; an empty side does not count. Otherwise it
+    /// would cover part of the window and read as the whole.
+    private static func sum<T>(_ lhs: T?, _ lhsWall: Double, _ rhs: T?, _ rhsWall: Double, _ add: (T, T) -> T) -> T? {
+        switch (lhs, rhs) {
+        case let (lhs?, rhs?): return add(lhs, rhs)
+        case let (lhs?, nil): return rhsWall > 0 ? nil : lhs
+        case let (nil, rhs?): return lhsWall > 0 ? nil : rhs
+        case (nil, nil): return nil
+        }
+    }
+
     public static func + (lhs: EnergyTotals, rhs: EnergyTotals) -> EnergyTotals {
         var result = EnergyTotals()
         result.wallSeconds = lhs.wallSeconds + rhs.wallSeconds
+        result.awakeSeconds = sum(lhs.awakeSeconds, lhs.wallSeconds, rhs.awakeSeconds, rhs.wallSeconds, +)
+        result.activitySeconds = sum(lhs.activitySeconds, lhs.wallSeconds, rhs.activitySeconds, rhs.wallSeconds, +)
         result.onBatterySeconds = lhs.onBatterySeconds + rhs.onBatterySeconds
         result.cpuUserSeconds = lhs.cpuUserSeconds + rhs.cpuUserSeconds
         result.cpuSystemSeconds = lhs.cpuSystemSeconds + rhs.cpuSystemSeconds
@@ -149,37 +255,84 @@ extension EnergyCounters {
     }
 }
 
-/// One launch of the app: how long it ran and for how long it was off the charger, from the moments the owner
-/// reports the battery state.
+/// One launch of the app: how long it ran on the wall clock and with the device awake, for how long it was off the
+/// charger (from the moments the owner reports the battery state) and, once told, how much of it the app spent in the
+/// foreground, in the background running, and suspended or asleep.
 public final class EnergyRunTracker: @unchecked Sendable {
     private let lock = NSLock()
-    private var lastUptime: Double
+    private var last: EnergyClockReading
     private var lastContext: EnergyContext
     private var wallSeconds: Double = 0
+    private var awakeSeconds: Double = 0
     private var onBatterySeconds: Double = 0
+    private var currentActivity: EnergyActivity?
+    private var activitySeconds: EnergyActivitySeconds?
     public let startContext: EnergyContext
     public let startCounters: EnergyCounters
 
-    public init(uptime: Double, context: EnergyContext, counters: EnergyCounters = EnergyCounters()) {
-        self.lastUptime = uptime
+    /// `activity` nil: no split until `setActivity` is called (the time before it is then reported as untracked).
+    public init(clock: EnergyClockReading, context: EnergyContext, counters: EnergyCounters = EnergyCounters(), activity: EnergyActivity? = nil) {
+        self.last = clock
         self.lastContext = context
         self.startContext = context
         self.startCounters = counters
+        self.currentActivity = activity
+        self.activitySeconds = activity.map { _ in EnergyActivitySeconds() }
+    }
+
+    /// One clock for both: no device sleep.
+    public convenience init(uptime: Double, context: EnergyContext, counters: EnergyCounters = EnergyCounters()) {
+        self.init(clock: EnergyClockReading(wall: uptime, awake: uptime), context: context, counters: counters)
     }
 
     /// Call when the battery state may have changed and before reading the numbers.
-    public func update(uptime: Double, context: EnergyContext) {
+    public func update(clock: EnergyClockReading, context: EnergyContext) {
         self.lock.lock()
         defer {
             self.lock.unlock()
         }
-        let elapsed = max(0, uptime - self.lastUptime)
-        self.wallSeconds += elapsed
-        if self.lastContext.power.countsAsOnBattery {
-            self.onBatterySeconds += elapsed
-        }
-        self.lastUptime = uptime
+        self.advanceLocked(to: clock)
         self.lastContext = context
+    }
+
+    public func update(uptime: Double, context: EnergyContext) {
+        self.update(clock: EnergyClockReading(wall: uptime, awake: uptime), context: context)
+    }
+
+    /// The app's activity changed at `clock`: the time until then goes to the previous one.
+    public func setActivity(_ activity: EnergyActivity, clock: EnergyClockReading) {
+        self.lock.lock()
+        defer {
+            self.lock.unlock()
+        }
+        self.advanceLocked(to: clock)
+        self.currentActivity = activity
+        if self.activitySeconds == nil {
+            self.activitySeconds = EnergyActivitySeconds()
+        }
+    }
+
+    public var activity: EnergyActivity? {
+        self.lock.lock()
+        defer {
+            self.lock.unlock()
+        }
+        return self.currentActivity
+    }
+
+    private func advanceLocked(to clock: EnergyClockReading) {
+        let wall = max(0, clock.wall - self.last.wall)
+        // The two clocks are read one after the other; awake time can never be more than wall time.
+        let awake = min(wall, max(0, clock.awake - self.last.awake))
+        self.wallSeconds += wall
+        self.awakeSeconds += awake
+        if self.lastContext.power.countsAsOnBattery {
+            self.onBatterySeconds += wall
+        }
+        if let activity = self.currentActivity {
+            self.activitySeconds?.add(wall, to: activity)
+        }
+        self.last = clock
     }
 
     public var elapsed: (wall: Double, onBattery: Double) {
@@ -191,8 +344,16 @@ public final class EnergyRunTracker: @unchecked Sendable {
     }
 
     public func totals(counters: EnergyCounters) -> EnergyTotals {
-        let elapsed = self.elapsed
-        return counters.totals(since: self.startCounters, wallSeconds: elapsed.wall, onBatterySeconds: elapsed.onBattery)
+        self.lock.lock()
+        let wall = self.wallSeconds
+        let awake = self.awakeSeconds
+        let onBattery = self.onBatterySeconds
+        let activity = self.activitySeconds
+        self.lock.unlock()
+        var result = counters.totals(since: self.startCounters, wallSeconds: wall, onBatterySeconds: onBattery)
+        result.awakeSeconds = min(awake, result.wallSeconds)
+        result.activitySeconds = activity
+        return result
     }
 }
 
@@ -257,9 +418,42 @@ public func energyDecimal(_ value: Double) -> String {
     return String((value * 10).rounded() / 10)
 }
 
+/// Where a window's time went: wall clock against awake time, and the activity split when the monitor was told.
+public func energyTimeLines(_ totals: EnergyTotals) -> [String] {
+    var lines: [String] = []
+    if let awake = totals.awakeSeconds {
+        lines.append("Wall clock \(energyDurationText(totals.wallSeconds)) (device sleep included), device awake \(energyDurationText(awake)), asleep \(energyDurationText(totals.asleepSeconds ?? 0))")
+    }
+    if let split = totals.activitySeconds {
+        func part(_ name: String, _ seconds: Double) -> String {
+            let share = totals.wallSeconds > 0 ? Int((seconds / totals.wallSeconds * 100).rounded()) : 0
+            return "\(name) \(energyDurationText(seconds)) (\(share)%)"
+        }
+        var parts = [part("Foreground", split.foreground), part("background-awake", split.backgroundAwake), part("suspended/asleep", split.suspended)]
+        let untracked = totals.wallSeconds - split.total
+        if untracked >= 1 {
+            parts.append(part("before tracking began", untracked))
+        }
+        lines.append(parts.joined(separator: ", "))
+    }
+    return lines
+}
+
+/// `Memory footprint now 459.2 MB, lifetime peak 845.4 MB`, nil when neither is known.
+public func energyMemoryLine(footprintBytes: UInt64?, peakFootprintBytes: UInt64?) -> String? {
+    var parts: [String] = []
+    if let footprintBytes {
+        parts.append("now \(energyDecimal(Double(footprintBytes) / 1048576)) MB")
+    }
+    if let peakFootprintBytes {
+        parts.append("lifetime peak \(energyDecimal(Double(peakFootprintBytes) / 1048576)) MB")
+    }
+    return parts.isEmpty ? nil : "Memory footprint " + parts.joined(separator: ", ")
+}
+
 /// The numbers of one window in one line each, with rates per minute once the window is long enough.
 public func energyTotalsLines(_ totals: EnergyTotals) -> [String] {
-    var lines: [String] = []
+    var lines = energyTimeLines(totals)
     let minutes = totals.wallSeconds / 60
     let rates = totals.wallSeconds >= energyMinimumRateSeconds
     var cpu = "CPU time \(energyDecimal(totals.cpuSeconds)) s (user \(energyDecimal(totals.cpuUserSeconds)), system \(energyDecimal(totals.cpuSystemSeconds)))"
@@ -387,6 +581,8 @@ public enum EnergySampler {
                 counters.cycles = info.ri_cycles
                 counters.diskWriteBytes = info.ri_logical_writes
                 counters.wakeups = info.ri_pkg_idle_wkups &+ info.ri_interrupt_wkups
+                counters.footprintBytes = info.ri_phys_footprint
+                counters.peakFootprintBytes = info.ri_lifetime_max_phys_footprint
             }
         }
         return counters
@@ -403,10 +599,12 @@ public final class EnergyMonitor: @unchecked Sendable {
     private let ledgerKey: String
     private let defaultStates: [String: Bool]
     private let readCounters: @Sendable () -> EnergyCounters?
-    private let uptime: @Sendable () -> Double
+    private let clock: @Sendable () -> EnergyClockReading
     private let states: @Sendable () -> [String: Bool]
     private let lock = NSLock()
     private var tracker: EnergyRunTracker?
+    /// An activity noted before `start`.
+    private var pendingActivity: EnergyActivity?
     private var ledger = EnergyLedger()
     private var bases: [String: EnergyTotals] = [:]
 
@@ -416,7 +614,7 @@ public final class EnergyMonitor: @unchecked Sendable {
         defaultStates: [String: Bool],
         defaults: UserDefaults = .standard,
         readCounters: @escaping @Sendable () -> EnergyCounters? = { EnergySampler.read() },
-        uptime: @escaping @Sendable () -> Double = { ProcessInfo.processInfo.systemUptime },
+        clock: @escaping @Sendable () -> EnergyClockReading = { EnergyClockReading.now() },
         states: @escaping @Sendable () -> [String: Bool]
     ) {
         self.title = title
@@ -424,12 +622,14 @@ public final class EnergyMonitor: @unchecked Sendable {
         self.defaultStates = defaultStates
         self.defaults = defaults
         self.readCounters = readCounters
-        self.uptime = uptime
+        self.clock = clock
         self.states = states
     }
 
-    /// Once per launch, early: the process counters are zero at launch, so the launch window starts here.
-    public func start(context: EnergyContext) {
+    /// Once per launch, early: the process counters are zero at launch, so the launch window starts here. `activity`
+    /// is what the app is doing now, as far as the caller can tell; one already noted with `noteActivity` wins. Without
+    /// either, the window has no split until `noteActivity` is called.
+    public func start(context: EnergyContext, activity: EnergyActivity? = nil) {
         self.lock.lock()
         defer {
             self.lock.unlock()
@@ -441,8 +641,25 @@ public final class EnergyMonitor: @unchecked Sendable {
             self.ledger = stored
         }
         self.bases = self.ledger.beginRun(states: self.states())
-        self.tracker = EnergyRunTracker(uptime: self.uptime(), context: context, counters: .zero)
+        self.tracker = EnergyRunTracker(clock: self.clock(), context: context, counters: .zero, activity: self.pendingActivity ?? activity)
+        self.pendingActivity = nil
         self.saveLocked()
+    }
+
+    /// The app's activity changed (foreground, background running, suspended). Cheap when it did not: a lock and a
+    /// comparison, so it can be called on every wakeup-state update. Nothing is saved.
+    public func noteActivity(_ activity: EnergyActivity) {
+        self.lock.lock()
+        defer {
+            self.lock.unlock()
+        }
+        guard let tracker = self.tracker else {
+            self.pendingActivity = activity
+            return
+        }
+        if tracker.activity != activity {
+            tracker.setActivity(activity, clock: self.clock())
+        }
     }
 
     /// Brings the windows up to date and saves them; returns this launch's totals.
@@ -452,32 +669,35 @@ public final class EnergyMonitor: @unchecked Sendable {
         defer {
             self.lock.unlock()
         }
-        return self.refreshLocked(context: context) ?? EnergyTotals()
+        return self.refreshLocked(context: context)?.run ?? EnergyTotals()
     }
 
-    private func refreshLocked(context: EnergyContext) -> EnergyTotals? {
+    private func refreshLocked(context: EnergyContext) -> (run: EnergyTotals, counters: EnergyCounters)? {
         guard let tracker = self.tracker, let counters = self.readCounters() else {
             return nil
         }
-        tracker.update(uptime: self.uptime(), context: context)
+        tracker.update(clock: self.clock(), context: context)
         let run = tracker.totals(counters: counters)
         for (name, on) in self.states() {
             self.ledger.record(experiment: name, on: on, totals: (self.bases[name] ?? EnergyTotals()) + run)
         }
         self.saveLocked()
-        return run
+        return (run, counters)
     }
 
-    /// The text of the energy file of a report.
-    public func report(context: EnergyContext) -> String {
+    /// The text of the energy file of a report. `launchLines` adds the caller's own lines about this launch (the
+    /// phone: disk writes by writer), given the launch totals; they are indented into the launch block.
+    public func report(context: EnergyContext, launchLines: (EnergyTotals) -> [String] = { _ in [] }) -> String {
         self.lock.lock()
-        defer {
+        guard let refreshed = self.refreshLocked(context: context) else {
             self.lock.unlock()
-        }
-        guard let run = self.refreshLocked(context: context) else {
             return self.title + "\nNo numbers: the counters could not be read, or the monitor was not started.\n"
         }
-        return EnergyMonitor.reportText(title: self.title, run: run, context: context, startContext: self.tracker?.startContext, states: self.states(), ledger: self.ledger, defaultStates: self.defaultStates)
+        let startContext = self.tracker?.startContext
+        let states = self.states()
+        let ledger = self.ledger
+        self.lock.unlock()
+        return EnergyMonitor.reportText(title: self.title, run: refreshed.run, context: context, startContext: startContext, states: states, ledger: ledger, defaultStates: self.defaultStates, footprintBytes: refreshed.counters.footprintBytes, peakFootprintBytes: refreshed.counters.peakFootprintBytes, launchLines: launchLines(refreshed.run))
     }
 
     /// Short lines for a settings screen: the launch, then each switch's window next to the other state's last one.
@@ -486,7 +706,7 @@ public final class EnergyMonitor: @unchecked Sendable {
         defer {
             self.lock.unlock()
         }
-        guard let run = self.refreshLocked(context: context) else {
+        guard let run = self.refreshLocked(context: context)?.run else {
             return []
         }
         var lines = ["This launch: " + energyCompactText(run)]
@@ -512,9 +732,9 @@ public final class EnergyMonitor: @unchecked Sendable {
 
     /// Pure. Switches still at their default with no window of the other state are listed in one line: their
     /// window is this launch's, or a longer run of the same setting.
-    public static func reportText(title: String, run: EnergyTotals, context: EnergyContext, startContext: EnergyContext?, states: [String: Bool], ledger: EnergyLedger, defaultStates: [String: Bool]) -> String {
+    public static func reportText(title: String, run: EnergyTotals, context: EnergyContext, startContext: EnergyContext?, states: [String: Bool], ledger: EnergyLedger, defaultStates: [String: Bool], footprintBytes: UInt64? = nil, peakFootprintBytes: UInt64? = nil, launchLines: [String] = []) -> String {
         var lines = [title]
-        lines.append("Rates are per minute of wall-clock time in the window, background and suspended time included.")
+        lines.append("Rates are per minute of wall-clock time in the window, device sleep, background and suspended time included.")
         lines.append("Now: " + context.text)
         if let startContext {
             lines.append("At launch: " + startContext.text)
@@ -522,9 +742,13 @@ public final class EnergyMonitor: @unchecked Sendable {
         lines.append("")
         lines.append("This launch: \(energyDurationText(run.wallSeconds)), \(Int((run.onBatteryShare * 100).rounded()))% of it off the charger")
         lines.append(contentsOf: energyTotalsLines(run).map { "    " + $0 })
+        if let memory = energyMemoryLine(footprintBytes: footprintBytes, peakFootprintBytes: peakFootprintBytes) {
+            lines.append("    " + memory)
+        }
         if let note = energyComparabilityNote(run) {
             lines.append("    " + note)
         }
+        lines.append(contentsOf: launchLines.map { "    " + $0 })
         lines.append("")
         if states.isEmpty {
             // A monitor without switches (the phone's, since its performance experiments were decided) ends here.

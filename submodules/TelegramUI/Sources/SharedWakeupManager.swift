@@ -11,6 +11,7 @@ import TelegramAudio
 import TelegramPresentationData
 import BackgroundDiagnostics
 import DiskWriteAccounting
+import DebugSettingsUI
 
 private struct AccountTasks {
     let stateSynchronization: Bool
@@ -1452,6 +1453,10 @@ public final class SharedWakeupManager {
                 account.shouldKeepBackgroundDownloadConnections.set(.single(false))
             }
         }
+        // Send Report's energy numbers split the launch into foreground, background-awake (something keeps writes
+        // enabled) and suspended/asleep time, from the same state as the short log's "app foreground/background" and
+        // "enableBeginTransactions" lines. A lock and a comparison when nothing changed.
+        debugEnergyNoteAppActivity(inForeground: self.inForeground, holdsBackgroundTime: self.transactionsEnabled)
     }
     
     /// What keeps writes enabled, for the short-log line of the transition.
