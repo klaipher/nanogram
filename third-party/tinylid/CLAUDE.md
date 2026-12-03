@@ -81,6 +81,8 @@ on `origin/nanogram`).
   branch only fast-forwards, so every commit an app pinned stays reachable. Keep upstream's tree plus the Accelerate
   change (`3e258cf`), add the fork's records, push the branch, then move the manifest (`shared/shared-libraries.json`)
   and this pin the same day; re-run `cargo test --release --lib` with and without `--features accelerate` and the `nm`
-  check under "Accelerate" above.
+  check under "Accelerate" above. The pre-push hook's `tools/dev/native/check_accelerate.py` stops a pin that lost the
+  Accelerate code (`src/kernels.rs`'s cfg'd module and call, `src/kernels/accelerate.rs`'s `cblas_sgemm`) or a BUILD
+  that lost the feature or the framework.
 - Then re-run the engine's host tests (see `third-party/tinyasr/CLAUDE.md`) and the candidate measurement in the
   engine's `CLAUDE.md`, and update the commit above.

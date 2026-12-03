@@ -4,6 +4,23 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- **Pre-push hook: the `accelerate` feature of tinyasr and tinylid cannot drop out unnoticed (LW-03; tooling only, no
+  app code; branch chore/accelerate-check)**. Why: rules_rust turns `crate_features` into `--cfg` flags and never reads
+  Cargo.toml, so a fork merge that takes upstream's `src/kernels.rs` keeps every build green while the crates fall back
+  to the NEON kernel and `_cblas_sgemm` leaves the archive (SO-73's scenario; until now only the manual `nm` step in
+  `third-party/tinyasr/CLAUDE.md` would see it). How: `tools/dev/native/check_accelerate.py` reads each pin from the
+  superproject commit (`git ls-tree <rev>`, not the submodule's checkout) and, at that pin, requires `src/kernels.rs` to
+  declare `mod accelerate;` behind a cfg on `feature = "accelerate"` and route to it (`accelerate::`), and
+  `src/kernels/accelerate.rs` to declare `cblas_sgemm` in an extern block and call it (comments do not count). From the
+  same commit, `third-party/tinyasr/BUILD` and `third-party/tinylid/BUILD` (parsed with `ast`) must list `"accelerate"` in
+  the crate's `crate_features` and `"Accelerate"` in `TinyASR` / `TinyLID`'s `sdk_frameworks`. A submodule that is not
+  initialised, or whose store lacks the pinned commit, is skipped with the fetch command; BUILD is still checked
+  (8f313ac12). `tglint.py pre-push` runs it next to `check_shared.py`, once per pushed commit, and stops the push on a
+  failure (1c0ee2b94). Checked on real commits: 91a390571 (upstream pins `58acbfd` / `dc720ee`, before the forks) fails
+  with 10 problems, 7931981bc and HEAD pass. Tests (run, pass): `tools/dev/tests/test_check_accelerate.py` (34, with
+  temporary git repositories; d9a05ceed), `AccelerateCheckTests` in `tools/dev/lint/tests` (3). Not covered: the built
+  archive itself; the `nm -u libnanogram_rust.a` check for `_cblas_sgemm` still belongs in the owner's build pipeline.
+
 ## 13.5 (202612031543) — 2026-12-03 — 7d60c02d5 (TestFlight; since 202612022013 / a4694ba23)
 
 Built from main 7d60c02d5: the perf round `round/perf-2026-12` (16 branches: Rust MTProto engine on klaipher/mtproto-engine ee9ada6c, libopus klaipher/opus 80d0c3d1, tinyasr/tinylid klaipher forks 654ded3/cd5b4ae, chat list, Postbox chat-list views, News, chat screen, dictation SO-86/SO-91, pre-push parallel tests; nanogram-deps 4cf002e) and the Postbox D4 fix below. Pre-push hook: 62 of 62 test labels passed. The release build links every extension (no WidgetRuntime extension yet: its App ID is not registered). Mac: the core pin did not move this round (owner waiver until the Mac 13.5 sync). The detailed before/after numbers are in the round's optimization changelog (Claude Docs, "Nanogram iOS: оптимізації раунду 2026-12").

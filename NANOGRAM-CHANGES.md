@@ -994,4 +994,7 @@ Entries below were in the code and CHANGELOG.md but not here; each was checked a
   the manifest and the pin; a change to the fork goes into its own CHANGELOG.md and NANOGRAM-CHANGES.md as well.
   Check: `cargo test --release --lib --features accelerate` in each submodule, an
   `aarch64-apple-ios` staticlib's `nm --no-llvm-bc -gU` (18 / 7 C functions) and `-u` (`_cblas_sgemm`), the engine's
-  host tests (`ChatInputDictationEngineTests`), `python3 shared/check_shared.py --side ios`.
+  host tests (`ChatInputDictationEngineTests`), `python3 shared/check_shared.py --side ios`, and
+  `python3 tools/dev/native/check_accelerate.py` (also run by the pre-push hook: the pin's `src/kernels.rs` still
+  declares and calls the cfg'd `accelerate` module, its `src/kernels/accelerate.rs` calls `cblas_sgemm`, and both BUILD
+  files keep the feature and the framework).
