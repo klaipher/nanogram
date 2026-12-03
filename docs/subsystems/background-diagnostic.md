@@ -101,3 +101,18 @@ Postbox queue.
 reporter is installed with its `CFBundleVersion` and files the counters of each day under `countersByBuild.<build>` in
 the ledger; a day's plain `counters` are from builds before the per-build keys (shown as `build not recorded`, such a
 day can mix builds) or from a reporter without a build (the Mac). Tests: `EnergyNumbersTests`, `DiskWriteAccountingTests`.
+
+Reading `metrickit/disk-writes.json` in a script (`DiskWriteLedger`, saved with sorted keys, at most 14 days):
+
+    {"days": {"2026-12-03": {"bytes": {category: bytes}, "writes": {category: writes},
+                             "siteBytes": {call site: bytes}, "siteWrites": {call site: commits},
+                             "counters": {name: value},
+                             "countersByBuild": {"<CFBundleVersion>": {name: value}}}}}
+
+`bytes`, `writes` and the call sites are per day only. The counters are the launch and resume histograms:
+`launch.firstFrame.*` and `resume.firstFrame.*`, each with `count`, `sumMs` and disjoint buckets `le100ms`, `le250ms`
+(101 to 250 ms), … `gt5000ms`. Builds with cc45136d9 (after 13.5 202612031543) file them only under
+`countersByBuild.<build>`, so a script that reads `days[d]["counters"]` alone finds no launch or resume counters on the
+days such a build wrote. Read each build's counters from `countersByBuild`, which is left out when empty (older days, the
+Mac), and take the day's `counters` (can be `{}`, and is missing in files from builds before 32b947721) as the part
+with no build; a day's total is their sum.

@@ -31,7 +31,8 @@
   before iOS may suspend the app: a process launched in the background for a push, then killed while
   suspended, gets no other report. Per-day totals are in `<root>/logs/disk-writes.json`, which Send
   MetricKit Reports includes, so a day's `logicalDiskWrites` can be split by writer. Its launch and resume
-  histograms are per day and app build (`countersByBuild`; plain `counters` are from older builds). One
+  histograms are per day and app build (`countersByBuild`; plain `counters` are from older builds; the file's
+  shape for scripts is in `background-diagnostic.md`). One
   launch's writes by writer, against the kernel's `ri_logical_writes`, are in Send Report's `energy/energy.txt`
   (`DiskWriteSnapshot.launchBreakdownLines`; see `background-diagnostic.md`). The file (~40 KB) is
   rewritten by the hourly, background, suspend and export reports; the foreground one only updates it in
