@@ -4,6 +4,43 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- **Notification Service short log: about 9x more history per file (NSE-03, owner's report 2026-12-03; branch
+  diag/nse-short-log, 9b0348acd; tests written, not run by the agent)**. Why: every push wrote about 51 short-log lines
+  (3.7 KB) and 48 of them were the routine steps of its three database opens (guard_db, accounts-metadata, the account
+  Postbox: 13 SqliteValueBox lines each, plus `openPostbox, ...`, `MediaBox path`, `AccountManager: currentAccountId` and
+  the open timings). `nse-critlog-2026-12-3_11-41-16.350`: 888,559 B for 240 pushes, 69% the SQLite open sequence, 2.1%
+  the outcome lines; a 1 MB file held about 285 pushes, two days, so a report's few NSE files covered few days. How:
+  (1) `ShortLogFilter.leavesOutDatabaseOpens` (off by default; the NSE turns it on with
+  `Logger.setSharedLogger(_:shortLogLeavesOutDatabaseOpens: true)`) counts those lines instead of writing them: 12 exact
+  step lines, 7 prefixes (`Instance Postbox.SqliteValueBox opening sqlite at`, `Did open DB at`, `DB size at`,
+  `openPostbox, basePath:`, `openPostbox, current userVersion: Optional(`, `MediaBox path:`,
+  `AccountManager: currentAccountId = Optional(`) and the three open timings under 50 ms. Everything else stays: every
+  error and retry line of an open, slow opens (50 ms and up), `currentAccountId = nil`, the access-challenge line
+  (keychain -25308 says the phone was locked), `setCanBeginTransactions` (the pause before suspension), slow
+  transactions and the outcome line (written by the extension itself, never filtered). The app keeps all its open lines
+  (once per launch, they show where a launch stalled), and still logs `DB size at` at every launch. (2) The summary line
+  names only the kinds left out: "Short log left out in the last 0 s: database open lines 48" instead of all seven
+  counts (also in the app; a format change for report scripts). (3) `Log.swift` asks for the periodic summary before it
+  admits an MTProto, Postbox or Rust-engine line, so a push that comes more than 5 minutes after the previous one in
+  the same process writes one summary (at its flush), not a second one for its first line. (4) The NSE writes
+  `NotificationService <episode> started` to the short log (`NotificationServiceOutcome.startLine`): the open lines used
+  to mark where a push began, and a report pairs start and outcome by the episode to see a push killed before it ended.
+  (5) The summary is flushed in the short-lived process: the request's `ExpiringProcessActivity` already flushed the logs
+  (`flushPendingLogsAndWait`, which forces the summary) when it ends or is released; it now flushes when the system
+  expires it too, before the process is suspended, and the NSE's flush closures use `Logger.sharedIfInstalled` (the
+  activity begins before the logger is installed). A push now writes 5 lines: start, access challenge (95% of pushes on
+  12-03), outcome, pause, summary. Replaying the report's NSE files through the rules (scratch script, not in the repo):
+  12-03 file 3,702 -> 408 B per push (9.1x), 12-01 file 3,705 -> 401 B; a 1 MB file holds about 2,570 pushes instead of
+  283: about 21 days at the last week's 123 pushes a day (was 2.3), 11.6 days at the busiest full day (222, 12-02).
+  Tests: `ShortLogFilterTests` (the 12-03 push sequence with made-up paths: 48 counted, the access-challenge and pause
+  lines kept; 30 failure, retry and slow lines kept; timings at the 50 ms edge; summary names only non-zero kinds; one
+  summary per push after a long gap; thread safety), `LoggerShortLogTests.testANotificationServicePushWritesItsCountsWhenItsLogsAreFlushed`
+  (through `postboxLog` and `flushPendingLogsAndWait`), `NotificationServiceOutcomeTests.testTheStartLinePairsWithTheOutcomeLine`,
+  `ExtensionRequestCompletionTests.testLogsAreFlushedWhenTheActivityExpires`. Not run (Bazel targets; they run in the
+  combined build); `ShortLogFilterTests` (23 tests) and the expiry test passed in a standalone `swiftc` probe with an
+  XCTest shim. Mac: compiles unchanged (`setSharedLogger`'s new parameter has a default); its summary line gets the
+  shorter format when its core pin moves; it has no Notification Service.
+
 ## 13.5 (202612031543) — 2026-12-03 — 7d60c02d5 (TestFlight; since 202612022013 / a4694ba23)
 
 Built from main 7d60c02d5: the perf round `round/perf-2026-12` (16 branches: Rust MTProto engine on klaipher/mtproto-engine ee9ada6c, libopus klaipher/opus 80d0c3d1, tinyasr/tinylid klaipher forks 654ded3/cd5b4ae, chat list, Postbox chat-list views, News, chat screen, dictation SO-86/SO-91, pre-push parallel tests; nanogram-deps 4cf002e) and the Postbox D4 fix below. Pre-push hook: 62 of 62 test labels passed. The release build links every extension (no WidgetRuntime extension yet: its App ID is not registered). Mac: the core pin did not move this round (owner waiver until the Mac 13.5 sync). The detailed before/after numbers are in the round's optimization changelog (Claude Docs, "Nanogram iOS: оптимізації раунду 2026-12").
