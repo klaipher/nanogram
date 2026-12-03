@@ -16,7 +16,9 @@ then enables nothing). This check catches that without a build. It reads the pin
 (`git ls-tree <rev> <submodule>`), never the submodule's checkout, and the BUILD files from the same commit.
 
 A submodule that is not initialised, or whose object store lacks the pinned commit or file (a shallow clone of another
-commit), is skipped with a note, not failed; its BUILD file is still checked. The pre-push hook (tools/dev/lint/
+commit), is skipped with a note, not failed; its BUILD file is still checked. An upstream import (`tg sync-upstream`'s
+snapshot commit, trailer `Upstream-Commit:`, pushed on the `upstream` branch) is upstream's tree, which has neither the
+fork's kernel nor our BUILD lines: it is skipped with a note too. The merge that brings it into ours is checked. The pre-push hook (tools/dev/lint/
 tglint.py) runs it for every pushed commit. The final proof stays the built archive: `nm --no-llvm-bc -u
 libnanogram_rust.a` lists `_cblas_sgemm` (third-party/tinyasr/CLAUDE.md "Accelerate").
 
@@ -57,6 +59,7 @@ FEATURE = "accelerate"
 FRAMEWORK = "Accelerate"
 RUST_RULES = ("rust_library", "rust_static_library", "rust_shared_library")
 DOCS = 'third-party/tinyasr/CLAUDE.md "Accelerate"'
+UPSTREAM_IMPORT = re.compile(r"^Upstream-Commit: ", re.M)  # tg sync-upstream's trailer, as tglint.upstream_imports
 
 
 class RevisionError(Exception):
@@ -277,6 +280,10 @@ def resolve(root: Path, rev: str) -> str:
     return result.stdout.strip()
 
 
+def is_upstream_import(root: Path, commit: str) -> bool:
+    return bool(UPSTREAM_IMPORT.search(git(root, "log", "-1", "--format=%B", commit).stdout))
+
+
 def check(root: Path, revs: list[str], targets: tuple[Target, ...] = TARGETS) -> tuple[list[str], list[str]]:
     """(problems, skips) over every target at every revision. Raises RevisionError for a revision git cannot read."""
     root = Path(root)
@@ -285,6 +292,10 @@ def check(root: Path, revs: list[str], targets: tuple[Target, ...] = TARGETS) ->
     for rev in revs:
         commit = resolve(root, rev)
         label = rev if rev == "HEAD" else commit[:10]
+        if is_upstream_import(root, commit):
+            skips.append(f"{label} is an upstream import (Upstream-Commit trailer): upstream's tree has no Accelerate; "
+                         f"skipped, the merge into ours is checked")
+            continue
         for target in targets:
             p, s = check_target(root, target, commit, label)
             problems += p
@@ -316,9 +327,7 @@ def main(argv: list[str]) -> int:
               file=sys.stderr)
         return 1
     if not args.quiet:
-        checked = len(revs) * len(TARGETS) - len(skips)
-        print(f"check_accelerate: ok ({checked} pin(s) and {len(revs) * len(TARGETS)} BUILD file(s) checked, "
-              f"{len(skips)} pin(s) skipped)")
+        print(f"check_accelerate: ok ({len(revs)} commit(s), {len(TARGETS)} crates each, {len(skips)} skip(s))")
     return 0
 
 

@@ -340,6 +340,20 @@ class GitTests(unittest.TestCase):
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("sdk_frameworks", problems[0])
 
+    def test_an_upstream_import_is_skipped_not_failed(self):
+        """`tg sync-upstream` commits upstream's tree as is (trailer Upstream-Commit); the `upstream` branch is pushed
+        with it. Upstream has neither the fork's kernel nor the BUILD lines, so the check does not apply there."""
+        write(self.root, "third-party/tinyasr/BUILD", BUILD.replace('        "accelerate",\n', ""))
+        self.pins["tinyasr"] = self.fork_commit("tinyasr", UPSTREAM_KERNELS, None)
+        regular = self.commit_pins("Speech: a merge that lost Accelerate")
+        imported = self.commit_pins("Import upstream Telegram-iOS release-13.6\n\nUpstream-Tag: release-13.6\n"
+                                    "Upstream-Commit: " + "f" * 40 + "\n")
+        self.assertTrue(accel.check(self.root, [regular])[0])
+        problems, skips = accel.check(self.root, [imported])
+        self.assertEqual(problems, [])
+        self.assertEqual(len(skips), 1, skips)
+        self.assertIn("upstream import", skips[0])
+
     def test_gitlink_gone_fails(self):
         git(self.root, "rm", "-q", "--cached", "third-party/tinylid/tinylid")
         git(self.root, "commit", "-q", "-m", "drop")
