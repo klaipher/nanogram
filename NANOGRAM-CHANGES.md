@@ -387,7 +387,11 @@ Merge d1da73746 of `release-13.5` (91a390571), follow-ups up to 8b64e8b2f; detai
   person turns to after 30 s is found and switched to (the owner, 2026-12-03); upstream hands tinylid the first 30 s at
   every pause, the same audio again past 30 s. A pause whose window is exactly what the last verdict heard runs none
   (`lastVerdictRanges`; the trim can count earlier quiet sound as speech in a long pause). The stop's verdict hears the
-  latest 30 s too. (4) In Low Power Mode or at thermal state serious/critical a dictation's tinyasr stream gets
+  latest 30 s too. A switch past the window after a confirmed language keeps the text before the window (the finalized
+  words that end by its first sample, `keptHead(of:before:)`): the new route, its stand-in, a hand-over's pack and the
+  stop's pass hear the capture from just before the window and their text follows those words (`joined`). Inside the
+  window, or with nothing confirmed, the whole capture is heard as upstream does. Only the window's own text (up to
+  30 s of speech) is rewritten in the new language. (4) In Low Power Mode or at thermal state serious/critical a dictation's tinyasr stream gets
   `TinyASRClock.paced` (twice the wall clock's rate: half as many re-decodes of the open sentence;
   `DictationDeviceCapability.streamClock`, passed by `ChatInputDictationSession` to `TinyASRRecognizer.make(clock:)`).
   (5) `ChatInputDictationModels` releases the loaded models when the app goes to the background unless in use, and at
@@ -401,13 +405,16 @@ Merge d1da73746 of `release-13.5` (91a390571), follow-ups up to 8b64e8b2f; detai
   matrix unit" below.
 - Sync: keep `VoiceMessageAudio.decodeOggOpus` first for `file.isVoice` in `LocalMessageTranscription.work` (search
   "Telegram's voice messages are Ogg Opus"); `SpeechTrim.sortedEnergies` and `latestKeptRanges`; `verdictRanges` and
-  `lastVerdictRanges` in `DictationCoordinator` (`scheduleVerdict`, `runVerdict`); `TinyASRClock.paced`/`function` and
+  `lastVerdictRanges` in `DictationCoordinator` (`scheduleVerdict`, `runVerdict`), and the late switch's `keptHead`,
+  `hearsFrom`, `joined` (`handleVerdict`, `replayCapture`, `publish`, `runFilePass`); `TinyASRClock.paced`/`function` and
   the `clock:` argument of `TinyASRRecognizer.make`; `appDidEnterBackground`/`appWillEnterForeground`/
   `releaseLoadedModels` in `ChatInputDictationModels`. Tests: `OggOpusPCMDecoderTests` (incl.
   `testAGranuleFarPastTheEndTrimsNothing`), `SpeechTrimTests.testEveryAnswerAfterEachAppendIsTheWholeRecordingsSoFar`
   and `testTheLatestKeptAudioIsTakenFromTheEnd`, `DictationCoordinatorTests.testAPauseVerdictPastTheWindowHearsTheLatestSpeech`,
   `testEachPausePastTheWindowHearsTheLatestThirtySeconds`, `testNoVerdictHearsWhatTheLastOneHeard`,
-  `testTheStopsVerdictHearsTheLatestSpeech`, `TinyASRClockTests`, `ChatInputDictationModelsTests
+  `testTheStopsVerdictHearsTheLatestSpeech`, `testALateSwitchKeepsTheTextBeforeItsWindow` (and the other late-switch
+  tests the engine's `CLAUDE.md` lists, Dictation step 3), `DictationReplayTests.testALateTurnToEnglishKeepsTheRussianBeforeIt`,
+  `TinyASRClockTests`, `ChatInputDictationModelsTests
   .testEnteringTheBackgroundReleasesWhatNothingUses`. Details and the hardware assessment: the engine's `CLAUDE.md`.
 
 ### Live location: stationary-aware updates

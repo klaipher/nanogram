@@ -15,6 +15,8 @@ final class DictationReplayTests: XCTestCase {
         var logs: [String] = []
         /// The coordinator's route when it finished.
         var route: SpeechRoute?
+        /// The end of the last finalized word shown (seconds of the capture).
+        var lastFinalWordEnd: Double = 0.0
     }
 
     /// tinylid's classes, read from the model the tests run.
@@ -34,7 +36,10 @@ final class DictationReplayTests: XCTestCase {
 
     /// `system`: what a system recognizer would take (none runs in a test: such a route fails as unavailable).
     /// `otherFallback`: what tinylid's `other` counts for (the session's keyboard or system language).
-    private func dictate(_ samples: [Float], candidates: [String], system: Set<String> = [], otherFallback: String? = nil, paced: Bool = true, noAnswerTimeout: Double? = nil, downloaded: Set<TinyASRPack> = [], restrictedTo: [String]? = nil) -> Outcome {
+    /// `caughtUpAt`: offsets into `samples` after which the feed waits until a finalized word shown ends at most 3 s
+    /// before it (live audio comes no faster than tinyasr hears it; fed at once, a long recording is still unheard when
+    /// a verdict comes).
+    private func dictate(_ samples: [Float], candidates: [String], system: Set<String> = [], otherFallback: String? = nil, paced: Bool = true, noAnswerTimeout: Double? = nil, downloaded: Set<TinyASRPack> = [], restrictedTo: [String]? = nil, caughtUpAt: [Int] = []) -> Outcome {
         let queue = DispatchQueue(label: "DictationReplayTests")
         let store = DictationModelStore(locations: DictationModelStoreTests.embeddedLocations())
         let routing = SpeechRouting(packs: TestResources.allPacks, downloaded: downloaded, candidates: candidates, systemLanguages: system, siblingRule: true)
@@ -67,6 +72,10 @@ final class DictationReplayTests: XCTestCase {
         coordinator.languageConfirmed = { language in
             outcome.confirmed.append(language)
         }
+        coordinator.transcriptUpdated = { transcript, _ in
+            let finalized = (transcript.finalized as NSString).length
+            outcome.lastFinalWordEnd = transcript.segments.last(where: { NSMaxRange($0.range) <= finalized })?.end ?? 0.0
+        }
         coordinator.finished = { transcript in
             outcome.text = transcript.text
             outcome.transcript = transcript
@@ -89,6 +98,12 @@ final class DictationReplayTests: XCTestCase {
             }
             while paced && queue.sync(execute: { coordinator.isIdentifying }) {
                 usleep(1000)
+            }
+            if caughtUpAt.contains(where: { $0 > offset && $0 <= end }) {
+                let deadline = CFAbsoluteTimeGetCurrent() + 60.0
+                while queue.sync(execute: { outcome.lastFinalWordEnd }) < Double(end) / 16000.0 - 3.0 && CFAbsoluteTimeGetCurrent() < deadline {
+                    usleep(10000)
+                }
             }
             offset = end
         }
@@ -245,6 +260,38 @@ final class DictationReplayTests: XCTestCase {
         XCTAssertTrue(text.unicodeScalars.first(where: { CharacterSet.letters.contains($0) }).map(DictationReplayTests.isLatin) ?? false, text)
         XCTAssertGreaterThanOrEqual(DictationReplayTests.share(text, DictationReplayTests.isCyrillic), 0.5, text)
         XCTAssertEqual(outcome.confirmed.last, "ru", "\(outcome.logs)")
+    }
+
+    /// The review of 33bd33e30 (finding 1), on the real models: Russian, confirmed in its first seconds, for about 37 s
+    /// of speech, then about 28 s of English. A pause verdict on the latest 30 s is sure of English and switches; the
+    /// Russian text before that window stays, and the English route hears only the rest. Before, the English route
+    /// heard the whole capture and its text replaced the Russian with an English rendering of it.
+    func testALateTurnToEnglishKeepsTheRussianBeforeIt() throws {
+        let pause = DictationReplayTests.silence(1.5)
+        var audio: [Float] = []
+        for _ in 0 ..< 4 {
+            audio += TestResources.clip("ru-long.wav") + pause
+        }
+        let englishStart = audio.count
+        for _ in 0 ..< 3 {
+            audio += TestResources.clip("en.wav") + pause + TestResources.clip("en-short.wav") + pause
+        }
+        let outcome = self.dictate(audio, candidates: ["en", "ru"], caughtUpAt: [englishStart])
+        XCTAssertNil(outcome.failure)
+        let transcript = try XCTUnwrap(outcome.transcript)
+        print("TEXT ru→en late: \(transcript.text) \(outcome.confirmed)")
+        XCTAssertEqual(outcome.confirmed.first, "ru", "\(outcome.logs)")
+        XCTAssertEqual(outcome.confirmed.last, "en", "\(outcome.logs)")
+        XCTAssertEqual(outcome.routes.last, .pack(TestResources.pack("en-ru-uk"), languages: ["en"]), "\(outcome.logs)")
+        XCTAssertTrue(outcome.logs.contains(where: { $0.hasPrefix("switch ") && $0.contains("kept") }), "\(outcome.logs)")
+        assertWordSegments(transcript, duration: Double(audio.count) / 16000.0)
+        let text = transcript.text as NSString
+        let switchSecond = Double(englishStart) / 16000.0
+        let russian = transcript.segments.filter { $0.end <= switchSecond - 5.0 }.map { text.substring(with: $0.range) }.joined(separator: " ")
+        let english = transcript.segments.filter { $0.start >= switchSecond + 1.0 }.map { text.substring(with: $0.range) }.joined(separator: " ")
+        XCTAssertGreaterThanOrEqual(DictationReplayTests.share(russian, DictationReplayTests.isCyrillic), 0.9, russian)
+        XCTAssertGreaterThanOrEqual(russian.components(separatedBy: "Москв").count - 1, 3, russian)
+        XCTAssertGreaterThanOrEqual(DictationReplayTests.share(english, DictationReplayTests.isLatin), 0.9, english)
     }
 
     /// Portuguese for someone whose languages are English and Russian: tinylid is sure of it, so its pack is

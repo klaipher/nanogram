@@ -187,8 +187,9 @@ overturned. The app side is `ChatInputDictation` (`ChatInputDictationSession`, `
     dictation starts.
   - A route is another one when its pack or its language differs, so **a sure verdict for another language of the
     same pack switches** (ru heard on en-ru-uk [en]): the recognizer is replaced and the whole capture replayed in it,
-    at the stop a file pass. A recording that changes language mid-way comes out in the last language confirmed (the
-    en→ru clip's English opening, replayed in Russian, still came out in Latin letters).
+    at the stop a file pass. A recording that changes language within its first 30 s of speech comes out in the last
+    language confirmed (the en→ru clip's English opening, replayed in Russian, still came out in Latin letters); past
+    them a switch keeps the text before its verdict's window (Dictation, step 3).
 
 ## Dictation (`DictationCoordinator`, guide §7.1)
 
@@ -196,7 +197,8 @@ overturned. The app side is `ChatInputDictation` (`ChatInputDictationSession`, `
 2. With Auto-Detect (an identifier), tinylid hears the LATEST 30 s of the speech (all of it for the first 30 s;
    `SpeechTrim.latestKeptRanges`) at 1, 2, 5 and 10 s of speech and after each pause (1 s with no kept frame) that
    follows new speech. The owner, 2026-12-03: past 30 s a pause verdict hears the latest 30 s, not the first, so a
-   language the person turns to after 30 s is found and switched to (`testAPauseVerdictPastTheWindowHearsTheLatestSpeech`,
+   language the person turns to after 30 s is found and switched to, the text before that window staying as it was
+   (step 3) (`testAPauseVerdictPastTheWindowHearsTheLatestSpeech`,
    `testEachPausePastTheWindowHearsTheLatestThirtySeconds`); upstream (and our full-window rule of 2026-12-02 before
    it) heard only the first 30 s. Nothing is judged twice: a pause whose window is exactly what the last verdict heard
    (the trim's threshold fell in a long pause and earlier quiet sound now counts, so the speech seconds grew with
@@ -227,7 +229,35 @@ overturned. The app side is `ChatInputDictation` (`ChatInputDictationSession`, `
    `tinylid_restrict`; `ChatInputDictationLanguages.identification`): one language per session means something must
    choose among them. One language checked, or a language picked from the card: no tinylid.
 3. A sure language on another route: the recognizer is replaced and the new one gets the whole capture in 320 ms
-   pieces (its text grows); on the same route it is confirmed. A confirmed language leads the next dictation.
+   pieces (its text grows and replaces the old); on the same route it is confirmed. A confirmed language leads the next
+   dictation.
+   **A switch past the window** (its verdict heard only the latest 30 s of the speech) after a confirmed language
+   (`other`'s too) keeps the text before that window: earlier verdicts judged that speech, in the language being left.
+   The review of 33bd33e30 (2026-12-03): the whole capture was replayed, so three minutes of Russian and then 30 s of
+   English came back as an English rendering of the Russian, after ~50 s of stream decoding on the M4 (a stop waited for
+   all of it). Kept: the finalized words that end by the window's first sample, with their punctuation
+   (`DictationCoordinator.keptHead(of:before:)`). The new route's recognizer, its stand-in, a hand-over's pack and the
+   stop's file pass hear the capture from halfway between the last kept word and the next (never after the window's
+   start), and their text follows the kept words, its times moved to the capture's (`DictationCoordinator.joined`; a
+   tail without times, Apple's, leaves the whole untimed; the hand-over compares the two recognizers' own texts,
+   `shownHeardText`). The replay is then the window and what followed it, not the recording. What a late switch still
+   rewrites is the window's own text, up to 30 s of speech before the pause: the part of it spoken before the turn,
+   and whatever a false switch heard (30 s of TV heard as `other` over a confirmed Russian rewrite those 30 s in the
+   fallback, not the minutes before). The whole capture is still heard inside the window, with nothing confirmed (the
+   start was a guess, so its text is no better than the new language's), and when no timed word ends before the
+   window (Apple's text without times; words kept at an earlier switch stay kept then). A failed switch goes back to
+   the working route with the words that route kept (none when it heard the whole capture). A late switch takes the
+   evidence any switch takes: leaving a confirmed language needs 0.80 (`SpeechVerdict.switchBar`) over the window,
+   whose 30 s of speech have the lowest bar (0.50) already, so no late switch is easier than one at 10 s. Tests:
+   `testALateSwitchKeepsTheTextBeforeItsWindow`, `testALateVerdictUnderTheSwitchBarChangesNothing`,
+   `testALateSwitchWithNothingConfirmedReplaysTheWholeCapture`,
+   `testASwitchInsideTheWindowReplaysTheWholeCaptureAfterAConfirmation`, `testAFailedLateSwitchGoesBackWithTheWholeCapture`,
+   `testALateSwitchsStandInAndItsPackHearFromTheCut`, `testTheKeptHeadIsTheFinalizedWordsBeforeTheWindow`,
+   `testAJoinedTranscriptPutsTheTailInTheCapturesTimes`; on the real models
+   `DictationReplayTests.testALateTurnToEnglishKeepsTheRussianBeforeIt` (4 x ru-long then 3 x en + en-short: the switch
+   at 61 s of speech keeps 85 Russian words before 34.9 s; the Russian in the window comes out as an English rendering).
+   Open for the owner: stricter late switches (two late verdicts in a row, or no switch from a real confirmed language
+   to `other`'s fallback past the window) were not added.
 4. Stop: the recognizer finishes; with no language confirmed in the speech itself (none, or only `other`'s guess), one
    more verdict on the speech, its latest 30 s as above (`testTheStopsVerdictHearsTheLatestSpeech`; a real language at 0.60 after at least 1 s → `route(for:)`, reported once its route
    writes it; on a remembered start nothing else moves it; else `routeAmong`; else `other` at 0.60 with no real language at the floor
