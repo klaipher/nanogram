@@ -736,7 +736,10 @@ final class MutableChatListView {
             hasFilterChanges = true
         }
         
-        if transaction.updatedGlobalNotificationSettings && self.filterPredicate != nil {
+        // A folder's filter reads every chat's mute state through the global notification settings and every chat's
+        // contact status: a change of either can move any chat, so the folder is built again rather than replayed
+        // (a replay decides again only for the chats a transaction names, `ChatListViewSpaceState.replay`).
+        if (transaction.updatedGlobalNotificationSettings || transaction.replaceContactPeerIds != nil) && self.filterPredicate != nil {
             self.state = ChatListViewState(postbox: postbox, currentTransaction: currentTransaction, spaces: self.spaces, anchorIndex: self.aroundIndex, summaryComponents: self.summaryComponents, extractCachedData: self.extractCachedData, halfLimit: self.count, alwaysRefillSpaces: self.alwaysRefillSpaces)
             self.sampledState = self.state.sample(postbox: postbox, currentTransaction: currentTransaction)
             hasChanges = true

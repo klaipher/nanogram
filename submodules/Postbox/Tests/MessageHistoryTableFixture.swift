@@ -125,7 +125,8 @@ final class MessageHistoryTableFixture {
     /// `anchoredNamespaces`, `initialAnchor`: the history anchors' seed (`MessageHistoryAnchorTests`); none by default.
     /// `holeTags`: tag spaces every hole-tracking peer namespace keeps; `threadHoles`: threads keep holes;
     /// `holePeerNamespaces`: the peer namespaces whose messages keep holes (0 by default).
-    static func makeSeedConfiguration(anchoredNamespaces: [PeerId.Namespace: Set<MessageId.Namespace>] = [:], initialAnchor: @escaping (Transaction, PeerId, MessageId.Namespace) -> MessageHistoryAnchor = { _, _, _ in .none }, holeTags: Set<MessageTags> = [], threadHoles: Bool = false, holePeerNamespaces: [Int32] = [0]) -> SeedConfiguration {
+    /// `globalNotificationSettings`: the account's global notification settings (none stored by default).
+    static func makeSeedConfiguration(anchoredNamespaces: [PeerId.Namespace: Set<MessageId.Namespace>] = [:], initialAnchor: @escaping (Transaction, PeerId, MessageId.Namespace) -> MessageHistoryAnchor = { _, _, _ in .none }, holeTags: Set<MessageTags> = [], threadHoles: Bool = false, holePeerNamespaces: [Int32] = [0], globalNotificationSettings: @escaping (Transaction) -> PostboxGlobalNotificationSettings? = { _ in nil }) -> SeedConfiguration {
         var messageHoles: [PeerId.Namespace: [MessageId.Namespace: Set<MessageTags>]] = [:]
         for peerNamespace in holePeerNamespaces {
             messageHoles[PeerId.Namespace._internalFromInt32Value(peerNamespace)] = [messageNamespace: holeTags]
@@ -148,7 +149,7 @@ final class MessageHistoryTableFixture {
             messageNamespacesRequiringGroupStatsValidation: [],
             defaultMessageNamespaceReadStates: [:],
             chatMessagesNamespaces: [messageNamespace],
-            getGlobalNotificationSettings: { _ in nil },
+            getGlobalNotificationSettings: globalNotificationSettings,
             defaultGlobalNotificationSettings: PostboxGlobalNotificationSettings(defaultIncludePeer: { _ in true }),
             mergeMessageAttributes: { _, _ in },
             decodeMessageThreadInfo: { _ in nil },

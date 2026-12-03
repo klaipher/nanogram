@@ -153,60 +153,62 @@ private func updatedRenderedPeer(postbox: PostboxImpl, renderedPeer: RenderedPee
     return nil
 }
 
-/// Counts the table queries `fillSpace` makes, for tests (debug builds only).
+/// Counts the table queries `fillSpace` makes and the times it rebuilds a space's window, for tests (debug builds
+/// only).
 enum ChatListViewFillCounters {
     static var queries = 0
-    
+    static var rebuilds = 0
+
     @inline(__always)
     static func countQuery() {
         #if DEBUG
         ChatListViewFillCounters.queries += 1
         #endif
     }
+
+    @inline(__always)
+    static func countRebuild() {
+        #if DEBUG
+        ChatListViewFillCounters.rebuilds += 1
+        #endif
+    }
 }
 
-/// Test hook: views created while this is set refill every space on every transaction, as
-/// before the exhausted flags existed. It is read once, when a view is created.
+/// Test hook: views created while this is set refill every half of every window that is not
+/// full on every transaction, as before the exhausted flags existed, and put a chat in only
+/// between the rows they hold (the fill loads one beyond them). It is read once, when a view
+/// is created.
 enum ChatListViewTestHooks {
     static var alwaysRefillSpaces = false
 }
 
-/// Whether chat list operations change which entries a group's table holds. A chat whose
-/// index did not move is removed and inserted at the same index; that keeps the key set.
-private func chatListOperationsChangeEntries(_ operations: [ChatListOperation]) -> Bool {
-    var delta: [ChatListIndex: Int] = [:]
-    for operation in operations {
-        switch operation {
-        case let .InsertEntry(index, _):
-            delta[index, default: 0] += 1
-        case let .RemoveEntry(indices):
-            for index in indices {
-                delta[index, default: 0] -= 1
-            }
-        case .InsertHole, .RemoveHoles:
-            return true
+/// The chats whose filter result the transaction may have changed, by name: the chats whose
+/// peer, cached data, read state, thread summary, notification settings or counter of
+/// `counterKind` changed (what `mappedChatListFilterPredicate` reads of a chat), and the chats
+/// that read any of these through an associated peer (a secret chat, its user's). Changes that
+/// can move any chat (the global notification settings, the contact list, the hidden chats)
+/// rebuild a filtered view instead (`MutableChatListView.replay`).
+private func chatListFilterChangedPeerIds(postbox: PostboxImpl, transaction: PostboxTransaction, counterKind: MessageCounterKind?) -> Set<PeerId> {
+    var peerIds = Set<PeerId>()
+    peerIds.formUnion(transaction.currentUpdatedPeers.keys)
+    peerIds.formUnion(transaction.currentUpdatedCachedPeerData.keys)
+    peerIds.formUnion(transaction.alteredInitialPeerCombinedReadStates.keys)
+    peerIds.formUnion(transaction.updatedPeerThreadsSummaries)
+    peerIds.formUnion(transaction.currentUpdatedPeerNotificationSettings.keys)
+    if let counterKind = counterKind {
+        for key in transaction.currentUpdatedMessageCounterStats.keys where key.threadId == nil && key.kind == counterKind {
+            peerIds.insert(key.peerId)
         }
     }
-    return delta.values.contains(where: { $0 != 0 })
-}
-
-/// Whether the transaction may change anything `mappedChatListFilterPredicate` reads.
-private func chatListFilterInputsMayHaveChanged(_ transaction: PostboxTransaction) -> Bool {
-    return !transaction.currentUpdatedPeers.isEmpty
-        || !transaction.currentUpdatedCachedPeerData.isEmpty
-        || !transaction.currentUpdatedPeerNotificationSettings.isEmpty
-        || !transaction.currentUpdatedPendingPeerNotificationSettings.isEmpty
-        || transaction.updatedGlobalNotificationSettings
-        // Global notification settings live in a preferences entry that is not always
-        // written together with updatedGlobalNotificationSettings.
-        || !transaction.currentPreferencesOperations.isEmpty
-        || !transaction.alteredInitialPeerCombinedReadStates.isEmpty
-        || transaction.replaceContactPeerIds != nil
-        || !transaction.updatedPeerThreadsSummaries.isEmpty
-        || !transaction.currentUpdatedMessageTagSummaries.isEmpty
-        || !transaction.currentInvalidateMessageTagSummaries.isEmpty
-        || !transaction.currentUpdatedMessageActionsSummaries.isEmpty
-        || !transaction.currentPendingMessageActionsOperations.isEmpty
+    if peerIds.isEmpty {
+        return peerIds
+    }
+    var dependentPeerIds = Set<PeerId>()
+    for peerId in peerIds {
+        dependentPeerIds.formUnion(postbox.reverseAssociatedPeerTable.get(peerId: peerId))
+    }
+    peerIds.formUnion(dependentPeerIds)
+    return peerIds
 }
 
 /// The topics a chat list row shows, read from the topics' stored infos: the topic of its top message
@@ -236,11 +238,18 @@ private final class ChatListViewSpaceState {
     private let halfLimit: Int
     private let alwaysRefill: Bool
     
-    /// A direction is exhausted when its last fill asked the table for more entries than
-    /// it had. Until the table, the filter's inputs or the space change, filling that
-    /// direction again would load nothing, so `fillSpace` skips its query.
+    /// A half of the window (the entries at or below the anchor, the entries above it) is
+    /// exhausted when it holds every entry of the space on its side: its last fill asked the
+    /// table for more than it had, and every entry that came in on that side since went in
+    /// (`insert`). A fill skips its query; an entry that comes in beyond its farthest row
+    /// goes in directly. A half that leaves out an entry of its side (a full half refusing
+    /// one, or dropping its farthest row for a nearer one) is no longer exhausted.
     private var lowerExhausted = false
     private var higherExhausted = false
+    
+    /// Something was put into the window since the last fill, which checks the window for a
+    /// chat held twice; without it and without anything to load, a fill has nothing to do.
+    private var insertedSinceFill = false
     
     var orderedEntries: OrderedChatListViewEntries
     
@@ -257,7 +266,42 @@ private final class ChatListViewSpaceState {
         self.checkEntries(postbox: postbox)
     }
     
-    private func fillSpace(postbox: PostboxImpl, currentTransaction: Transaction) {
+    /// Which entries of a group's table belong to a space of the group, the same test for a
+    /// fill and for a replay: the folder's filter, or, without one, that the chat is not
+    /// hidden. A hole always belongs, as in a folder: its index names the chat at its edge,
+    /// which may be hidden (a fill used to drop such a hole and a replay to keep it). Nil:
+    /// every entry belongs.
+    private func groupPredicate(postbox: PostboxImpl, currentTransaction: Transaction, groupId: PeerGroupId, filterPredicate: ChatListFilterPredicate?) -> ((ChatListIntermediateEntry) -> Bool)? {
+        if let filterPredicate = filterPredicate {
+            return mappedChatListFilterPredicate(postbox: postbox, currentTransaction: currentTransaction, groupId: groupId, predicate: filterPredicate)
+        } else if postbox.hasHiddenChatIds {
+            return { entry in
+                if case .hole = entry {
+                    return true
+                }
+                if postbox.isChatHidden(peerId: entry.index.messageIndex.id.peerId) {
+                    return false
+                } else {
+                    return true
+                }
+            }
+        } else {
+            return nil
+        }
+    }
+    
+    /// Loads what the window lacks: each half that is not full and not exhausted. Returns
+    /// whether the window's entries changed.
+    @discardableResult
+    private func fillSpace(postbox: PostboxImpl, currentTransaction: Transaction) -> Bool {
+        // Nothing to load and nothing put in that could hold a chat twice: the window stays
+        // as it is, and its arrays are not rebuilt.
+        if !self.insertedSinceFill && !self.needsQuery(lowerCount: self.orderedEntries.lowerOrAtAnchor.count, higherCount: self.orderedEntries.higherThanAnchor.count) {
+            return false
+        }
+        self.insertedSinceFill = false
+        var changed = false
+        
         switch self.space {
         case let .group(groupId, pinned, filterPredicate):
             let lowerBound: MutableChatListEntryIndex
@@ -283,20 +327,7 @@ private final class ChatListViewSpaceState {
                 }
             }
             
-            let predicate: ((ChatListIntermediateEntry) -> Bool)?
-            if let filterPredicate = filterPredicate {
-                predicate = mappedChatListFilterPredicate(postbox: postbox, currentTransaction: currentTransaction, groupId: groupId, predicate: filterPredicate)
-            } else if postbox.hasHiddenChatIds {
-                predicate = { entry in
-                    if postbox.isChatHidden(peerId: entry.index.messageIndex.id.peerId) {
-                        return false
-                    } else {
-                        return true
-                    }
-                }
-            } else {
-                predicate = nil
-            }
+            let predicate = self.groupPredicate(postbox: postbox, currentTransaction: currentTransaction, groupId: groupId, filterPredicate: filterPredicate)
             
             if case .includePinnedAsUnpinned = pinned {
                 let unpinnedLowerBound: MutableChatListEntryIndex
@@ -308,39 +339,48 @@ private final class ChatListViewSpaceState {
                 if self.needsQuery(lowerCount: lowerOrAtAnchorMessages.count, higherCount: higherThanAnchorMessages.count) {
                     ChatListViewFillCounters.countQuery()
                     let loadedMessages = postbox.chatListTable.entries(groupId: groupId, from: (ChatListIndex.pinnedLowerBound, true), to: (ChatListIndex.absoluteUpperBound, true), peerChatInterfaceStateTable: postbox.peerChatInterfaceStateTable, count: self.halfLimit * 2, predicate: predicate).map(mapEntry).sorted(by: { $0.entryIndex < $1.entryIndex })
-                    // Fewer than asked for means every matching entry was loaded.
+                    // Fewer than asked for means every matching entry was loaded; a half is
+                    // exhausted when it then took every loaded entry of its side.
                     let loadedAll = loadedMessages.count < self.halfLimit * 2
-                    self.lowerExhausted = loadedAll
-                    self.higherExhausted = loadedAll
                     
-                    if lowerOrAtAnchorMessages.count < self.halfLimit {
-                        var nextLowerIndex: MutableChatListEntryIndex
-                        if let lastMessage = lowerOrAtAnchorMessages.min(by: { $0.entryIndex < $1.entryIndex }) {
-                            nextLowerIndex = lastMessage.entryIndex.predecessor
-                        } else {
-                            nextLowerIndex = min(resolvedUnpinnedAnchorIndex, self.anchorIndex)
-                        }
-                        var loadedLowerMessages = Array(loadedMessages.filter({ $0.entryIndex <= nextLowerIndex }).reversed())
-                        let lowerLimit = self.halfLimit - lowerOrAtAnchorMessages.count
-                        if loadedLowerMessages.count > lowerLimit {
-                            loadedLowerMessages.removeLast(loadedLowerMessages.count - lowerLimit)
-                        }
+                    var nextLowerIndex: MutableChatListEntryIndex
+                    if let lastMessage = lowerOrAtAnchorMessages.min(by: { $0.entryIndex < $1.entryIndex }) {
+                        nextLowerIndex = lastMessage.entryIndex.predecessor
+                    } else {
+                        nextLowerIndex = min(resolvedUnpinnedAnchorIndex, self.anchorIndex)
+                    }
+                    var loadedLowerMessages = Array(loadedMessages.filter({ $0.entryIndex <= nextLowerIndex }).reversed())
+                    let lowerLimit = max(0, self.halfLimit - lowerOrAtAnchorMessages.count)
+                    var leftLowerOut = false
+                    if loadedLowerMessages.count > lowerLimit {
+                        loadedLowerMessages.removeLast(loadedLowerMessages.count - lowerLimit)
+                        leftLowerOut = true
+                    }
+                    if !loadedLowerMessages.isEmpty {
                         lowerOrAtAnchorMessages.append(contentsOf: loadedLowerMessages)
+                        changed = true
                     }
-                    if higherThanAnchorMessages.count < self.halfLimit {
-                        var nextHigherIndex: MutableChatListEntryIndex
-                        if let lastMessage = higherThanAnchorMessages.max(by: { $0.entryIndex < $1.entryIndex }) {
-                            nextHigherIndex = lastMessage.entryIndex.successor
-                        } else {
-                            nextHigherIndex = max(resolvedUnpinnedAnchorIndex, self.anchorIndex.successor)
-                        }
-                        var loadedHigherMessages = loadedMessages.filter({ $0.entryIndex > nextHigherIndex })
-                        let higherLimit = self.halfLimit - higherThanAnchorMessages.count
-                        if loadedHigherMessages.count > higherLimit {
-                            loadedHigherMessages.removeLast(loadedHigherMessages.count - higherLimit)
-                        }
+                    
+                    var nextHigherIndex: MutableChatListEntryIndex
+                    if let lastMessage = higherThanAnchorMessages.max(by: { $0.entryIndex < $1.entryIndex }) {
+                        nextHigherIndex = lastMessage.entryIndex.successor
+                    } else {
+                        nextHigherIndex = max(resolvedUnpinnedAnchorIndex, self.anchorIndex.successor)
+                    }
+                    var loadedHigherMessages = loadedMessages.filter({ $0.entryIndex > nextHigherIndex })
+                    let higherLimit = max(0, self.halfLimit - higherThanAnchorMessages.count)
+                    var leftHigherOut = false
+                    if loadedHigherMessages.count > higherLimit {
+                        loadedHigherMessages.removeLast(loadedHigherMessages.count - higherLimit)
+                        leftHigherOut = true
+                    }
+                    if !loadedHigherMessages.isEmpty {
                         higherThanAnchorMessages.append(contentsOf: loadedHigherMessages)
+                        changed = true
                     }
+                    
+                    self.lowerExhausted = loadedAll && !leftLowerOut
+                    self.higherExhausted = loadedAll && !leftHigherOut
                 }
             } else {
                 if lowerOrAtAnchorMessages.count < self.halfLimit && !(self.lowerExhausted && !self.alwaysRefill) {
@@ -353,7 +393,10 @@ private final class ChatListViewSpaceState {
                     let requestedCount = self.halfLimit - lowerOrAtAnchorMessages.count
                     ChatListViewFillCounters.countQuery()
                     let loadedLowerMessages = postbox.chatListTable.entries(groupId: groupId, from: (nextLowerIndex.index, nextLowerIndex.isMessage), to: (lowerBound.index, lowerBound.isMessage), peerChatInterfaceStateTable: postbox.peerChatInterfaceStateTable, count: requestedCount, predicate: predicate).map(mapEntry)
-                    lowerOrAtAnchorMessages.append(contentsOf: loadedLowerMessages)
+                    if !loadedLowerMessages.isEmpty {
+                        lowerOrAtAnchorMessages.append(contentsOf: loadedLowerMessages)
+                        changed = true
+                    }
                     self.lowerExhausted = loadedLowerMessages.count < requestedCount
                 }
                 if higherThanAnchorMessages.count < self.halfLimit && !(self.higherExhausted && !self.alwaysRefill) {
@@ -366,7 +409,10 @@ private final class ChatListViewSpaceState {
                     let requestedCount = self.halfLimit - higherThanAnchorMessages.count
                     ChatListViewFillCounters.countQuery()
                     let loadedHigherMessages = postbox.chatListTable.entries(groupId: groupId, from: (nextHigherIndex.index, nextHigherIndex.isMessage), to: (upperBound.index, upperBound.isMessage), peerChatInterfaceStateTable: postbox.peerChatInterfaceStateTable, count: requestedCount, predicate: predicate).map(mapEntry)
-                    higherThanAnchorMessages.append(contentsOf: loadedHigherMessages)
+                    if !loadedHigherMessages.isEmpty {
+                        higherThanAnchorMessages.append(contentsOf: loadedHigherMessages)
+                        changed = true
+                    }
                     self.higherExhausted = loadedHigherMessages.count < requestedCount
                 }
             }
@@ -401,6 +447,7 @@ private final class ChatListViewSpaceState {
                 // A dropped duplicate leaves room the next fill may load into.
                 self.lowerExhausted = false
                 self.higherExhausted = false
+                changed = true
                 
                 //assert(false)
                 //preconditionFailure()
@@ -425,6 +472,7 @@ private final class ChatListViewSpaceState {
                 postboxLog("existingEntityIds not unique: \(allEntityIds)")
                 self.lowerExhausted = false
                 self.higherExhausted = false
+                changed = true
                 postboxLog("allIndices: \(allIndices)")
                 //assert(false)
                 //preconditionFailure()
@@ -433,6 +481,7 @@ private final class ChatListViewSpaceState {
             assert(allIndices.sorted() == allIndices)
             
             let entries = OrderedChatListViewEntries(anchorIndex: self.anchorIndex.index, lowerOrAtAnchor: lowerOrAtAnchorMessages, higherThanAnchor: higherThanAnchorMessages)
+            ChatListViewFillCounters.countRebuild()
             self.orderedEntries = entries
         case let .peers(peerIds, asPinned):
             var lowerOrAtAnchorMessages: [MutableChatListEntry] = self.orderedEntries.lowerOrAtAnchor.reversed()
@@ -446,57 +495,55 @@ private final class ChatListViewSpaceState {
             
             if self.needsQuery(lowerCount: lowerOrAtAnchorMessages.count, higherCount: higherThanAnchorMessages.count) {
                 ChatListViewFillCounters.countQuery()
-                // Every peer of the space is loaded, so nothing is left for a later fill.
-                self.lowerExhausted = true
-                self.higherExhausted = true
-                func mapEntry(_ entry: ChatListIntermediateEntry, pinningIndex: UInt16?) -> MutableChatListEntry {
-                    switch entry {
-                    case let .message(index, messageIndex):
-                        var updatedIndex = index
-                        updatedIndex = ChatListIndex(pinningIndex: pinningIndex, messageIndex: index.messageIndex)
-                        return .IntermediateMessageEntry(index: updatedIndex, messageIndex: messageIndex)
-                    case let .hole(hole):
-                        return .HoleEntry(hole)
-                    }
-                }
-                
                 var loadedMessages: [MutableChatListEntry] = []
                 for i in 0 ..< peerIds.count {
                     let peerId = peerIds[i]
                     if let entry = postbox.chatListTable.getEntry(peerId: peerId, messageHistoryTable: postbox.messageHistoryTable, peerChatInterfaceStateTable: postbox.peerChatInterfaceStateTable) {
-                        loadedMessages.append(mapEntry(entry, pinningIndex: asPinned ? UInt16(i) : nil))
+                        loadedMessages.append(ChatListViewSpaceState.peersSpaceEntry(entry, position: i, asPinned: asPinned))
                     }
                 }
                 loadedMessages.sort(by: { $0.entryIndex < $1.entryIndex })
                 
-                if lowerOrAtAnchorMessages.count < self.halfLimit {
-                    var nextLowerIndex: MutableChatListEntryIndex
-                    if let lastMessage = lowerOrAtAnchorMessages.min(by: { $0.entryIndex < $1.entryIndex }) {
-                        nextLowerIndex = lastMessage.entryIndex.predecessor
-                    } else {
-                        nextLowerIndex = min(resolvedUnpinnedAnchorIndex, self.anchorIndex)
-                    }
-                    var loadedLowerMessages = Array(loadedMessages.filter({ $0.entryIndex <= nextLowerIndex }).reversed())
-                    let lowerLimit = self.halfLimit - lowerOrAtAnchorMessages.count
-                    if loadedLowerMessages.count > lowerLimit {
-                        loadedLowerMessages.removeLast(loadedLowerMessages.count - lowerLimit)
-                    }
+                // Every peer of the space is loaded: a half is exhausted when it took every
+                // loaded entry of its side.
+                var nextLowerIndex: MutableChatListEntryIndex
+                if let lastMessage = lowerOrAtAnchorMessages.min(by: { $0.entryIndex < $1.entryIndex }) {
+                    nextLowerIndex = lastMessage.entryIndex.predecessor
+                } else {
+                    nextLowerIndex = min(resolvedUnpinnedAnchorIndex, self.anchorIndex)
+                }
+                var loadedLowerMessages = Array(loadedMessages.filter({ $0.entryIndex <= nextLowerIndex }).reversed())
+                let lowerLimit = max(0, self.halfLimit - lowerOrAtAnchorMessages.count)
+                var leftLowerOut = false
+                if loadedLowerMessages.count > lowerLimit {
+                    loadedLowerMessages.removeLast(loadedLowerMessages.count - lowerLimit)
+                    leftLowerOut = true
+                }
+                if !loadedLowerMessages.isEmpty {
                     lowerOrAtAnchorMessages.append(contentsOf: loadedLowerMessages)
+                    changed = true
                 }
-                if higherThanAnchorMessages.count < self.halfLimit {
-                    var nextHigherIndex: MutableChatListEntryIndex
-                    if let lastMessage = higherThanAnchorMessages.max(by: { $0.entryIndex < $1.entryIndex }) {
-                        nextHigherIndex = lastMessage.entryIndex.successor
-                    } else {
-                        nextHigherIndex = max(resolvedUnpinnedAnchorIndex, self.anchorIndex.successor)
-                    }
-                    var loadedHigherMessages = loadedMessages.filter({ $0.entryIndex > nextHigherIndex })
-                    let higherLimit = self.halfLimit - higherThanAnchorMessages.count
-                    if loadedHigherMessages.count > higherLimit {
-                        loadedHigherMessages.removeLast(loadedHigherMessages.count - higherLimit)
-                    }
+                
+                var nextHigherIndex: MutableChatListEntryIndex
+                if let lastMessage = higherThanAnchorMessages.max(by: { $0.entryIndex < $1.entryIndex }) {
+                    nextHigherIndex = lastMessage.entryIndex.successor
+                } else {
+                    nextHigherIndex = max(resolvedUnpinnedAnchorIndex, self.anchorIndex.successor)
+                }
+                var loadedHigherMessages = loadedMessages.filter({ $0.entryIndex > nextHigherIndex })
+                let higherLimit = max(0, self.halfLimit - higherThanAnchorMessages.count)
+                var leftHigherOut = false
+                if loadedHigherMessages.count > higherLimit {
+                    loadedHigherMessages.removeLast(loadedHigherMessages.count - higherLimit)
+                    leftHigherOut = true
+                }
+                if !loadedHigherMessages.isEmpty {
                     higherThanAnchorMessages.append(contentsOf: loadedHigherMessages)
+                    changed = true
                 }
+                
+                self.lowerExhausted = !leftLowerOut
+                self.higherExhausted = !leftHigherOut
                 
                 lowerOrAtAnchorMessages.reverse()
                 
@@ -508,12 +555,63 @@ private final class ChatListViewSpaceState {
                 assert(allIndices.sorted() == allIndices)
                 
                 let entries = OrderedChatListViewEntries(anchorIndex: self.anchorIndex.index, lowerOrAtAnchor: lowerOrAtAnchorMessages, higherThanAnchor: higherThanAnchorMessages)
+                ChatListViewFillCounters.countRebuild()
                 self.orderedEntries = entries
             }
         }
         
         assert(self.orderedEntries.lowerOrAtAnchor.count <= self.halfLimit)
         assert(self.orderedEntries.higherThanAnchor.count <= self.halfLimit)
+        return changed
+    }
+    
+    /// The row of a `.peers` space for the table entry of the chat at `position` in the
+    /// space's list. Pinned (`asPinned`), a chat is keyed by its place in the list, whatever
+    /// group it is in; the fill and the replay both key rows through this.
+    private static func peersSpaceEntry(_ entry: ChatListIntermediateEntry, position: Int, asPinned: Bool) -> MutableChatListEntry {
+        switch entry {
+        case let .message(index, messageIndex):
+            return .IntermediateMessageEntry(index: ChatListIndex(pinningIndex: asPinned ? UInt16(clamping: position) : nil, messageIndex: index.messageIndex), messageIndex: messageIndex)
+        case let .hole(hole):
+            return .HoleEntry(hole)
+        }
+    }
+    
+    /// Puts the chats of a `.peers` space that the transaction's chat list operations name
+    /// back as the table has them now, as a fill reads them: every row the space holds for
+    /// such a chat leaves, and its entry goes in (`insert`, which decides for an entry beyond
+    /// a half's farthest row) at each place the space lists it. A chat changed in place (an
+    /// edit) is put back too, so its row is built again.
+    ///
+    /// The space takes its chats from every group, so a chat moved between groups (archived,
+    /// unarchived) reaches it as a removal from one group and an insert into the other, both
+    /// at the same row, and the groups come in dictionary order. Replayed one operation at a
+    /// time, an insert that came first landed on the row the space held (the existing-index
+    /// assertion in `insert`) and the removal then took that row out: the chat was gone from
+    /// the folder until its next chat list operation. Returns whether the window's entries
+    /// changed.
+    private func replayPeersSpace(postbox: PostboxImpl, peerIds: [PeerId], asPinned: Bool, namedPeerIds: Set<PeerId>) -> Bool {
+        var changed = false
+        var done = Set<PeerId>()
+        for peerId in peerIds where namedPeerIds.contains(peerId) {
+            if !done.insert(peerId).inserted {
+                continue
+            }
+            for index in self.orderedEntries.indicesForPeerId(peerId) ?? [] {
+                if self.orderedEntries.remove(index: index) {
+                    changed = true
+                }
+            }
+            guard let entry = postbox.chatListTable.getEntry(peerId: peerId, messageHistoryTable: postbox.messageHistoryTable, peerChatInterfaceStateTable: postbox.peerChatInterfaceStateTable) else {
+                continue
+            }
+            for position in peerIds.indices where peerIds[position] == peerId {
+                if self.insert(entry: ChatListViewSpaceState.peersSpaceEntry(entry, position: position, asPinned: asPinned)) {
+                    changed = true
+                }
+            }
+        }
+        return changed
     }
     
     /// Whether a fill that loads both directions in one query has to run: some direction
@@ -524,40 +622,32 @@ private final class ChatListViewSpaceState {
         return lowerNeeds || higherNeeds
     }
     
-    /// Whether the transaction may change what a fill of this space loads from the table.
-    private func fillInputsMayHaveChanged(transaction: PostboxTransaction) -> Bool {
-        if !transaction.currentUpdatedChatListInclusions.isEmpty || !transaction.currentUpdatedPeerChatListEmbeddedStates.isEmpty || transaction.updatedHiddenPeerIds {
-            return true
-        }
-        switch self.space {
-        case let .group(groupId, _, filterPredicate):
-            if let operations = transaction.chatListOperations[groupId], chatListOperationsChangeEntries(operations) {
+    /// Applies a transaction to the space. Returns whether the window's entries changed (rows
+    /// in or out, or a row's data), which is when the view has something new to show.
+    func replay(postbox: PostboxImpl, currentTransaction: Transaction, transaction: PostboxTransaction) -> Bool {
+        var hasUpdates = false
+        
+        // The test a fill applies to the group's entries, made once per replay when needed.
+        var groupPredicateValue: ((ChatListIntermediateEntry) -> Bool)??
+        func belongsToGroupSpace(_ entry: ChatListIntermediateEntry, groupId: PeerGroupId, filterPredicate: ChatListFilterPredicate?) -> Bool {
+            let predicate: ((ChatListIntermediateEntry) -> Bool)?
+            if let value = groupPredicateValue {
+                predicate = value
+            } else {
+                predicate = self.groupPredicate(postbox: postbox, currentTransaction: currentTransaction, groupId: groupId, filterPredicate: filterPredicate)
+                groupPredicateValue = .some(predicate)
+            }
+            if let predicate = predicate {
+                return predicate(entry)
+            } else {
                 return true
             }
-            if filterPredicate != nil {
-                return chatListFilterInputsMayHaveChanged(transaction)
-            }
-            return false
-        case .peers:
-            // The peers can be in any group.
-            for (_, operations) in transaction.chatListOperations {
-                if chatListOperationsChangeEntries(operations) {
-                    return true
-                }
-            }
-            return false
         }
-    }
-    
-    private func entryIndices() -> (lower: [MutableChatListEntryIndex], higher: [MutableChatListEntryIndex]) {
-        return (self.orderedEntries.lowerOrAtAnchor.map(\.entryIndex), self.orderedEntries.higherThanAnchor.map(\.entryIndex))
-    }
-    
-    func replay(postbox: PostboxImpl, currentTransaction: Transaction, transaction: PostboxTransaction) -> Bool {
-        let initialEntryIndices = self.entryIndices()
-        var hasUpdates = false
-        var hadRemovals = false
-        var globalNotificationSettings: PostboxGlobalNotificationSettings?
+        
+        // The chats the operations name, for a `.peers` space: it is replayed chat by chat
+        // after all groups' operations (`replayPeersSpace`), not operation by operation.
+        var namedPeerIds = Set<PeerId>()
+        
         for (groupId, operations) in transaction.chatListOperations {
             inner: for operation in operations {
                 switch operation {
@@ -568,77 +658,23 @@ private final class ChatListViewSpaceState {
                         if !matchesGroup {
                             continue inner
                         }
-                        
-                        let updatedIndex = pinned.spaceIndex(for: index)
-                        if let filterPredicate = filterPredicate {
-                            if let peer = postbox.peerTable.get(updatedIndex.messageIndex.id.peerId) {
-                                let notificationsPeerId = peer.notificationSettingsPeerId ?? peer.id
-                                let globalNotificationSettingsValue: PostboxGlobalNotificationSettings
-                                if let current = globalNotificationSettings {
-                                    globalNotificationSettingsValue = current
-                                } else {
-                                    globalNotificationSettingsValue = postbox.getGlobalNotificationSettings(transaction: currentTransaction)
-                                    globalNotificationSettings = globalNotificationSettingsValue
-                                }
-                                
-                                var displayAsRegularChat = false
-                                if let cachedPeerData = postbox.cachedPeerDataTable.get(peer.id), postbox.seedConfiguration.decodeDisplayPeerAsRegularChat(cachedPeerData) {
-                                    displayAsRegularChat = true
-                                }
-                                let isThreadBased = postbox.seedConfiguration.peerSummaryIsThreadBased(peer, peer.associatedPeerId.flatMap(postbox.peerTable.get)).value
-                                if !isThreadBased {
-                                    displayAsRegularChat = true
-                                }
-                                
-                                let isRemovedFromTotalUnreadCount = resolvedIsRemovedFromTotalUnreadCount(globalSettings: globalNotificationSettingsValue, peer: peer, peerSettings: postbox.peerNotificationSettingsTable.getEffective(notificationsPeerId))
-                                
-                                let messageCounterResult = resolveChatListMessageCounterResult(postbox: postbox, peerId: peer.id, kind: filterPredicate.messageCounterKind)
-                                
-                                var isUnread: Bool
-                                if isThreadBased && !displayAsRegularChat {
-                                    isUnread = (postbox.peerThreadsSummaryTable.get(peerId: peer.id)?.effectiveUnreadCount ?? 0) > 0
-                                } else {
-                                    isUnread = postbox.readStateTable.getCombinedState(index.messageIndex.id.peerId)?.isUnread ?? false
-                                }
-                                
-                                if !filterPredicate.includes(peer: peer, groupId: groupId, isRemovedFromTotalUnreadCount: isRemovedFromTotalUnreadCount, isUnread: isUnread, isContact: postbox.contactsTable.isContact(peerId: notificationsPeerId), messageCounterResult: messageCounterResult) {
-                                    continue inner
-                                }
-                            } else {
-                                continue inner
-                            }
-                        }
-                        if self.add(entry: .IntermediateMessageEntry(index: updatedIndex, messageIndex: messageIndex)) {
-                            hasUpdates = true
-                        } else {
-                            hasUpdates = true
-                            hadRemovals = true
-                        }
-                    case let .peers(peerIds, asPinned):
-                        if let peerIndex = peerIds.firstIndex(of: index.messageIndex.id.peerId) {
-                            var updatedIndex = index
-                            if asPinned {
-                                updatedIndex = ChatListIndex(pinningIndex: UInt16(peerIndex), messageIndex: index.messageIndex)
-                            }
-                            if self.add(entry: .IntermediateMessageEntry(index: updatedIndex, messageIndex: messageIndex)) {
-                                hasUpdates = true
-                            } else {
-                                hasUpdates = true
-                                hadRemovals = true
-                            }
-                        } else {
+                        // The test a fill applies: the folder's filter, or that the chat is
+                        // not hidden.
+                        if !belongsToGroupSpace(.message(index, messageIndex), groupId: spaceGroupId, filterPredicate: filterPredicate) {
                             continue inner
                         }
+                        if self.insert(entry: .IntermediateMessageEntry(index: pinned.spaceIndex(for: index), messageIndex: messageIndex)) {
+                            hasUpdates = true
+                        }
+                    case .peers:
+                        namedPeerIds.insert(index.messageIndex.id.peerId)
                     }
                 case let .InsertHole(hole):
                     switch self.space {
                     case let .group(spaceGroupId, pinned, _):
                         if spaceGroupId == groupId && !pinned.include {
-                            if self.add(entry: .HoleEntry(hole)) {
+                            if self.insert(entry: .HoleEntry(hole)) {
                                 hasUpdates = true
-                            } else {
-                                hasUpdates = true
-                                hadRemovals = true
                             }
                         }
                     case .peers:
@@ -651,23 +687,12 @@ private final class ChatListViewSpaceState {
                             for index in indices {
                                 if self.orderedEntries.remove(index: MutableChatListEntryIndex(index: pinned.spaceIndex(for: index), isMessage: true)) {
                                     hasUpdates = true
-                                    hadRemovals = true
                                 }
                             }
                         }
-                    case let .peers(peerIds, asPinned):
+                    case .peers:
                         for index in indices {
-                            if let peerIndex = peerIds.firstIndex(of: index.messageIndex.id.peerId) {
-                                var updatedIndex = index
-                                if asPinned {
-                                    updatedIndex = ChatListIndex(pinningIndex: UInt16(peerIndex), messageIndex: index.messageIndex)
-                                }
-                                
-                                if self.orderedEntries.remove(index: MutableChatListEntryIndex(index: updatedIndex, isMessage: true)) {
-                                    hasUpdates = true
-                                    hadRemovals = true
-                                }
-                            }
+                            namedPeerIds.insert(index.messageIndex.id.peerId)
                         }
                     }
                 case let .RemoveHoles(indices):
@@ -677,7 +702,6 @@ private final class ChatListViewSpaceState {
                             for index in indices {
                                 if self.orderedEntries.remove(index: MutableChatListEntryIndex(index: index, isMessage: false)) {
                                     hasUpdates = true
-                                    hadRemovals = true
                                 }
                             }
                         }
@@ -688,128 +712,24 @@ private final class ChatListViewSpaceState {
             }
         }
         
-        if (!transaction.currentUpdatedPeerNotificationSettings.isEmpty || !transaction.updatedPeerThreadsSummaries.isEmpty || !transaction.currentUpdatedCachedPeerData.isEmpty), case let .group(groupId, pinned, maybeFilterPredicate) = self.space, let filterPredicate = maybeFilterPredicate {
-            var removeEntryIndices: [MutableChatListEntryIndex] = []
-            let _ = self.orderedEntries.mutableScan { entry -> MutableChatListEntry? in
-                let entryPeer: Peer
-                let entryNotificationsPeerId: PeerId
-                switch entry {
-                case let .MessageEntry(entryData):
-                    if let peer = entryData.renderedPeer.peer {
-                        entryPeer = peer
-                        entryNotificationsPeerId = peer.notificationSettingsPeerId ?? peer.id
-                    } else {
-                        return nil
-                    }
-                case let .IntermediateMessageEntry(index, _):
-                    if let peer = postbox.peerTable.get(index.messageIndex.id.peerId) {
-                        entryPeer = peer
-                        entryNotificationsPeerId = peer.notificationSettingsPeerId ?? peer.id
-                    } else {
-                        return nil
-                    }
-                case .HoleEntry:
-                    return nil
-                }
-                
-                let settingsChange = transaction.currentUpdatedPeerNotificationSettings[entryNotificationsPeerId]
-                if settingsChange != nil || transaction.updatedPeerThreadsSummaries.contains(entryNotificationsPeerId) || transaction.currentUpdatedCachedPeerData[entryNotificationsPeerId] != nil {
-                    var displayAsRegularChat = false
-                    if let cachedPeerData = postbox.cachedPeerDataTable.get(entryPeer.id), postbox.seedConfiguration.decodeDisplayPeerAsRegularChat(cachedPeerData) {
-                        displayAsRegularChat = true
-                    }
-                    let isThreadBased = postbox.seedConfiguration.peerSummaryIsThreadBased(entryPeer, entryPeer.associatedPeerId.flatMap(postbox.peerTable.get)).value
-                    if !isThreadBased {
-                        displayAsRegularChat = true
-                    }
-                    
-                    var isUnread: Bool
-                    if isThreadBased && !displayAsRegularChat {
-                        isUnread = (postbox.peerThreadsSummaryTable.get(peerId: entryPeer.id)?.effectiveUnreadCount ?? 0) > 0
-                    } else {
-                        isUnread = postbox.readStateTable.getCombinedState(entryPeer.id)?.isUnread ?? false
-                    }
-                    
-                    let globalNotificationSettingsValue: PostboxGlobalNotificationSettings
-                    if let current = globalNotificationSettings {
-                        globalNotificationSettingsValue = current
-                    } else {
-                        globalNotificationSettingsValue = postbox.getGlobalNotificationSettings(transaction: currentTransaction)
-                        globalNotificationSettings = globalNotificationSettingsValue
-                    }
-                    
-                    let nowRemovedFromTotalUnreadCount = resolvedIsRemovedFromTotalUnreadCount(globalSettings: globalNotificationSettingsValue, peer: entryPeer, peerSettings: settingsChange?.1 ?? postbox.peerNotificationSettingsTable.getEffective(entryNotificationsPeerId))
-                    
-                    let messageCounterResult = resolveChatListMessageCounterResult(postbox: postbox, peerId: entryPeer.id, kind: filterPredicate.messageCounterKind)
-                    
-                    let isIncluded = filterPredicate.includes(peer: entryPeer, groupId: groupId, isRemovedFromTotalUnreadCount: nowRemovedFromTotalUnreadCount, isUnread: isUnread, isContact: postbox.contactsTable.isContact(peerId: entryNotificationsPeerId), messageCounterResult: messageCounterResult)
-                    if !isIncluded {
-                        removeEntryIndices.append(entry.entryIndex)
-                    }
-                }
-                return nil
-            }
-            if !removeEntryIndices.isEmpty {
+        if case let .peers(peerIds, asPinned) = self.space, !namedPeerIds.isEmpty {
+            if self.replayPeersSpace(postbox: postbox, peerIds: peerIds, asPinned: asPinned, namedPeerIds: namedPeerIds) {
                 hasUpdates = true
-                hadRemovals = true
-                for index in removeEntryIndices {
-                    let _ = self.orderedEntries.remove(index: index)
-                }
             }
-            
-            for peerId in transaction.updatedPeerThreadsSummaries.union(transaction.currentUpdatedPeerNotificationSettings.keys).union(transaction.currentUpdatedCachedPeerData.keys) {
-                if let mainPeer = postbox.peerTable.get(peerId) {
-                    var peers: [Peer] = [mainPeer]
-                    for associatedId in postbox.reverseAssociatedPeerTable.get(peerId: mainPeer.id) {
-                        if let associatedPeer = postbox.peerTable.get(associatedId) {
-                            peers.append(associatedPeer)
-                        }
-                    }
-                    assert(Set(peers.map { $0.id }).count == peers.count)
-                    
-                    var displayAsRegularChat = false
-                    if let cachedPeerData = postbox.cachedPeerDataTable.get(mainPeer.id), postbox.seedConfiguration.decodeDisplayPeerAsRegularChat(cachedPeerData) {
-                        displayAsRegularChat = true
-                    }
-                    let isThreadBased = postbox.seedConfiguration.peerSummaryIsThreadBased(mainPeer, mainPeer.associatedPeerId.flatMap(postbox.peerTable.get)).value
-                    if !isThreadBased {
-                        displayAsRegularChat = true
-                    }
-                    
-                    var isUnread: Bool
-                    if isThreadBased && !displayAsRegularChat {
-                        isUnread = (postbox.peerThreadsSummaryTable.get(peerId: peerId)?.effectiveUnreadCount ?? 0) > 0
-                    } else {
-                        isUnread = postbox.readStateTable.getCombinedState(peerId)?.isUnread ?? false
-                    }
-                    
-                    let globalNotificationSettingsValue: PostboxGlobalNotificationSettings
-                    if let current = globalNotificationSettings {
-                        globalNotificationSettingsValue = current
-                    } else {
-                        globalNotificationSettingsValue = postbox.getGlobalNotificationSettings(transaction: currentTransaction)
-                        globalNotificationSettings = globalNotificationSettingsValue
-                    }
-                    
-                    let nowRemovedFromTotalUnreadCount = resolvedIsRemovedFromTotalUnreadCount(globalSettings: globalNotificationSettingsValue, peer: mainPeer, peerSettings: transaction.currentUpdatedPeerNotificationSettings[mainPeer.id]?.1 ?? postbox.peerNotificationSettingsTable.getEffective(mainPeer.id))
-                    
-                    let messageCounterResult = resolveChatListMessageCounterResult(postbox: postbox, peerId: peerId, kind: filterPredicate.messageCounterKind)
-                    
-                    let isIncluded = filterPredicate.includes(peer: mainPeer, groupId: groupId, isRemovedFromTotalUnreadCount: nowRemovedFromTotalUnreadCount, isUnread: isUnread, isContact: postbox.contactsTable.isContact(peerId: peerId), messageCounterResult: messageCounterResult)
-                    if isIncluded && self.orderedEntries.indicesForPeerId(mainPeer.id) == nil {
-                        for peer in peers {
-                            // isIncluded was decided for mainPeer, but ChatListFilterPredicate.includes
-                            // rejects a chat pinned in this folder by its *own* id, and an associated
-                            // peer (a secret chat) is never put through that check. Without this it is
-                            // inserted here while the .peers(asPinned:) space already holds it, leaving
-                            // two entries for one chat -- which trips the stableId assertion in
-                            // mergeListsStableWithUpdates.
-                            if filterPredicate.pinnedPeerIds.contains(peer.id) {
-                                continue
-                            }
-                            self.readdEntryFromTable(postbox: postbox, groupId: groupId, pinned: pinned, peerId: peer.id, hasUpdates: &hasUpdates, hadRemovals: &hadRemovals)
-                        }
-                    }
+        }
+        
+        // A folder decides again, chat by chat, for the chats whose filter inputs changed: a
+        // chat that no longer passes leaves, one that now passes comes in where it belongs.
+        // This replaces resetting the exhausted flags on any such change, which made a folder
+        // that matches fewer chats than it shows scan the whole group below its oldest row on
+        // every read and message.
+        if case let .group(groupId, pinned, maybeFilterPredicate) = self.space, let filterPredicate = maybeFilterPredicate {
+            let changedPeerIds = chatListFilterChangedPeerIds(postbox: postbox, transaction: transaction, counterKind: filterPredicate.messageCounterKind)
+            for peerId in changedPeerIds {
+                if self.recheckMembership(postbox: postbox, groupId: groupId, pinned: pinned, peerId: peerId, belongs: { entry in
+                    return belongsToGroupSpace(entry, groupId: groupId, filterPredicate: filterPredicate)
+                }) {
+                    hasUpdates = true
                 }
             }
         }
@@ -924,139 +844,6 @@ private final class ChatListViewSpaceState {
                 }
             }) {
                 hasUpdates = true
-            }
-        }
-        
-        // A change of the tested key's stats alone re-checks the chat (the tag summary's test required cached data to
-        // change in the same transaction too, a comma read as "and").
-        if !transaction.currentUpdatedMessageCounterStats.isEmpty || !transaction.currentUpdatedCachedPeerData.isEmpty, case let .group(groupId, pinned, maybeFilterPredicate) = self.space, let filterPredicate = maybeFilterPredicate, let filterCounterKind = filterPredicate.messageCounterKind {
-            var removeEntryIndices: [MutableChatListEntryIndex] = []
-            let _ = self.orderedEntries.mutableScan { entry -> MutableChatListEntry? in
-                let entryPeer: Peer
-                let entryNotificationsPeerId: PeerId
-                switch entry {
-                case let .MessageEntry(entryData):
-                    if let peer = entryData.renderedPeer.peer {
-                        entryPeer = peer
-                        entryNotificationsPeerId = peer.notificationSettingsPeerId ?? peer.id
-                    } else {
-                        return nil
-                    }
-                case let .IntermediateMessageEntry(index, _):
-                    if let peer = postbox.peerTable.get(index.messageIndex.id.peerId) {
-                        entryPeer = peer
-                        entryNotificationsPeerId = peer.notificationSettingsPeerId ?? peer.id
-                    } else {
-                        return nil
-                    }
-                case .HoleEntry:
-                    return nil
-                }
-                
-                if transaction.currentUpdatedMessageCounterStats.keys.contains(MessageCounterKey(peerId: entryPeer.id, threadId: nil, kind: filterCounterKind)) || transaction.currentUpdatedCachedPeerData[entryPeer.id] != nil {
-                    var displayAsRegularChat = false
-                    if let cachedPeerData = postbox.cachedPeerDataTable.get(entryPeer.id), postbox.seedConfiguration.decodeDisplayPeerAsRegularChat(cachedPeerData) {
-                        displayAsRegularChat = true
-                    }
-                    let isThreadBased = postbox.seedConfiguration.peerSummaryIsThreadBased(entryPeer, entryPeer.associatedPeerId.flatMap(postbox.peerTable.get)).value
-                    if !isThreadBased {
-                        displayAsRegularChat = true
-                    }
-                    
-                    var isUnread: Bool
-                    if isThreadBased && !displayAsRegularChat {
-                        isUnread = (postbox.peerThreadsSummaryTable.get(peerId: entryPeer.id)?.effectiveUnreadCount ?? 0) > 0
-                    } else {
-                        isUnread = postbox.readStateTable.getCombinedState(entryPeer.id)?.isUnread ?? false
-                    }
-                    
-                    let globalNotificationSettingsValue: PostboxGlobalNotificationSettings
-                    if let current = globalNotificationSettings {
-                        globalNotificationSettingsValue = current
-                    } else {
-                        globalNotificationSettingsValue = postbox.getGlobalNotificationSettings(transaction: currentTransaction)
-                        globalNotificationSettings = globalNotificationSettingsValue
-                    }
-                    
-                    let nowRemovedFromTotalUnreadCount = resolvedIsRemovedFromTotalUnreadCount(globalSettings: globalNotificationSettingsValue, peer: entryPeer, peerSettings: postbox.peerNotificationSettingsTable.getEffective(entryPeer.id))
-                    
-                    let messageCounterResult = resolveChatListMessageCounterResult(postbox: postbox, peerId: entryPeer.id, kind: filterPredicate.messageCounterKind)
-                    
-                    let isIncluded = filterPredicate.includes(peer: entryPeer, groupId: groupId, isRemovedFromTotalUnreadCount: nowRemovedFromTotalUnreadCount, isUnread: isUnread, isContact: postbox.contactsTable.isContact(peerId: entryNotificationsPeerId), messageCounterResult: messageCounterResult)
-                    if !isIncluded {
-                        removeEntryIndices.append(entry.entryIndex)
-                    }
-                }
-                return nil
-            }
-            if !removeEntryIndices.isEmpty {
-                hasUpdates = true
-                hadRemovals = true
-                for index in removeEntryIndices {
-                    let _ = self.orderedEntries.remove(index: index)
-                }
-            }
-            var changedPeerIds = Set<PeerId>()
-            for key in transaction.currentUpdatedMessageCounterStats.keys where key.threadId == nil && key.kind == filterCounterKind {
-                changedPeerIds.insert(key.peerId)
-            }
-            for peerId in transaction.currentUpdatedCachedPeerData.keys {
-                changedPeerIds.insert(peerId)
-            }
-            for peerId in changedPeerIds {
-                if let mainPeer = postbox.peerTable.get(peerId) {
-                    var peers: [Peer] = [mainPeer]
-                    for associatedId in postbox.reverseAssociatedPeerTable.get(peerId: mainPeer.id) {
-                        if let associatedPeer = postbox.peerTable.get(associatedId) {
-                            peers.append(associatedPeer)
-                        }
-                    }
-                    assert(Set(peers.map { $0.id }).count == peers.count)
-                    
-                    var displayAsRegularChat = false
-                    if let cachedPeerData = postbox.cachedPeerDataTable.get(mainPeer.id), postbox.seedConfiguration.decodeDisplayPeerAsRegularChat(cachedPeerData) {
-                        displayAsRegularChat = true
-                    }
-                    let isThreadBased = postbox.seedConfiguration.peerSummaryIsThreadBased(mainPeer, mainPeer.associatedPeerId.flatMap(postbox.peerTable.get)).value
-                    if !isThreadBased {
-                        displayAsRegularChat = true
-                    }
-                    
-                    var isUnread: Bool
-                    if isThreadBased && !displayAsRegularChat {
-                        isUnread = (postbox.peerThreadsSummaryTable.get(peerId: peerId)?.effectiveUnreadCount ?? 0) > 0
-                    } else {
-                        isUnread = postbox.readStateTable.getCombinedState(peerId)?.isUnread ?? false
-                    }
-                    
-                    let globalNotificationSettingsValue: PostboxGlobalNotificationSettings
-                    if let current = globalNotificationSettings {
-                        globalNotificationSettingsValue = current
-                    } else {
-                        globalNotificationSettingsValue = postbox.getGlobalNotificationSettings(transaction: currentTransaction)
-                        globalNotificationSettings = globalNotificationSettingsValue
-                    }
-                    
-                    let nowRemovedFromTotalUnreadCount = resolvedIsRemovedFromTotalUnreadCount(globalSettings: globalNotificationSettingsValue, peer: mainPeer, peerSettings: postbox.peerNotificationSettingsTable.getEffective(mainPeer.id))
-                    
-                    let messageCounterResult = resolveChatListMessageCounterResult(postbox: postbox, peerId: peerId, kind: filterPredicate.messageCounterKind)
-                    
-                    let isIncluded = filterPredicate.includes(peer: mainPeer, groupId: groupId, isRemovedFromTotalUnreadCount: nowRemovedFromTotalUnreadCount, isUnread: isUnread, isContact: postbox.contactsTable.isContact(peerId: peerId), messageCounterResult: messageCounterResult)
-                    if isIncluded && self.orderedEntries.indicesForPeerId(mainPeer.id) == nil {
-                        for peer in peers {
-                            // isIncluded was decided for mainPeer, but ChatListFilterPredicate.includes
-                            // rejects a chat pinned in this folder by its *own* id, and an associated
-                            // peer (a secret chat) is never put through that check. Without this it is
-                            // inserted here while the .peers(asPinned:) space already holds it, leaving
-                            // two entries for one chat -- which trips the stableId assertion in
-                            // mergeListsStableWithUpdates.
-                            if filterPredicate.pinnedPeerIds.contains(peer.id) {
-                                continue
-                            }
-                            self.readdEntryFromTable(postbox: postbox, groupId: groupId, pinned: pinned, peerId: peer.id, hasUpdates: &hasUpdates, hadRemovals: &hadRemovals)
-                        }
-                    }
-                }
             }
         }
         
@@ -1206,17 +993,14 @@ private final class ChatListViewSpaceState {
             }
         }
         
-        // Every transaction runs the fill, but a direction that the last fill found
-        // exhausted is queried again only when something it depends on may have changed:
-        // the group's entries, the filter's inputs, or the entries the space holds.
-        // A chat removed and re-added at the same index leaves the space as it was, so a
-        // removal alone does not count; only a replay that touched entries can change them.
-        let spaceChanged = (hasUpdates || hadRemovals) && self.entryIndices() != initialEntryIndices
-        if spaceChanged || self.fillInputsMayHaveChanged(transaction: transaction) {
-            self.lowerExhausted = false
-            self.higherExhausted = false
+        // Load what the window lacks. Only a half that is not full and not exhausted is
+        // queried: an entry that came in beyond a half's farthest row went in or made the half
+        // no longer exhausted (`insert`), and a view rebuilds itself on the changes that can
+        // move any chat. What a fill loads is a change too, even when nothing else in the
+        // window changed.
+        if self.fillSpace(postbox: postbox, currentTransaction: currentTransaction) {
+            hasUpdates = true
         }
-        self.fillSpace(postbox: postbox, currentTransaction: currentTransaction)
         
         self.checkEntries(postbox: postbox)
         self.checkReplayEntries(postbox: postbox)
@@ -1256,31 +1040,48 @@ private final class ChatListViewSpaceState {
         #endif
     }
     
-    /// Re-adds a chat that now passes the filter from its table entry, if it belongs to
-    /// this space and is not already held. The table entry carries the chat's real index,
-    /// which is mapped to the space's key like every other entry path does. Otherwise the
-    /// removal for the next message, which arrives mapped, misses the row and a second row
-    /// for the same chat is inserted beside it.
-    private func readdEntryFromTable(postbox: PostboxImpl, groupId: PeerGroupId, pinned: ChatListViewSpacePinned, peerId: PeerId, hasUpdates: inout Bool, hadRemovals: inout Bool) {
-        guard self.orderedEntries.indicesForPeerId(peerId) == nil else {
-            return
+    /// Decides again whether a chat belongs to this filtered space, as a fill decides it from
+    /// the chat's table entry (`belongs`): a held chat that no longer passes leaves, a chat
+    /// that now passes comes in (`insert`). The table entry carries the chat's real index,
+    /// which is mapped to the space's key like every other entry path does; otherwise the
+    /// removal for the next message, which arrives mapped, misses the row and a second row for
+    /// the same chat is inserted beside it. Returns whether the window's entries changed.
+    private func recheckMembership(postbox: PostboxImpl, groupId: PeerGroupId, pinned: ChatListViewSpacePinned, peerId: PeerId, belongs: (ChatListIntermediateEntry) -> Bool) -> Bool {
+        var belongingEntry: MutableChatListEntry?
+        if let entry = postbox.chatListTable.getEntry(groupId: groupId, peerId: peerId, messageHistoryTable: postbox.messageHistoryTable, peerChatInterfaceStateTable: postbox.peerChatInterfaceStateTable), pinned.include == (entry.index.pinningIndex != nil), case let .message(index, messageIndex) = entry, belongs(entry) {
+            belongingEntry = .IntermediateMessageEntry(index: pinned.spaceIndex(for: index), messageIndex: messageIndex)
         }
-        guard let entry = postbox.chatListTable.getEntry(groupId: groupId, peerId: peerId, messageHistoryTable: postbox.messageHistoryTable, peerChatInterfaceStateTable: postbox.peerChatInterfaceStateTable) else {
-            return
+        guard let heldIndices = self.orderedEntries.indicesForPeerId(peerId) else {
+            if let belongingEntry = belongingEntry {
+                return self.insert(entry: belongingEntry)
+            } else {
+                return false
+            }
         }
-        guard pinned.include == (entry.index.pinningIndex != nil) else {
-            return
+        if let belongingEntry = belongingEntry, heldIndices == [belongingEntry.entryIndex] {
+            return false
         }
-        guard case let .message(index, messageIndex) = entry else {
-            return
+        var changed = false
+        for index in heldIndices {
+            if self.orderedEntries.remove(index: index) {
+                changed = true
+            }
         }
-        hasUpdates = true
-        if !self.add(entry: .IntermediateMessageEntry(index: pinned.spaceIndex(for: index), messageIndex: messageIndex)) {
-            hadRemovals = true
+        if let belongingEntry = belongingEntry, self.insert(entry: belongingEntry) {
+            changed = true
         }
+        return changed
     }
-
-    private func add(entry: MutableChatListEntry) -> Bool {
+    
+    /// Puts an entry that belongs to the space into its half of the window. Returns whether
+    /// the window's entries changed.
+    ///
+    /// An entry beyond the farthest row of its half lies outside the window when the half is
+    /// full; the half then no longer holds everything on its side. When the half is not full
+    /// and exhausted, it held everything on its side, so the entry is the next one and goes in
+    /// directly, without a query. A half that is not full and has more to load leaves it to
+    /// the fill (as the refill-every-time test mode always does).
+    private func insert(entry: MutableChatListEntry) -> Bool {
         if self.anchorIndex >= entry.entryIndex {
             let insertionIndex = binaryInsertionIndex(self.orderedEntries.lowerOrAtAnchor, extract: { $0.entryIndex }, searchItem: entry.entryIndex)
             
@@ -1288,35 +1089,53 @@ private final class ChatListViewSpaceState {
                 if self.orderedEntries.lowerOrAtAnchor[insertionIndex].entryIndex == entry.entryIndex {
                     assertionFailure("Inserting an existing index is not allowed")
                     self.orderedEntries.setLowerOrAtAnchorAtArrayIndex(insertionIndex, to: entry)
+                    self.insertedSinceFill = true
                     return true
                 }
             }
             
             if insertionIndex == 0 {
-                return false
+                if self.orderedEntries.lowerOrAtAnchor.count >= self.halfLimit {
+                    self.lowerExhausted = false
+                    return false
+                }
+                if !self.lowerExhausted || self.alwaysRefill {
+                    return false
+                }
             }
             self.orderedEntries.insertLowerOrAtAnchorAtArrayIndex(insertionIndex, value: entry)
+            self.insertedSinceFill = true
             if self.orderedEntries.lowerOrAtAnchor.count > self.halfLimit {
                 self.orderedEntries.removeLowerOrAtAnchorAtArrayIndex(0)
+                self.lowerExhausted = false
             }
             return true
         } else {
-            let insertionIndex = binaryInsertionIndex(orderedEntries.higherThanAnchor, extract: { $0.entryIndex }, searchItem: entry.entryIndex)
+            let insertionIndex = binaryInsertionIndex(self.orderedEntries.higherThanAnchor, extract: { $0.entryIndex }, searchItem: entry.entryIndex)
             
             if insertionIndex < self.orderedEntries.higherThanAnchor.count {
                 if self.orderedEntries.higherThanAnchor[insertionIndex].entryIndex == entry.entryIndex {
                     assertionFailure("Inserting an existing index is not allowed")
                     self.orderedEntries.setHigherThanAnchorAtArrayIndex(insertionIndex, to: entry)
+                    self.insertedSinceFill = true
                     return true
                 }
             }
             
             if insertionIndex == self.orderedEntries.higherThanAnchor.count {
-                return false
+                if self.orderedEntries.higherThanAnchor.count >= self.halfLimit {
+                    self.higherExhausted = false
+                    return false
+                }
+                if !self.higherExhausted || self.alwaysRefill {
+                    return false
+                }
             }
             self.orderedEntries.insertHigherThanAnchorAtArrayIndex(insertionIndex, value: entry)
+            self.insertedSinceFill = true
             if self.orderedEntries.higherThanAnchor.count > self.halfLimit {
                 self.orderedEntries.removeHigherThanAnchorAtArrayIndex(self.orderedEntries.higherThanAnchor.count - 1)
+                self.higherExhausted = false
             }
             return true
         }

@@ -229,3 +229,42 @@ the hole managers took it for an open view's and filled it (TelegramCore's core 
 every thread open's own, M5b). `isLoading` and the entries do not depend on `trackHoles`, which only gates
 `firstHole()`. Keep any other one-shot view read the same way (`TransactionHistoryViewStateHolesTests`).
 
+
+## Chat list views keep their windows exactly
+
+A `MutableChatListView` keeps one `ChatListViewSpaceState` per space (the group's unpinned and pinned chats, a folder's
+extra groups, a folder's own pinned chats), each a window of at most `halfLimit` entries on each side of the anchor. The
+window is maintained, not refilled, and must always hold what a view opened now would hold:
+`ChatListViewFillSkipTests.testRandomTransactionsGiveTheSameViewsAsRefillingEveryTime` compares every live view with a
+fresh one, and with the refill-every-time test mode (`ChatListViewTestHooks.alwaysRefillSpaces`), after every random
+operation.
+
+- **A half is exhausted when it holds every entry of its side.** A fill sets it when the table had fewer entries than
+  asked for (for the pinned spaces, loaded in one query: when the half took every loaded entry of its side). A fill
+  queries only a half that is neither full nor exhausted, so a folder that matches fewer chats than it shows never
+  scans its group again unless a row leaves a half that left a chat out.
+- **Every entry goes in through `insert(entry:)`.** Beyond a half's farthest row: a full half refuses it and is no
+  longer exhausted; a half that is not full and exhausted takes it directly (it is the next one); otherwise the fill
+  loads it. A half that drops its farthest row for a nearer entry is no longer exhausted. Nothing else resets the
+  flags (a dropped duplicate does).
+- **A folder's pinned chats (`.peers`) are replayed chat by chat, never operation by operation.** The space takes
+  its chats from every group and keys each by its place in the folder's list (`peersSpaceEntry`, shared with the
+  fill), so a move between groups (archive, unarchive) reaches it as a removal from one group and an insert into the
+  other at the same row, in the groups' dictionary order. `replayPeersSpace` takes every chat the transaction's chat
+  list operations name, removes its rows and inserts its entry as the table has it now (an edit in place is put back
+  too, so the row is built again). Replayed one operation at a time, an insert that came first landed on the held row
+  (the existing-index assertion in `insert`, a no-op in release builds) and the removal then took it out: upstream
+  loses a pinned chat above the folder's lowest pinned row this way (its refill puts back only rows below the lowest),
+  and with the exhausted flags the only or lowest one was lost as well.
+- **One test decides membership** (`groupPredicate`: the folder's filter, or "not hidden"), for fills, for the
+  table's inserts and for re-decisions. A folder decides again for the chats a transaction names
+  (`chatListFilterChangedPeerIds`: peer, cached data, read state, thread summary, notification settings, the filter's
+  counter, and the chats that read these through an associated peer); a change that can move any chat (the global
+  notification settings, the contact list, the hidden chats) rebuilds the view in `MutableChatListView.replay`. A new
+  input of a folder's filter must be added to one of the two, or folders go stale.
+- **A view goes out only when its window changed**: an entry in or out, a row's data, or what the fill loaded (a
+  chat that came in below the oldest row of a half with more to load is only loaded by the fill). `fillSpace` does
+  nothing, and rebuilds no arrays, when no half needs a query and nothing was inserted since the last fill.
+- Tests: `ChatListViewFillSkipTests` (the random sessions, which move a folder's pinned chat between groups in half
+  of their moves; the flags' cases one by one; pinned chats moved between groups; query and rebuild counts;
+  benchmarks), `ChatListFilteredViewPinnedReaddTests`, `ChatListViewCounterTests`.
