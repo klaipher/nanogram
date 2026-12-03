@@ -54,7 +54,7 @@ public enum UnreadMessageCountsItemEntry {
 /// read state of its own: its counter is the number of topics with unread messages among
 /// its most recent ones (the peer-threads summary looks at twenty), wrapped in a synthetic
 /// state.
-private func peerCombinedReadState(postbox: PostboxImpl, peerId: PeerId, handleThreads: Bool) -> CombinedPeerReadState? {
+func peerCombinedReadState(postbox: PostboxImpl, peerId: PeerId, handleThreads: Bool) -> CombinedPeerReadState? {
     if handleThreads, let peer = postbox.peerTable.get(peerId), postbox.seedConfiguration.peerSummaryIsThreadBased(peer, peer.associatedPeerId.flatMap(postbox.peerTable.get)).value {
         var count: Int32 = 0
         if let summary = postbox.peerThreadsSummaryTable.get(peerId: peerId) {
@@ -70,7 +70,7 @@ private func peerCombinedReadState(postbox: PostboxImpl, peerId: PeerId, handleT
 /// its read state, and when threads are handled also its threads summary (recomputed
 /// whenever a topic's thread info changes, which is all that reading a topic touches) and
 /// the peer record itself or its associated peer, which decide between the two counters.
-private func peerCombinedReadStateMayHaveChanged(postbox: PostboxImpl, peerId: PeerId, handleThreads: Bool, transaction: PostboxTransaction) -> Bool {
+func peerCombinedReadStateMayHaveChanged(postbox: PostboxImpl, peerId: PeerId, handleThreads: Bool, transaction: PostboxTransaction) -> Bool {
     if transaction.alteredInitialPeerCombinedReadStates[peerId] != nil {
         return true
     }

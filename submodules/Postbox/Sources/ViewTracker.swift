@@ -104,6 +104,9 @@ final class ViewTracker {
     /// The tail counts views inside the combined views (by the combined view's index): they name a hole for the hole
     /// managers as a chat list view does (`updateTrackedChatListHoles`).
     private var chatListTailCountsViews: [Bag<(CombinedMutableView, ValuePipe<CombinedView>)>.Index: [MutableChatListTailCountsView]] = [:]
+    /// Nanogram: the combined views holding a `.linkedChatsSummary` view (by the combined view's index), refreshed after
+    /// another process's write as the tail counts' are (`refreshViewsDueToExternalTransaction`).
+    private var linkedChatsSummaryViews = Set<Bag<(CombinedMutableView, ValuePipe<CombinedView>)>.Index>()
     
     private let forumTopicListHolesView = MutableForumTopicListHolesView()
     private let forumTopicListHolesViewSubscribers = Bag<ValuePipe<ForumTopicListHolesView>>()
@@ -294,6 +297,9 @@ final class ViewTracker {
             self.chatListTailCountsViews[index] = tailCountsViews
             self.updateTrackedChatListHoles()
         }
+        if view.views.values.contains(where: { $0 is MutableLinkedChatsSummaryView }) {
+            self.linkedChatsSummaryViews.insert(index)
+        }
         
         // A topic-list view's hole is tracked at once: a saved-messages index view was not, so its list waited for the
         // next transaction that changed something (TelegramCore's M5c, L-9).
@@ -353,6 +359,7 @@ final class ViewTracker {
         if self.chatListTailCountsViews.removeValue(forKey: index) != nil {
             self.updateTrackedChatListHoles()
         }
+        self.linkedChatsSummaryViews.remove(index)
         // A closed topic list's hole leaves the tracked holes at once, as an opened one's enters them (addCombinedView):
         // it stayed until the next transaction that changed something, so a list opened again soon after found its hole
         // still tracked, nothing new was shown, and after a permanent answer it was never asked once more (D4's "a later
@@ -365,7 +372,7 @@ final class ViewTracker {
     /// Nanogram: the chats and messages the open views hold, for a cleanup that must leave alone what is shown: the
     /// message history views (standalone or in a combined view), the single-message views, and the combined views' keys
     /// that name messages (`.messages`, `.messageGroup`) or a chat's history (`.historyView`, `.historyTagInfo`,
-    /// `.historyTagSummaryView`, `.topChatMessage`). Postbox queue only.
+    /// `.historyTagSummaryView`, `.topChatMessage`, and `.linkedChatsSummary`'s linked chats). Postbox queue only.
     func openViewReferences() -> PostboxOpenViewReferences {
         var result = PostboxOpenViewReferences(peerIds: [], messageIds: [])
         func addHistory(_ view: MutableMessageHistoryView) {
@@ -412,6 +419,11 @@ final class ViewTracker {
                     result.peerIds.insert(peerId)
                 case let .topChatMessage(peerIds):
                     result.peerIds.formUnion(peerIds)
+                case .linkedChatsSummary:
+                    // Its top messages come from the linked chats, as a top chat message view's over them.
+                    if let view = view as? MutableLinkedChatsSummaryView {
+                        result.peerIds.formUnion(view.linkedPeerIds)
+                    }
                 default:
                     break
                 }
@@ -441,13 +453,21 @@ final class ViewTracker {
         // The tail counts replaced chat list views, which are refreshed above; they live in combined views, which are not
         // otherwise, so after another process's write (the share extension adding a chat) they kept the old count until a
         // transaction here changed the group's rows. The hole they name is named again.
-        if !self.chatListTailCountsViews.isEmpty {
-            for index in Array(self.chatListTailCountsViews.keys) {
+        // A collapsed community's summary (`.linkedChatsSummary`) stands in for views the chat list made again on each of
+        // its updates, which read what another process wrote; kept, it reads it here. After the chat list views, so a list
+        // that changed has sent its update first.
+        let hasTailCounts = !self.chatListTailCountsViews.isEmpty
+        if hasTailCounts || !self.linkedChatsSummaryViews.isEmpty {
+            let indices = Set(self.chatListTailCountsViews.keys).union(self.linkedChatsSummaryViews)
+            for (index, _) in self.combinedViews.copyItemsWithIndices() where indices.contains(index) {
+                // Looked up again: a value sent above can have closed a view further on.
                 if let record = self.combinedViews.get(index), record.0.refreshDueToExternalTransaction(postbox: postbox) {
                     record.1.putNext(record.0.immutableView())
                 }
             }
-            self.updateTrackedChatListHoles()
+            if hasTailCounts {
+                self.updateTrackedChatListHoles()
+            }
         }
         
         if updateTrackedHoles {

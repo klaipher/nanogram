@@ -707,6 +707,15 @@ public final class Transaction {
         assert(!self.disposed)
         return self.postbox?.cachedPeerDataTable.get(peerId)
     }
+
+    /// Nanogram: what a `.linkedChatsSummary(peerIds:)` view made now would show (`LinkedChatsSummaryView`).
+    public func linkedChatsSummary(peerIds: [PeerId]) -> LinkedChatsSummaryView {
+        assert(!self.disposed)
+        guard let postbox = self.postbox else {
+            return LinkedChatsSummaryView(entries: [:], readStates: [:])
+        }
+        return readLinkedChatsSummaryView(postbox: postbox, peerIds: peerIds).view
+    }
     
     public func updatePeerPresencesInternal(presences: [PeerId: PeerPresence], merge: (PeerPresence, PeerPresence) -> PeerPresence) {
         assert(!self.disposed)

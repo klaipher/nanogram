@@ -93,6 +93,8 @@ public enum PostboxViewKey: Hashable {
     case chatListIndex(id: PeerId)
     /// What `tailChatListView(groupId:count:)` without a filter would show, counted (`ChatListTailCountsView`).
     case chatListTailCounts(groupId: PeerGroupId, count: Int)
+    /// Nanogram: what a collapsed community's chat list row reads (`LinkedChatsSummaryView`).
+    case linkedChatsSummary(peerIds: [PeerId])
     case peerTimeoutAttributes
     case messageHistoryThreadIndex(id: PeerId, summaryComponents: ChatListEntrySummaryComponents)
     case messageHistoryThreadInfo(peerId: PeerId, threadId: Int64)
@@ -215,6 +217,9 @@ public enum PostboxViewKey: Hashable {
             hasher.combine(25)
             hasher.combine(groupId)
             hasher.combine(count)
+        case let .linkedChatsSummary(peerIds):
+            hasher.combine(26)
+            hasher.combine(peerIds)
         case .peerTimeoutAttributes:
             hasher.combine(17)
         case let .messageHistoryThreadIndex(id, _):
@@ -511,6 +516,12 @@ public enum PostboxViewKey: Hashable {
             } else {
                 return false
             }
+        case let .linkedChatsSummary(peerIds):
+            if case .linkedChatsSummary(peerIds) = rhs {
+                return true
+            } else {
+                return false
+            }
         case .peerTimeoutAttributes:
             if case .peerTimeoutAttributes = rhs {
                 return true
@@ -697,6 +708,8 @@ func postboxViewForKey(postbox: PostboxImpl, key: PostboxViewKey) -> MutablePost
         return MutableChatListIndexView(postbox: postbox, id: id)
     case let .chatListTailCounts(groupId, count):
         return MutableChatListTailCountsView(postbox: postbox, groupId: groupId, count: count)
+    case let .linkedChatsSummary(peerIds):
+        return MutableLinkedChatsSummaryView(postbox: postbox, peerIds: peerIds)
     case .peerTimeoutAttributes:
         return MutablePeerTimeoutAttributesView(postbox: postbox)
     case let .messageHistoryThreadIndex(id, summaryComponents):
