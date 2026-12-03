@@ -384,9 +384,9 @@ public final class DictationCoordinator {
         case last
     }
 
-    /// The open piece: the kept speech from `pieceFrom` on, as ranges of the capture.
-    private func openPieceRanges() -> [Range<Int>] {
-        return self.trim.keptRanges().compactMap { range in
+    /// The open piece: the kept speech (`kept`, the trim's ranges) from `pieceFrom` on, as ranges of the capture.
+    private func openPieceRanges(_ kept: [Range<Int>]) -> [Range<Int>] {
+        return kept.compactMap { range in
             let lower = max(range.lowerBound, self.pieceFrom)
             return lower < range.upperBound ? lower ..< range.upperBound : nil
         }
@@ -400,12 +400,14 @@ public final class DictationCoordinator {
         guard self.identifier != nil, !self.isDone, !self.isFinishing, !self.isIdentifying else {
             return
         }
-        let open = self.openPieceRanges()
+        // One scan of the trim a buffer (`SpeechTrim.kept`).
+        let kept = self.trim.kept()
+        let open = self.openPieceRanges(kept.ranges)
         let openSeconds = Double(DictationCoordinator.sampleCount(open)) / Double(DictationAudioStore.sampleRate)
         guard openSeconds > 0.0 else {
             return
         }
-        let speech = self.trim.speechSeconds
+        let speech = kept.speechSeconds
         let points = self.configuration.verdictPoints
         if self.nextPoint < points.count, speech >= points[self.nextPoint] {
             while self.nextPoint < points.count, speech >= points[self.nextPoint] {
@@ -419,7 +421,7 @@ public final class DictationCoordinator {
         guard openSeconds >= self.configuration.minimumPiece else {
             return
         }
-        if let silence = self.trim.silenceAfterSpeechSeconds, silence >= self.configuration.pauseSeconds {
+        if let silence = kept.silenceAfterSpeechSeconds, silence >= self.configuration.pauseSeconds {
             self.log?("pause after \(String(format: "%.1f", speech)) s of speech")
             self.runPiece(.pause, ranges: open)
         } else if openSeconds >= self.configuration.maximumPiece {
@@ -526,7 +528,17 @@ public final class DictationCoordinator {
         let language = decision.language
         let atStop = kind == .last
         var pass: (route: SpeechRoute, head: KeptHead?)?
-        if decision.isDecisive, let current = self.route, let next = self.routing.route(for: language, current: current, isSure: true), !self.failedRoutes.contains(next), let cut = self.rewriteStart(for: language, from: decision.from) {
+        if decision.isDecisive, let current = self.route, let next = self.routing.route(for: language, current: current, isSure: true), !self.failedRoutes.contains(next), var cut = self.rewriteStart(for: language, from: decision.from) {
+            if cut == decision.from, cut > 0 {
+                // The run's start places the turn to a piece: a sentence end shown within a piece before it takes the
+                // turn (`sentenceCut`), never before the pieces still on the path.
+                let floor = self.track.flatMap { $0.before != nil ? $0.pieces.first?.start : nil } ?? 0
+                let atSentence = DictationCoordinator.sentenceCut(in: self.transcript, before: cut, notBefore: floor, within: self.configuration.maximumPiece)
+                if atSentence < cut {
+                    self.log?("the turn at the sentence end before \(DictationCoordinator.seconds(atSentence)) s, the run from \(DictationCoordinator.seconds(cut)) s")
+                    cut = atSentence
+                }
+            }
             let differs = next.differs(from: current)
             let head = self.head(before: cut)
             // The same route again only when it would hear from earlier than it does.
@@ -586,15 +598,20 @@ public final class DictationCoordinator {
         return nil
     }
 
-    /// The words a rewrite from `cut` keeps: the finalized ones that end by it (`keptHead(of:before:)`); with none timed
-    /// (none finalized yet, or Apple's text without times), the words kept at an earlier switch stay kept, as before
-    /// (the route then hears from where they end, even after the cut: text is never rewritten for want of times); nil
-    /// from the dictation's start, or with no words kept at all (the whole capture is heard again).
+    /// The words a rewrite from `cut` keeps: every word shown that ends by it, finalized or not
+    /// (`keptHead(of:before:includingVolatile:)`): the rewrite replaces the recognizer that wrote them, so they can't
+    /// change any more, and tinyasr commits a sentence only at a pause it hears as the end or 1.5 s after it, so at a turn
+    /// the sentence before it is often still unsure (the review of 5b2a585cd: on the real models the en→ru clip's second
+    /// English sentence was never committed, and the whole capture was replayed in Russian). At the stop the recognizer
+    /// has finished and every word is final. With none timed (Apple's text without times), the words kept at an earlier
+    /// switch stay kept, as before (the route then hears from where they end, even after the cut: text is never
+    /// rewritten for want of times); nil from the dictation's start, or with no words kept at all (the whole capture is
+    /// heard again).
     private func head(before cut: Int) -> KeptHead? {
         guard cut > 0 else {
             return nil
         }
-        if let kept = DictationCoordinator.keptHead(of: self.transcript, before: cut) {
+        if let kept = DictationCoordinator.keptHead(of: self.transcript, before: cut, includingVolatile: true) {
             return KeptHead(transcript: kept.transcript, from: kept.from)
         }
         return self.keptHead
@@ -1041,19 +1058,73 @@ public final class DictationCoordinator {
         return text.split(whereSeparator: { $0.isWhitespace || $0.isNewline }).count
     }
 
+    /// Where a rewrite from the track's run start (`cut`) takes the turn among the words shown (`transcript`, times in
+    /// the capture's): the track places a turn to a piece, so the old recognizer's words for the new language's first
+    /// second or two can end before the run starts, and a dictation's language is likelier to turn at a sentence end
+    /// than inside a sentence. When a word shown that ends a sentence (. ? ! … 。 ？ ！, closing quotes and brackets after it allowed)
+    /// ends within `seconds` before `cut` and not before `floor`, the turn is just after the last such word: halfway to
+    /// the next word, never after `cut`. Else `cut`. (The review of 5b2a585cd: on the real models a switch kept "...
+    /// fine with you. Sududy of masque", the English recognizer's rendering of the Russian's first second; the replay
+    /// tuned the window to a piece, 3 s: held out 1.8% → 1.6% of the speech in the wrong language.)
+    public static func sentenceCut(in transcript: DictationTranscript, before cut: Int, notBefore floor: Int, within seconds: Double) -> Int {
+        let rate = Double(DictationAudioStore.sampleRate)
+        let limit = Double(cut) / rate
+        let earliest = max(Double(floor) / rate, limit - seconds)
+        let text = transcript.text as NSString
+        let segments = transcript.segments
+        var turn: Int?
+        for (index, segment) in segments.enumerated() {
+            guard segment.end <= limit, NSMaxRange(segment.range) <= text.length else {
+                break
+            }
+            guard segment.end >= earliest else {
+                continue
+            }
+            let next = index + 1 < segments.count ? segments[index + 1] : nil
+            // The word with what follows it up to the next whitespace or word.
+            let wordsEnd = min(text.length, next?.range.location ?? text.length)
+            var end = NSMaxRange(segment.range)
+            while end < wordsEnd, let scalar = UnicodeScalar(text.character(at: end)), !CharacterSet.whitespacesAndNewlines.contains(scalar) {
+                end += 1
+            }
+            let word = text.substring(with: NSRange(location: segment.range.location, length: end - segment.range.location))
+            guard DictationCoordinator.endsSentence(word) else {
+                continue
+            }
+            var at = segment.end
+            if let next, next.start > segment.end {
+                at = (segment.end + next.start) * 0.5
+            }
+            turn = min(cut, Int((min(at, limit) * rate).rounded(.up)))
+        }
+        return turn ?? cut
+    }
+
+    private static let sentenceMarks: Set<Character> = [".", "?", "!", "…", "。", "？", "！"]
+    private static let closingMarks: Set<Character> = ["\"", "'", "”", "’", "»", ")", "]", "」", "』"]
+
+    private static func endsSentence(_ word: String) -> Bool {
+        var trimmed = Substring(word)
+        while let last = trimmed.last, DictationCoordinator.closingMarks.contains(last) {
+            trimmed = trimmed.dropLast()
+        }
+        return trimmed.last.map { DictationCoordinator.sentenceMarks.contains($0) } ?? false
+    }
+
     /// What a rewrite from `windowStart` (the cut, a capture sample) keeps of the text shown (`transcript`, times in the
-    /// capture's): its finalized words that end by it, each with what follows it up
+    /// capture's): its finalized words that end by it (with `includingVolatile`, its unsure ones too: the recognizer
+    /// that wrote them is replaced at the cut, so they can't change any more), each with what follows it up
     /// to the next word (punctuation), and the sample the route that follows hears from: halfway from the last of them
     /// to the next word (the silence between), the end of the last when there is no next one, never after
     /// `windowStart`. Nil when no timed word ends by then (none written yet, or Apple's text without times).
-    public static func keptHead(of transcript: DictationTranscript, before windowStart: Int) -> (transcript: DictationTranscript, from: Int)? {
+    public static func keptHead(of transcript: DictationTranscript, before windowStart: Int, includingVolatile: Bool = false) -> (transcript: DictationTranscript, from: Int)? {
         let rate = Double(DictationAudioStore.sampleRate)
         let limit = Double(windowStart) / rate
         let text = transcript.text as NSString
-        let finalizedLength = min((transcript.finalized as NSString).length, text.length)
+        let keptLength = includingVolatile ? text.length : min((transcript.finalized as NSString).length, text.length)
         var count = 0
         for segment in transcript.segments {
-            guard NSMaxRange(segment.range) <= finalizedLength, segment.end <= limit else {
+            guard NSMaxRange(segment.range) <= keptLength, segment.end <= limit else {
                 break
             }
             count += 1
@@ -1065,7 +1136,7 @@ public final class DictationCoordinator {
         let last = segments[count - 1]
         let next = count < transcript.segments.count ? transcript.segments[count] : nil
         var end = NSMaxRange(last.range)
-        let wordsEnd = min(finalizedLength, next?.range.location ?? finalizedLength)
+        let wordsEnd = min(keptLength, next?.range.location ?? keptLength)
         while end < wordsEnd, let scalar = UnicodeScalar(text.character(at: end)), !CharacterSet.whitespacesAndNewlines.contains(scalar) {
             end += 1
         }
@@ -1472,7 +1543,7 @@ public final class DictationCoordinator {
                 self.runFinalVerdict()
                 return
             }
-            let open = self.openPieceRanges()
+            let open = self.openPieceRanges(self.trim.keptRanges())
             if Double(DictationCoordinator.sampleCount(open)) / Double(DictationAudioStore.sampleRate) >= self.configuration.minimumPiece {
                 self.runPiece(.last, ranges: open)
                 return

@@ -19,6 +19,74 @@ final class DictationReplayTests: XCTestCase {
         var lastFinalWordEnd: Double = 0.0
     }
 
+    /// How far a recognizer the feed keeps in step with has got (`lockstep`): the audio it was given and the audio it
+    /// got through (tinyasr reports it after every piece, on the coordinator's queue, after that piece's text).
+    private final class LockstepProgress {
+        private let lock = NSLock()
+        private var given = 0
+        private var consumed = 0
+        private var cancelled = false
+
+        func gave(_ count: Int) {
+            self.lock.lock()
+            self.given += count
+            self.lock.unlock()
+        }
+
+        func got(_ count: Int) {
+            self.lock.lock()
+            self.consumed = count
+            self.lock.unlock()
+        }
+
+        func cancel() {
+            self.lock.lock()
+            self.cancelled = true
+            self.lock.unlock()
+        }
+
+        var isCaughtUp: Bool {
+            self.lock.lock()
+            defer {
+                self.lock.unlock()
+            }
+            return self.cancelled || self.consumed >= self.given
+        }
+    }
+
+    /// A tinyasr recognizer whose progress the feed watches (`lockstep`).
+    private final class LockstepRecognizer: DictationRecognizing {
+        private let inner: DictationRecognizing
+        private let progress: LockstepProgress
+
+        init(_ inner: DictationRecognizing, progress: LockstepProgress) {
+            self.inner = inner
+            self.progress = progress
+        }
+
+        var language: String {
+            return self.inner.language
+        }
+
+        var answersFinish: Bool {
+            return self.inner.answersFinish
+        }
+
+        func append(_ samples: [Float]) {
+            self.progress.gave(samples.count)
+            self.inner.append(samples)
+        }
+
+        func finish() {
+            self.inner.finish()
+        }
+
+        func cancel() {
+            self.progress.cancel()
+            self.inner.cancel()
+        }
+    }
+
     /// tinylid's classes, read from the model the tests run.
     private static let tinylidClasses: Set<String> = {
         guard let data = try? Data(contentsOf: TestResources.tinylidModelURL), let model = TinyLIDModel(data: data) else {
@@ -38,8 +106,11 @@ final class DictationReplayTests: XCTestCase {
     /// `otherFallback`: what tinylid's `other` counts for (the session's keyboard or system language).
     /// `caughtUpAt`: offsets into `samples` after which the feed waits until a finalized word shown ends at most 3 s
     /// before it (live audio comes no faster than tinyasr hears it; fed at once, a long recording is still unheard when
-    /// a verdict comes).
-    private func dictate(_ samples: [Float], candidates: [String], system: Set<String> = [], otherFallback: String? = nil, paced: Bool = true, noAnswerTimeout: Double? = nil, downloaded: Set<TinyASRPack> = [], restrictedTo: [String]? = nil, caughtUpAt: [Int] = []) -> Outcome {
+    /// a verdict comes). `lockstep`: after every chunk the feed waits until tinyasr has got through all it was given,
+    /// and tinyasr runs on the frozen clock (re-decodes paced by the audio alone): live, its words cover the speech
+    /// before a turn by the time the turn is decided, and a switch keeps the words shown (unsure ones too) before its
+    /// cut, so what is kept depends on how far tinyasr has got: in step, the same every run.
+    private func dictate(_ samples: [Float], candidates: [String], system: Set<String> = [], otherFallback: String? = nil, paced: Bool = true, noAnswerTimeout: Double? = nil, downloaded: Set<TinyASRPack> = [], restrictedTo: [String]? = nil, caughtUpAt: [Int] = [], lockstep: Bool = false) -> Outcome {
         let queue = DispatchQueue(label: "DictationReplayTests")
         let store = DictationModelStore(locations: DictationModelStoreTests.embeddedLocations())
         let routing = SpeechRouting(packs: TestResources.allPacks, downloaded: downloaded, candidates: candidates, systemLanguages: system, siblingRule: true)
@@ -47,12 +118,33 @@ final class DictationReplayTests: XCTestCase {
         if let noAnswerTimeout {
             configuration.noAnswerTimeout = noAnswerTimeout
         }
+        let progressLock = NSLock()
+        var progresses: [LockstepProgress] = []
         let coordinator = DictationCoordinator(configuration: configuration, identifier: TinyLIDIdentifier(store: store, restrictedTo: restrictedTo), makeRecognizer: { route, callbacks, _, completion in
             guard case let .pack(pack, languages) = route else {
                 completion(.failure(.unavailable))
                 return {}
             }
-            TinyASRRecognizer.make(languages: languages, pack: pack, store: store, beam: 4, callbacks: callbacks, completion: completion)
+            guard lockstep else {
+                TinyASRRecognizer.make(languages: languages, pack: pack, store: store, beam: 4, callbacks: callbacks, completion: completion)
+                return {}
+            }
+            let progress = LockstepProgress()
+            let watched = DictationRecognizerCallbacks(queue: callbacks.queue, update: callbacks.update, completed: callbacks.completed, failed: callbacks.failed, languageChanged: callbacks.languageChanged, consumed: { count in
+                progress.got(count)
+                callbacks.consumed?(count)
+            })
+            TinyASRRecognizer.make(languages: languages, pack: pack, store: store, beam: 4, clock: .frozen, callbacks: watched) { result in
+                switch result {
+                case let .success(recognizer):
+                    progressLock.lock()
+                    progresses.append(progress)
+                    progressLock.unlock()
+                    completion(.success(LockstepRecognizer(recognizer, progress: progress)))
+                case let .failure(failure):
+                    completion(.failure(failure))
+                }
+            }
             return {}
         }, transcribeFile: { route, samples, completion in
             guard case let .pack(pack, languages) = route else {
@@ -103,6 +195,21 @@ final class DictationReplayTests: XCTestCase {
                 let deadline = CFAbsoluteTimeGetCurrent() + 60.0
                 while queue.sync(execute: { outcome.lastFinalWordEnd }) < Double(end) / 16000.0 - 3.0 && CFAbsoluteTimeGetCurrent() < deadline {
                     usleep(10000)
+                }
+            }
+            if lockstep {
+                let deadline = CFAbsoluteTimeGetCurrent() + 60.0
+                while CFAbsoluteTimeGetCurrent() < deadline {
+                    progressLock.lock()
+                    let latest = progresses.last
+                    progressLock.unlock()
+                    if latest?.isCaughtUp ?? true {
+                        break
+                    }
+                    usleep(1000)
+                }
+                // Its text, posted before its progress, is in.
+                queue.sync {
                 }
             }
             offset = end
@@ -248,15 +355,29 @@ final class DictationReplayTests: XCTestCase {
         XCTAssertLessThan(tinyasr.processedSampleCount, audio.count)
     }
 
+    /// English (two sentences, 4.35 s), 0.3 s of silence and Russian: English first, then en-ru-uk [ru] from the
+    /// Russian's run of pieces (the language track: at 9 s of speech, the run from 6.09 s, 1.4 s into the Russian).
+    /// Live, tinyasr has written the English by the time the turn is decided (the feed keeps it in step), its second
+    /// sentence still unsure: tinyasr commits a sentence only at a pause it hears as the end or 1.5 s and two agreeing
+    /// re-decodes after it, and the English model hearing Russian commits neither (fed at once and then waited for 60 s
+    /// at 8.3 s, it never did). The switch keeps the words shown, unsure ones included, and takes the turn at the last
+    /// sentence end within a piece before the run ("you.", 4.48 s), so the English recognizer's rendering of the
+    /// Russian's first second ("Sududy of masque") is written again in Russian: 14 English words kept, then "Сегодня в
+    /// Москве". The review of 5b2a585cd: with finalized words only it kept "Hello, how are you doing today?" and the
+    /// Russian route replayed the rest (fed at once, nothing: the whole capture).
     func testEnglishThenRussianSwitches() {
         let audio = TestResources.clip("en-short.wav") + [Float](repeating: 0.0, count: 4800) + TestResources.clip("ru-long.wav")
-        let outcome = self.dictate(audio, candidates: ["en", "ru"])
+        let outcome = self.dictate(audio, candidates: ["en", "ru"], lockstep: true)
         XCTAssertNil(outcome.failure)
         let text = outcome.text ?? ""
         print("TEXT en→ru: \(text) \(outcome.confirmed)")
-        // English, then at 10 s of speech a switch to en-ru-uk [ru], which hears the whole capture again in Russian alone
-        // (one language per session since 2026-11-24; before, one session in en and ru): its English opening, still in
-        // Latin letters, and its Russian, most of the audio.
+        XCTAssertTrue(outcome.logs.contains(where: { $0.hasPrefix("switch ") && $0.contains("kept") }), "\(outcome.logs)")
+        XCTAssertTrue(outcome.logs.contains(where: { $0.hasPrefix("the turn at the sentence end") }), "\(outcome.logs)")
+        // The English before the first Cyrillic letter, as the English route wrote it and ending a sentence, then the
+        // Russian, most of the audio.
+        let englishText = String(String.UnicodeScalarView(text.unicodeScalars.prefix(while: { !DictationReplayTests.isCyrillic($0) }))).trimmingCharacters(in: .whitespaces)
+        XCTAssertGreaterThanOrEqual(englishText.split(separator: " ").count, 12, text)
+        XCTAssertTrue(englishText.hasSuffix(".") || englishText.hasSuffix("?") || englishText.hasSuffix("!"), text)
         XCTAssertTrue(text.unicodeScalars.first(where: { CharacterSet.letters.contains($0) }).map(DictationReplayTests.isLatin) ?? false, text)
         XCTAssertGreaterThanOrEqual(DictationReplayTests.share(text, DictationReplayTests.isCyrillic), 0.5, text)
         XCTAssertEqual(outcome.confirmed.last, "ru", "\(outcome.logs)")
@@ -265,10 +386,12 @@ final class DictationReplayTests: XCTestCase {
     /// The review of 33bd33e30 (finding 1), on the real models: Russian, confirmed in its first seconds, for about 37 s
     /// of speech, then about 28 s of English. The English pieces switch the dictation (the language track, 2026-12-03:
     /// at 40.1 s of speech, 3 s into the English; the latest-30 s verdicts switched at 61 s); the Russian text before the
-    /// turn stays (103 words before 40.88 s), and the English route hears only the rest. Before 33bd33e30's review the
-    /// English route heard the whole capture and its text replaced the Russian with an English rendering of it; cut at
-    /// the window's start (the review of f33f47f3e, finding 2), the 4th clip came out as "Сегодня в Москве холодно идёт
-    /// дождь, поэтому We are stand with the Maypachitao Knigo. ...".
+    /// turn stays (103 words before 40.88 s), and the English route hears only the rest. The turn is placed to a piece:
+    /// the last Russian word, "саду." (40.88 ... 41.12 s), is in the piece the English run starts with, and no sentence
+    /// ends within a piece before it, so it is written again by the English route (fed in step with tinyasr, as live).
+    /// Before 33bd33e30's review the English route heard the whole capture and its text replaced the Russian with an
+    /// English rendering of it; cut at the window's start (the review of f33f47f3e, finding 2), the 4th clip came out as
+    /// "Сегодня в Москве холодно идёт дождь, поэтому We are stand with the Maypachitao Knigo. ...".
     func testALateTurnToEnglishKeepsTheRussianBeforeIt() throws {
         let pause = DictationReplayTests.silence(1.5)
         let russianClip = TestResources.clip("ru-long.wav")
@@ -281,7 +404,7 @@ final class DictationReplayTests: XCTestCase {
         for _ in 0 ..< 3 {
             audio += TestResources.clip("en.wav") + pause + TestResources.clip("en-short.wav") + pause
         }
-        let outcome = self.dictate(audio, candidates: ["en", "ru"], caughtUpAt: [englishStart])
+        let outcome = self.dictate(audio, candidates: ["en", "ru"], caughtUpAt: [englishStart], lockstep: true)
         XCTAssertNil(outcome.failure)
         let transcript = try XCTUnwrap(outcome.transcript)
         print("TEXT ru→en late: \(transcript.text) \(outcome.confirmed)")
@@ -321,7 +444,7 @@ final class DictationReplayTests: XCTestCase {
         for _ in 0 ..< 2 {
             audio += russianClip + pause
         }
-        let outcome = self.dictate(audio, candidates: ["en", "ru"], caughtUpAt: [englishStart, englishEnd])
+        let outcome = self.dictate(audio, candidates: ["en", "ru"], caughtUpAt: [englishStart, englishEnd], lockstep: true)
         XCTAssertNil(outcome.failure)
         let transcript = try XCTUnwrap(outcome.transcript)
         print("TEXT ru→en→ru: \(transcript.text) \(outcome.confirmed)")
@@ -350,7 +473,7 @@ final class DictationReplayTests: XCTestCase {
         for _ in 0 ..< 2 {
             audio += TestResources.clip("uk.wav") + pause
         }
-        let outcome = self.dictate(audio, candidates: ["ru", "uk", "en"], restrictedTo: ["en", "ru", "uk"], caughtUpAt: [turn])
+        let outcome = self.dictate(audio, candidates: ["ru", "uk", "en"], restrictedTo: ["en", "ru", "uk"], caughtUpAt: [turn], lockstep: true)
         XCTAssertNil(outcome.failure)
         let transcript = try XCTUnwrap(outcome.transcript)
         print("TEXT ru→uk: \(transcript.text) \(outcome.confirmed)")
@@ -426,13 +549,14 @@ final class DictationReplayTests: XCTestCase {
 
     /// The user's words (2026-11-18): "When the language detected is 'other', we should use the keyboard language (if
     /// available), then system language". On speech tinylid hears as a language, a fallback changes nothing: the clip
-    /// is dictated with no fallback twice (the replay is deterministic, so a difference below is the fallback's), then
+    /// is dictated with no fallback twice (the replay is deterministic, fed in step with tinyasr since a switch keeps
+    /// the words shown before its cut, so a difference below is the fallback's), then
     /// with each of `fallbacks`; the languages confirmed, the final route and the text must be the same. The checks
     /// where `other` was tinylid's top class are printed (REPLAY lines), so a pass can be told from one where `other`
     /// never came up.
     private func assertAFallbackChangesNothing(_ samples: [Float], candidates: [String], fallbacks: [String], name: String, file: StaticString = #filePath, line: UInt = #line) {
-        let baseline = self.dictate(samples, candidates: candidates)
-        let again = self.dictate(samples, candidates: candidates)
+        let baseline = self.dictate(samples, candidates: candidates, lockstep: true)
+        let again = self.dictate(samples, candidates: candidates, lockstep: true)
         XCTAssertNil(baseline.failure, name, file: file, line: line)
         XCTAssertEqual(again.text, baseline.text, "\(name): two dictations with no fallback differ", file: file, line: line)
         XCTAssertEqual(again.confirmed, baseline.confirmed, "\(name): two dictations with no fallback differ", file: file, line: line)
@@ -444,7 +568,7 @@ final class DictationReplayTests: XCTestCase {
             print("REPLAY \(name)   \(check)")
         }
         for fallback in fallbacks {
-            let outcome = self.dictate(samples, candidates: candidates, otherFallback: fallback)
+            let outcome = self.dictate(samples, candidates: candidates, otherFallback: fallback, lockstep: true)
             print("REPLAY \(name) other → \(fallback): confirmed \(outcome.confirmed), route \(DictationReplayTests.describe(outcome.route)), text: \(outcome.text ?? "-")")
             for check in outcome.logs where check.hasPrefix("check ") || check.hasPrefix("confirmed ") || check.hasPrefix("switch ") {
                 print("REPLAY \(name)   \(check)")

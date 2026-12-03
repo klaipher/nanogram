@@ -76,9 +76,10 @@ final class LanguageTrackTests: XCTestCase {
         XCTAssertEqual(decision.from, 0)
     }
 
-    /// SO-87 (no hysteresis before): one piece of another language doesn't switch a run however late it comes; its
-    /// evidence (2.2 nats at 0.9 against 0.1) is under the switch penalty (3). Two do, and the run is placed where the
-    /// first of them starts (the turn, to a piece).
+    /// SO-87 (no hysteresis before): one piece of another language doesn't switch a run however late it comes when its
+    /// evidence (2.2 nats at 0.9 against 0.1) is under the switch penalty (2.5); one alone switches only above it (about
+    /// 0.93 against the rest on a piece). Two do, and the run is placed where the first of them starts (the turn, to a
+    /// piece).
     func testOnePieceDoesntSwitchTwoDo() throws {
         var pieces = (0 ..< 6).map { LanguageTrackTests.piece($0, LanguageTrackTests.english) }
         pieces.append(LanguageTrackTests.piece(6, LanguageTrackTests.russian))
@@ -92,7 +93,7 @@ final class LanguageTrackTests: XCTestCase {
     }
 
     /// A switch later evidence doesn't hold up drops out of the path (the undo, SO-84/SO-88): two pieces heard as
-    /// Russian amid English (4.4 nats) cost two changes (6) once English comes back, so the path is English through
+    /// Russian amid English (4.4 nats) cost two changes (5) once English comes back, so the path is English through
     /// them, from the dictation's start: the coordinator rewrites the Russian text from where it starts.
     func testAShortRunThatDoesntCoverTwoChangesIsUndone() throws {
         var pieces = (0 ..< 4).map { LanguageTrackTests.piece($0, LanguageTrackTests.english) }
@@ -146,6 +147,27 @@ final class LanguageTrackTests: XCTestCase {
         let other = try XCTUnwrap(LanguageTrackTests.track(start: "en", [LanguageTrackTests.piece(0, ["other": 0.98, "en": 0.02], otherStandsFor: "ru"), LanguageTrackTests.piece(1, ["other": 0.98, "en": 0.02], otherStandsFor: "ru")]).decide(languages: ["en", "ru"]))
         XCTAssertEqual(other.language, "ru")
         XCTAssertFalse(other.isNamed)
+    }
+
+    /// A language is named only when some piece of its run has it as tinylid's top class (the review of 5b2a585cd: the
+    /// sure verdicts before the track needed it on top, and the replay that tuned the track counts it so); however far
+    /// the path leads, a run tinylid never put on top is confirmed for the route but not reported or remembered. Among
+    /// five languages, pieces of an unsure `other` (0.5, standing for nothing) with English at 0.49 give English 1.75
+    /// nats a piece (`other`'s share spread over the five): four lead a Russian start by 4.25; a piece with English on
+    /// top names it.
+    func testALanguageNeverOnTopIsNotNamed() throws {
+        let languages = ["en", "es", "it", "pt", "ru"]
+        let unsure: [String: Double] = ["other": 0.5, "en": 0.49, "es": 0.0025, "it": 0.0025, "pt": 0.0025, "ru": 0.0025]
+        var pieces = (0 ..< 4).map { LanguageTrackTests.piece($0, unsure) }
+        let unnamed = try XCTUnwrap(LanguageTrackTests.track(start: "ru", pieces).decide(languages: languages))
+        XCTAssertEqual(unnamed.language, "en")
+        XCTAssertEqual(unnamed.lead, 2.5 + log(0.59 / 0.1025), accuracy: 1e-9)
+        XCTAssertTrue(unnamed.isConfirmed)
+        XCTAssertFalse(unnamed.isNamed)
+        pieces.append(LanguageTrackTests.piece(4, ["en": 0.6, "other": 0.39, "es": 0.0025, "it": 0.0025, "pt": 0.0025, "ru": 0.0025]))
+        let named = try XCTUnwrap(LanguageTrackTests.track(start: "ru", pieces).decide(languages: languages))
+        XCTAssertEqual(named.language, "en")
+        XCTAssertTrue(named.isNamed)
     }
 
     /// The open piece heard so far (a verdict point) counts for that decision only: it isn't kept.

@@ -105,12 +105,12 @@ overturned. The app side is `ChatInputDictation` (`ChatInputDictationSession`, `
     route drops `other`'s confirmation, so `language` (and the session's `completedLanguage`) reads the pass's. A real
     confirmation, even one an `other` guess replaced since, skips it as before. After a stand-in, a pass whose pack
     isn't on the device writes nothing and Apple's text stays.
-  - **No switch bar of its own** (fix pass 3's ruling): a real language leaves an `other`-made confirmation at the
-    usual bars, not 0.80, so a later check that hears a real language takes the dictation there as it would with no
-    fallback. When the `other` confirmation replaced a real one, leaving it takes that real one's bar
-    (`lastRealConfirmed`, the review of fix pass 3, M1): 0.80 for any language but that one. Leaving a language
-    confirmed for real for the fallback still takes 0.80, and `other` standing for a language already confirmed for
-    real leaves that confirmation (and its bar) as it was.
+  - **No switch bar of its own** (fix pass 3's ruling; since 2026-12-03 only the stop's verdict judges by bars, the
+    live dictation follows the language track, Dictation step 3): the stop's verdict runs only with no real language
+    confirmed, so it judges an `other`-made confirmation at the usual bars, not 0.80, as it would with no fallback.
+    Until 2026-12-03 the live verdicts also left an `other` confirmation that replaced a real one at that real one's
+    bar (`lastRealConfirmed`, the review of fix pass 3, M1), and a language confirmed for real for the fallback at
+    0.80; in the track `other` counts for nothing once a real language is confirmed (SO-87).
   - **A real language found at the stop is remembered once its route writes it**: sure at the stop's bar (0.60 over
     at least 1 s of speech), and the pass wrote or the route needed no pass. Until 2026-11-25 it also had to be sure
     at the live bar (`SpeechVerdict.bar(speechSeconds:)`: 0.75 for 2–5 s), so a short Russian dictation that flipped
@@ -193,9 +193,13 @@ overturned. The app side is `ChatInputDictation` (`ChatInputDictationSession`, `
     dictation starts.
   - A route is another one when its pack or its language differs, so **another language of the same pack switches**
     (ru heard on en-ru-uk [en]): the recognizer is replaced and the capture replayed in it from the cut, at the stop a
-    file pass. Since 2026-12-03 (the language track, Dictation step 3) a switch keeps the text before the run of pieces
-    it is decided on, in the first 30 s too (the en→ru clip's English opening stays English; before, it was replayed
-    in Russian and came out in Latin letters), unless that run starts at the dictation's start (the start was a guess).
+    file pass. Since 2026-12-03 (the language track, Dictation step 3) a switch keeps the words shown before the run of
+    pieces it is decided on (from the last sentence end within a piece before it), unsure ones too, in the first 30 s
+    as well, unless that run starts at the dictation's start (the start was a guess): the en→ru clip, its English
+    written by the time the turn is decided (as live), keeps both English sentences, 14 words, the second still unsure
+    (`DictationReplayTests.testEnglishThenRussianSwitches`); keeping only finalized words, as 5b2a585cd did, it kept the
+    first sentence alone, and the Russian route replayed the second (before the track, the whole capture: it came out
+    in Latin letters, the en-ru-uk model writing English).
 
 ## Dictation (`DictationCoordinator`, guide §7.1)
 
@@ -207,8 +211,11 @@ overturned. The app side is `ChatInputDictation` (`ChatInputDictationSession`, `
    (`maximumPiece`), so a turn inside a long stretch is placed to within 3 s (SO-89). One identification at a time
    (`isIdentifying`; the stop waits for it). Cost: tinylid hears the speech about once (62 s of audio a minute of
    speech on the replay below, against 158 s with the latest-30 s verdicts), ~2 ms a second of speech with Accelerate
-   on the host M4, never more than ~4 s of audio a decision (the old late switch heard up to 60 s: its window and the
-   walk). Until 2026-12-03: windows of all the speech (the latest 30 s past 30 s) at 1, 2, 5 and 10 s and after each
+   on the host M4, never more than ~4 s of audio a live decision (the old late switch heard up to 60 s: its window and
+   the walk); the stop's verdict with no language confirmed in the speech still hears up to the latest 30 s (step 4).
+   The trim is scanned once a buffer for the open piece, the speech seconds and the pause (`SpeechTrim.kept()`; three
+   scans a buffer in 5b2a585cd, the review's nit). Until 2026-12-03: windows of all the speech (the latest 30 s past
+   30 s) at 1, 2, 5 and 10 s and after each
    pause (`testPiecesAtThePointsAtPausesAndEveryThreeSeconds`, `testEachPieceOfSpeechIsHeardOnce`,
    `testNoPieceHearsSpeechBeforeThePiecesHeard`, `testALanguageTurnedToAfterThirtySecondsIsFound`). Restricted (the user,
    2026-11-26; the guide's §7.2, our rule from 2026-11-25 until then, listed every language a listed model writes) to
@@ -251,24 +258,47 @@ overturned. The app side is `ChatInputDictation` (`ChatInputDictationSession`, `
      `decisionMargin`, when the track chose the route: two languages about as likely don't take turns; the starting
      route has its bonus), and its text is written from where that language's run of pieces starts
      (`Decision.from`): where the text shown isn't in it yet (`rewriteStart`, `textParts`), the route that writes it
-     hears the capture from there, the finalized words before it staying (`keptHead(of:before:)`, `joined`); from the
-     dictation's start it hears the whole capture (the start was a guess). Like a CUSUM test, a switch needs the new
-     language's evidence summed over its pieces to beat the old one's by the penalty: **one piece rarely switches**
-     (SO-87: a single late verdict did), and the run starts where that evidence began (the turn, to a piece, in the
-     first 30 s too: the en→ru clip's English opening now stays English). On a tie the change is taken as late as it
-     can be: no text is rewritten on speech tinylid couldn't tell.
+     hears the capture from there, the words shown before it staying, finalized or not (`head(before:)`,
+     `keptHead(of:before:includingVolatile:)`, `joined`): the recognizer that wrote them is replaced at the cut, so they
+     can't change any more, and tinyasr commits a sentence only at a pause it hears as the end or 1.5 s and two
+     agreeing re-decodes after it, so at a turn the sentence before it is often unsure (the review of 5b2a585cd, which
+     kept finalized words only: on the real models the en→ru clip's second English sentence was never committed, even
+     waited for 60 s, and on the replay below 8.0% of the held-out speech came out in the wrong language against 1.8%
+     keeping the words shown). **The turn is taken at a sentence end** shown within a piece (`maximumPiece`, 3 s)
+     before the run's start, when there is one (`sentenceCut`: . ? ! … 。 ？ ！, halfway to the next word; never before
+     the pieces still on the path; a log line "the turn at the sentence end before ... s"): the track places a turn to a
+     piece, so the old recognizer's words for the new language's first second or two can end before the run starts
+     (on the real models "... fine with you. Sududy of masque", the English recognizer's "Сегодня в Москве"), and a
+     language is likelier to turn at a sentence end than inside a sentence; on the replay 1.8% → 1.6% held out, 0.96% →
+     0.80% on the half that chose the window. Only backwards: a turn inside the run's first piece (the late ru→en
+     clip's last Russian word, "саду.", 40.88 ... 41.12 s, in the piece the English run starts with) is written again
+     in the new language; snapping forward to a sentence end there measured 1.1% on the replay, but a later decision
+     would cut back again unless the forward turn were found the same way every time (an open item). From the
+     dictation's start the route hears the whole capture (the start was a guess).
+     Like a CUSUM test, a switch needs the new language's evidence summed over its pieces to beat the old one's by the
+     penalty: **one piece switches only when it alone outweighs the penalty** (about 0.93 against the rest on a 3 s
+     piece, 0.97 when the track chose the route; SO-87: any single late verdict at the bar did), and is undone when
+     the language comes back; the run starts where that evidence began (the turn, to a piece, in the first 30 s too:
+     the en→ru clip above). On a tie the change is taken as late as it can be: no text is rewritten on speech tinylid
+     couldn't tell.
    - **The undo is the same rule** (SO-84): a switch later evidence doesn't hold up drops out of the path when the
      language before it comes back (two pieces heard as Russian amid English, 4.4 nats, cost two changes, 5), so the
      returning language's run reaches back over it and its text is written again. **A real second language stays**
-     (SO-88) once its pieces cover the two changes it costs, however long ago: six pieces of Russian between English
-     are kept when English returns. Nothing older than the horizon is rewritten, confirmed or not (SO-86): pieces that
-     leave it keep the language their text was written in (`LanguageTrack.before`).
-   - **Confirmed** (reported, remembered, `languageConfirmed`) once the latest language leads every other path by 4
-     nats (`confirmMargin`; the starting language at 0.9 against 0.1 on one piece, another language on two or three):
-     on the replay below no wrong language was confirmed (the bars confirmed 1 of 118 dictations wrongly). A
-     confirmation is of the speech its route wrote: after a switch to another language it is cleared until that one is
-     confirmed. A confirmed language no route here writes (its pack couldn't be had) is reported once but isn't the
-     dictation's language.
+     (SO-88, mitigated rather than fixed) once its pieces cover the two changes it costs, however long ago: six pieces
+     of Russian between English are kept when English returns; a real insert whose pieces sum under 5 nats (two 3 s
+     pieces at 0.92) is still written again in the returning language. Nothing older than the horizon is rewritten,
+     confirmed or not (SO-86): pieces that leave it keep the language their text was written in
+     (`LanguageTrack.before`); the one exception is a cut with no timed word before it (Apple's untimed text with no
+     words kept earlier), where the whole capture is heard again, as before.
+   - **Confirmed** once the latest language leads every other path by 4 nats (`confirmMargin`; the starting language
+     at 0.9 against 0.1 on one piece, another language on two or three), and **reported** (remembered,
+     `languageConfirmed`) only when tinylid put it on top of some piece of its run (`Decision.isNamed`, the review of
+     5b2a585cd, as the sure verdicts before needed it on top): a run backed only by `other` standing for it, or by the
+     share of classes that name none of the languages, confirms the route alone, as `other`'s guess does
+     (`testALanguageNeverOnTopIsNotNamed`, `testALanguageNeverOnTopIsFollowedButNotReported`). On the replay below no
+     wrong language was confirmed (the bars confirmed 1 of 118 dictations wrongly). A confirmation is of the speech its
+     route wrote: after a switch to another language it is cleared until that one is confirmed. A confirmed language no
+     route here writes (its pack couldn't be had) is reported once but isn't the dictation's language.
    - **`other`** stands for the fallback (as before: only on top, at its own probability, never summed; the remembered
      language on a remembered start) only when it is sure at the piece's bar (`SpeechVerdict.bar`: a Portuguese phrase
      heard as `other` 0.68 isn't Russian evidence) and **until a real language is confirmed**: after, it names none of
@@ -276,8 +306,11 @@ overturned. The app side is `ChatInputDictation` (`ChatInputDictationSession`, `
      confirmed Russian dictation to the keyboard's English). A sure `other` that the route follows confirms the
      fallback for this dictation, unreported, as before.
    - **Tests:** `LanguageTrackTests` (the evidence, `other`, close languages, the start, one piece against two, the
-     undo, a real second language, the horizon, confirmation, provisional pieces, ties), and in
-     `DictationCoordinatorTests` `testALateTurnKeepsTheTextBeforeIt`, `testOnePieceOfAnotherLanguageDoesntSwitch`,
+     undo, a real second language, the horizon, confirmation and naming, provisional pieces, ties), and in
+     `DictationCoordinatorTests` `testALateTurnKeepsTheTextBeforeIt`,
+     `testASwitchKeepsTheWordsShownBeforeTheTurnFinalizedOrNot`, `testTheKeptHeadAtASwitchIsEveryWordShownBeforeTheCut`,
+     `testATurnIsTakenAtTheLastSentenceEndBeforeItsRun`, `testASwitchTakesTheTurnAtTheLastSentenceEndBeforeItsRun`,
+     `testALanguageNeverOnTopIsFollowedButNotReported`, `testOnePieceOfAnotherLanguageDoesntSwitch`,
      `testPiecesUnderThePenaltyChangeNothing`, `testAFalseSwitchIsUndoneWhenTheLanguageComesBack`,
      `testARealSecondLanguageBetweenTwoRunsStays`, `testOtherAfterARealConfirmationCountsForNothing`,
      `testAShortPieceHeardAsTheCloseLanguageDoesntSwitch`, `testATurnInsideAStretchIsPlacedToAPiece`,
@@ -286,13 +319,15 @@ overturned. The app side is `ChatInputDictation` (`ChatInputDictationSession`, `
      `testAPieceBeingHeardHoldsOffTheNextAndTheStop`; on the real models `DictationReplayTests
      .testALateTurnToEnglishKeepsTheRussianBeforeIt` (the switch at 40.1 s of speech, 3 s into the English, 103 Russian
      words kept before 40.88 s; the latest-30 s verdicts switched at 61 s), `testAnEnglishSentenceInsideRussianIsKept`,
-     `testAUkrainianTurnAfterRussianIsFound`, and `testEnglishThenRussianSwitches` (the English opening now stays
-     English). The evaluation that tuned it is below ("The language track: the offline replay").
+     `testAUkrainianTurnAfterRussianIsFound`, and `testEnglishThenRussianSwitches` (the English, both sentences,
+     kept, the turn at "you."). These and the fallback comparisons feed the audio in step with tinyasr (`lockstep`:
+     what a switch keeps depends on how far tinyasr has got, so a feed faster than it made the text differ from run to
+     run). The evaluation that tuned it is below ("The language track: the offline replay").
    A switch to another route replaces the recognizer; the new one gets the capture from the cut in 320 ms pieces (its
    text grows and replaces what followed the kept words). A failed switch goes back to the working route with the
    words that route kept and their languages (`workingTextParts`); the track goes on naming the failed language, which
-   isn't switched to again. The whole capture is still heard when no timed word ends before the cut (Apple's text
-   without times, or tinyasr's words not finalized yet), as before.
+   isn't switched to again. The whole capture is still heard when no timed word ends before the cut and none were
+   kept earlier (Apple's text without times; tinyasr's words have times, finalized or not), as before.
 4. Stop: the recognizer finishes. With a language confirmed in the speech itself, the open piece (at least 1 s) is
    heard as the last piece, and a route the track then names is one pass over the capture from its run's start (SO-77
    in part: a turn right before the stop still moves the text; `testTheStopHearsTheOpenPieceAsTheLastOne`). With no
@@ -691,8 +726,25 @@ How the track (Dictation, step 3) was chosen and tuned, and what it changed, on 
 harness is `tools/dev/dictation-lid-eval` (its README has the commands): pure Python over tinylid's C API (a host
 dylib built by cargo from `third-party/tinylid`, `c-api` + `accelerate`), the engine's `SpeechTrim` ported to numpy,
 and both rules replayed without tinyasr: which language's recognizer writes each part of the capture at the end, when
-each switch is decided, what tinylid heard. The Swift `LanguageTrack` was checked against the Python one decision for
-decision (1093 decisions on 56 dictations: the same language, run start and lead to 1e-15).
+each switch is decided, what tinylid heard. The port follows the coordinator (since the review of 5b2a585cd): the
+languages weighed as `handlePiece` gathers them, the piece schedule, `follow` with the route's margin, a confirmation
+reported only when tinylid named the language, and the stop (with a real language confirmed the open piece as a last
+piece, else the stop's verdict on the latest 30 s). The Swift `LanguageTrack` was checked against it decision for
+decision: 1076 decisions on 56 dictations, every field the same (language, run start, lead to 2e-15, lead over the
+route, whether the route may change, whether tinylid named it).
+
+**What a switch keeps** is modelled from tinyasr's commits (the review of 5b2a585cd: the first replay kept every
+word before a cut, which tinyasr's commit lag doesn't give): a clip's end is a sentence end, committed at the pause
+after it (an end of utterance; about 0.5 s of silence) or, with no pause, 2 s after it when the recognizer writing it
+and the next clip are in its language (tinyasr hearing another language after a sentence end didn't commit it on the
+real models), at the longest pause after 20 s with none (tinyasr's CAP); everything at the stop. A switch that keeps
+finalized words only (origin/main; the track as first written) keeps the words up to the last commit before its cut;
+the track as it is now keeps every word shown before the cut (the recognizer is replaced there), which a live
+recognizer has written by the time a run of pieces decides, and takes the turn at the last sentence end (a clip's
+end here) within 3 s before the run's start. Not modelled: sentence ends inside a FLEURS clip (so the finalized-only
+rows err high, and the sentence-end turn has the true ends, where tinyasr's punctuation may be wrong), a new
+recognizer's replay time (taken as caught up at once), a remembered start, `routeAmong`'s margin for the current
+language on another pack, stand-ins, routes that fail.
 
 **The data:** the engine's clips as the replay suite joins them (10 dictations, unrestricted, as the replays run), and
 FLEURS dev (Russian, Ukrainian, US English; levels set to a phone's, -22 dBFS at the 90th percentile; one speaker a
@@ -702,33 +754,41 @@ with en, ru and uk keyboards (all three listed: the hard case) and one with en a
 voices speaking German, Polish and Spanish 6 dB under a Russian dictation (someone else's speech; no switch is right),
 with and without an English fallback. Clips are split in two disjoint halves: split 0 to tune, split 1 held out (118
 dictations each, 120 turns). Limits: FLEURS is read speech and a turn there is also a change of speaker; no field
-recordings; the text is judged by which recognizer writes it, not by tinyasr's words.
+recordings; the text is judged by which recognizer writes it, not by tinyasr's words (the en-ru-uk model writes
+English in a Russian session well enough, so English replayed by the Russian route is less wrong than it counts).
 
-**Held out (split 1), before → after:**
+**Held out (split 1):**
 
-| measure | origin/main (bars, latest-30 s verdicts, walk, undo) | the track |
-|---|---|---|
-| speech written by the wrong language's recognizer | 13.0% (878 s) | 1.8% (121 s) |
-| language turns never followed | 75 of 120 | 4 of 120 |
-| false switches (to a language not being spoken) | 3 (3 in the first 5 s) | 4 (4 in the first 5 s) |
-| first switch away from a wrong start, median / p90 (s of speech) | 2.1 / 5.9 | 2.1 / 6.5 |
-| a later turn followed after, median / p90 (s of speech) | 23.3 / 33.0 (of the 45 followed) | 4.7 / 6.8 |
-| wrong languages confirmed (remembered) | 1 | 0 |
-| tinylid audio per minute of speech | 158 s | 62 s |
-| most tinylid audio for one decision | 60 s | 4.1 s |
-| capture replayed by switches per minute of speech | 6.0 s | 6.1 s |
+| measure | origin/main (bars, latest-30 s verdicts, walk, undo) | the track | the track as 5b2a585cd (finalized words, the turn at the run's start) |
+|---|---|---|---|
+| speech written by the wrong language's recognizer | 13.3% (894 s) | 1.6% (107 s) | 8.0% (542 s) |
+| language turns never followed | 75 of 120 | 4 of 120 | 4 of 120 |
+| false switches (to a language not being spoken) | 3 (3 in the first 5 s) | 4 (4 in the first 5 s) | 4 |
+| first switch away from a wrong start, median / p90 (s of speech) | 2.1 / 5.9 | 2.1 / 6.5 | 2.1 / 6.5 |
+| a later turn followed after, median / p90 (s of speech) | 23.3 / 33.0 (of the 45 followed) | 4.7 / 6.8 | 4.7 / 6.8 |
+| wrong languages confirmed (remembered) | 1 | 0 | 0 |
+| tinylid audio per minute of speech | 158 s | 62 s | 62 s |
+| most tinylid audio for one decision | 60 s | 4.1 s live; 7.1 s the stop's verdict | the same |
+| capture replayed by switches per minute of speech | 6.4 s | 6.5 s | 11.3 s |
 
-Split 0 (tuning): 17.1% → 0.96% wrong, 79 → 0 of 120 turns missed, false switches 6 → 6, later turns 22.5 → 3.9 s
-median. The engine's clips: 10.1% → 0.9%, 3 → 0 of 12 turns missed, no false switch either way, first switches at
-1.1 s either way, later turns 5.5 → 2.8 s; on them the latest-30 s verdicts missed the English sentence inside Russian
-(written by the Russian recognizer) and the Ukrainian after Russian. The background speech: no wrong text either way,
-2 false switches either way (all early, before Russian was confirmed). Per group (held out, en/ru/uk keyboards; en/ru
-alone in brackets): one language 0% wrong either way; an early turn 24.5% → 0.8% (33.6% → 1.3%); late turns and back
-20.9% → 2.6% (18.6% → 1.9%); a clip inside another language 12.6% → 4.1% (15.2% → 4.4%). The 4 turns still missed are
-two inserted clips tinylid doesn't hear as their language (an English speaker as `other` 0.73-0.84, a Russian one as
-Ukrainian 0.67).
+Keeping the words shown but taking the turn at the run's start: 1.8% (121 s). The stop's verdict (no language
+confirmed in the speech) still hears up to the latest 30 s; the longest here was a short dictation's whole 7.1 s.
+Split 0 (tuning): 17.4% → 0.80% wrong (0.96% the turn at the run's start, 7.1% as 5b2a585cd), 79 → 0 of 120 turns
+missed, false switches 6 → 6, later turns 22.5 → 3.9 s median. The engine's clips: 10.1% → 0.3% (0.9%, 9.0%), 3 → 0 of
+12 turns missed, no false switch either way, first switches at 1.1 s either way, later turns 5.5 → 2.8 s; on them the
+latest-30 s verdicts missed the English sentence inside Russian (written by the Russian recognizer) and the Ukrainian
+after Russian. The background speech: no wrong text either way, 2 false switches either way (all early, before
+Russian was confirmed). Per group (held out, en/ru/uk keyboards; en/ru alone in brackets): one language 0% wrong either
+way; an early turn 28.1% → 0.8% (33.6% → 0.9%); late turns and back 21.4% → 2.4% (18.0% → 1.3%); a clip inside
+another language 12.6% → 3.7% (15.2% → 4.1%). As 5b2a585cd the same groups were 3.0% (14.0%), 12.2% (9.7%) and 19.3%
+(10.3%): worse than origin/main on an inserted clip, since every turn there replays the last unsure sentence before
+it. The 4 turns still missed are two inserted clips tinylid doesn't hear as their language (an English speaker as
+`other` 0.73-0.84, a Russian one as Ukrainian 0.67). Before the review the replay kept every word before a cut for
+both rules and ended the track's dictations by a last piece: origin/main 13.0%, the track 1.8%, with 4.1 s the most
+audio for a decision.
 
-**What was tried** (split 0; the full grids are in the harness's README):
+**What was tried** (split 0, on the tuning-time model, `sim.TrackRule(legacy=True)`, which keeps every word before a
+cut and gives the track's numbers above; `grid.py` reruns the grids):
 - Evidence: tinylid on each piece alone, summed as log-probabilities, against windows of all the speech. On FLEURS
   Russian among en/ru/uk, three 2 s pieces summed pick right 96.5% against one 6 s window's 98.3%; per piece 2 s
   is 84.6%, 3 s 89.6%, 5 s 92.4%, and 6 of 150 Russian clips are heard as another language over the whole clip (no
@@ -745,10 +805,17 @@ Ukrainian 0.67).
   as before the track, all before Russian was confirmed).
 - A decision margin (0.5 nats) for a route the track chose: without it two languages about as likely took turns (a
   replay of each); applied to the starting route as well it slowed the first switch by a second (median 2.1 → 3.0 s).
+- Keeping finalized words only (the review of 5b2a585cd), with the commit model: pieces closed at a 0.5 or 0.7 s pause,
+  or at 2 s, didn't recover what it loses (7.4-9.9% wrong on split 0): a turn's run usually starts inside the last
+  sentence before it, which tinyasr hasn't committed. Keeping the words shown does (0.96%).
+- The turn at a sentence end within 1.5, 3 or 4.5 s before the run's start: 0.88%, 0.80%, 0.88% on split 0 (3 s, a
+  piece, chosen; held out 1.71%, 1.58%, 1.50%); forward as well, to a sentence end inside the run's first piece, 0.50%
+  (held out 1.11%; 1.24% only to one followed by a pause), not taken (Dictation step 3).
 
 **Not measured:** a phone (tinylid ~2 ms a second of speech on the host M4 with Accelerate; the phone's is SO-90's
 check), field audio, a real same-speaker code switch, languages beyond en/ru/uk on FLEURS, and the text tinyasr writes
-across a cut (the replay suite's real-model runs cover that on synthetic voices).
+across a cut (the replay suite's real-model runs cover that on synthetic voices: `testEnglishThenRussianSwitches` keeps
+both English sentences, `testALateTurnToEnglishKeepsTheRussianBeforeIt` 103 Russian words, losing "саду.").
 
 **Sources:** language diarization and HMM/Viterbi smoothing with switch penalties over segment posteriors (Mishra and
 Prasanna, "Implicit Self-supervised Language Representation for Spoken Language Diarization", arXiv:2308.10470;

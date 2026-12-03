@@ -94,7 +94,10 @@ public struct LanguageTrack {
         /// The route may change to `language`: it is the one preferred, or it leads that one by `decisionMargin` (when
         /// the preferred one was chosen on evidence).
         public var isDecisive: Bool
-        /// Not every piece of its run is `other` standing for the language: tinylid's own classes back it.
+        /// Some piece of its run has the language as tinylid's top class: tinylid named it, not only `other` standing for
+        /// it or the share of classes that name none of the languages (the sure verdicts before the track needed it on
+        /// top; the review of 5b2a585cd). An unnamed confirmation confirms the route only: it isn't reported or
+        /// remembered.
         public var isNamed: Bool
 
         public init(language: String, from: Int, lead: Double, isConfirmed: Bool, isNamed: Bool, leadOverPreferred: Double = 0.0, isDecisive: Bool = true) {
@@ -271,7 +274,7 @@ public struct LanguageTrack {
         }
         let language = languages[last]
         let from = (runStart == 0 && self.before == nil) ? 0 : pieces[runStart].start
-        let isNamed = pieces[runStart...].contains(where: { $0.otherStandsFor != language })
+        let isNamed = pieces[runStart...].contains(where: { $0.topClass == language })
         var leadOverPreferred = 0.0
         if let preferring, preferring != language, let index = languages.firstIndex(of: preferring) {
             leadOverPreferred = score[last] - score[index]
