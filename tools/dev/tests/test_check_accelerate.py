@@ -111,8 +111,18 @@ class KernelsTests(unittest.TestCase):
         self.assertTrue(any("mod accelerate" in p for p in accel.kernels_problems(text)))
 
     def test_block_commented_module_fails(self):
-        text = TINYASR_KERNELS.replace("mod accelerate;", "/* mod accelerate; */")
-        self.assertTrue(any("mod accelerate" in p for p in accel.kernels_problems(text)))
+        gate = '#[cfg(all(feature = "accelerate", target_vendor = "apple"))]\nmod accelerate;'
+        text = TINYASR_KERNELS.replace(gate, "/*\n" + gate + "\n*/")
+        problems = accel.kernels_problems(text)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("mod accelerate", problems[0])
+
+    def test_a_route_only_in_a_comment_fails(self):
+        text = TINYASR_KERNELS.replace("    accelerate::gemm_rows(a, &b.data, b.n, b.k, bias, out);",
+                                       "    blocked(a, b, bias, out); // was accelerate::gemm_rows(a, &b.data, ...)")
+        problems = accel.kernels_problems(text)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("accelerate::", problems[0])
 
     def test_module_only_under_a_negated_cfg_fails(self):
         text = TINYLID_KERNELS.replace('#[cfg(all(feature = "accelerate", target_vendor = "apple"))]\nmod accelerate;',
