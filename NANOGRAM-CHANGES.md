@@ -488,17 +488,23 @@ Merge d1da73746 of `release-13.5` (91a390571), follow-ups up to 8b64e8b2f; detai
   upstream's Opus -> AAC .m4a (`convertOpusToAAC`) -> `MessageAudioDecoder`, which stays the fallback for anything that
   isn't one Ogg Opus stream and for video messages; the log's level is vDSP's, off the main queue. A granule position
   past the audio (a crafted file, up to `Int64.max`) trims nothing and can't overflow (`OggOpusPCMDecoderAtRate`). (2)
-  `SpeechTrim` keeps its frame energies sorted (same answers, no full sort per query). (3) A dictation's language follows the language track
+  `SpeechTrim` keeps its frame energies sorted (same answers, no full sort per query), and the dictation asks it once
+  a buffer for its ranges, speech seconds and silence (`kept()`). (3) A dictation's language follows the language track
   (`LanguageTrack`, 2026-12-03, the owner on SO-91: "the best-practice way"; it replaced 2026-12-02/03's latest-30 s
   verdicts, late-switch walk and undo): tinylid hears each piece of speech once (closed at a 1 s pause or at 3 s; the
   open piece at 1 and 2 s), and a hidden Markov model over the pieces of the latest 30 s (tinylid's log-probabilities
   as evidence, 2.5 nats a change of language, the starting language 2 nats ahead, a close language's share mixed into
   short pieces, a 0.5-nat margin before a route the track chose changes) names the latest piece's language and where its
-  run starts; the route follows it and the text from that run's start is written in it, the finalized words before it
-  kept (`keptHead(of:before:)`, `joined`; the new route, its stand-in, a hand-over's pack and the stop's pass hear from
-  there). One piece rarely switches; a switch later evidence doesn't hold up is undone when the language before it
-  returns; a real second language stays; nothing older than 30 s of speech is rewritten; confirmed (remembered) at a
-  4-nat lead; `other` stands for the fallback only when sure at the bars and until a real language is confirmed. With
+  run starts; the route follows it and the text from that run's start (from the last sentence end shown within a piece
+  before it, `sentenceCut`) is written in it, the words shown before it kept, finalized or not, since the recognizer
+  that wrote them is replaced there (`keptHead(of:before:includingVolatile:)`,
+  `joined`; the new route, its stand-in, a hand-over's pack and the stop's pass hear from there; tinyasr commits a
+  sentence only at a pause it hears as the end or 1.5 s after it, so the sentence before a turn is often unsure). One
+  piece switches only when it alone outweighs the penalty; a switch later evidence doesn't hold up is undone when the
+  language before it returns; a real second language whose pieces cover the two changes it costs stays; nothing older
+  than 30 s of speech is rewritten (unless no timed word ends before the cut: Apple's untimed text); confirmed at a
+  4-nat lead, reported (remembered) only when tinylid put the language on top of a piece of its run; `other` stands
+  for the fallback only when sure at the bars and until a real language is confirmed. With
   a language confirmed the stop hears the open piece as the last one; with none, the stop's verdict on the latest 30 s
   is as before (the switch bar past the window, SO-86). Upstream hands tinylid the first 30 s at 1, 2, 5, 10 s and at
   every pause, judges by bars, replays the whole capture at every switch, and never hears a language turned to after
@@ -512,9 +518,10 @@ Merge d1da73746 of `release-13.5` (91a390571), follow-ups up to 8b64e8b2f; detai
   possible". Numbers (host M4): 58 s voice message 206 -> 30 ms CPU and +20.5 -> +3.9 MB peak; 300 s dictation's trim
   1412 -> 96 ms; tinylid ~2 ms a second of speech with Accelerate (450 ms a 30 s check on the NEON kernel), the speech
   heard about once (62 s of audio a minute against 158 with the latest-30 s verdicts); on held-out FLEURS dictations
-  the track writes 1.8% of the speech in the wrong language (13.0% before), misses 4 of 120 turns (75) and follows a
-  later turn in 4.7 s of speech (23.3), as many false switches (engine CLAUDE.md, "The language track: the offline
-  replay"); live stream 256 ms CPU per second of audio, paced 177-208; loaded models 34 + 55.5 MB.
+  the track writes 1.6% of the speech in the wrong language (13.3% before; 8.0% if a switch kept only finalized words),
+  misses 4 of 120 turns (75) and follows a later turn in 4.7 s of speech (23.3), as many false switches (engine
+  CLAUDE.md, "The language track: the offline replay"); live stream 256 ms CPU per second of audio, paced 177-208;
+  loaded models 34 + 55.5 MB.
 - Where: `submodules/OpusBinding/Sources/OggOpusPCMDecoder.m` and its header, `ChatMessageLocalTranscription/Sources/VoiceMessageAudio.swift`,
   `LocalMessageTranscription.swift` (1); `ChatInputDictationEngine/Sources/SpeechTrim.swift` (2, 3); `DictationCoordinator.swift`,
   `LanguageTrack.swift` (3; its offline replay `tools/dev/dictation-lid-eval`); `TinyASR.swift` (`TinyASRClock`), `TinyASRRecognizer.swift`, `DictationDeviceCapability.swift`,
@@ -525,26 +532,35 @@ Merge d1da73746 of `release-13.5` (91a390571), follow-ups up to 8b64e8b2f; detai
   (`TinyASRClockTests`); branch `polish/speech` 2d276d7a1 (SO-86: an unconfirmed late switch needs 0.80), c2b6bd034 and
   843e62f50 (SO-86 at the stop: its pass past the window with nothing confirmed needs 0.80 too); branch
   `fix/dictation-language-switching` 5b2a585cd (the language track, replacing the walk and the undo), 774abd831 (its
-  offline replay); round/perf-2026-12
+  offline replay), and the review's fixes (the words shown kept at a switch, the turn at a sentence end, a confirmation
+  named by tinylid's top class, one trim scan a buffer, the replay's commit model; the CHANGELOG names the commits);
+  round/perf-2026-12
   4cde75a60 (tests), 77ba5c78d (SO-91: the switch back's walk hears back to the undo's cut; a first-piece stop of the
   confirmed language doesn't switch).
 - Upstream: 13.5's engine has none of these. The libraries' own change (Accelerate) is "Speech libraries on the
   matrix unit" below.
 - Sync: keep `VoiceMessageAudio.decodeOggOpus` first for `file.isVoice` in `LocalMessageTranscription.work` (search
-  "Telegram's voice messages are Ogg Opus"); `SpeechTrim.sortedEnergies` and `latestKeptRanges`; `verdictRanges` and
-  `lastVerdictRanges` in `DictationCoordinator` (`scheduleVerdict`, `runVerdict`), and the late switch's `keptHead`,
-  `hearsFrom`, `joined`, `findTurn`, `placeLateSwitch`, `Undo` (`handleVerdict`, `switchRoute`, `makeFailed`,
-  `replayCapture`, `publish`, `runFilePass`); `TinyASRClock.paced`/`function` and
+  "Telegram's voice messages are Ogg Opus"); `SpeechTrim.sortedEnergies`, `latestKeptRanges` and `kept()`;
+  `LanguageTrack.swift` whole; in `DictationCoordinator` the language track's pieces and decisions (`Configuration`'s
+  `verdictPoints`, `pauseSeconds`, `minimumPiece`, `maximumPiece`, `languageWindow`, `track`; `track`, `pieceFrom`,
+  `nextPoint`, `scheduleVerdict`, `openPieceRanges`, `runPiece`, `handlePiece`, `pieceSettled`, `follow`,
+  `rewriteStart`, `sentenceCut`, `head(before:)`, `textParts`/`setTextParts`, `isRouteFromTrack`, `lastRealConfirmed`,
+  `reportedUnwritable`, `confirm`), the stop's (`needsFinalVerdict` and the `.last` piece in `recognizerCompleted`;
+  `runFinalVerdict`/`handleFinalVerdict` with `verdictRanges` and SO-86's switch bar past the window), and the words a
+  switch keeps (`keptHead(of:before:includingVolatile:)`, `hearsFrom`, `joined`, `switchRoute`, `makeFailed` with
+  `workingTextParts`, `replayCapture`, `publish`, `runFilePass`); `TinyASRClock.paced`/`function` and
   the `clock:` argument of `TinyASRRecognizer.make`; `appDidEnterBackground`/`appWillEnterForeground`/
   `releaseLoadedModels` in `ChatInputDictationModels`. Tests: `OggOpusPCMDecoderTests` (incl.
   `testAGranuleFarPastTheEndTrimsNothing`), `SpeechTrimTests.testEveryAnswerAfterEachAppendIsTheWholeRecordingsSoFar`
-  and `testTheLatestKeptAudioIsTakenFromTheEnd`, `DictationCoordinatorTests.testAPauseVerdictPastTheWindowHearsTheLatestSpeech`,
-  `testEachPausePastTheWindowHearsTheLatestThirtySeconds`, `testNoVerdictHearsWhatTheLastOneHeard`,
-  `testTheStopsVerdictHearsTheLatestSpeech`, `testALateSwitchKeepsTheTextBeforeItsWindow`,
-  `testALateSwitchFindsTheTurnInsideItsWindow`, `testASwitchBackUndoesAFalseLateSwitch` (and the other late-switch
-  tests the engine's `CLAUDE.md` lists, Dictation step 3), `DictationReplayTests.testALateTurnToEnglishKeepsTheRussianBeforeIt`,
-  `TinyASRClockTests`, `ChatInputDictationModelsTests
-  .testEnteringTheBackgroundReleasesWhatNothingUses`. Details and the hardware assessment: the engine's `CLAUDE.md`.
+  and `testTheLatestKeptAudioIsTakenFromTheEnd`, `LanguageTrackTests` (all), the language track's section of
+  `DictationCoordinatorTests` (from `testPiecesAtThePointsAtPausesAndEveryThreeSeconds` and
+  `testEachPieceOfSpeechIsHeardOnce` to `testASwitchKeepsTheWordsShownBeforeTheTurnFinalizedOrNot` and
+  `testASwitchTakesTheTurnAtTheLastSentenceEndBeforeItsRun`, with
+  `testTheStopsVerdictHearsTheLatestSpeech`; the engine's `CLAUDE.md` lists them, Dictation step 3),
+  `DictationReplayTests.testEnglishThenRussianSwitches` (its helper's `lockstep` feed), `testALateTurnToEnglishKeepsTheRussianBeforeIt`,
+  `testAnEnglishSentenceInsideRussianIsKept` and `testAUkrainianTurnAfterRussianIsFound`, `TinyASRClockTests`,
+  `ChatInputDictationModelsTests.testEnteringTheBackgroundReleasesWhatNothingUses`. Details and the hardware
+  assessment: the engine's `CLAUDE.md`; the replay that tuned the track: `tools/dev/dictation-lid-eval`.
 
 ### Live location: stationary-aware updates
 - What: live location alone (Always access, no compass) runs on `CLLocationUpdate.liveUpdates(.default)` with a
