@@ -67,13 +67,14 @@ final class SharedPreloadRegistryTests: XCTestCase {
     }
 
     func testThePreloadStopsShortlyAfterTheLastHolderLeaves() {
-        let registry = self.makeRegistry(releaseDelay: 0.1)
+        // 0.2 s between the release and its stop, and 0.3 s after it: both checks have at least 0.2 s of margin.
+        let registry = self.makeRegistry(releaseDelay: 0.2)
         let counts = Counts()
         let holder = registry.preload(key: 1, start: counts.preload()).start()
         XCTAssertEqual(registry.activeKeyCount(), 1)
         holder.dispose()
         XCTAssertEqual(registry.activeKeyCount(), 1, "stopped before the hand-off delay")
-        self.wait(0.3)
+        self.wait(0.5)
         XCTAssertEqual(registry.activeKeyCount(), 0)
         XCTAssertEqual(counts.disposals, 1)
 
