@@ -130,10 +130,11 @@ marked (check) were not re-verified against the code; correct them on the next c
 - Upstream: no for the items above. Sync: tests `RustEngineMappingTests` and the MtProtoKit tests for the session window, availability poll and timer leeway.
 - Rust engine idle wake-ups (2026-12-03, klaipher/mtproto-engine `nanogram`):
   the engine's reactor threads wake only for work that is due. Usage reports ride on turns a thread is awake for
-  anyway; a thread without an open connection sleeps until its nearest deadline or a command (Telegram's engine
-  looks every 60 s); while a ping waits, the probe samples the kernel send queue every 0.25 s from the start only for
-  a backlog of 16 KB or more, and for a smaller one only once the pong is late (Telegram's: from every ping until its
-  pong); idle sessions sharing a thread send a ping or acks that are due soon together.
+  anyway; a thread without an open connection sleeps until its nearest deadline, an hour at most, or a command
+  (Telegram's engine looks every 60 s); while a ping waits, the probe samples the kernel send queue every 0.25 s from
+  the start only for a backlog of 16 KB or more, and for a smaller one from when its TCP ACK is due or the pong is
+  late, whichever comes first (Telegram's: from every ping until its pong); idle sessions sharing a thread send a
+  ping or acks that are due soon together.
   What, how and sync notes: the engine's `NANOGRAM-CHANGES.md` ("Idle wake-ups") and `docs/protocol-coverage.md` §18;
   numbers: CHANGELOG.md. Upstream: no. Sync: in the engine `cargo test --workspace`, `mtproto-bench run --suite
   nanogram-idle` and `--suite nanogram-idle-links` against the previous pin.
@@ -148,7 +149,7 @@ marked (check) were not re-verified against the code; correct them on the next c
 - What: the engine (`third-party/mtproto-engine`, klaipher fork) decrypts with AES-IGE in vector registers and hashes
   msg_key while decrypting, builds each message's AES-256 key schedule in vector registers with the ARMv8 AES
   instructions and runs the IGE rounds as `asm!` with the chaining block in the destination register (2026-12-03,
-  `crypto::aes_armv8`, the engine's only `unsafe`, owner-approved; the `aes` crate stays the fallback), hashes
+  `crypto::aes_armv8`, mtproto-core's only `unsafe`, owner-approved; the `aes` crate stays the fallback), hashes
   client-made ids without SipHash, copies received and sent bytes fewer times, asks the kernel for the send queue only
   when it can have changed, keeps its per-pump buffers, and formats its per-call
   query trace only when the host keeps Info lines. The Swift wrapper installs that filter: `rustEngineLogFilter` in

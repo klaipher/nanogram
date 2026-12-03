@@ -24,11 +24,13 @@
 ## Rust MTProto engine reactor threads
 
 - **A reactor thread wakes only for work that is due** (engine `docs/protocol-coverage.md` §18, W01-W04): a thread
-  without an open connection sleeps until its nearest deadline or a command (one with a connection still looks at
-  least every 60 s, since kevent's timeout stops while the device sleeps and the engine's clock does not); usage reports,
-  and a ping or acks due within the last quarter of their wait, ride on turns the thread is awake for anyway; the
-  probe samples the kernel send queue on a timer only while 16 KB or more may drain a little at a time, or once a pong
-  is late (a drain is dated when a sample sees it, so a slow link still gets a probe timeout after it). Measure a
+  without an open connection sleeps until its nearest deadline, an hour at most, or a command (one with a connection
+  still looks at least every 60 s, since kevent's timeout stops while the device sleeps and the engine's clock does
+  not), so every time-based step of a session without a link must be in its `next_deadline` (the engine's explorer
+  checks it); usage reports, and a ping or acks due within the last quarter of their wait, ride on turns the thread
+  is awake for anyway; the probe samples the kernel send queue on a timer only while 16 KB or more may drain a little
+  at a time, or from when a ping's TCP ACK is due, or its pong late if that is sooner (a drain is dated when a sample
+  sees it, so a slow link still gets a probe timeout after it). Measure a
   change with `bench/nanogram-perf.sh --parts idle` and `mtproto-bench run --suite nanogram-idle-links` (per-thread
   poll() returns from the `bench-stats` counters), never against old numbers.
 - **Pings follow what is awaited** (engine L01, the fork's ping cadence): round-trip pings only while an answer is
