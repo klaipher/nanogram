@@ -15,6 +15,27 @@ struct ChatListV2FolderState {
     /// A non-premium account's folder limit (nil for premium).
     let limit: Int32?
 
+    /// The folders with their unread counts left out: what an update that changes only the counts keeps as it was
+    /// (`chatListV2FoldersUpdateAnimation`, CL-32).
+    struct Shape: Equatable {
+        let order: [ChatListV2FolderId]
+        let filters: [Int32: ChatListFilter]
+        let tabEntries: [ChatListFilterTabEntry]
+        let limit: Int32?
+    }
+
+    var shape: Shape {
+        let tabEntries = self.tabEntries.map { entry -> ChatListFilterTabEntry in
+            switch entry {
+            case .all:
+                return .all(unreadCount: 0)
+            case let .filter(id, text, _):
+                return .filter(id: id, text: text, unread: ChatListFilterTabEntryUnreadCount(value: 0, hasUnmuted: false))
+            }
+        }
+        return Shape(order: self.order, filters: self.filters, tabEntries: tabEntries, limit: self.limit)
+    }
+
     /// The last page a swipe reaches: past the limit (All Chats counts as one more) the premium screen opens instead.
     var maxIndex: Int {
         let limit = self.limit.map { Int($0) + 1 } ?? self.order.count

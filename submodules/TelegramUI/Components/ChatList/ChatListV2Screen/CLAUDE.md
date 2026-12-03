@@ -249,7 +249,9 @@ reaches the console only with `OS_ACTIVITY_DT_MODE`):
   screen and every page's list, 20-50 ms turns on the Duo; keyframe flights do not feel them, drags and stepped motion
   do. Since then pages skip passes that change nothing (`listedPass`), typing and other page state no longer reach the
   header (`ChatListV2HeaderPageState`) and updates that change no row stop before the main thread
-  (`ChatListV2RepeatFilter`); folder count changes still re-render the screen with an animated transition.
+  (`ChatListV2RepeatFilter`); folder count changes still re-render the screen, in one pass without animation since
+  2026-12-03 (owner decision CL-32, `chatListV2FoldersUpdateAnimation`: only a change of the folders themselves keeps
+  the 0.2 s animated pass).
   `ChatListV2Window.navigationCount` is Postbox's limit on each side of the anchor (`halfLimit`): 80 since 2026-12-02
   (owner decision), so a moved window holds up to 160 rows as on the old screen (it was 160, up to 320 rows). A flight
   planned more than half a window past the loaded rows re-requests the same window on every update until it slows
