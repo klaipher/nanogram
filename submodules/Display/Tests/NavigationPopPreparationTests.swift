@@ -101,6 +101,26 @@ final class NavigationPopPreparationTests: XCTestCase {
         XCTAssertEqual(preparation.preparationDelay(controller: ObjectIdentifier(a), layout: 1, now: 101.0), Preparation.idleDelay, "a swipe took the screen: the next preparation is at idle")
     }
 
+    // Review W3: a pop by the back button within the 10 s wait shows the prepared screen as it was drawn, without the rows
+    // that changed since. Such a pop draws it as it inserts it (the swipe's start always does); without a change the
+    // preparation's drawing holds and nothing is drawn on the main thread.
+    func testAPopDrawsThePreparedScreenAtOnceOnlyWhenItsRowsChanged() {
+        let a = NSObject()
+        let b = NSObject()
+        var preparation = Preparation()
+        XCTAssertFalse(preparation.popNeedsSynchronousDisplay(controller: ObjectIdentifier(a)), "nothing prepared: upstream's pop")
+        preparation.markPrepared(controller: ObjectIdentifier(a), layout: 1, at: 100.0)
+        XCTAssertFalse(preparation.popNeedsSynchronousDisplay(controller: ObjectIdentifier(a)), "drawn and unchanged")
+        preparation.noteContentChange(controller: ObjectIdentifier(a))
+        XCTAssertTrue(preparation.popNeedsSynchronousDisplay(controller: ObjectIdentifier(a)), "changed while the refresh waits")
+        XCTAssertFalse(preparation.popNeedsSynchronousDisplay(controller: ObjectIdentifier(b)), "another screen was not prepared")
+        preparation.markPrepared(controller: ObjectIdentifier(a), layout: 1, at: 110.0)
+        XCTAssertFalse(preparation.popNeedsSynchronousDisplay(controller: ObjectIdentifier(a)), "the refresh drew the change")
+        preparation.noteContentChange(controller: ObjectIdentifier(a))
+        preparation.reset()
+        XCTAssertFalse(preparation.popNeedsSynchronousDisplay(controller: ObjectIdentifier(a)), "forgotten: nothing is known about it")
+    }
+
     func testAnArmedPreparationIsMovedOnlyToASoonerDeadline() {
         XCTAssertTrue(Preparation.shouldRearm(armedDeadline: nil, deadline: 5.0), "nothing armed")
         XCTAssertTrue(Preparation.shouldRearm(armedDeadline: 110.0, deadline: 100.6), "a throttled content refresh gives way to a layout change at idle")

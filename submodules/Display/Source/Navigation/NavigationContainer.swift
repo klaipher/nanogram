@@ -409,6 +409,10 @@ public final class NavigationContainer: ASDisplayNode, ASGestureRecognizerDelega
     /// When the armed `popPreparationWork` runs (media time).
     private var popPreparationDeadline: Double?
     private weak var preparedPopController: ViewController?
+    /// The prepared screen a pop (the back button) is about to show while its changed rows wait for their refresh
+    /// (`NavigationPopPreparation.popNeedsSynchronousDisplay`): `topTransition` draws it as it inserts it. Set by `update`
+    /// before the preparation is forgotten, read and cleared by the next `topTransition`.
+    private weak var popDrawsSynchronously: ViewController?
     /// Debug Settings "Frame hitches": the window of the transition running now (`navPush:`, `navPop:`, `backSwipe:` and
     /// the type of the screen that appears).
     private var hitchWindow = NavigationHitchWindow()
@@ -716,6 +720,11 @@ public final class NavigationContainer: ASDisplayNode, ASGestureRecognizerDelega
     public func update(layout: ContainerViewLayout, canBeClosed: Bool, controllers: [ViewController], transition: ContainedViewLayoutTransition) {
         // A prepared screen that is shown now (it became the top, or another column took it) is no longer prepared.
         if let prepared = self.preparedPopController, !(controllers.count > 1 && controllers[controllers.count - 2] === prepared && (!prepared.isNodeLoaded || prepared.displayNode.supernode == nil)) {
+            // It is coming back on top (the back button: a swipe took it at its start) while rows that changed under it
+            // wait for their refresh: the pop draws them as it inserts it, as a swipe's start does.
+            if controllers.last === prepared, prepared.isNodeLoaded, prepared.displayNode.supernode == nil, self.popPreparation.popNeedsSynchronousDisplay(controller: ObjectIdentifier(prepared)) {
+                self.popDrawsSynchronously = prepared
+            }
             self.releasePreparedPopController()
         }
         let previousLayout = self.state.layout
@@ -944,6 +953,9 @@ public final class NavigationContainer: ASDisplayNode, ASGestureRecognizerDelega
     public var shouldAnimateDisappearance: Bool = false
     
     private func topTransition(from fromValue: Child?, to toValue: Child?, transitionType: PendingChild.TransitionType, layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
+        // Only the transition that shows it now draws it (an immediate one draws every screen it shows anyway).
+        let popDrawsSynchronously = self.popDrawsSynchronously
+        self.popDrawsSynchronously = nil
         if case .animated = transition, let fromValue = fromValue, let toValue = toValue {
             if let currentTransition = self.state.transition {
                 // A finger steering it lets go of it: the new transition runs on its own.
@@ -971,6 +983,10 @@ public final class NavigationContainer: ASDisplayNode, ASGestureRecognizerDelega
             case .pop:
                 mappedTransitionType = .Pop
                 self.insertSubnode(toValue.value.displayNode, belowSubnode: fromValue.value.displayNode)
+                if let popDrawsSynchronously, popDrawsSynchronously === toValue.value {
+                    // Its changed rows, laid out while it was covered, drawn before its first frame (review W3).
+                    toValue.value.displayNode.recursivelyEnsureDisplaySynchronously(true)
+                }
                 topController = fromValue.value
                 bottomController = toValue.value
             }
@@ -1441,6 +1457,13 @@ public final class NavigationContainer: ASDisplayNode, ASGestureRecognizerDelega
     }
     var topControllerForTesting: ViewController? {
         return self.state.top?.value
+    }
+    /// The armed preparation of the screen beneath runs now instead of after its delay.
+    func preparePopNowForTesting() {
+        self.popPreparationWork?.cancel()
+        self.popPreparationWork = nil
+        self.popPreparationDeadline = nil
+        self.preparePopController()
     }
 
     public override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
