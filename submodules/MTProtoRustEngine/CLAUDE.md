@@ -26,7 +26,9 @@ Load-bearing, and none of it shows up as a build error:
   archive in release. `verify-ios-link.sh` (below) fails on duplicated std functions.
 - **Hardware crypto is re-applied by hand** in `MODULE.bazel`, because Bazel reads neither `.cargo/config.toml` nor
   target-specific Cargo features: `--cfg aes_armv8` is a `crate.annotation` on `aes`, and sha2's `asm` is in the spec.
-  Without them crypto silently runs ~15x slower. The crates holding non-generic hot code (`aes`, `sha1`, `sha2`,
+  Without them crypto silently runs ~15x slower. Since 2026-12-03 the per-message AES-256-IGE runs the engine's own
+  ARMv8 code (`crypto::aes_armv8`, the engine's only `unsafe`) whatever the cfg; AES-CTR (obfuscated transports) still
+  needs `aes_armv8`, and `verify-ios-link.sh` check 2 looks there. The crates holding non-generic hot code (`aes`, `sha1`, `sha2`,
   `flate2`, `crc32fast`, `num-bigint`, `num-integer`) also carry
   `-Copt-level=3` annotations: rules_rust otherwise builds them at opt-level 0 under `--configuration=debug_*`.
   `third-party/mtproto-engine/scripts/verify-ios-link.sh <unstripped binary>` checks both crypto settings, the

@@ -27,7 +27,9 @@ Load-bearing, and none of it shows up as a build error:
   the engine's targets. Measurements and the reasoning: `third-party/nanogram-rust/BUILD`.
 - **Hardware crypto is re-applied by hand** in `MODULE.bazel`: Bazel reads neither
   `.cargo/config.toml` (`--cfg aes_armv8`, now a `crate.annotation` on `aes`) nor target-specific
-  Cargo features (sha2's `asm`, now in the spec). Without them crypto silently runs ~15x slower.
+  Cargo features (sha2's `asm`, now in the spec). Without them crypto silently runs ~15x slower. The per-message
+  AES-256-IGE has its own ARMv8 code in the engine since 2026-12-03 (`crypto::aes_armv8`) and does not depend on
+  the cfg; AES-CTR (obfuscated transports) still does, and `verify-ios-link.sh` check 2 looks there.
   `third-party/mtproto-engine/scripts/verify-ios-link.sh <unstripped binary>` checks both, the
   single std and the system zlib (next item). The crates holding non-generic hot code (`aes`, `sha1`,
   `sha2`, `flate2`, `crc32fast`, `num-bigint`, `num-integer`) also carry `-Copt-level=3`
