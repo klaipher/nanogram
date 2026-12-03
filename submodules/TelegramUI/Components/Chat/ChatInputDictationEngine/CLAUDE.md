@@ -4,6 +4,10 @@ The on-device speech engine: Swift over tinyasr (`third-party/tinyasr`) and tiny
 policy that runs them, for the composer's dictation and voice/video message transcription. Foundation only, so
 everything here runs as a host test with the real models:
 `./build-input/bazel-9.2.0-darwin-arm64 test //submodules/TelegramUI/Components/Chat/ChatInputDictationEngine:ChatInputDictationEngineTests --test_output=errors`.
+The tests unzip the models once into `$TMPDIR/dictation-models/<gzip trailer>/`, which every run reuses (~300 MB; an
+entry no run used for a week is swept), and keep their own files in `$TMPDIR/dictation-engine-tests/<run>/`, removed
+when the test bundle finishes (`TestResources`, `TestRunFolder`, `TestResourcesTests`). Until 2026-12-03 each run left
+~350 MB behind (`dictation-models-<uuid>`, `gunzip-<uuid>`), which filled the disk.
 
 **Being aligned with the guide of 2026-11-24** (`docs/superpowers/specs/2026-11-24-speech-on-device-guide.md`, which
 supersedes the one below): the differences, the user's decisions and the phases are in
