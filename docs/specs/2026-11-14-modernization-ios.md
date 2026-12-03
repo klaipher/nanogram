@@ -175,7 +175,7 @@ Repo: `klaipher/nanogram` (local `~/Projects/nanogram-ios`). Base for all new br
 - **Severity:** low
 - **Scope:** iOS only (AnimatedStickerNode).
 - **Evidence:** `AnimatedStickerNode.swift:11` `sharedQueue = Queue()`, assigned at 338; frame-source creation (gunzip, makeLottieInstance) and per-frame `takeFrame` run there. Stall only on a cold cache or first loop.
-- **Change:** pool of 3 serial queues at `.userInitiated`, assigned round-robin per node; `AnimatedStickerBackgroundGate` gets its own lock. Behind a flag until profiled.
+- **Change:** pool of 3 serial queues at `.userInitiated`, assigned round-robin per node; the background gate (now inside `AnimatedStickerFrameDriver`, formerly `AnimatedStickerBackgroundGate`) gets its own lock. Behind a flag until profiled.
 - **Docs:** Energy Efficiency Guide, QoS.
 - **Risk:** medium (cross-node ordering assumptions; parked-timer registry).
 - **Measurement:** cold-cache sticker chat open: time to first frame of the 5th sticker, missed frames.

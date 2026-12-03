@@ -2633,9 +2633,11 @@ private func nextUnreadChannelChanges(context: AccountContext) -> Signal<Void, N
     }
 }
 
-// The next unread topic is the latest topic with unread messages; the forum's unread state (for a forum the total
-// unread count of its topics, from the threads summary) changes with each unread message and read in any topic. A view
-// of the thread index would reload every topic on each such transaction.
+// The next unread topic is the latest topic with unread messages. The forum's unread state (for a forum the threads
+// summary's count, which is the number of topics with unread messages among the 20 latest, not a message count)
+// changes when a topic becomes unread or is read. A new message in a topic that is already unread does not change it,
+// so the offered topic and its badge can lag until the 10 s heartbeat of `nextChatToReadRefresh`. A view of the thread
+// index would follow every message, but reloads every topic on each forum transaction.
 private func nextUnreadTopicChanges(context: AccountContext, peerId: EnginePeer.Id) -> Signal<Void, NoError> {
     let key: PostboxViewKey = .unreadCounts(items: [.peer(id: peerId, handleThreads: true)])
     return context.account.postbox.combinedView(keys: [key])
