@@ -87,7 +87,9 @@
   {
    "name": "mtproto-engine",
    "path": "third-party/mtproto-engine",
-   "upstream_url": "https://github.com/TelegramMessenger/mtproto-engine.git"
+   "upstream_url": "https://github.com/TelegramMessenger/mtproto-engine.git",
+   "fork_url": "https://github.com/klaipher/mtproto-engine.git",
+   "fork_branch": "nanogram"
   },
   {
    "name": "tlottie",
