@@ -35,6 +35,33 @@ private func uniquePeerIds(_ peerIds: [PeerId]) -> [PeerId] {
     return result
 }
 
+/// Each community's linked chats (from its cached data, itself left out) and whether it is collapsed, from what a peer view
+/// of it holds: its cached data and its peer. `communityIds` are unique.
+private func communityChatListLinkedPeers(communityIds: [PeerId], peerAndCachedData: (PeerId) -> (peer: Peer?, cachedData: CachedPeerData?)?) -> CommunityChatListLinkedPeers {
+    var peerIds: [PeerId: [PeerId]] = [:]
+    var collapsedCommunityIds: Set<PeerId> = []
+    for communityId in communityIds {
+        guard let peerAndCachedData = peerAndCachedData(communityId) else {
+            peerIds[communityId] = []
+            continue
+        }
+        guard let cachedData = peerAndCachedData.cachedData as? CachedCommunityData else {
+            peerIds[communityId] = []
+            continue
+        }
+        peerIds[communityId] = uniquePeerIds(cachedData.linkedPeers.compactMap { linkedPeer -> PeerId? in
+            if linkedPeer.peerId == communityId {
+                return nil
+            }
+            return linkedPeer.peerId
+        })
+        if let community = peerAndCachedData.peer as? TelegramCommunity, community.collapsedInDialogs == true {
+            collapsedCommunityIds.insert(communityId)
+        }
+    }
+    return CommunityChatListLinkedPeers(communityIds: Set(communityIds), collapsedCommunityIds: collapsedCommunityIds, peerIds: peerIds)
+}
+
 private func communityChatListLinkedPeers(postbox: Postbox, communityIds: [PeerId]) -> Signal<CommunityChatListLinkedPeers, NoError> {
     let communityIds = uniquePeerIds(communityIds)
     if communityIds.isEmpty {
@@ -47,30 +74,21 @@ private func communityChatListLinkedPeers(postbox: Postbox, communityIds: [PeerI
 
     return postbox.combinedView(keys: keys)
     |> map { views -> CommunityChatListLinkedPeers in
-        var peerIds: [PeerId: [PeerId]] = [:]
-        var collapsedCommunityIds: Set<PeerId> = []
-        for communityId in communityIds {
+        return communityChatListLinkedPeers(communityIds: communityIds, peerAndCachedData: { communityId in
             guard let view = views.views[.peer(peerId: communityId, components: [.cachedData])] as? PeerView else {
-                peerIds[communityId] = []
-                continue
+                return nil
             }
-            guard let cachedData = view.cachedData as? CachedCommunityData else {
-                peerIds[communityId] = []
-                continue
-            }
-            peerIds[communityId] = uniquePeerIds(cachedData.linkedPeers.compactMap { linkedPeer -> PeerId? in
-                if linkedPeer.peerId == communityId {
-                    return nil
-                }
-                return linkedPeer.peerId
-            })
-            if let community = view.peers[communityId] as? TelegramCommunity, community.collapsedInDialogs == true {
-                collapsedCommunityIds.insert(communityId)
-            }
-        }
-        return CommunityChatListLinkedPeers(communityIds: Set(communityIds), collapsedCommunityIds: collapsedCommunityIds, peerIds: peerIds)
+            return (view.peers[communityId], view.cachedData)
+        })
     }
     |> distinctUntilChanged
+}
+
+/// All the communities' linked chats, each once.
+private func communityChatListAllLinkedPeerIds(_ linkedPeers: CommunityChatListLinkedPeers) -> [PeerId] {
+    return uniquePeerIds(linkedPeers.communityIds.flatMap { communityId in
+        return linkedPeers.peerIds[communityId] ?? []
+    })
 }
 
 private func aggregateCommunityReadCounters(peerIds: [PeerId], readStates: [PeerId: CombinedPeerReadState], topMessage: Message?) -> EnginePeerReadCounters {
@@ -104,19 +122,59 @@ private func aggregateCommunityReadCounters(peerIds: [PeerId], readStates: [Peer
     return EnginePeerReadCounters(state: CombinedPeerReadState(states: [(namespace, peerReadState)]), isMuted: false)
 }
 
+/// The summaries when no community has a linked chat.
+private func communityChatListItemSummariesWithoutLinkedPeers(_ linkedPeers: CommunityChatListLinkedPeers) -> [PeerId: CommunityChatListItemSummary] {
+    var result: [PeerId: CommunityChatListItemSummary] = [:]
+    for communityId in linkedPeers.communityIds {
+        result[communityId] = CommunityChatListItemSummary(topMessage: nil, readCounters: nil, topTimestamp: nil, hasLinkedPeers: false, collapsedInDialogs: false)
+    }
+    return result
+}
+
+/// Each community's summary from its linked chats' top messages and read states (`topMessages` and `readCounts` keyed
+/// by linked chat; a community takes the newest of its chats' top messages).
+private func communityChatListItemSummaries(linkedPeers: CommunityChatListLinkedPeers, topMessages: [PeerId: Message], readCounts: [PeerId: CombinedPeerReadState]) -> [PeerId: CommunityChatListItemSummary] {
+    var result: [PeerId: CommunityChatListItemSummary] = [:]
+
+    for communityId in linkedPeers.communityIds {
+        let peerIds = linkedPeers.peerIds[communityId] ?? []
+        let topMessage = peerIds.compactMap { peerId in
+            return topMessages[peerId]
+        }.max(by: { lhs, rhs in
+            return lhs.index < rhs.index
+        })
+
+        let readCounters: EnginePeerReadCounters?
+        if peerIds.isEmpty {
+            readCounters = nil
+        } else {
+            readCounters = aggregateCommunityReadCounters(peerIds: peerIds, readStates: readCounts, topMessage: topMessage)
+        }
+
+        result[communityId] = CommunityChatListItemSummary(
+            topMessage: topMessage.map { message in
+                return EngineMessage(message)
+            },
+            readCounters: readCounters,
+            topTimestamp: topMessage?.index.timestamp,
+            hasLinkedPeers: !peerIds.isEmpty,
+            collapsedInDialogs: linkedPeers.collapsedCommunityIds.contains(communityId)
+        )
+    }
+
+    return result
+}
+
+/// The summaries, kept: a peer view per community, then a top chat message view and an unread counts view over their
+/// linked chats, made again when the links change. `managedCommunityChatListItemSummaries` keeps it; the chat list pairs
+/// its updates with `communityChatListItemSummaries(postbox:pairedWith:communityIds:)` instead.
 public func communityChatListItemSummaries(postbox: Postbox, communityIds: [PeerId]) -> Signal<[PeerId: CommunityChatListItemSummary], NoError> {
     return communityChatListLinkedPeers(postbox: postbox, communityIds: communityIds)
     |> mapToSignal { linkedPeers -> Signal<[PeerId: CommunityChatListItemSummary], NoError> in
-        let allPeerIds = uniquePeerIds(linkedPeers.communityIds.flatMap { communityId in
-            return linkedPeers.peerIds[communityId] ?? []
-        })
+        let allPeerIds = communityChatListAllLinkedPeerIds(linkedPeers)
 
         if allPeerIds.isEmpty {
-            var result: [PeerId: CommunityChatListItemSummary] = [:]
-            for communityId in linkedPeers.communityIds {
-                result[communityId] = CommunityChatListItemSummary(topMessage: nil, readCounters: nil, topTimestamp: nil, hasLinkedPeers: false, collapsedInDialogs: false)
-            }
-            return .single(result)
+            return .single(communityChatListItemSummariesWithoutLinkedPeers(linkedPeers))
         }
 
         let topMessageKey: PostboxViewKey = .topChatMessage(peerIds: allPeerIds)
@@ -148,38 +206,45 @@ public func communityChatListItemSummaries(postbox: Postbox, communityIds: [Peer
 
         return combineLatest(topMessages, readCounts)
         |> map { topMessages, readCounts -> [PeerId: CommunityChatListItemSummary] in
-            var result: [PeerId: CommunityChatListItemSummary] = [:]
-
-            for communityId in linkedPeers.communityIds {
-                let peerIds = linkedPeers.peerIds[communityId] ?? []
-                let topMessage = peerIds.compactMap { peerId in
-                    return topMessages[peerId]
-                }.max(by: { lhs, rhs in
-                    return lhs.index < rhs.index
-                })
-
-                let readCounters: EnginePeerReadCounters?
-                if peerIds.isEmpty {
-                    readCounters = nil
-                } else {
-                    readCounters = aggregateCommunityReadCounters(peerIds: peerIds, readStates: readCounts, topMessage: topMessage)
-                }
-
-                result[communityId] = CommunityChatListItemSummary(
-                    topMessage: topMessage.map { message in
-                        return EngineMessage(message)
-                    },
-                    readCounters: readCounters,
-                    topTimestamp: topMessage?.index.timestamp,
-                    hasLinkedPeers: !peerIds.isEmpty,
-                    collapsedInDialogs: linkedPeers.collapsedCommunityIds.contains(communityId)
-                )
-            }
-
-            return result
+            return communityChatListItemSummaries(linkedPeers: linkedPeers, topMessages: topMessages, readCounts: readCounts)
         }
     }
     |> distinctUntilChanged
+}
+
+/// What `communityChatListItemSummaries(postbox:communityIds:)` gives, from one `LinkedChatsSummaryView` of the same
+/// communities, read at the same moment: the view holds each community's cached data and peer as its peer view does, the
+/// linked chats' read states as the unread counts view does, and, of their top messages, the newest per community (the
+/// only one a summary takes; `CachedCommunityData.peerIds` are its linked chats).
+public func communityChatListItemSummaries(view: LinkedChatsSummaryView, communityIds: [PeerId]) -> [PeerId: CommunityChatListItemSummary] {
+    let linkedPeers = communityChatListLinkedPeers(communityIds: uniquePeerIds(communityIds), peerAndCachedData: { communityId in
+        guard let entry = view.entries[communityId] else {
+            return nil
+        }
+        return (entry.peer, entry.cachedData)
+    })
+    if communityChatListAllLinkedPeerIds(linkedPeers).isEmpty {
+        return communityChatListItemSummariesWithoutLinkedPeers(linkedPeers)
+    }
+    // Each community's newest message, under its chat. A community's newest is the newest of these among its chats: any
+    // other one there is the top message of one of its chats too, so not newer.
+    var topMessages: [PeerId: Message] = [:]
+    for entry in view.entries.values {
+        if let topMessage = entry.topMessage {
+            topMessages[topMessage.id.peerId] = topMessage
+        }
+    }
+    return communityChatListItemSummaries(linkedPeers: linkedPeers, topMessages: topMessages, readCounts: view.readStates)
+}
+
+/// Each update of a chat list (`updates`, sent on the Postbox queue) with the summaries of the collapsed communities it
+/// shows (`communityIds`), as `mapToSignal` of every update to `communityChatListItemSummaries(postbox:communityIds:)`
+/// gave, without making those views again for every update (`Postbox.linkedChatsSummaries(pairedWith:peerIds:value:)`).
+public func communityChatListItemSummaries<Update>(postbox: Postbox, pairedWith updates: Signal<Update, NoError>, communityIds: @escaping (Update) -> [PeerId]) -> Signal<LinkedChatsSummaryUpdate<Update, [PeerId: CommunityChatListItemSummary]>, NoError> {
+    return postbox.linkedChatsSummaries(pairedWith: updates, peerIds: communityIds, value: { view in
+        // The view has an entry for each community of its key.
+        return communityChatListItemSummaries(view: view, communityIds: Array(view.entries.keys))
+    })
 }
 
 private func refreshCommunityCachedData(accountPeerId: PeerId, postbox: Postbox, network: Network, communityIds: [PeerId]) -> Signal<Never, NoError> {

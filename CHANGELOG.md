@@ -121,6 +121,55 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
   nothing to build differently (SwiftPM picks up the new sources; Network was already linked there); behaviour changes:
   one monitor instead of one per instance, satisfiable counts as available, Ethernet/Wi-Fi switches and VPN toggles now
   reconnect, the 1 s settling; check those plus sleep/wake (the runtime's wake observer still resets too).
+- **Chat list: collapsed communities' summaries without making three views per list update (P6 done again; owner
+  decision 2026-12-03; ledger CL-15, CL-63, CL-64; branch perf/chatlist-p6-redo from origin/main eea2f1745; shared core:
+  Postbox and TelegramCore)**. What: a chat list (old screen and every chat list v2 page) that shows a "Show as One
+  Chat" community made a peer view per community, a top chat message view and an unread counts view over the community's
+  linked chats again for every update of the list (`mapToSignal`), three transactions and three Postbox-queue hops
+  before the update went out. Now one `.linkedChatsSummary` view stays open while the list shows the same communities,
+  and each update gets its summaries from one read in a transaction that starts after the update's own. Why: the first
+  P6 (e9583fade) kept the three views and was reverted (95f7cece6): a kept view lags the chat list views inside a
+  transaction (they replay first), misses another process's writes, and holds the message it rendered (a rename of its
+  author, a media update); CL-64 asked for a deferral, a pending state and real external refreshes. How (627780070
+  Postbox, 0a3a8be8a TelegramCore, 4992ec326 ChatListUI): `LinkedChatsSummaryView` reads per community its peer and
+  cached data, the linked chats' read states and the newest of their top messages, as the three views' inits read them
+  (each chat's stored top index through `getIndex`, so a draft's list timestamp does not win; only the newest message is
+  rendered, where the old view rendered every chat's). `Postbox.linkedChatsSummaries(pairedWith:peerIds:value:)` sends
+  an update's first value from `Transaction.linkedChatsSummary` in a transaction of its own (it sees the update's
+  transaction and, through its start, another process's writes), drops the kept view's values while that read is
+  pending, and drops a read whose update was replaced: the pending state the first P6 lacked, with no inner views to
+  remake (the view reads a community's new links in the same transaction). The kept view reads everything again when a
+  transaction touches what the old views followed and after another process's write (`ViewTracker`, as the tail counts),
+  and keeps naming the linked chats in `openViewReferences`. TelegramCore's summary code is split into pure parts shared
+  by the old signal (still used by `managedCommunityChatListItemSummaries` and the Mac) and the new
+  `communityChatListItemSummaries(view:)`. Equivalence: every value sent equals what views made at that moment show; at
+  every list update both compositions send the same list and summaries, also for a transaction that changes the list and
+  a summary or a community's links, another process's writes (a chat list view always sends after one, so the old code
+  read them too) and a rename with the list. Differences: fewer outputs (no intermediate one pairing new unread counts
+  with the old top message within a transaction; an update that the next one replaces after its read, but within the
+  three hops the old code waited, now goes out, where the old code dropped it with its type and scroll position);
+  between list updates a change of a linked chat renders the community's newest message again, so a rename since the
+  last update shows there (the old code showed the old name until the next list update). Cost, per list update that
+  shows a collapsed community, per list subscription: views made 3 → 0 (one kept per subscription; one made when the set
+  of communities shown changes), transactions 3 → 1, queue hops before the update goes out 3 → 1; host (M-series,
+  release, SwiftPM, text messages, a ~8 µs round trip included) 28 → 15 µs with 3 linked chats, 39 → 19 µs with 10, 69 →
+  32 µs with 30; a linked chat's own change between updates costs as before (10 linked chats: 31 vs 30 µs per
+  transaction, 25 µs without any view). Per hour of normal use, assuming one list update per second per page while the
+  list is shown and the community in the window of all three v2 pages: 10,800 updates, 32,400 views made and removed and
+  32,400 transactions before, 0 views (3 kept) and 10,800 transactions after, about 0.42 s → 0.21 s of measured time per
+  hour on the host (the per-update times above, which include a test round trip of a few µs; more on a phone). Lists
+  without collapsed communities are unchanged (no views either way). Tests: Postbox `LinkedChatsSummaryViewTests` (6)
+  and `LinkedChatsSummaryPairingTests` (10, the pairing against `mapToSignal` to new views on scripted and random
+  sessions with another process), run with `swift test`: 16 pass; the whole Postbox suite on the final tree, 855 tests,
+  passes (an earlier run under load failed only
+  `SqliteValueBoxKeyRotationTests.testKeyProbesOfAQuietDatabaseNeverWait`'s timing, which passes alone). Mutations
+  caught: the first P6's pairing, no read hop, kept values sent while a read is pending, no external refresh, the winner
+  by the list index, no read-state or cached-data trigger, a stored index never dropped. TelegramCore
+  `CommunityChatListSummaryViewTests` and ChatListUI `ChatListCommunitySummaryPipelineTests` written, not run (Bazel
+  only); Postbox, TelegramCore, ChatListUI and their three test libraries typecheck with the reference build's sim-dbg
+  params (and the three modules with the device-release params). Mac: compiles unchanged (the old signal stays); its
+  `applyCommunityChatListSummaries` makes the same three views per update for every community and can take
+  `communityChatListItemSummaries(postbox:pairedWith:communityIds:)` with its 13.5 sync.
 
 ## 13.5 (202612031543) — 2026-12-03 — 7d60c02d5 (TestFlight; since 202612022013 / a4694ba23)
 

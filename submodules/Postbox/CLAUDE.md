@@ -295,12 +295,31 @@ operation.
   (`ChatListTailCountsViewTests`; `PostboxFixture.openAnotherProcess` opens a second Postbox over the same value box).
 - **After another process's write only some views are refreshed.** The app notices it at the start of its next
   transaction (`PostboxImpl.afterBegin`) and refreshes history, chat list, unsent, read-sync and peer views and the
-  combined views holding tail counts; no other combined view and no unread counts view, and many views'
-  `refreshDueToExternalTransaction` are stubs (`TopChatMessageView`, `MutablePeerView`). A view kept subscribed across
-  updates of another view, instead of being made again (which reads the new state), stays stale after such a write;
-  one kept inner view also lags its outer view inside a transaction, since `updateViews` replays chat list views before
-  unread counts and combined views. Keeping the collapsed communities' summary views across list updates was reverted
-  for both reasons (2026-12-03, CHANGELOG.md).
+  combined views holding tail counts or a `.linkedChatsSummary`; no other combined view and no unread counts view, and
+  many views' `refreshDueToExternalTransaction` are stubs (`TopChatMessageView`, `MutablePeerView`). A chat list view
+  always sends after such a refresh, so views made again for each of its updates read the other process's writes. A
+  view kept subscribed across updates of another view, instead of being made again (which reads the new state), stays
+  stale after such a write; one kept inner view also lags its outer view inside a transaction, since `updateViews`
+  replays chat list views before unread counts and combined views; and a kept view holds what it rendered (a top chat
+  message view keeps a message's old author name until that chat's next history operation, where a view made again
+  renders it anew). The first P6 (e9583fade) kept the collapsed communities' summary views and was reverted for all
+  three; `.linkedChatsSummary` below is how it was done again.
+- **A collapsed community's summary: `PostboxViewKey.linkedChatsSummary(peerIds:)` and
+  `Postbox.linkedChatsSummaries(pairedWith:peerIds:value:)`** (2026-12-03). The view reads, per requested peer, its peer
+  and cached data (as a peer view, through the identity peer), the chats its cached data names (`CachedPeerData.peerIds`
+  less itself), their read states (`peerCombinedReadState(handleThreads: true)`, the unread counts view's) and the
+  newest of their top messages: each chat's chat list index names a message, `getIndex` gives its stored index (a
+  draft can move the list index's timestamp past it), and only the newest existing one is rendered, where the top chat
+  message view rendered every chat's and the summary took the newest. Every value is a whole read of the store; it
+  reads again when a transaction touches what the three old views followed (the peer, its cached data, a linked
+  chat's history operations, `peerCombinedReadStateMayHaveChanged`), keeping a chat's stored index until that chat's
+  next history operation, and after another process's write. The pairing sends a list update's first value from a read
+  in a transaction of its own that starts after the update's (`Transaction.linkedChatsSummary`), so it sees the
+  update's transaction and another process's writes; the kept view's values only go out while no such read is
+  pending and when they differ from the one shown. The key's linked chats are among `openViewReferences`' chats, as
+  the top chat message view's were. A change to what one of those three views reads or follows must be made here too
+  (`LinkedChatsSummaryViewTests` compares with them; `LinkedChatsSummaryPairingTests` compares the pairing with
+  `mapToSignal` to new views on scripted and random sessions, another process included).
 - **A live chat list view is not always what a view made from scratch shows** (found 2026-12-02, not fixed): entries
   keep `isContact` after a contact list replace; the archive row keeps an archived chat's peer after a rename; a pin
   change and a message to a chat in one transaction trip `insert(entry:)`'s "Inserting an existing index" assertion.
