@@ -502,7 +502,7 @@ Merge d1da73746 of `release-13.5` (91a390571), follow-ups up to 8b64e8b2f; detai
   the window's pieces alone, the latest first (`turnPieces`, `findTurn`: pause-separated stretches of at least 2 s),
   and the first it is sure (0.80) is another language places the cut after it, so the speech in the window before the
   turn keeps its words too. A late switch back to the language the last switch left, with no piece of another
-  language in its window, undoes that switch (`Undo`: its kept words kept again, the returning route hears from its
+  language in its window and the kept speech back to that switch's cut (`walkRanges`, SO-91), undoes that switch (`Undo`: its kept words kept again, the returning route hears from its
   cut) until a verdict that heard none of that switch's window confirms its language. (4) In Low Power Mode or at thermal state serious/critical a dictation's tinyasr stream gets
   `TinyASRClock.paced` (twice the wall clock's rate: half as many re-decodes of the open sentence;
   `DictationDeviceCapability.streamClock`, passed by `ChatInputDictationSession` to `TinyASRRecognizer.make(clock:)`).
@@ -521,7 +521,9 @@ Merge d1da73746 of `release-13.5` (91a390571), follow-ups up to 8b64e8b2f; detai
   661a33ba4 (4), 3c4bc8612 (5), records 94e1c4a5a; branch `perf/speech` 33bd33e30 (the latest 30 s), 4f6a2431f (the
   granule), f33f47f3e (the text before the window kept), 506cde634 (the turn inside the window, the undo), c964a28dd
   (`TinyASRClockTests`); branch `polish/speech` 2d276d7a1 (SO-86: an unconfirmed late switch needs 0.80), c2b6bd034 and
-  843e62f50 (SO-86 at the stop: its pass past the window with nothing confirmed needs 0.80 too).
+  843e62f50 (SO-86 at the stop: its pass past the window with nothing confirmed needs 0.80 too); round/perf-2026-12
+  4cde75a60 (tests), 77ba5c78d (SO-91: the switch back's walk hears back to the undo's cut; a first-piece stop of the
+  confirmed language doesn't switch).
 - Upstream: 13.5's engine has none of these. The libraries' own change (Accelerate) is "Speech libraries on the
   matrix unit" below.
 - Sync: keep `VoiceMessageAudio.decodeOggOpus` first for `file.isVoice` in `LocalMessageTranscription.work` (search
