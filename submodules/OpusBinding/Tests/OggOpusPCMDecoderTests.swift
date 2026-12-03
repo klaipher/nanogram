@@ -7,8 +7,8 @@ import OpusBinding
 final class OggOpusPCMDecoderTests: XCTestCase {
     /// A voice message as `TGOggOpusWriter` writes one (48 kHz mono, 20 ms frames): `frames` of a tone whose loudness
     /// changes every 10 frames, so a misplaced sample shows.
-    private static func voiceMessage(frames: Int) -> Data {
-        let item = TGDataItem(data: Data())!
+    private static func voiceMessage(frames: Int) throws -> Data {
+        let item = try XCTUnwrap(TGDataItem(data: Data()))
         let writer = TGOggOpusWriter()
         XCTAssertTrue(writer.begin(with: item))
         for index in 0 ..< frames {
@@ -16,22 +16,27 @@ final class OggOpusPCMDecoderTests: XCTestCase {
             let amplitude = 2000.0 + Double((index / 10) % 5) * 2500.0
             for i in 0 ..< 960 {
                 let t = Double(index * 960 + i) / 48000.0
-                samples[i] = Int16(sin(2.0 * Double.pi * 440.0 * t) * amplitude)
+                // At most 12000: clamped all the same, so the conversion can't trap.
+                let value = (sin(2.0 * Double.pi * 440.0 * t) * amplitude).rounded()
+                samples[i] = Int16(min(32767.0, max(-32768.0, value)))
             }
             let count = samples.count * 2
             let written = samples.withUnsafeMutableBytes { buffer -> Bool in
-                return writer.writeFrame(buffer.baseAddress!.assumingMemoryBound(to: UInt8.self), frameByteCount: UInt(count))
+                guard let base = buffer.baseAddress else {
+                    return false
+                }
+                return writer.writeFrame(base.assumingMemoryBound(to: UInt8.self), frameByteCount: UInt(count))
             }
             XCTAssertTrue(written)
         }
         XCTAssertTrue(writer.writeFrame(nil, frameByteCount: 0))
-        return item.data()
+        return try XCTUnwrap(item.data())
     }
 
     /// opusfile's 16-bit samples of `data` (48 kHz).
-    private static func opusfileSamples(_ data: Data) -> [Int16] {
+    private static func opusfileSamples(_ data: Data) throws -> [Int16] {
         let path = NSTemporaryDirectory() + "opus_pcm_\(UUID().uuidString).ogg"
-        try! data.write(to: URL(fileURLWithPath: path))
+        try data.write(to: URL(fileURLWithPath: path))
         defer {
             try? FileManager.default.removeItem(atPath: path)
         }
@@ -41,7 +46,12 @@ final class OggOpusPCMDecoderTests: XCTestCase {
         var result: [Int16] = []
         var buffer = [Int16](repeating: 0, count: 960 * 8)
         while true {
-            let count = buffer.withUnsafeMutableBytes { reader.read($0.baseAddress!, bufSize: Int32(960 * 8)) }
+            let count = buffer.withUnsafeMutableBytes { bytes -> Int32 in
+                guard let base = bytes.baseAddress else {
+                    return 0
+                }
+                return reader.read(base, bufSize: Int32(960 * 8))
+            }
             if count <= 0 {
                 break
             }
@@ -57,7 +67,13 @@ final class OggOpusPCMDecoderTests: XCTestCase {
         let count = decoder.sampleCount
         var written = -1
         let samples = [Float](unsafeUninitializedCapacity: count) { buffer, initialized in
-            written = decoder.decode(into: buffer.baseAddress!, capacity: count)
+            // No storage only for nothing to write (`count` 0).
+            guard let base = buffer.baseAddress else {
+                written = 0
+                initialized = 0
+                return
+            }
+            written = decoder.decode(into: base, capacity: count)
             initialized = max(0, written)
         }
         XCTAssertEqual(written, count, "decode writes what sampleCount says")
@@ -72,9 +88,9 @@ final class OggOpusPCMDecoderTests: XCTestCase {
     /// At 48 kHz it is opusfile's audio: the same length (pre-skip and end trim) and the same samples, but for
     /// opusfile's noise-shaped dither when it makes them 16-bit (`op_read`; its float output, which `OggOpusReader`
     /// doesn't offer, is the same to the bit, checked on the host).
-    func testAt48kHzItIsWhatOpusfileDecodes() {
-        let data = OggOpusPCMDecoderTests.voiceMessage(frames: 150)
-        let reference = OggOpusPCMDecoderTests.opusfileSamples(data)
+    func testAt48kHzItIsWhatOpusfileDecodes() throws {
+        let data = try OggOpusPCMDecoderTests.voiceMessage(frames: 150)
+        let reference = try OggOpusPCMDecoderTests.opusfileSamples(data)
         XCTAssertGreaterThan(reference.count, 140 * 960)
         guard let samples = OggOpusPCMDecoderTests.decode(data, sampleRate: 48000) else {
             XCTFail("not decoded")
@@ -94,9 +110,9 @@ final class OggOpusPCMDecoderTests: XCTestCase {
     }
 
     /// At 16 kHz: a third of the 48 kHz length, the same loudness at the same times, straight from libopus.
-    func testAt16kHzItIsAThirdOfTheLengthAtTheSameLoudness() {
-        let data = OggOpusPCMDecoderTests.voiceMessage(frames: 150)
-        let reference = OggOpusPCMDecoderTests.opusfileSamples(data).map { Float($0) / 32768.0 }
+    func testAt16kHzItIsAThirdOfTheLengthAtTheSameLoudness() throws {
+        let data = try OggOpusPCMDecoderTests.voiceMessage(frames: 150)
+        let reference = try OggOpusPCMDecoderTests.opusfileSamples(data).map { Float($0) / 32768.0 }
         guard let samples = OggOpusPCMDecoderTests.decode(data, sampleRate: 16000) else {
             XCTFail("not decoded")
             return
@@ -110,22 +126,27 @@ final class OggOpusPCMDecoderTests: XCTestCase {
         }
     }
 
-    func testASmallerCapacityWritesOnlyThat() {
-        let data = OggOpusPCMDecoderTests.voiceMessage(frames: 50)
+    func testASmallerCapacityWritesOnlyThat() throws {
+        let data = try OggOpusPCMDecoderTests.voiceMessage(frames: 50)
         guard let decoder = OggOpusPCMDecoder(data: data, sampleRate: 16000) else {
             XCTFail("not read")
             return
         }
         XCTAssertGreaterThan(decoder.sampleCount, 1000)
         var buffer = [Float](repeating: 7.0, count: 1001)
-        let written = buffer.withUnsafeMutableBufferPointer { decoder.decode(into: $0.baseAddress!, capacity: 1000) }
+        let written = buffer.withUnsafeMutableBufferPointer { pointer -> Int in
+            guard let base = pointer.baseAddress else {
+                return -1
+            }
+            return decoder.decode(into: base, capacity: 1000)
+        }
         XCTAssertEqual(written, 1000)
         XCTAssertEqual(buffer[1000], 7.0)
     }
 
     /// The first half of a message (a download cut short) decodes as far as it goes.
-    func testAFileCutShortDecodesWhatItHas() {
-        let data = OggOpusPCMDecoderTests.voiceMessage(frames: 150)
+    func testAFileCutShortDecodesWhatItHas() throws {
+        let data = try OggOpusPCMDecoderTests.voiceMessage(frames: 150)
         let whole = OggOpusPCMDecoder(data: data, sampleRate: 16000)?.sampleCount ?? 0
         let half = data.subdata(in: 0 ..< data.count / 2)
         guard let samples = OggOpusPCMDecoderTests.decode(half, sampleRate: 16000) else {
@@ -137,7 +158,7 @@ final class OggOpusPCMDecoderTests: XCTestCase {
     }
 
     /// Whatever isn't an Ogg Opus voice message goes to the caller's general decoder: nil here.
-    func testWhatIsntAnOggOpusVoiceMessageIsRefused() {
+    func testWhatIsntAnOggOpusVoiceMessageIsRefused() throws {
         XCTAssertNil(OggOpusPCMDecoder(data: Data(), sampleRate: 16000))
         // An MP3's ID3 header, then noise (a bot's voice message in MP3).
         var mp3 = Data("ID3".utf8)
@@ -148,12 +169,12 @@ final class OggOpusPCMDecoderTests: XCTestCase {
         }
         XCTAssertNil(OggOpusPCMDecoder(data: mp3, sampleRate: 16000))
         // The first page damaged (its checksum fails): no stream starts with its header.
-        var damaged = OggOpusPCMDecoderTests.voiceMessage(frames: 20)
+        var damaged = try OggOpusPCMDecoderTests.voiceMessage(frames: 20)
         damaged[30] ^= 0xff
         XCTAssertNil(OggOpusPCMDecoder(data: damaged, sampleRate: 16000))
         // Two voice messages one after the other in a file (a chained stream): another logical stream.
-        let one = OggOpusPCMDecoderTests.voiceMessage(frames: 20)
-        var two = OggOpusPCMDecoderTests.voiceMessage(frames: 20)
+        let one = try OggOpusPCMDecoderTests.voiceMessage(frames: 20)
+        var two = try OggOpusPCMDecoderTests.voiceMessage(frames: 20)
         // A second stream has its own serial number (bytes 14-17 of each page): the writer picks one at random, so
         // the second file's is changed, and each page's checksum (bytes 22-25, over the page with them zeroed) redone.
         var offset = 0
@@ -167,15 +188,15 @@ final class OggOpusPCMDecoderTests: XCTestCase {
             let end = offset + 27 + segments + body
             two.replaceSubrange(offset + 22 ..< offset + 26, with: [0, 0, 0, 0])
             let crc = OggOpusPCMDecoderTests.oggChecksum(two[offset ..< end])
-            two.replaceSubrange(offset + 22 ..< offset + 26, with: [UInt8(crc & 0xff), UInt8((crc >> 8) & 0xff), UInt8((crc >> 16) & 0xff), UInt8(crc >> 24)])
+            two.replaceSubrange(offset + 22 ..< offset + 26, with: (0 ..< 4).map { UInt8(truncatingIfNeeded: crc >> (8 * $0)) })
             offset = end
         }
         XCTAssertNotNil(OggOpusPCMDecoder(data: two, sampleRate: 16000), "the rewritten file reads on its own")
         XCTAssertNil(OggOpusPCMDecoder(data: one + two, sampleRate: 16000))
     }
 
-    func testTheRateIsOneLibopusDecodesTo() {
-        let data = OggOpusPCMDecoderTests.voiceMessage(frames: 10)
+    func testTheRateIsOneLibopusDecodesTo() throws {
+        let data = try OggOpusPCMDecoderTests.voiceMessage(frames: 10)
         XCTAssertNil(OggOpusPCMDecoder(data: data, sampleRate: 44100))
         for rate: Int32 in [8000, 12000, 16000, 24000, 48000] {
             XCTAssertNotNil(OggOpusPCMDecoder(data: data, sampleRate: rate), "\(rate)")
@@ -217,8 +238,8 @@ final class OggOpusPCMDecoderTests: XCTestCase {
     /// packets decode to, as for any granule past the end. Converting it to the decoding rate (times 8000-48000) used to
     /// overflow signed 64-bit arithmetic (the review of the pipeline round): undefined behaviour, in practice a negative
     /// count and nothing decoded. The host build traps on signed overflow in the decoder.
-    func testAGranuleFarPastTheEndTrimsNothing() {
-        let data = OggOpusPCMDecoderTests.voiceMessage(frames: 50)
+    func testAGranuleFarPastTheEndTrimsNothing() throws {
+        let data = try OggOpusPCMDecoderTests.voiceMessage(frames: 50)
         for rate: Int32 in [8000, 16000, 48000] {
             let real = OggOpusPCMDecoder(data: data, sampleRate: rate)?.sampleCount ?? -1
             // Past the end but far from overflowing: the untrimmed length.
@@ -244,8 +265,8 @@ final class OggOpusPCMDecoderTests: XCTestCase {
 
     /// The end trim at the edges: a last granule at the pre-skip or just past it keeps nothing or a sample's worth; one
     /// under the pre-skip (no audio by the granule) is not a trim.
-    func testTheEndTrimAtThePreSkip() {
-        let data = OggOpusPCMDecoderTests.voiceMessage(frames: 20)
+    func testTheEndTrimAtThePreSkip() throws {
+        let data = try OggOpusPCMDecoderTests.voiceMessage(frames: 20)
         let untrimmed = OggOpusPCMDecoder(data: OggOpusPCMDecoderTests.withLastGranule(data, 1 << 40), sampleRate: 16000)?.sampleCount ?? -1
         XCTAssertGreaterThan(untrimmed, 0)
         // The header's pre-skip (48 kHz samples): OpusHead is the first page's packet, the pre-skip its bytes 10-11.
