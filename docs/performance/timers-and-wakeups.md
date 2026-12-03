@@ -29,8 +29,10 @@
   not), so every time-based step of a session without a link must be in its `next_deadline` (the engine's explorer
   checks it); usage reports, and a ping or acks due within the last quarter of their wait, ride on turns the thread
   is awake for anyway; the probe samples the kernel send queue on a timer only while 16 KB or more may drain a little
-  at a time, or from when a ping's TCP ACK is due, or its pong late if that is sooner (a drain is dated when a sample
-  sees it, so a slow link still gets a probe timeout after it). Measure a
+  at a time, or for a ping's few bytes once when its TCP ACK is due (its pong late if that is sooner) and again only
+  once the pong is late (a drain is dated when a sample sees it, so a slow link still gets a probe timeout after it;
+  an ACK delayed on the path comes with the late pong, and sampling until it came cost a wake-up every 0.25 s). The
+  netsim benchmarks cannot show this: on loopback the queue drains at once. Measure a
   change with `bench/nanogram-perf.sh --parts idle` and `mtproto-bench run --suite nanogram-idle-links` (per-thread
   poll() returns from the `bench-stats` counters), never against old numbers.
 - **Pings follow what is awaited** (engine L01, the fork's ping cadence): round-trip pings only while an answer is

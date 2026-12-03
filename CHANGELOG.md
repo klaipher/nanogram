@@ -40,37 +40,48 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 - **Rust engine follow-ups of the lost-work review: idle threads sleep an hour at most, the send-queue probe samples a
   ping's backlog when its ACK is due, uploads in the benchmark (RUST-WK-R4, RUST-WK-R3, RUST-X-01, RUST-X-02,
-  RUST-HP-13; same branch; engine `nanogram-aes-ks` 03697e0, f12f6d2, 3bf9e75, 1ed5567 and 404384e (records) on
-  08366b6, not pushed; cargo tests and the engine benchmark run by the agent, no app build)**. Why: the review found
-  that W02 (idle wake-ups) let a thread without a connection sleep however far its deadline, so a deadline absurdly far
-  gave kevent a timeout it refuses (EINVAL at once from 2^32 - 1 s) and the thread retried every 50 ms, a battery loop;
-  and that W03 cut a silent far end later than recorded ("about half a round trip"): up to 4·rttvar after the TCP ACK
-  on a jittery link, and after a latency spike a second probe timeout. How (engine): `poll_wait` caps a link-less wait
-  at an hour (`MAX_IDLE_WAIT`) and gives a deadline that is not a finite number the cap of its kind; a failed wake-up
-  clears `wake_pending`; the session explorer checks that a session without a link does nothing when driven before its
-  announced deadline (W02's contract; it found one open class: an Auto session's next HTTP probe round between TCP
-  attempts waits for the next attempt, up to 29.5 s, left for the owner since announcing it costs a wake-up per round
-  on a TCP-blocking network); a small backlog's first sample comes at `rtt + max(2·rttvar, 0.25 s)` after the ping, or
-  once the pong is late if sooner (session link model, cut after the ping: an idle ping after a 6 s spike on a 0.5 s
-  link 16.0 -> 8.75 s, rtt = rttvar = 0.4 s 4.25 -> 3.45 s, steady 1 s link 3.25 -> 3.00 s; a pong later than that
-  first sample but not yet late costs one wake-up); `nanogram/upload-512k` and `-128k` join the CPU suite; tests for
-  in-place decryption in pieces; the codegen check is rewritten for the `aes_armv8` loop (read `otool -tV` of linked
-  or object code, never `--emit asm` of a fat-LTO profile); HP-13 closed as not needed. Measured (App Store code
-  generation, 08366b6 against 03697e0 in one invocation, M4 shared with other agents): process wake-ups per minute of
-  the 300 s quiet window, `nanogram-idle` online 5.4 -> 5.4, offline 3.2 -> 3.0, connected workers 8.4 -> 8.2, packets
-  and pings equal; `nanogram-idle-links` online on 3g 5.6 -> 5.4, offline on 3g 3.4 -> 3.6, online on satellite 6.4 ->
-  6.0, connected workers on satellite 7.8 -> 8.2 and, rerun with 8 rounds, 7.4 -> 7.6 with equal pings: within the
-  run-to-run noise, so the W03 change stays. Seen in the codegen check, not measured: in the fat-LTO code LLVM still
-  spills the decryptor's two chaining blocks across the msg_key hash call as one STP/LDP pair, the pattern the entry
-  above says `repr(C)` avoids (it does only where the decryptor stays in memory, as without LTO). Tests: engine `cargo
-  test --workspace --no-fail-fast` 1120 passed, 0 failed, 2 ignored (the `http_named_addresses` loopback flake passed
-  this time); `explorer_long` 128 seeds x 40 steps, 0 failing (the known class in 13 seeds). Records: the W03 bound is
-  corrected in the engine's CHANGELOG, NANOGRAM-CHANGES and `protocol-coverage.md` §18 and in this file's 13.5 idle
-  wake-ups entry; "the engine's only `unsafe`" is now "mtproto-core's" here and in
-  `submodules/MTProtoRustEngine/CLAUDE.md`. Pin: `third-party/mtproto-engine` 08366b6 -> 404384e. At push: push the
-  engine commits to klaipher/mtproto-engine `nanogram` (a fast-forward from ee9ada6c) and move
-  `shared/shared-libraries.json`'s mtproto-engine commit to 404384e. iOS build side: nothing new. Mac: with its 13.5
-  sync, as the entry above.
+  RUST-HP-13; same branch; engine `nanogram-aes-ks` 03697e0, f12f6d2, 3bf9e75, 1ed5567 and 404384e (records), then
+  6c0e3a9 and 5a2d65f (records) from the review of these follow-ups, on 08366b6, not pushed; cargo tests and the engine
+  benchmark run by the agent, no app build)**. Why: the review found that W02 (idle wake-ups) let a thread without a
+  connection sleep however far its deadline, so a deadline absurdly far gave kevent a timeout it refuses (EINVAL at once
+  from 2^32 - 1 s) and the thread retried every 50 ms, a battery loop; and that W03 cut a silent far end later than
+  recorded ("about half a round trip"): up to 4·rttvar after the TCP ACK on a jittery link, and after a latency spike a
+  second probe timeout. How (engine): `poll_wait` caps a link-less wait at an hour (`MAX_IDLE_WAIT`) and gives a
+  deadline that is not a finite number the cap of its kind; a failed wake-up clears `wake_pending`; the session explorer
+  checks that a session without a link does nothing when driven before its announced deadline (W02's contract; it found
+  one open class: an Auto session's next HTTP probe round between TCP attempts waits for the next attempt, up to 29.5 s,
+  left for the owner since announcing it costs a wake-up per round on a TCP-blocking network); a small backlog's first
+  sample comes at `rtt + max(2·rttvar, 0.25 s)` after the ping, or once the pong is late if sooner, and if it has not
+  drained by then the next only once the pong is late (session link model, cut after the ping of a far end whose ACK
+  came by that first sample: an idle ping after a 6 s spike on a 0.5 s link 16.0 -> 8.75 s, rtt = rttvar = 0.4 s 4.25 ->
+  3.45 s, steady 1 s link 3.25 -> 3.00 s; an ACK later than that is seen once the pong is late, as before; a pong later
+  than the first sample but not yet late costs one wake-up). The review of these follow-ups found 03697e0's cost
+  understated: it sampled every 0.25 s from the first sample until the ACK, and when the delay is on the path (a latency
+  spike, bufferbloat) the ACK comes with the late pong, so one pong cost up to 28 wake-ups after a spike (idle ping, rtt
+  0.5 s, rtt_peak 6 s, pong at 7.55 s; before 03697e0 none), for many pings while the spike's peak decays; 6c0e3a9 makes
+  it one (test `a_late_pong_that_brings_its_ack_costs_one_wake_up_at_most`, failed on 03697e0); `nanogram/upload-512k`
+  and `-128k` join the CPU suite; tests for in-place decryption in pieces; the codegen check is rewritten for the
+  `aes_armv8` loop (read `otool -tV` of linked or object code, never `--emit asm` of a fat-LTO profile); HP-13 closed as
+  not needed. Measured (App Store code generation, 08366b6 against 03697e0 in one invocation, M4 shared with other
+  agents): process wake-ups per minute of the 300 s quiet window, `nanogram-idle` online 5.4 -> 5.4, offline 3.2 -> 3.0,
+  connected workers 8.4 -> 8.2, packets and pings equal; `nanogram-idle-links` online on 3g 5.6 -> 5.4, offline on 3g
+  3.4 -> 3.6, online on satellite 6.4 -> 6.0, connected workers on satellite 7.8 -> 8.2 and, rerun with 8 rounds, 7.4 ->
+  7.6 with equal pings: within the run-to-run noise, but this A/B cannot exercise small-backlog sampling at all: netsim
+  is a user-space proxy on 127.0.0.1, so the client's kernel send queue drains at once and the probe never samples a
+  small backlog on a timer in the bench; only the session link model measures W03's cost (above), and 6c0e3a9 never
+  samples more often than 03697e0. Seen in the codegen check, not measured: in the fat-LTO code LLVM still spills the
+  decryptor's two chaining blocks across the msg_key hash call as one STP/LDP pair, the pattern the entry above says
+  `repr(C)` avoids (it does only where the decryptor stays in memory, as without LTO). Tests: engine `cargo test
+  --workspace --no-fail-fast` 1120 passed, 0 failed, 2 ignored (the `http_named_addresses` loopback flake passed this
+  time); `explorer_long` 128 seeds x 40 steps, 0 failing (the known class in 13 seeds); after 6c0e3a9 1119 passed, 2
+  failed, 2 ignored at host load 20-30, both in loopback test setup with no engine code involved
+  (`http_named_addresses`: its accept queue never filled, also in 3 reruns; netsim's
+  `tunnels_hold_the_whole_link_and_then_let_it_resume`, which passed 3 of 3 reruns). Records: the W03 bound is corrected
+  in the engine's CHANGELOG, NANOGRAM-CHANGES and `protocol-coverage.md` §18 and in this file's 13.5 idle wake-ups
+  entry; "the engine's only `unsafe`" is now "mtproto-core's" here and in `submodules/MTProtoRustEngine/CLAUDE.md`. Pin:
+  `third-party/mtproto-engine` 08366b6 -> 404384e (e198738b4), then -> 5a2d65f. At push: push the engine commits to
+  klaipher/mtproto-engine `nanogram` (a fast-forward from ee9ada6c) and move `shared/shared-libraries.json`'s
+  mtproto-engine commit to 5a2d65f. iOS build side: nothing new. Mac: with its 13.5 sync, as the entry above.
 
 ## 13.5 (202612031543) — 2026-12-03 — 7d60c02d5 (TestFlight; since 202612022013 / a4694ba23)
 
@@ -180,7 +191,8 @@ What to Test: Lower battery use while idle: the connection to Telegram wakes the
   queued); now 2.05 s and no cut until a probe timeout after the drain, no wake-up before a pong on time, a silent far
   end cut at most about half a round trip later than before (corrected 2026-12-03, RUST-WK-R3: only on a steady link;
   up to 4·rttvar after the TCP ACK on a jittery link, and a second probe timeout after a latency spike; Unreleased
-  samples from the expected ACK time instead); nanogram-idle-links wake-ups unchanged by the fix (online
+  samples once at the expected ACK time, then only once the pong is late); nanogram-idle-links wake-ups unchanged by
+  the fix (online
   on 3g 32.2 against 31.8 a minute, before W03 66.2; on satellite 32.2 against 32.2, before 96.0). Tests: cargo test
   --workspace, 1073 passed, 2 ignored, 1 failed: `http_named_addresses` (its setup could not fill a loopback accept
   queue on this host; passes 2 of 3 reruns, no engine code involved); 8 new tests, 1 changed expectation. Open (not
