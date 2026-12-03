@@ -5,10 +5,10 @@ import Foundation
 /// each side; the kept frames joined are the speech tinylid hears, and their length is the "speech seconds" every rule
 /// counts in. Incremental over one recording (16 kHz mono): the threshold is recomputed over all frames so far at
 /// every query, and a partial trailing frame waits for its rest. The frames' energies are also kept in order as they
-/// come, so a query reads the percentile instead of sorting them all again: the dictation asks twice after every
-/// buffer, on the main queue, and sorting made a 5-minute dictation's asking quadratic (1.4 s of CPU in all on the
-/// host M4, against 0.1 s now; `testEveryAnswerAfterEachAppendIsTheWholeRecordingsSoFar` holds the answers the same).
-/// Values only.
+/// come, so a query reads the percentile instead of sorting them all again: the dictation asks after every buffer, on
+/// the main queue, and sorting made a 5-minute dictation's asking quadratic (1.4 s of CPU in all on the host M4, against
+/// 0.1 s now; `testEveryAnswerAfterEachAppendIsTheWholeRecordingsSoFar` holds the answers the same). Each query still
+/// scans every frame so far, so the dictation asks once a buffer, for all it needs (`kept()`). Values only.
 public struct SpeechTrim {
     public static let frameSamples = 480
     public static let marginFrames = 7
@@ -59,13 +59,35 @@ public struct SpeechTrim {
 
     /// The kept audio's length.
     public var speechSeconds: Double {
-        let samples = self.keptRanges().reduce(0) { $0 + $1.count }
-        return Double(samples) / Double(DictationAudioStore.sampleRate)
+        return SpeechTrim.seconds(of: self.keptRanges())
     }
 
     /// The time since the last kept frame ended (its margin included); nil before any speech.
     public var silenceAfterSpeechSeconds: Double? {
-        guard let last = self.keptRanges().last else {
+        return self.silence(after: self.keptRanges())
+    }
+
+    /// `keptRanges()`, `speechSeconds` and `silenceAfterSpeechSeconds` from one scan of the frames (each of them scans
+    /// them all): what the dictation asks after every buffer (`DictationCoordinator.scheduleVerdict`; the review of
+    /// 5b2a585cd, which found three scans a buffer).
+    public struct Kept: Equatable {
+        public var ranges: [Range<Int>]
+        public var speechSeconds: Double
+        public var silenceAfterSpeechSeconds: Double?
+    }
+
+    public func kept() -> Kept {
+        let ranges = self.keptRanges()
+        return Kept(ranges: ranges, speechSeconds: SpeechTrim.seconds(of: ranges), silenceAfterSpeechSeconds: self.silence(after: ranges))
+    }
+
+    private static func seconds(of ranges: [Range<Int>]) -> Double {
+        let samples = ranges.reduce(0) { $0 + $1.count }
+        return Double(samples) / Double(DictationAudioStore.sampleRate)
+    }
+
+    private func silence(after ranges: [Range<Int>]) -> Double? {
+        guard let last = ranges.last else {
             return nil
         }
         let end = self.energies.count * SpeechTrim.frameSamples

@@ -203,6 +203,90 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
   (owner's waiver): rebuild `NanogramRustFFI.xcframework`; aarch64-apple-darwin has the AES instructions statically, so
   the new path runs; the code compiles with the Mac's rustc 1.100.0 (checked). Device check: run `verify-ios-link.sh` on
   the linked binary (check 2 now also needs AES instructions in AES-CTR).
+- **Dictation's language track: the review's fixes** (the review of 5b2a585cd, verdict fix-needed; SO-91). What and
+  why: (1) a switch keeps every word shown before its cut, finalized or not (`DictationCoordinator.head(before:)` now
+  asks `keptHead(of:before:includingVolatile: true)`): the recognizer that wrote them is replaced at the cut, so they
+  can't change any more, while tinyasr commits a sentence only at a pause it hears as its end, or 1.5 s and two
+  agreeing re-decodes after it, so at a turn the sentence before it is often still unsure. On the real models the
+  English recognizer hearing Russian never committed the en→ru clip's second sentence (waited for 60 s): 5b2a585cd's
+  switch kept the first sentence alone (fed at once, nothing, and the whole capture was replayed), so the records'
+  "the English opening stays English" was untrue. On the replay with tinyasr's commits modelled, keeping finalized
+  words only wrote 8.0% of the held-out speech in the wrong language, keeping the words shown 1.8% (origin/main 13.3%).
+  (1b) The turn is taken at the last sentence end shown within a piece (3 s) before the run's start
+  (`DictationCoordinator.sentenceCut`, never before the pieces still on the path): the track places a turn to a
+  piece, and keeping the words shown kept the English recognizer's "Sududy of masque" for the Russian's first second
+  of that clip; now "... fine with you." stays, 14 words, and "Сегодня в Москве" follows. Replay: held out 1.8% →
+  1.6%, split 0 0.96% → 0.80% (3 s chosen there among 1.5, 3, 4.5). Snapping forward too (to a sentence end inside the
+  run's first piece, where the late ru→en clip's "саду." is) measured 1.1% but is not taken: a later decision would
+  cut back unless the forward turn were found the same way every time. (2) A confirmation is reported (remembered)
+  only when tinylid put the language on top of some piece of its run (`LanguageTrack.Decision.isNamed`; before, any
+  run not made of `other` stand-ins was named, so with five or more languages weighed a language never on top could
+  be remembered); the replay counted it so already. (3) The trim is scanned once a buffer (`SpeechTrim.kept()`), not three times. (4) The replay
+  (`tools/dev/dictation-lid-eval`) models tinyasr's commits, follows the coordinator's languages weighed, its stop
+  and naming, and the cross-check compares every field of a decision (1076 of 1076 the same); with the old
+  assumptions (`TrackRule(legacy=True)`) it gives the tuning's numbers exactly. (5) Records: NANOGRAM-CHANGES' Sync
+  and Tests name the track's symbols and tests (they named the removed walk, undo and verdict windows); "one piece no
+  longer switches" is now "one piece switches only when it alone outweighs the penalty" (about 0.93 on 3 s, 0.97 on a
+  route the track chose); SO-88 is mitigated, not fixed (an insert of two 3 s pieces at 0.92 is still rewritten);
+  SO-86's "nothing older than 30 s is rewritten" holds unless no timed word ends before the cut (Apple's untimed
+  text); the engine CLAUDE.md's bars of fix pass 3 are the stop's only; at most ~4 s of audio a live decision, the
+  stop's verdict still up to 30 s (7.1 s on the replay); the test comments' penalty numbers (2.5; two changes 5).
+  Commits: 41b701edf (engine, tests, engine CLAUDE.md), 8812f2c14 (the replay), and these records.
+  Tests, first and red on the old code where behaviour changed: `DictationCoordinatorTests
+  .testASwitchKeepsTheWordsShownBeforeTheTurnFinalizedOrNot` (the old code replayed the whole capture: "привет" alone),
+  `testTheKeptHeadAtASwitchIsEveryWordShownBeforeTheCut`, `testATurnIsTakenAtTheLastSentenceEndBeforeItsRun`,
+  `testASwitchTakesTheTurnAtTheLastSentenceEndBeforeItsRun`, `testALanguageNeverOnTopIsFollowedButNotReported` (the
+  old code reported English), `LanguageTrackTests.testALanguageNeverOnTopIsNotNamed`,
+  `SpeechTrimTests.testEveryAnswerAfterEachAppendIsTheWholeRecordingsSoFar` (`kept()` against the three queries),
+  `DictationReplayTests.testEnglishThenRussianSwitches` (a switch that keeps words, the turn at a sentence end, 12
+  English words or more ending a sentence). `DictationReplayTests`' helper gains `lockstep` (tinyasr on the frozen
+  clock, the feed waiting after every chunk until it has got through all it was given): what a switch keeps now
+  depends on how far tinyasr has got, and fed faster than it the en→ru fallback comparison differed between two runs
+  ("Hello! How are you doing today?" kept once, "Hello," the other time); the four turn tests and the fallback
+  comparisons use it (in step the en→ru text came out the same in three runs). Not run under Bazel or XCTest (the
+  combined build runs them); on the host through the scratch probe (the engine's sources with the test bodies, XCTest
+  shimmed, host tinyasr/tinylid dylibs, the real models): `LanguageTrackTests` 12, `DictationCoordinatorTests` 111,
+  `DictationReplayTests` 22 and `SpeechTrimTests` 6, all pass; `swiftc -typecheck` of sources and tests with
+  `-warnings-as-errors`, `tglint lint` (SwiftLint 0.65.1) and the source guards (14) clean; the replay and the
+  cross-check run. Mac: no change (the engine is iOS's).
+
+- **Dictation: one language track decides the language, the turn, the undo and how far back text is rewritten**
+  (owner decision 2026-12-03 on SO-91: "do it the best-practice way, so it works as well as possible"; SO-84 ... SO-91).
+  What: tinylid hears each piece of speech once (closed at a 1 s pause or at 3 s; the open piece at 1 and 2 s, as the
+  first decisions were) and `LanguageTrack` runs a Viterbi pass (a hidden Markov model with a switch penalty) over the
+  pieces of the latest 30 s: tinylid's log-probabilities as evidence (`other` and unlisted classes spread evenly, floor
+  0.02, a close language's share mixed into short pieces for ru/uk and id/ms), 2.5 nats a change of language, the
+  starting language 2 nats ahead, 0.5 nats of margin before a route the track chose changes, confirmation (reporting) at
+  a 4-nat lead. The route follows the latest piece's language; the text from that run's start is written in it, the
+  words before it kept (finalized ones only in 5b2a585cd; every word shown since the review's fixes, the entry above).
+  It replaces the verdict bars and the 0.80 switch bar in the live dictation, the late switch's walk (`findTurn`,
+  `turnPieces`, `walkRanges`) and the `Undo` record: one piece switches only when it alone outweighs the penalty
+  (SO-87), a turn is placed to a piece in a long stretch too (SO-89), a false switch is undone and a real second
+  language whose pieces cover two changes kept by the same path (SO-84; SO-88 mitigated: an insert under 5 nats is still
+  rewritten), nothing older than 30 s of speech is rewritten, confirmed or not (SO-86), unless no timed word ends before
+  the cut (Apple's untimed text), as before; `other` stands for the fallback only when sure at the old bars and until a
+  real language is confirmed (SO-87); a turn inside the first 30 s keeps the text before it (on the en→ru clip only with
+  the review's fixes: 5b2a585cd kept its first English sentence alone); with a language confirmed the stop hears the
+  open piece as the last one (SO-77 in part). The stop's verdict with nothing confirmed, message transcription and the
+  routing rules are unchanged. Why: the latest-30 s verdicts followed a later turn only once the new language dominated
+  the window (~23 s of speech) and missed shorter ones. How it was chosen: an offline replay
+  (`tools/dev/dictation-lid-eval`, real tinylid on the host, the old rule ported beside the new) on the engine's clips
+  and FLEURS dev ru/uk/en dictations, tuned on one half and reported on the other. Held out (118 dictations, 120 turns;
+  the replay as corrected by the review, which models tinyasr's commits): speech written in the wrong language 13.3% →
+  1.6% with the review's fixes (8.0% as 5b2a585cd: finalized words kept, the turn at the run's start), turns missed 75 →
+  4, a later turn followed after 23.3 → 4.7 s of speech (median), false switches 3 → 4, the first switch from a wrong
+  start 2.1 s either way, wrong confirmations 1 → 0, tinylid audio a minute of speech 158 → 62 s, at most 4.1 s of audio
+  a live decision (was 60; the stop's verdict with nothing confirmed still hears up to 30 s). Details and sources: the
+  engine's CLAUDE.md, "The language track: the offline replay". Commits 5b2a585cd (the track, tests, engine docs,
+  NANOGRAM-CHANGES), 774abd831 (the replay harness). Tests: `LanguageTrackTests` (new), the late-switch section of
+  `DictationCoordinatorTests` rewritten for the track (the walk and undo tests replaced; scripted tinylid answers made
+  content-consistent, and first-switch fakes at 0.95), `DictationReplayTests` (two new real-model cases: an English
+  sentence inside Russian kept, a Ukrainian turn after Russian found). Not run under Bazel or XCTest (the combined build
+  runs them); a scratch host probe compiled the engine's sources with the same test bodies (XCTest shimmed) against host
+  tinyasr/tinylid dylibs and the real models: all of `LanguageTrackTests`, `DictationCoordinatorTests` and
+  `DictationReplayTests` pass; `swiftc -typecheck` of sources and tests with `-warnings-as-errors` and `tglint lint`
+  clean; the Swift track matches the Python one on 1093 decisions (language, run start and lead; 1076 on every field
+  after the review). Mac: no change (the Mac's transcription is Apple-only; the engine is iOS's).
 
 ## 13.5 (202612031543) — 2026-12-03 — 7d60c02d5 (TestFlight; since 202612022013 / a4694ba23)
 

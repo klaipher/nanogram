@@ -121,6 +121,11 @@ final class SpeechTrimTests: XCTestCase {
             XCTAssertEqual(trim.keptRanges(limitSamples: 16000), SpeechTrim.keptRanges(of: heard, limitSamples: 16000))
             XCTAssertEqual(trim.speechSeconds, Double(whole.reduce(0) { $0 + $1.count }) / 16000.0)
             XCTAssertEqual(trim.silenceAfterSpeechSeconds, whole.last.map { Double(heard.count - $0.upperBound) / 16000.0 })
+            // One scan answers all three (the dictation asks after every buffer: the review of 5b2a585cd).
+            let kept = trim.kept()
+            XCTAssertEqual(kept.ranges, whole)
+            XCTAssertEqual(kept.speechSeconds, trim.speechSeconds)
+            XCTAssertEqual(kept.silenceAfterSpeechSeconds, trim.silenceAfterSpeechSeconds)
             checks += 1
         }
         XCTAssertGreaterThan(checks, 100)
