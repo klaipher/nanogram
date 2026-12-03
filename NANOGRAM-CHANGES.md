@@ -109,8 +109,11 @@ marked (check) were not re-verified against the code; correct them on the next c
   downloads on MtProtoKit too and asks for CDN only on Rust (`fetchDownloadMode`); a lost answer (`PROTOCOL_ERROR_ANSWER_LOST`)
   is re-sent up to 3 times and then fails, and a `safeToRepeat` call is re-sent without limit with a growing delay
   (`rustEngineLostAnswerAction`; upstream keeps such a call waiting); MtProtoKit: `MTSessionInfo` message-id sets are a sorted
-  window of 2000 ids (an older id counts as seen), container mappings pruned after 1 h, one shared availability poll on iOS and
-  `nw_path_monitor` on macOS, `MTTimer` leeway min(10%, 1 s), the transport-scheme `lastResponseTimestamp` written at most every
+  window of 2000 ids (an older id counts as seen), container mappings pruned after 1 h, network availability from one shared
+  `nw_path_monitor` on iOS and macOS (`MTNetworkPathHub`, `MTNetworkPathState`; upstream: SCNetworkReachability plus a 5 s poll
+  per transport) that also reports a link or VPN change with the network up as "available" again (the reconnect signal), never
+  reports a usable first path, counts satisfiable (VPN on demand) as available and settles link changes within 1 s,
+  `MTTimer` leeway min(10%, 1 s), the transport-scheme `lastResponseTimestamp` written at most every
   10 min; Low Data Mode Wi-Fi counts as cellular for automatic downloads (`NetworkType.swift`).
 - Rust engine fork (2026-12-02, owner-approved): `third-party/mtproto-engine` comes from klaipher/mtproto-engine, branch
   `nanogram` (based on Telegram's 39ca2bc4; `.gitmodules` url and branch, `tools/dev/upstream-sync/upstream-sync.json`
@@ -127,7 +130,7 @@ marked (check) were not re-verified against the code; correct them on the next c
   run `third-party/mtproto-engine/scripts/verify-ios-link.sh` on a linked binary (check 4).
 - Where: `submodules/MtProtoKit`, `submodules/MTProtoRustEngine/Sources/MTProtoRustEngineMapping/RustEngineMapping.swift`,
   `submodules/TelegramCore/Sources/Network/`, docs/subsystems/mtproto-rust-engine.md, docs/subsystems/network-telemetry-and-web-proxy.md.
-- Upstream: no for the items above. Sync: tests `RustEngineMappingTests` and the MtProtoKit tests for the session window, availability poll and timer leeway.
+- Upstream: no for the items above. Sync: tests `RustEngineMappingTests` and the MtProtoKit tests for the session window, network availability (`MTNetworkPathStateTests`, `MTNetworkAvailabilityTests`) and timer leeway; upstream's `MTNetworkAvailability.m` still polls SCNetworkReachability, so an upstream change there is re-applied onto the hub, never merged back in.
 - Rust engine idle wake-ups (2026-12-03, klaipher/mtproto-engine `nanogram`):
   the engine's reactor threads wake only for work that is due. Usage reports ride on turns a thread is awake for
   anyway; a thread without an open connection sleeps until its nearest deadline or a command (Telegram's engine

@@ -35,12 +35,19 @@
   awaited; idle, the online main session pings every 15 s and every other session every 60 s, and TelegramCore never
   tells transfer sessions they are online (`Download.swift`). With the wake-up changes above, the idle online engine
   went from 35.6 to 5.6 process wake-ups a minute (30 to 4 pings), 66.6 to 5.8 on a 3g link (2026-12-03, CHANGELOG).
-- **Open item: MtProtoKit's reachability poll on iOS.** `MTNetworkAvailability` (also the Rust runtime's reachability
-  source) runs one shared 5 s `dispatch_source` timer on iOS for as long as any instance exists: 12 wake-ups a minute,
-  more than the whole idle engine (3.2 a minute offline after W01-W04). macOS uses `nw_path_monitor` with no poll. The
-  iOS state string also changes on a Wi-Fi/cellular switch with the network still up, which makes the Rust runtime
-  reset its connections, so a replacement must keep that (derive the interface kind from the `nw_path`) and needs a
-  device check of a Wi-Fi to cellular switch before it ships.
+- **Network availability is event-driven: never poll it again** (RUST-WK-07, owner decision 2026-12-03).
+  `MTNetworkAvailability` (one per MtProtoKit transport, plus the Rust runtime's, its reachability source) registers
+  with `MTNetworkPathHub`: one `nw_path_monitor` for the process on iOS and macOS while any instance exists, no timer
+  (upstream: SCNetworkReachability plus a 5 s poll, 12 wake-ups a minute on iOS). The path maps to
+  `MTNetworkPathState` (available = satisfied or satisfiable; link kind; a VPN = type other over the link) and a
+  delegate hears every change of it: with the network up a link or VPN change arrives as "available" again, which is
+  how MTTcpTransport and the Rust runtime learn to drop and redial (a Wi-Fi to cellular switch must keep doing that);
+  the first usable path is not news. A link change within 1 s of the previous publication waits for the end of that
+  second (`MTNetworkPathSettler`). Since iOS/macOS 26 the monitor also fires on link-quality changes (a Mac's Wi-Fi:
+  every 5-15 s); they change no state and publish nothing, and TelegramCore's `Reachability` and the Rust runtime's
+  `RustNetworkWatcher` monitors get the same updates. Tests: `MTNetworkPathStateTests`, `MTNetworkAvailabilityTests`.
+  Device check of a change here: airplane mode on/off, Wi-Fi to cellular and back, VPN on/off, background then
+  foreground; the log's `[MTNetworkAvailability path: ...]` lines show what was published.
 
 ## Chat screen wake-ups (owner decisions 2026-12-02)
 

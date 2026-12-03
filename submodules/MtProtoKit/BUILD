@@ -26,6 +26,7 @@ objc_library(
         "Security",
         "SystemConfiguration",
         "CFNetwork",
+        "Network",
     ],
     sdk_dylibs = [
         "libz",

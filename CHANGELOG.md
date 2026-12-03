@@ -83,6 +83,44 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
   combined build); `ShortLogFilterTests` (23 tests) and the expiry test passed in a standalone `swiftc` probe with an
   XCTest shim. Mac: compiles unchanged (`setSharedLogger`'s new parameter has a default); its summary line gets the
   shorter format when its core pin moves; it has no Notification Service.
+- **Network availability without the 5 s reachability poll (RUST-WK-07, owner decision 2026-12-03)** (branch
+  perf/nwpathmonitor, 0685e43e6). What: MtProtoKit's `MTNetworkAvailability`, which tells MTTcpTransport and the Rust
+  engine runtime that the network went, came back or changed, follows Network.framework's path on iOS as on macOS,
+  instead of SCNetworkReachability (deprecated since iOS 17.4) plus a repeating 5 s poll. Why: the poll ran for as long as
+  any transport (or the Rust runtime) existed: 12 process wake-ups a minute, more than the whole idle online Rust engine
+  (5.6 a minute), plus a flags read per instance each time. How: one shared `MTNetworkPathHub` (one `nw_path_monitor` for
+  all instances on the old availability queue, cancelled when the last instance goes; no timer). The path maps to
+  `MTNetworkPathState`: available = satisfied or satisfiable, link kind from `nw_path_uses_interface_type` (cellular,
+  Wi-Fi, wired, other), VPN = type other over a physical link. A delegate hears every change of that state, as before on
+  the same queue with the same `networkIsAvailable`: the network going or coming back, and with the network up a link
+  or VPN change as "available" again, on which MTTcpTransport drops its connection and clears its backoff and the Rust
+  runtime resets its connections (upstream did that for Wi-Fi/cellular through the WWAN flag in its state string).
+  `MTNetworkPathSettler`: the first path and every availability change go out at once; a link/VPN change within 1 s of
+  the previous publication waits for the end of that second and sends the latest state (a flap back is dropped).
+  Differences from before, all deliberate: the first usable path is not reported (upstream told every transport made on
+  cellular "available", and the transport dropped its new connection); satisfiable (VPN on demand) counts as available
+  (on macOS it counted as unavailable, which could wait forever for a VPN only a connection starts); a VPN coming or
+  going is a change and reconnects (upstream's flags mostly did not show it, so connections stayed on the old route); an
+  unsatisfied path with an interface present (cellular data off for the app, a policy) is unavailable, so the app shows
+  "Waiting for network" instead of "Connecting"; upstream's "connection on demand/traffic" flag flips no longer
+  reconnect. Path updates that change nothing the state shows publish nothing: since iOS/macOS 26 the monitor also fires
+  on link-quality changes (measured on this Mac's Wi-Fi: every 5-15 s); TelegramCore's `Reachability` and the Rust
+  runtime's `RustNetworkWatcher` already run monitors that get the same updates. Each published change logs one
+  `[MTNetworkAvailability path: +wifi]`-style line (`MTShortLog`). Saving: the poll's 12 wake-ups a minute (720 an hour)
+  while the app runs; with the engine's measured 5.6 a minute idle online, networking goes from about 17.6 to about
+  5.6 wake-ups a minute, less whatever the poll shared with other wake-ups through its 0.5 s leeway; to be measured on
+  a phone. Tests: `MTNetworkPathStateTests` (23: path to state, when a delegate is told, settling) and
+  `MTNetworkAvailabilityTests` (9: the hub with fed states, the real monitor starting and stopping with its instances,
+  no updates beyond a plain monitor's in a 5.5 s window) replace `MTNetworkAvailabilityPollTests`; not run in Bazel (no
+  builds by agents); run on the macOS host as a standalone XCTest probe (clang and xctest with the six MtProtoKit
+  sources they need): 32 passed, also under TSan and ASan; sources and tests compile with -Werror for iOS 26 (device and
+  simulator) and macOS 10.13 and 15. Device checks (owner): airplane mode on/off (one "-" then one "+..." line, "Waiting
+  for network" then reconnect), Wi-Fi to cellular and back with the network up (one path line and one reconnect each),
+  VPN on/off (a "+vpn" line and a reconnect each), background for a minute with a network change, then foreground (the
+  change is published on resume), and Power Profiler idle on Wi-Fi against build 202612031543. Mac (with its 13.5 sync):
+  nothing to build differently (SwiftPM picks up the new sources; Network was already linked there); behaviour changes:
+  one monitor instead of one per instance, satisfiable counts as available, Ethernet/Wi-Fi switches and VPN toggles now
+  reconnect, the 1 s settling; check those plus sleep/wake (the runtime's wake observer still resets too).
 
 ## 13.5 (202612031543) — 2026-12-03 — 7d60c02d5 (TestFlight; since 202612022013 / a4694ba23)
 
