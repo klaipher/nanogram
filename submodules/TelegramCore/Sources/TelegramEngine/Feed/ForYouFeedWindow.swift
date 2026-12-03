@@ -7,7 +7,9 @@ let forYouWindowLimit = forYouSnapshotLimit
 /// How many items a window edge brings back from the ones it dropped (`ForYouFeedWindow.extendAbove/extendBelow`).
 let forYouRestoreChunk = 100
 /// How many items the feed keeps in all, window included: the dropped ones are references only (no message is read
-/// for them), kept so that scrolling back brings them back. Three windows.
+/// for them), kept so that scrolling back brings them back. Three windows. Past it, the items farthest from the window
+/// are dropped for good (`retain()`): a scroll back up then goes from the window straight to the stored top, skipping
+/// them, and the ones dropped below are not asked again (the bottom edge asks the server for its next batch).
 let forYouRetainedLimit = 900
 
 /// For you's list and the part of it the screen shows (Nanogram, owner decision 2026-12-02, B1).
@@ -18,7 +20,8 @@ let forYouRetainedLimit = 900
 /// A batch that grows the window past that drops the items farthest from the reading position (the bottom after a
 /// refresh read at the top, the top after a load-more read at the bottom); they stay in `all`, and the window's edge
 /// brings them back. `all` itself keeps at most `forYouRetainedLimit` items, never dropping the window or the top
-/// `forYouSnapshotLimit` (what is stored, so a relaunch shows the newest posts).
+/// `forYouSnapshotLimit` (what is stored, so a relaunch shows the newest posts); what it drops past that is gone for
+/// good, and no edge brings it back.
 struct ForYouFeedWindow: Equatable {
     private(set) var all: [EngineForYouItem]
     private(set) var lowerBound: Int

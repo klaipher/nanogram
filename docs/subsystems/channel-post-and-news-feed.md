@@ -127,13 +127,18 @@ read for them), and the window `all[lowerBound ..< upperBound]` its state publis
 `forYouWindowLimit` = 300). A batch that grows the window past that drops what lies farthest from the reading position
 (`setReadingPosition`, the topmost post row on screen): it keeps the 300 items centred on that post as far as the
 window's ends allow, so a refresh read at the top drops the bottom and a load-more read at the bottom drops the top.
-Without a reading position in the window, a refresh keeps the top and a load-more the bottom. A refresh landing while the
-window is below the top leaves what it shows; its posts wait above (`itemsAbove`, and the New posts pill counts them).
-The window's top edge brings back up to 100 dropped items (`loadAbove()`); its bottom edge does the same in `loadMore()`
-before anything is asked from the server; `showTop()` puts the feed's top in the window (a scroll to the top, a pull,
-Reload Feed). `all` keeps at most `forYouRetainedLimit` = 900 items: past that the items farthest from the window go,
-from the end first, never the window or the top 300, which is what is stored (`forYouSnapshotLimit`), so a relaunch still
-opens on the newest posts. The screen resolves messages and builds rows for the window only.
+Without a reading position in the window, a refresh keeps the top and a load-more the bottom. A refresh landing while
+the window is below the top leaves what it shows; its posts wait above (`itemsAbove`, and the New posts pill counts
+them). The window's top edge brings back up to 100 dropped items (`loadAbove()`); its bottom edge does the same in
+`loadMore()` before anything is asked from the server; `showTop()` puts the feed's top in the window (a scroll to the
+top, a pull, Reload Feed). `all` keeps at most `forYouRetainedLimit` = 900 items: past that the items farthest from the
+window go, from the end first, never the window or the top 300, which is what is stored (`forYouSnapshotLimit`), so a
+relaunch still opens on the newest posts. What retention drops is gone for good, not brought back by an edge: scrolling
+back up goes from the window's top straight to the stored top 300 (the dropped run between them is skipped), and the
+items dropped below are not asked again (the bottom edge asks the server for its next batch, `feed.getForYou` has no
+offset to ask for them). So memory holds up to 900 item references, of which only the window's 300 have their messages
+read; the edges bring back only what the 900 still hold. The screen resolves messages and builds rows for the window
+only.
 
 ## Stored posts of channels the user is not in go again (owner decision 2026-12-02, B2)
 
