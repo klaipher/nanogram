@@ -5,6 +5,7 @@ Run: python3 -m unittest discover -s build-system/Make/tests -v
 
 import os
 import sys
+import types
 import unittest
 from unittest import mock
 
@@ -122,6 +123,23 @@ class TestPatternsAndJobsTest(unittest.TestCase):
     def test_a_suite_runs_suite_jobs_at_a_time(self):
         self.assertEqual(Make.test_patterns_and_jobs(None, 'sync'), (Make.TEST_SUITES['sync'], Make.TEST_SUITE_JOBS))
         self.assertEqual(Make.test_patterns_and_jobs(None, 'all'), (['//...'], Make.TEST_SUITE_JOBS))
+
+    def test_one_pattern_counts_as_several_tests(self):
+        # `//pkg:all` or `//pkg/...` can match many iOS tests, each with a simulator of its own.
+        for pattern in ['//a:all', '//a:*', '//a:all-targets', '//a/...', '//...', '-//a:ATests']:
+            self.assertEqual(Make.test_patterns_and_jobs([pattern], 'all'), ([pattern], Make.TEST_SUITE_JOBS), pattern)
+
+    def test_make_test_passes_the_jobs_to_bazel(self):
+        arguments = types.SimpleNamespace(
+            overrideBazelVersion=False, overrideXcodeVersion=False, bazelUserRoot=None, cacheDir=None, cacheHost=None,
+            bazelArguments=None, target=['//a:ATests', '//b:BTests'], suite='all', testFilter=None)
+        with mock.patch.object(Make.PostboxImportCheck, 'run', return_value=0), \
+                mock.patch.object(Make.QuickJSImportCheck, 'run', return_value=0), \
+                mock.patch.object(Make, 'resolve_configuration'), \
+                mock.patch.object(Make, 'BazelCommandLine') as command_line:
+            Make.test('/fake/bazel', arguments)
+        command_line.return_value.invoke_test.assert_called_once_with(
+            test_patterns=['//a:ATests', '//b:BTests'], test_filter=None, test_jobs=Make.TEST_SUITE_JOBS)
 
 
 if __name__ == '__main__':

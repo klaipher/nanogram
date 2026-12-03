@@ -649,23 +649,38 @@ def run_streaming(command, cwd=ROOT, out=None):
     return process.returncode, ''.join(lines)
 
 
+# Below the soft free-space floor the affected tests run in batches of this many (two rounds of Make.py's
+# TEST_SUITE_JOBS), one `tg test` each: the cache guard, with its hard-floor refusal, runs before each batch, and the
+# passed bundles (about 0.8 GB each) are removed between batches instead of all piling up until one run ends.
+LOW_DISK_TEST_BATCH = 8
+
+
 def run_tests(labels, free_gb=free_disk_gb, floor_gb=None, bin_dirs=bazel_bin_dirs, run_command=run_streaming):
-    """Runs every label in one `tg test`: one bazel run, Make.py's TEST_SUITE_JOBS tests at once (a serial `tg test` per
-    label took over 2 hours for 41 targets). Returns the labels that did not pass, from bazel's test summary."""
+    """Runs the labels in one `tg test`: one bazel run, Make.py's TEST_SUITE_JOBS tests at once (one `tg test` per label,
+    the hook had run 16 of 42 targets in about 80 minutes when it was stopped). Below the soft free-space floor, in
+    batches of LOW_DISK_TEST_BATCH, with the passed targets' test bundles removed after each. Returns the labels that did
+    not pass, from bazel's test summary."""
     if not labels:
         return []  # `tg test` without a label runs the whole suite
+    labels = list(labels)
     tg = os.path.join(ROOT, 'tools', 'dev', 'tg')
     floor = soft_free_floor_gb() if floor_gb is None else floor_gb
-    print('tglint: tg test ' + ' '.join(labels), flush=True)
-    returncode, output = run_command([tg, 'test'] + list(labels))
-    failed = failed_test_labels(labels, output, returncode)
-    if free_gb() < floor:
-        for label in labels:
-            if label in failed:
-                continue
-            freed = sum(remove_output(p) for p in test_bundle_paths(label, bin_dirs()))
-            if freed:
-                print('tglint: low disk: removed the test bundle of {} ({:.1f} GB)'.format(label, freed / 1024 ** 3), flush=True)
+    size = LOW_DISK_TEST_BATCH if free_gb() < floor else len(labels)
+    failed = []
+    for start in range(0, len(labels), size):
+        batch = labels[start:start + size]
+        print('tglint: tg test ' + ' '.join(batch), flush=True)
+        returncode, output = run_command([tg, 'test'] + batch)
+        batch_failed = failed_test_labels(batch, output, returncode)
+        failed += batch_failed
+        if free_gb() < floor:
+            for label in batch:
+                if label in batch_failed:
+                    continue
+                freed = sum(remove_output(p) for p in test_bundle_paths(label, bin_dirs()))
+                if freed:
+                    print('tglint: low disk: removed the test bundle of {} ({:.1f} GB)'.format(label, freed / 1024 ** 3),
+                          flush=True)
     return failed
 
 

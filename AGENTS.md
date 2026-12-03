@@ -44,7 +44,7 @@ Output bases, DerivedData and SwiftPM scratch are per checkout (8-29 GB each). S
 
 ## Commands (all via `tools/dev/tg`; run `tg help`)
 
-`setup`, `doctor`, `build`, `run`, `test [label]`, `lint`, `parity`, `disk`, `cache-cleanup`, `device`, `testflight --notes <file>`,
+`setup`, `doctor`, `build`, `run`, `test [label... | --suite all|sync]`, `lint`, `parity`, `disk`, `cache-cleanup`, `device`, `testflight --notes <file>`,
 `sync-upstream <tag>`. Full build and test invocations, codesigning env and host-only `bazel test` targets: [docs/build-and-test.md](docs/build-and-test.md).
 
 ## Where things are

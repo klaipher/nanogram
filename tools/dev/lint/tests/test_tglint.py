@@ -496,6 +496,12 @@ class RunTestsTests(unittest.TestCase):
                                           '//a:ATests', '//b:BTests']])
         self.assertEqual(failed, ['//b:BTests'])
 
+    def test_above_the_floor_many_labels_still_run_in_one_tg_test(self):
+        labels = ['//p:T{}'.format(i) for i in range(20)]
+        self.assertEqual(self.run_tests(labels), [])
+        self.assertEqual(len(self.commands), 1)
+        self.assertEqual(self.commands[0][2:], labels)
+
     def test_no_labels_runs_nothing(self):
         # `tg test` with no label would run the whole suite.
         self.assertEqual(self.run_tests([]), [])
@@ -544,13 +550,13 @@ class LowDiskTestBundleTests(unittest.TestCase):
     def run_both(self, returncode, summary, free):
         """FooTests and FooTestsBar in one run."""
         root, package = self.make_bin()
-        self.free_checked_after_the_run = []
+        self.free_checks = []
 
         def run_command(command):
             return returncode, summary
 
         def free_gb():
-            self.free_checked_after_the_run.append(True)
+            self.free_checks.append(True)
             return free
 
         with mock.patch('sys.stdout', new_callable=io.StringIO):
@@ -573,6 +579,40 @@ class LowDiskTestBundleTests(unittest.TestCase):
         self.assertEqual(failed, ['//submodules/Foo:FooTestsBar'])
         self.assertEqual(left, ['FooTestsBar.__internal__.__test_bundle.zip', 'FooTestsLib.a', 'libFoo.a'])
 
+    def test_below_the_floor_the_labels_run_in_batches_cleaned_up_between_them(self):
+        """Each batch is its own `tg test`, so the cache guard (and its hard-floor refusal) runs before each batch, and
+        the passed bundles of one batch are gone before the next starts."""
+        root, package = self.make_bin()
+        labels = ['//submodules/Foo:FooTests'] + ['//submodules/Foo:T{}'.format(i) for i in range(9)]
+        commands, listings = [], []
+
+        def run_command(command):
+            commands.append(command[2:])
+            listings.append(sorted(os.listdir(package)))
+            return 0, ''.join('{}  PASSED in 1.0s\n'.format(label) for label in command[2:])
+
+        with mock.patch('sys.stdout', new_callable=io.StringIO):
+            failed = tglint.run_tests(labels, free_gb=lambda: 10, floor_gb=50, bin_dirs=lambda: [root],
+                                      run_command=run_command)
+        self.assertEqual(failed, [])
+        self.assertEqual(commands, [labels[:tglint.LOW_DISK_TEST_BATCH], labels[tglint.LOW_DISK_TEST_BATCH:]])
+        self.assertIn('FooTests.__internal__.__test_bundle.zip', listings[0])
+        self.assertNotIn('FooTests.__internal__.__test_bundle.zip', listings[1])
+
+    def test_a_failed_batch_does_not_stop_the_next(self):
+        labels = ['//p:T{}'.format(i) for i in range(10)]
+        commands = []
+
+        def run_command(command):
+            commands.append(command[2:])
+            return (1, '') if len(commands) == 1 else (0, '')
+
+        with mock.patch('sys.stdout', new_callable=io.StringIO):
+            failed = tglint.run_tests(labels, free_gb=lambda: 10, floor_gb=50, bin_dirs=lambda: [],
+                                      run_command=run_command)
+        self.assertEqual(len(commands), 2)
+        self.assertEqual(failed, labels[:tglint.LOW_DISK_TEST_BATCH])
+
     def test_a_run_that_failed_without_a_summary_keeps_every_bundle(self):
         failed, left = self.run_both(1, '', 10)
         self.assertEqual(failed, ['//submodules/Foo:FooTests', '//submodules/Foo:FooTestsBar'])
@@ -583,7 +623,8 @@ class LowDiskTestBundleTests(unittest.TestCase):
         failed, left = self.run_both(0, self.BOTH_PASSED, 200)
         self.assertIn('FooTests.__internal__.__test_bundle.zip', left)
         self.assertIn('FooTestsBar.__internal__.__test_bundle.zip', left)
-        self.assertEqual(len(self.free_checked_after_the_run), 1)
+        # Once before the run (one run or batches) and once after it (remove the bundles or not).
+        self.assertEqual(len(self.free_checks), 2)
 
 
 if __name__ == '__main__':

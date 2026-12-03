@@ -823,11 +823,21 @@ TEST_SUITES = {
 TEST_SUITE_JOBS = 4
 
 
+TEST_PATTERN_SUFFIXES = (':all', ':*', ':all-targets', '/...')
+
+
+def is_single_test_label(target):
+    """A concrete label such as `//a:ATests`, not a pattern that can match many tests (`//a:all`, `//a/...`, `-//a:A`)."""
+    return not target.startswith('-') and not target.endswith(TEST_PATTERN_SUFFIXES)
+
+
 def test_patterns_and_jobs(targets, suite):
-    """The bazel target patterns `Make.py test` runs and how many tests at once (None: bazel's default). One --target
-    keeps bazel's default; several (the pre-push hook passes every affected test) or a suite run TEST_SUITE_JOBS at once."""
+    """The bazel target patterns `Make.py test` runs and how many tests at once (None: bazel's default). One concrete
+    --target keeps bazel's default, so a sharded test runs all its shards at once; several (the pre-push hook passes
+    every affected test), one pattern such as `//pkg:all`, or a suite run TEST_SUITE_JOBS at once."""
     if targets is not None:
-        return targets, (TEST_SUITE_JOBS if len(targets) > 1 else None)
+        single = len(targets) == 1 and is_single_test_label(targets[0])
+        return targets, (None if single else TEST_SUITE_JOBS)
     return TEST_SUITES[suite], TEST_SUITE_JOBS
 
 
@@ -1106,8 +1116,8 @@ if __name__ == '__main__':
         type=str,
         action='append',
         default=None,
-        help='A bazel test target to run instead of a suite; repeat it to run several in one invocation, four at a time '
-             '(TEST_SUITE_JOBS).'
+        help='A bazel test target to run instead of a suite; repeat it to run several in one invocation. One concrete '
+             'label runs at bazel\'s default; several, or a pattern such as //pkg:all, four at a time (TEST_SUITE_JOBS).'
     )
     testParser.add_argument(
         '--testFilter',
