@@ -16,24 +16,17 @@ struct ChatListV2FolderState {
     let limit: Int32?
 
     /// The folders with their unread counts left out: what an update that changes only the counts keeps as it was
-    /// (`chatListV2FoldersUpdateAnimation`, CL-32).
-    struct Shape: Equatable {
-        let order: [ChatListV2FolderId]
-        let filters: [Int32: ChatListFilter]
-        let tabEntries: [ChatListFilterTabEntry]
-        let limit: Int32?
-    }
-
-    var shape: Shape {
-        let tabEntries = self.tabEntries.map { entry -> ChatListFilterTabEntry in
+    /// (`chatListV2FoldersUpdateAnimation`, CL-32). A tab's shape has no place for its count.
+    var shape: ChatListV2FoldersShape<ChatListFilter, ChatFolderTitle> {
+        let tabs = self.tabEntries.map { entry -> ChatListV2FolderTabShape<ChatFolderTitle> in
             switch entry {
             case .all:
-                return .all(unreadCount: 0)
+                return .all
             case let .filter(id, text, _):
-                return .filter(id: id, text: text, unread: ChatListFilterTabEntryUnreadCount(value: 0, hasUnmuted: false))
+                return .filter(id: id, title: text)
             }
         }
-        return Shape(order: self.order, filters: self.filters, tabEntries: tabEntries, limit: self.limit)
+        return ChatListV2FoldersShape(order: self.order, filters: self.filters, tabs: tabs, limit: self.limit)
     }
 
     /// The last page a swipe reaches: past the limit (All Chats counts as one more) the premium screen opens instead.
