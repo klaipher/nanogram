@@ -522,8 +522,18 @@ public final class DictationCoordinator {
                     self.findTurn(TurnSearch(verdict: verdict, next: next, window: window, windowEnd: windowEnd, pieces: DictationCoordinator.turnPieces(ranges, minimum: minimum), turn: windowEnd, start: CFAbsoluteTimeGetCurrent()))
                     return
                 }
-                // Inside the window, or with nothing confirmed (the start was a guess), the language heard is the whole
-                // speech's: the new route hears it all. Words kept at an earlier switch stay kept.
+                if lateStart != nil, self.confirmedLanguage == nil, verdict.probability < SpeechVerdict.switchBar {
+                    // Past the window with nothing confirmed, the switch below replays and rewrites the whole recording
+                    // on a verdict that heard only the latest 30 s, whose bar (0.50) is the lowest: it takes the switch
+                    // bar, as leaving a confirmed language does (SO-86, the owner, 2026-12-03). Under it the verdict is
+                    // as unsure: no switch and no confirmation (the route writes another language).
+                    self.log?("\(verdict.language) \(String(format: "%.2f", verdict.probability)) past the window is under the switch bar (\(String(format: "%.2f", SpeechVerdict.switchBar))) with nothing confirmed: no switch")
+                    self.verdictSettled()
+                    return
+                }
+                // Inside the window, or with nothing confirmed (the start was a guess) and the switch bar reached past
+                // it, the language heard is the whole speech's: the new route hears it all. Words kept at an earlier
+                // switch stay kept.
                 self.switchRoute(to: next, head: self.confirmedLanguage == nil ? nil : self.keptHead, windowEnd: ranges.last?.upperBound ?? self.capture.count, window: window, note: "")
             } else if let undo = self.undo, let windowStart = ranges.first?.lowerBound, windowStart >= undo.windowEnd {
                 self.log?("\(verdict.language) confirmed on speech the last switch's verdict didn't hear: that switch stays")

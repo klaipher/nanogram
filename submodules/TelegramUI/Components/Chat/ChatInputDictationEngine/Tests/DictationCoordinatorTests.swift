@@ -637,6 +637,7 @@ final class DictationCoordinatorTests: XCTestCase {
 
     /// A late switch with no language confirmed before it: no verdict judged the earlier speech sure (the starting route
     /// was a guess), so the new route hears the whole capture and its text replaces the guess, as inside the window.
+    /// Russian at 0.9, over the switch bar such a switch needs (`testALateSwitchWithNothingConfirmedNeedsTheSwitchBar`).
     func testALateSwitchWithNothingConfirmedReplaysTheWholeCapture() {
         let identifier = FakeIdentifier(byLevels: { levels in
             levels.contains(30) ? ["ru": 0.9, "en": 0.1] : DictationCoordinatorTests.unsure
@@ -659,6 +660,31 @@ final class DictationCoordinatorTests: XCTestCase {
             russianRecognizer.callbacks.update(DictationCoordinatorTests.word("привет", 1.0, 1.5))
         }
         XCTAssertEqual(self.queue.sync { self.published.last }, DictationCoordinatorTests.word("привет", 1.0, 1.5))
+    }
+
+    /// SO-86 (the owner, 2026-12-03): a late switch with nothing confirmed takes `SpeechVerdict.switchBar` (0.80) too,
+    /// as one leaving a confirmed language does. It replays and rewrites the whole recording on a verdict that heard
+    /// only the latest 30 s, so that window's own bar (0.50) is not enough. Russian at 0.79 on the latest 30 s with
+    /// nothing confirmed before (over 0.50, under 0.80): no switch, no confirmation, the English text as it was.
+    func testALateSwitchWithNothingConfirmedNeedsTheSwitchBar() {
+        let identifier = FakeIdentifier(byLevels: { levels in
+            levels.contains(30) ? ["ru": 0.79, "en": 0.21] : DictationCoordinatorTests.unsure
+        })
+        let coordinator = self.makeCoordinator(candidates: ["en", "ru"], identifier: identifier)
+        self.feed(coordinator, DictationCoordinatorTests.lateEnglish())
+        XCTAssertEqual(self.confirmed, [])
+        let englishRecognizer = self.made[0]
+        self.queue.sync {
+            englishRecognizer.callbacks.update(DictationCoordinatorTests.lateEnglishWords)
+        }
+        self.feed(coordinator, DictationCoordinatorTests.lateTurn())
+        XCTAssertEqual(identifier.levels.last, [20, 30])
+        XCTAssertEqual(self.routes, [])
+        XCTAssertEqual(self.queue.sync { self.made.count }, 1)
+        XCTAssertEqual(self.confirmed, [])
+        XCTAssertEqual(self.queue.sync { self.published.last }, DictationCoordinatorTests.lateEnglishWords)
+        XCTAssertFalse(self.queue.sync { self.logs.contains(where: { $0.hasPrefix("switch ") }) }, "\(self.logs)")
+        XCTAssertTrue(self.queue.sync { self.logs.contains(where: { $0.contains("under the switch bar") }) }, "\(self.logs)")
     }
 
     /// A late switch takes the evidence any switch takes: leaving a confirmed language needs `SpeechVerdict.switchBar`
