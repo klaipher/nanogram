@@ -990,6 +990,25 @@ final class ChatListViewFillSkipTests: XCTestCase {
         XCTAssertEqual(self.peers(recorder.waitForValues(count: values + 1).last).first, 1)
     }
 
+    /// What a fill loads is a change of the window: the view that has it goes out although nothing else changed (the
+    /// fill-result emission in `replay`, `if self.fillSpace(...) { hasUpdates = true }`). The case above reaches the chat
+    /// through `insert`, which puts it in directly below an exhausted half; here the space refills every time
+    /// (`ChatListViewTestHooks.alwaysRefillSpaces`, read when the view is made), so `insert` leaves the chat to the fill
+    /// and only the fill brings it in (CL-70: dropping that emission passed every targeted test).
+    func testWhatAFillLoadsIsSentAsAView() {
+        self.seedLargeList(chats: 200)
+        ChatListViewTestHooks.alwaysRefillSpaces = true
+        let recorder = self.observeSparseFolder()
+        ChatListViewTestHooks.alwaysRefillSpaces = false
+        let values = recorder.values.count
+        XCTAssertFalse(self.peers(recorder.values.last).contains(1))
+        // An old chat, below every row of the folder, now matches.
+        self.fixture.transaction { transaction in
+            transaction.updatePeersInternal([FixturePeer(id: self.peerId(1), title: "c1")], update: { _, updated in updated })
+        }
+        XCTAssertEqual(self.peers(recorder.waitForValues(count: values + 1).last).first, 1)
+    }
+
     // MARK: - No rebuild without a fill (P3)
 
     /// A transaction that leaves a view's windows as they were (nothing to load, nothing inserted) does not rebuild
