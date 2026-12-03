@@ -121,13 +121,16 @@ transcription use it, instead of Apple's recognizers, for every language a serve
 
 ## The archive
 
-- **One archive:** `:tinyasr_archive` is tinyasr itself as a `rust_static_library` (`libtinyasr.a`), with the C API
-  (`tinyasr/include/tinyasr.h`) exposed as the `TinyASR` module.
+- **One archive for all Rust:** `:tinyasr_crate` is tinyasr itself as a `rust_library`; the app links it through
+  `//third-party/nanogram-rust:nanogram_rust_archive` (`libnanogram_rust.a`, with the MTProto engine, wallet-engine,
+  tlottie and tinylid), and the C API (`tinyasr/include/tinyasr.h`) is the `TinyASR` module. Release builds pass
+  rules_rust `lto=fat`, which LTO-s every `rust_static_library`; one archive keeps one std (that BUILD has the
+  measurements).
 - **No Silero shim any more** (2026-11-17). The dictation finds speech by energy (`SpeechTrim`, the integration guide's
   §5), so our `vad/` crate (`tgvad_*`) is gone. `silero_vad.onnx` is still downloaded: tinyasr runs it inside its own
   sessions.
-- **Check after any BUILD change:** `./build-input/bazel-9.2.0-darwin-arm64 build //third-party/tinyasr:tinyasr_archive`,
-  then `nm --no-llvm-bc -gU bazel-bin/third-party/tinyasr/libtinyasr.a | grep ' T _tinyasr_' | sort -u | wc -l`.
+- **Check after any BUILD change:** `./build-input/bazel-9.2.0-darwin-arm64 build //third-party/nanogram-rust:nanogram_rust_archive`,
+  then `nm --no-llvm-bc -gU bazel-bin/third-party/nanogram-rust/libnanogram_rust.a | grep ' T _tinyasr_' | sort -u | wc -l`.
   Expect all 18 functions of `tinyasr.h` (16 before `5807974`'s `tinyasr_lang_count` / `tinyasr_lang`, 14 before
   `054bd19`'s thread setters). Apple's `nm` needs `--no-llvm-bc`
   for Rust 1.98's objects.

@@ -4,6 +4,255 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- **Rust core: the tracks integrated, measured together against the baseline** (branch perf/rust-core; engine
+  klaipher/mtproto-engine `nanogram` = local submodule branch `nanogram/perf` ee9ada6c, a fast-forward of 39ca2bc4;
+  nanogram-deps 3ac638d on 336bade; nothing pushed by the agent). Owner (2026-12-02): "Роби по раст ядру все що ти
+  написав, міряй все і вмикай всі оптимізації ... Зроби форки якщо треба". Merged, not rebased, so every commit named in
+  the entries below exists: perf/rust-baseline (3825bf381, harness fc25d081), perf/rust-build-flags (369c5e243,
+  babb580d6; engine 2feb26f), perf/rust-zlib (855bc1ad6; engine c6bd5ed), perf/rust-hotpath (fbeb747ef; engine
+  e368d69), perf/rust-wakeups (0683e6492, e9426d70d; engine 51c51fd), fix/ping-cadence-rust (7008d1160; engine 8c05965)
+  and fix/ping-cadence-swift (9a75efcdc, 52e604847). Conflicts: records kept whole; the engine `BUILD`'s
+  `MTProtoEngineFFI` has both the app-wide archive dependency and `sdk_dylibs = ["libz"]`; `verify-ios-link.sh` has both
+  new checks; `gunzip` is the zlib track's one-shot decoder, which replaces the hot path's a883403 (its trailer test
+  stays); `third-party/nanogram-rust/Cargo.lock` (Mac) took both tracks' changes and resolves with `cargo metadata
+  --locked --offline` against wallet-engine 44a8b4f4 and this engine. Integration fixes: `MTProtoRustEngine/CLAUDE.md`
+  and `docs/subsystems/mtproto-rust-engine.md` no longer say every session is set online or that the engine's online
+  timing is tdlib's; the engine records got the ping cadence entry it lacked; `shared/shared-libraries.json` commit
+  2feb26fb -> ee9ada6c. Measured with `bench/nanogram-perf.sh` run from the baseline fc25d081 checkout with
+  `--candidate` the integrated engine (App Store code generation: rustc 1.99.1, fat LTO, opt 3, cgu 1, panic abort,
+  apple-a12, aes_armv8; builds alternated round by round, 5 rounds, median; Apple M4 at load 1.4-3.6, loopback through
+  netsim, not a phone; CPU s from wait4, instructions from proc_pid_rusage):
+
+  | Workload | CPU s | Instructions M | Cycles M | p50 / p99 ms | Peak RSS MB | Client packets |
+  |---|---|---|---|---|---|---|
+  | latency, 2000 sequential | 0.215 -> 0.191 | 361 -> 280 (-23%) | 248 -> 218 | 1.50 / 1.64 -> 1.50 / 1.62 | 3.8 -> 3.7 | 2000 -> 2000 |
+  | small 100k, 128 in flight | 0.361 -> 0.272 (-25%) | 3594 -> 2042 (-43%) | 1233 -> 898 | 0.44 / 1.44 -> 0.40 / 1.52 | 19.5 -> 17.8 | 822 -> 850 |
+  | small 1M, 128 in flight | 3.39 -> 2.57 (-24%) | 35456 -> 20037 (-43%) | 12110 -> 8922 (-26%) | 0.45 / 0.74 -> 0.41 / 1.50 | 54.6 -> 53.1 | 8223 -> 8514 |
+  | media 1 GiB, 512 KB parts | 1.51 -> 0.87 (-43%) | 9833 -> 9348 | 5969 -> 3452 (-42%) | 7.05 / 17.8 -> 7.01 / 16.1 | 17.0 -> 12.4 | 1569 -> 1310 |
+  | media 256 MiB, 128 KB parts | 0.388 -> 0.237 (-39%) | 2594 -> 2451 | 1504 -> 893 (-41%) | 1.98 / 2.15 -> 1.99 / 2.09 | 8.7 -> 5.8 | 684 -> 686 |
+  | mixed, 512 MiB + 50 calls/s | 0.747 -> 0.435 (-42%) | 4930 -> 4696 | 2982 -> 1734 (-42%) | 3.57 / 10.5 -> 4.07 / 9.5 | 14.8 -> 11.4 | 783 -> 693 |
+
+  Energy (the kernel's estimate): small 1M 12.7 -> 7.7 J, media 512 KB 4.9 -> 3.8 J. Media throughput is the fake
+  server's (815 -> 816 MB/s), so the saving shows as CPU time. Idle, per minute of a 300 s quiet window: process
+  wake-ups online 35.6 -> 5.6, offline 6.0 -> 3.4, online with connected workers 43.2 -> 8.6, online on 3g 66.6 -> 5.8,
+  online on satellite 96.4 -> 5.6, connected workers on satellite 109.2 -> 8.0; the online main thread 30 -> 4 packets
+  a minute (whole run 155 -> 25 pings); CPU online 4.33 -> 0.75 ms/min; steady online (a call every 5 s) 259 -> 84
+  wake-ups and 108 -> 36 packets per run. gzip_packed unpacking (MB/s of output): 3 KB 404 -> 640, 18 KB 753 -> 1214,
+  152 KB 758 -> 1276, 1.5 MB 552 -> 1194 (instructions per byte 20.6 -> 9.5 at 1.5 MB). Size (aarch64-apple-ios
+  archives with the same code generation, a dead-stripped link that references every exported C function): the
+  engine alone `__text` 974 -> 933 KB; all of the app's Rust, today's five fat-LTO archives -> the one archive,
+  `__text` 4,298,328 -> 3,506,668 B (-792 KB), `__TEXT` 4.85 -> 3.92 MB, duplicated std functions 100 -> 0. Two
+  latencies got worse on this bench, both bisected to the hot-path track's speed-up: the small-call p99 0.74 -> 1.50 ms
+  is tdlib's 1 ms `QUERY_DELAY` batching that the faster reactor now meets when it has drained its socket between the
+  bench driver's bursts (reactor timer wake-ups 26-45 -> 195-258 per 1M calls; 2-3.6% of calls at 1.25-1.75 ms, more
+  of them under 0.5 ms; an app far below 128 calls in flight is unaffected, an isolated call always waited it), and the
+  mixed scenario's main-session probes p50 3.2-3.6 -> 3.7-4.1 ms, which share the one fake-server process with a
+  512 MB download at the same MB/s (not isolated; for the phone measurement). Tests: engine `cargo test --workspace`
+  (toolchain 1.96.1) 1108 passed, 2 ignored, 1 failed: `http_named_addresses` in its own setup ("the accept queue never
+  filled", host loopback; passed 2 of 3 reruns, fails the same way at the baseline); `explorer_long` with
+  `EXPLORER_SEEDS=100` passed (201 s); `mtproto-fuzz` (fuzz profile, seed 20261203, 8 jobs), no failures: gunzip,
+  decrypt and frames 2,000,000 cases each, tl, stream, session and rpc 50,000 each, soak 4,000; nanogram-deps unit
+  tests 266 OK (10 skipped). Not run by the agent: Bazel, Xcode, the Swift tests (`WorkerSessionOnlineTests`). What
+  the owner's build checks first: (1) rules_rust accepts `//third-party/nanogram-rust:nanogram_rust_archive` with its
+  five `rust_library` deps (crate names in `ios.rs`, visibility, the renamed `tlottie_crate`), and one rustc invocation
+  takes the two crate hubs' copies of aes/sha2/zeroize; (2) crate_universe takes the hand-regenerated engine
+  `Cargo.Bazel.lock` (if not: `CARGO_BAZEL_REPIN=1 CARGO_BAZEL_REPIN_ONLY=mtproto_engine_crates`) and the libz-sys
+  `gen_build_script = "off"` annotation, and the rewritten `MODULE.bazel.lock` is committed (Make.py `--lock` fails
+  until then); (3) every binary links: `MTProtoEngineFFI` brings `-lz`, and in release a binary that reaches the one
+  LTO archive only through tlottie, the wallet or the speech wrappers relies on `-dead_strip` for the engine's
+  undefined `_inflate`/`_deflate`; (4) Swift compiles with warnings as errors: `mt_engine_set_log_filter(engine,
+  rustEngineLogFilter)` in `RustEngineRuntime.swift`, `Download.init` without `isUserOnline`; (5) on the unstripped
+  release TelegramUI, `third-party/mtproto-engine/scripts/verify-ios-link.sh`: one std and at most 10 (expected 0)
+  duplicated std functions, ARMv8 AES and SHA-256 in the engine, `_inflate` imported from libz and called by
+  flate2/mtproto_core; `nm` the archive for every header's functions (`mt_engine_set_log_filter`, 18 `tinyasr_`).
+
+- **Idle download and upload connections no longer ping every 2 s in the foreground (Rust engine; shared core: TelegramCore; branch fix/ping-cadence-swift, 9a75efcdc; test written, not run by the agent: `WorkerSessionOnlineTests`)**. Why: on the owner's iPhone (build 202612021030, Rust engine the 13.5 default) every connection pinged about every 2 s while the app was in front, so the cellular radio never idled. One cause is here: `Download.init` forwarded `Network.isUserOnline` to every transfer session (upstream does the same), and the engine gives an online session round-trip-paced liveness even while idle (`uses_fast_liveness = online || was_busy`, a ping every `max(2, 1.5·rtt + 1)` s, read timeout 3.5× that), until the worker's 60 s idle close; with up to 4 workers per datacenter and 8 per CDN target on Rust, every media/CDN datacenter touched kept its own 2 s ping. How: `Download` no longer subscribes to `isUserOnline` (parameter removed, `Network.makeWorker` updated); only the main session follows the user (`Network.swift`). A transfer in progress is unchanged: the engine's `was_busy` (unanswered queries, state or resend requests) gives a worker the same fast liveness, and for a non-main session `online` reaches nothing else (`ping_disconnect_delay`, `reads_excuse_pings` and the HTTP long polls read it on the main session only); tdlib keeps its non-primary sessions offline while nothing is in flight. MtProtoKit's `setOnline` is a no-op, so that engine is unchanged; macOS never sets the flag (iOS-only wiring), so the Mac sees no change until it does. Measured on the pinned engine (39ca2bc4) in a scratch copy of its session tests, worker session: idle 60 s, 29 pings online vs 1 offline; busy 30 s with 2 s answers, 14 pings either way; a dead connection under a query found after 7.1 s either way, also after 20 s and 50 s idle. Cost: a transfer connection that dies silently while idle is found once the next request is on it (the 5 s request timeout where it applies, the L08 probe, or the ≥ 7 s read timeout) instead of ~5.5 s after it died. The main session's 2 s cadence (goal 1) is the engine's part, not this change. Docs: `docs/subsystems/mtproto-rust-engine.md`, NANOGRAM-CHANGES.md (Rust MTProto engine, network).
+
+- **Rust MTProto engine: the open app's idle connections stop pinging every 2 s** (`third-party/mtproto-engine` local branch `nanogram/ping-cadence` 8c05965a on the official pin 39ca2bc4; branch fix/ping-cadence-rust; shared with the Mac through this core; cargo tests run by the agent: mtproto-core, mtproto-engine, mtproto-ffi). Why: on the owner's iPhone (build 202612021030, Rust engine the default since 13.5) every connection pinged about every 2 s while the app was in front, so the cellular radio never idled. The engine used tdlib's online timing (a ping every `max(2, 1.5·rtt + 1)` s, a cut after 2.5 of those without a packet) for every session told it is online (`uses_fast_liveness = online || was_busy` in `crates/mtproto-core/src/session/mod.rs`), and TelegramCore tells the media and worker sessions too (`Download.swift:95`). How: (1) round-trip-grade liveness only while an answer is awaited (a query, state or re-send request out), on every session: a waiting request on a dead connection is still cut in ~5 s on the main session and ~7 s on the others, also when the link died while the session idled, and the first query after idling takes a ping along (`refresh_busy` before the ping decision in `flush_packet`). (2) The online main session with nothing awaited pings every 15 s (`ONLINE_IDLE_PING_INTERVAL`) and cuts a connection silent for 33 s (`ONLINE_IDLE_PING_DISCONNECT_DELAY`); with the send queue sampled (`SO_NWRITE`, iOS and macOS) the probe still cuts a dead one about a second after the next ping (at most ~16 s after it died, was ~3 s). It gives the server 35 s with every ping, also while busy (`server_disconnect_delay`; Android's tgnet pings every 19 s with 35 s), so going idle needs no extra ping just to lengthen the server's delay. (3) Idle sessions other than the online main one (worker, media, CDN) keep the offline timing (a ping every 60-65 s, a cut after 135-140 s without a packet) whether or not the app is online, as tdlib does for non-primary sessions; while they transfer nothing changes. Going online still pings at once and wants an answer within a round trip, on every session. Expected: the idle foreground main session about 30 pings a minute to 4; each idle media or worker session about 30 to at most 1; unchanged while a request is out. Tests: `session::tests::ping_cadence` (9 tests on a fake clock; dropping the ping-along, the 35 s server delay or the busy-only fast liveness each fails at least one), `online_mode_pings_faster` and `a_session_receiving_answers_pings_no_more_than_the_server_needs` follow the new contract. Engine records: `docs/protocol-coverage.md` L01, L02, L03, L05, README, `docs/swift-integration.md`. Not published: the engine commit exists only in this worktree; pushing needs a klaipher/mtproto-engine fork (owner decision) and `shared/shared-libraries.json` moving `mtproto-engine` from `official` to that fork, or `check_shared.py` in the pre-push hook refuses the pin.
+
+- **Rust MTProto engine: idle wake-ups** (branch perf/rust-wakeups; engine klaipher/mtproto-engine `nanogram/wakeups`
+  51c51fd = fc25d081 + 98e2521, 3d17648, 53c73c6, 3c6f736, f1b5e2d, 3193330, 9e060e4, 23fce2e and docs; shared core:
+  macOS gets it with the next engine pin). Why: the owner (2026-12-02), "measure everything, enable every optimisation";
+  the baseline showed wake-ups that did nothing the app needs. How (engine `docs/protocol-coverage.md` §18): usage
+  reports ride on turns a thread is awake for anyway (was a timer wake-up 2 s after every pong and small answer); a
+  reactor thread without an open connection sleeps until its nearest deadline or a command (was every 60 s; an idle PFS
+  worker's key rotation is hours away); while a ping waits, the L08 probe samples the kernel send queue every 0.25 s
+  from the start only for a backlog of 16 KB or more, and for a smaller one only once the pong is late by the measured
+  round trips, dating a drain when a sample sees it (was from every ping until its pong: 1-3 wake-ups a ping on a 0.3-1
+  s link); an idle session sends a ping or acks due within the last quarter of their wait on a turn the thread is awake
+  for, so sessions sharing a thread wake it together (pings only ever earlier, never after an idle disconnect). Numbers
+  (App Store code generation, 5 rounds, 9e060e4 against fc25d081, per minute of a 300 s quiet window, median): process
+  wake-ups offline 5.6 -> 3.2, online 33.2 -> 31.4 (the rest is the 2 s ping, the ping-cadence track's), connected
+  workers 40.4 -> 33.8; online on 3g 65.6 -> 31.0, on satellite 93.0 -> 31.2, connected workers on satellite 106.4 ->
+  33.4; steady calls every 5 s: 235 -> 143 wake-ups a run. Packets and pings unchanged; busy-path instructions within
+  the A/A noise. Review fix (23fce2e): the first W03 dated a drain seen late at the previous sample + 0.25 s, so the
+  probe cut live slow links before their send queue had been empty for a probe timeout (session link model, latest pong
+  kept with a 0.6 s round trip: 1.90 s before, 1.40 s with it; 12 KB leaving in ACK steps cut at 1.25 s with 6 KB still
+  queued); now 2.05 s and no cut until a probe timeout after the drain, no wake-up before a pong on time, a silent far
+  end cut at most about half a round trip later than before; nanogram-idle-links wake-ups unchanged by the fix (online
+  on 3g 32.2 against 31.8 a minute, before W03 66.2; on satellite 32.2 against 32.2, before 96.0). Tests: cargo test
+  --workspace, 1073 passed, 2 ignored, 1 failed: `http_named_addresses` (its setup could not fill a loopback accept
+  queue on this host; passes 2 of 3 reruns, no engine code involved); 8 new tests, 1 changed expectation. Open (not
+  changed, needs the owner and a device): MtProtoKit's `MTNetworkAvailability` polls every 5 s on iOS (12 wake-ups a
+  minute, the Rust runtime's reachability source), see docs/performance/timers-and-wakeups.md; the test server marks
+  pongs content-related, so each offline ping costs an ack packet 30 s later there, and whether production does needs a
+  live probe.
+
+- **Rust MTProto engine: the same work for about a quarter less CPU** (branch perf/rust-hotpath; engine
+  klaipher/mtproto-engine `nanogram/hotpath` e368d69, on the baseline fc25d081/a54fb84 = 39ca2bc4 + the measurement
+  harness; Swift: `RustEngineRuntime.swift`). Why: the owner (2026-12-02): "Роби по раст ядру все ... міряй все і
+  вмикай всі оптимізації"; the baseline's hotspots: media = AES-IGE decrypt 51% + msg_key SHA-256 25%, small calls =
+  query-trace formatting, SipHash of ids, allocations, getsockopt. How (engine commits; each A/B-measured alone, tests
+  first): (1) 0356924 AES-IGE chaining in vector registers (no GPR round trip on the serial chain: decrypt 2.94 -> 2.11,
+  encrypt 3.09 -> 2.22 cycles/byte) and `decrypt_message` decrypts straight from the packet and hashes msg_key in 256-byte
+  pieces as they come out, in the AES chain's shadow (512 KB: 4.41 -> 2.40 cycles/byte); (2) 4124c79 the per-call query
+  trace (two Info lines per call) is not formatted when the host drops Info: new C function `mt_engine_set_log_filter`
+  (additive, ABI 5), installed by `RustEngineRuntime` with the same rule as its log callback (levels 0-1 always, the
+  rest while `MTLogEnabled()`, still live) -> -31% instructions for small calls with network logging off;
+  (3) 7832bac/9aacee9 ids the client makes hash with a folded multiply (`IdMap`) instead of SipHash (-7%, -2.6%);
+  (4) 4a60403 one copy fewer per received byte and two per sent byte (-2.2% media instructions); (5) af93855 one
+  `getsockopt(SO_NWRITE)` per I/O turn and none while the queue is known empty (-1% media, -12% instructions for
+  sequential calls); (6) b706679/14594b4 kept buffers for RPC events and the dispatch snapshot, no per-call
+  `BTreeMap` for the submission order (-4.3%, -1.8%); (7) a883403 gunzip inflates straight into the declared size
+  (-1.6 to -2.0% instructions per byte). Numbers (`bench/nanogram-perf.sh --candidate`, baseline a54fb84 against
+  b706679, 5 rounds alternated, median; M4 at load 22-48, so mostly E-core time; instructions are the stable column):
+  1M small calls 33762 -> 20213 M instructions (-40%), 15819 -> 11717 M cycles, 5.11 -> 3.90 s CPU, 7.70 -> 5.87 J;
+  100k calls 3337 -> 1909 M (-43%), 0.51 -> 0.37 s; 2000 sequential calls 390 -> 308 M (-21%); 1 GiB in 512 KB parts
+  6791 -> 5046 M cycles (-26%; -40% in a run with more P-core time), 2.14 -> 1.64 s, 2.74 -> 1.90 J; 256 MiB in
+  128 KB parts 1794 -> 1320 M cycles, 0.88 -> 0.59 J; mixed 3360 -> 2341 M cycles, 1.00 -> 0.72 s. Idle wake-ups,
+  polls and packets unchanged (nanogram-idle, 40 s). 14594b4 measured on its own (small calls -1.6 to -1.8%). Tests:
+  `cargo test --workspace` in the engine (new tests listed in its CHANGELOG); Swift change not built here (no builds by
+  agents). Caveats: an M4 is not an A13-A18 (the IGE gain is latency-bound and should carry over, the SHA overlap
+  depends on the core's out-of-order window); on iOS randomness comes from CCRandomGenerateBytes, not getentropy.
+  Not done (measured or judged not worth it now): AES-CTR (already 0.32 cycles/byte, throughput-bound), the AES key
+  schedule per message (4.5% of small calls; needs unsafe or a forked `aes`), zero-copy result bodies and frames
+  (~5% of a download; changes the event and transport types), skipping the EAGAIN read (under 1%).
+  Integration: same fork switch as perf/rust-baseline (`.gitmodules`, `upstream-sync.json`; identical hunks);
+  `shared/shared-libraries.json` must list the fork; the Mac's NanogramRustFFI.xcframework must be rebuilt from this
+  engine before its Swift sees `mt_engine_set_log_filter`.
+
+- **Rust engine: gzip_packed through Apple's zlib, unpacked in one call (branch perf/rust-zlib; engine fork klaipher/mtproto-engine, local submodule branch `nanogram/zlib` = klaipher/nanogram 39ca2bc4 + baseline harness 1102b6e (= fc25d081) + 9abe6d6 (bench) + c6bd5ed (this change); needs the fork switch of perf/rust-baseline; tests run by the agent, no app build)**. Why: server answers (history, dialogs, getDifference, language packs) are gzip_packed and the engine inflated them with miniz_oxide through a streaming `GzDecoder` (32 KB BufReader copy, 16 KB chunk copy). Options measured side by side (`mtproto-bench gzip`, fat LTO, `-Ctarget-cpu=apple-a12`, 5 rounds, instructions per unpacked byte): miniz_oxide 20.6-22 on 40 KB-1.5 MB answers, zlib-rs 19-21 (its CRC-32 is software without `runtime_detection`; 16-18.6 with it), Apple's system libz 11-12 through the same decoder. How: flate2's `zlib` feature (libz-sys; Apple's libz 1.2.12 in both SDKs); `gunzip` parses the gzip header as flate2 does, inflates in one `decompress_vec(Finish)` into one allocation of the declared size + 258 bytes (room for zlib's fast loop: without it a 1 KB answer cost 45% more) and checks CRC-32 and size; bounds and budget charging unchanged. Official A/B (`bench/nanogram-perf.sh --candidate <this engine> --parts gzip --rounds 5`, a = baseline fc25d081): instructions per byte 3 KB 40.4 -> 22.7, 18 KB 24.1 -> 11.6, 39 KB 22.2 -> 10.7, 152 KB 21.0 -> 9.95, 381 KB 20.7 -> 9.7, 1.5 MB 20.7 -> 9.5; thread CPU per call 10.1 -> 6.1 µs, 31.0 -> 17.9, 64.6 -> 41.7, 264 -> 154, 918 -> 367, 3739 -> 1697 µs (loaded M4 host, medians); 1.2 KB 68.4 -> 18.2 and a 300 KB language pack 21.8 -> 8.6 instr/byte (side-by-side builds); 67 KB less peak heap per answer. Request gzip (default level): 0-16% fewer instructions, 5-15% more thread time for 1-18 KB requests (16 -> 18 µs at 1.2 KB). Build: `MODULE.bazel` flate2 spec `features = ["zlib"]`, libz-sys `gen_build_script = "off"` (its probe could otherwise compile a bundled zlib whose `inflate` would also replace MtProtoKit's), annotations for miniz_oxide/adler2/simd-adler32 gone; engine `BUILD`: `MTProtoEngineFFI` `sdk_dylibs = ["libz"]`; `Cargo.Bazel.lock` regenerated by replaying crate_universe's splice with cargo (`direct-cargo-bazel-deps`, `cargo update --workspace`: libz-sys 1.1.33, pkg-config 0.3.34, vcpkg 0.2.15 in, miniz_oxide 0.9.1, adler2, simd-adler32 out); `third-party/nanogram-rust/Cargo.lock` (Mac) the same packages. The owner's build: the first `bazel build` rewrites MODULE.bazel.lock (a `Make.py --lock` build fails until then); if crate_universe reports the engine's lock out of date, `CARGO_BAZEL_REPIN=1 CARGO_BAZEL_REPIN_ONLY=mtproto_engine_crates`; then `third-party/mtproto-engine/scripts/verify-ios-link.sh <unstripped TelegramUIFramework>` must print "calls from flate2 to the system libz's inflate". Tests: engine `cargo test --workspace`; new `tests/gunzip_edges.rs` (11 tests: every truncation and bit flip, header fields, corrupt blocks, lying trailers, zlib streams, the old streaming decoder as reference), green with libz, miniz_oxide and zlib-rs. Records: engine CHANGELOG.md, NANOGRAM-CHANGES.md, docs/protocol-coverage.md C06/C10; docs/subsystems/mtproto-rust-engine.md, submodules/MTProtoRustEngine/CLAUDE.md.
+
+- **Rust build: one archive for all of the app's Rust (iOS), hardware AES for the Mac's Rust archive, every other
+  build-level option measured** (branch perf/rust-build-flags; engine klaipher/mtproto-engine `nanogram/build-flags`
+  2feb26f on 9ab55d9 (the baseline harness, fc25d081 cherry-picked) on `nanogram` 39ca2bc4; BUILD files unbuilt by the
+  agent: no Bazel, no app build; cargo-built aarch64-apple-ios archives and link tests instead). Owner (2026-12-02):
+  "Роби по раст ядру все ... міряй все і вмикай всі оптимізації ... Зроби форки якщо треба".
+  - **One Rust archive** (`//third-party/nanogram-rust:nanogram_rust_archive`, crate root
+    `third-party/nanogram-rust/ios.rs`): the engine's `mtproto_engine_ffi`, wallet-engine, tlottie, tinyasr and tinylid
+    are now `rust_library` targets (`mtproto_engine_ffi`, `wallet_engine_crate`, `tlottie_crate`, `tinyasr_crate`,
+    `tinylid_crate`), and their objc_library wrappers (MTProtoEngineFFI, wallet_engine, TLottieBinding, TinyASR,
+    TinyLID) all link that one `rust_static_library`. Why: Make.py's `release_arm64` passes rules_rust `lto=fat`, which
+    adds `-Clto=fat` to every `rust_static_library` (rules_rust 0.75 `lto.bzl`), so the App Store build carried five
+    fat-LTO archives, each with its own internalized std and a global `_rust_eh_personality` and
+    `std::panicking::EMPTY_PANIC` (ld-27106 warns "duplicate symbol", links anyway). The "NO -Clto, one shared std"
+    comments held only for non-release builds. How measured: the five crates built with cargo +1.99.1 for
+    aarch64-apple-ios with the Bazel release flags (opt-level 3, codegen-units 1, panic abort, fat LTO,
+    `-Ctarget-cpu=apple-a12`, `--cfg aes_armv8`), then a dead-stripped `clang -target arm64-apple-ios26.0` link of a
+    main that takes the address of all 568 exported C symbols: `__text` 4,293,132 B with five fat archives (today's
+    release) / 3,684,528 B with five non-LTO archives (debug and simulator builds) / 3,904,016 B with
+    engine+wallet+tlottie in one archive and the speech libraries separate / **3,543,252 B with all five in one archive
+    (-750 KB, -17.5 %; `__TEXT` -897 KB, `__DATA_CONST` -30 KB)**. Exports: the same 568 C symbols as the five archives
+    together, none defined twice, no ld warning. The libraries' code is the same (599 of 609 common engine functions
+    keep their exact size; AES-IGE, AES-CTR and session hot paths byte-for-byte the same size; a few shared std generics
+    now have more callers, so inlining moved in cold paths: tlottie's mask collection, tinyasr's text normalisation;
+    each crate's total within 1 %; tlottie rendering 8 of the app's animations, 7,940 frames at 512 px, 6 alternating
+    runs: 22,400 M instructions against 22,432 M). A binary that uses one library still dead-strips the rest (tlottie
+    alone: 627.5 KB from its own fat archive, 629.9 KB from the combined), and ld drops dead code before it checks
+    undefined symbols, so extensions and tests pay nothing. Without LTO (every other configuration) the archive is the
+    crates' rlibs plus one std, as before. `verify-ios-link.sh` (engine) now also fails on duplicated std functions
+    (five fat archives: 100, three-in-one + two: 99, one archive: 0, no LTO: 3); run it on the release build's
+    unstripped TelegramUI. Engine performance: unchanged by construction (same fat LTO over the engine and std); the
+    fat-vs-no-LTO gain the baseline measured (-2.1 % instructions on small calls) stays. Checked again on the final
+    tree (`bench/nanogram-perf.sh --candidate ~/Projects/wt/ios-rust-baseline/third-party/mtproto-engine --rounds 5
+    --parts cpu,gzip`, a = 2feb26f, b = baseline fc25d081, load 23 at start): the two mtproto-bench binaries have
+    byte-identical `__text`, `__TEXT,__const` and `__DATA_CONST,__const` (only LC_UUID and the signature differ), and
+    the medians agree within the noise floor (instructions latency 368.3 vs 373.3 M, small 1M 34548 vs 34718 M, media
+    512K 9965.5 vs 9964.7 M, media 128K 2632.2 vs 2633.1 M, mixed 5008.9 vs 5001.8 M; gunzip 20.61 vs 20.62
+    instructions a byte on difference-2m). Engine tests on the final tree: `cargo test --workspace --no-fail-fast`
+    1066 passed, 0 failed, 2 ignored (99 binaries).
+  - **Mac: the engine and wallet-engine ran software AES.** `third-party/nanogram-rust` (the Mac's single Rust archive)
+    had no `--cfg aes_armv8`: the Mac's `NanogramRustFFI.xcframework` of 2026-11-14 contains `aes::soft::fixslice` and
+    not one `aese`/`aesd` instruction (llvm-nm/llvm-objdump). Cost, measured with the engine bench (5 rounds, median,
+    M4): 1 GiB in 512 KB parts 21.3 s of CPU instead of 1.6 s (13x; 99 instead of 772 MB/s, 34x the instructions), 256
+    MB in 128 KB parts 5.4 s instead of 0.44 s. Fix: `third-party/nanogram-rust/.cargo/config.toml`
+    (`[target.aarch64-apple-darwin] rustflags = ["--cfg", "aes_armv8"]`; the Mac's build.sh runs cargo in that
+    directory). Checked: `cargo +1.99.1 rustc --lib --crate-type staticlib --release --locked --target
+    aarch64-apple-darwin` there gives 82 `aese`/`aesd` and no fixslice. Also: `third-party/nanogram-rust/Cargo.lock` was
+    stale against the wallet-engine pin (`url = "=2.5.9"`, chrono gone), so the Mac's `--locked` build failed; refreshed
+    offline (24 package lines: url 2.5.7 -> 2.5.9, form_urlencoded 1.2.3, chrono/iana-time-zone/windows-* removed). The
+    Mac picks both up with its next telegram-ios submodule bump; rebuild NanogramRustFFI.xcframework.
+  - **Measured and not kept** (mtproto-bench `run --suite nanogram --repeat 5` with every variant as a `--client` of one
+    invocation, order alternating; `gzip --rounds 5`; M4 host, load 8-40 from other work; median; instructions first):
+    - `-Ctarget-cpu=apple-a13`: rejected for correctness. The app is universal and iPadOS 26 runs on A12 iPads (iPad 8th
+      gen, Air 3, mini 5, Pro 2018/2020); with apple-a13 rustc emits ARMv8.4 RCPC2 loads and stores (113
+      `ldapur`/`ldapurb`/`stlur`/`stlurb` in the engine archive) that an A12 does not have. Gain: none measurable (small
+      1M calls +1.4 % instructions / -1.3 % cycles, media +0.2 %; AES/IGE/CTR code identical). .bazelrc keeps apple-a12.
+    - Toolchain: iOS's rules_rust toolchain is already 1.99.1, as the Mac. 1.96.1: small 1M +0.8 % instructions;
+      1.100.0: +3.4 % instructions, -3.7 % CPU s (within the host's noise); media within 0.3 %; gzip_packed decode
+      +0.4-1.8 % instructions a byte for both. Kept 1.99.1.
+    - Thin instead of fat LTO: small 1M +4.8 % instructions, gzip +2-3.5 % a byte. Release keeps fat.
+    - `opt-level=s` (I-cache): the engine's `__text` 969 -> 740 KB, but small 1M +27 % instructions (+7.5 % CPU), media
+      512K 3.6x the instructions (+72 % CPU; the AES/SHA intrinsics stop being inlined), gzip +1-2 % a byte. Rejected.
+    - PGO (`bench/nanogram-pgo.sh` in the engine): trained on the nanogram suite itself (the upper bound), small calls
+      -7 to -8 % instructions in two invocations, cycles -4 to -10 % in three of four medians (1M calls 3.72 -> 3.35 s
+      CPU), media and latency within noise, gzip -0.4 to -9 % a byte; trained on the `quick` suite (other workloads), -2
+      % instructions, cycles within noise. Not applicable to Bazel: profiles are keyed by symbol names, which carry each
+      crate's hash from `-Cmetadata`, and rules_rust's differs from Cargo's; the same profile on crates built with one
+      extra `-Cmetadata` gave 2327 "no profile data" warnings and the baseline's instruction count. Kept as a measuring
+      script only.
+    - Already right: overflow checks and debug assertions are off in every configuration (rules_rust's
+      `--codegen=opt-level=N` is followed by the targets' `-Copt-level=3`; `rustc --print cfg` has no
+      `debug_assertions`, and the archive has no "attempt to add with overflow"); `codegen-units=1` everywhere;
+      `-Zshare-generics` is nightly-only.
+  - Integration: `.gitmodules` and `tools/dev/upstream-sync/upstream-sync.json` point the engine at
+    klaipher/mtproto-engine `nanogram` (same lines as perf/rust-baseline). `shared/` moves to nanogram-deps 336bade
+    (local branch `perf/rust-build-flags` on `main` 05fff2d): the manifest's mtproto-engine entry is `kind` fork, url
+    klaipher, branch `nanogram`, commit 2feb26fb, base 39ca2bc4. Without it the pre-push hook stopped every push of
+    this branch (`check_shared.py --side ios`: "third-party/mtproto-engine is at 2feb26fb8e, the manifest commit is
+    39ca2bc4f5"); now 0 errors (`--strict` too). Push order: klaipher/mtproto-engine `nanogram` (fast-forward to the
+    engine pin) first, then nanogram-deps `main`, then this repository; before the fork push the hook says "2feb26fb8e
+    is not on origin/nanogram ... push the fork branch first" once the submodule's origin is the fork. If integration
+    merges more engine work (perf/rust-baseline, ping cadence), set the manifest `commit` to the pushed `nanogram` tip
+    in the same push series. The Mac takes the manifest and the engine pin together with its core bump. The speech track (perf/speech-build-flags) edits `third-party/tinyasr/BUILD` and `third-party/tinylid/BUILD`
+    too: keep its comments, `accelerate` feature and `sdk_frameworks`, with this branch's `rust_library` names and
+    archive dependency, and reword its "NO -Clto ... this archive" paragraph to point at
+    `third-party/nanogram-rust/BUILD`. Its finding that fat LTO slows tinyasr's model loading (19 %) applies to today's
+    release build too (rules_rust `lto=fat`); one archive neither adds nor removes that. `catalyst-build/gen.py`
+    (upstream's Catalyst port, unused here) still names the old archive labels.
+
+- **Rust MTProto engine: one measurement baseline for every Rust-core track; the engine moves to the klaipher fork**
+  (branch perf/rust-baseline; engine klaipher/mtproto-engine `nanogram/perf-baseline` fc25d081 on `nanogram` = 39ca2bc4;
+  tooling only, no app code path changes). Why: the owner (2026-12-02): "Роби по раст ядру все ... міряй все і вмикай всі
+  оптимізації ... Зроби форки якщо треба"; every optimisation needs the same yardstick, and the build host is loaded by
+  other work. How: `.gitmodules` points `third-party/mtproto-engine` at klaipher/mtproto-engine branch `nanogram`
+  (`upstream-sync.json` fork_url/fork_branch). In the engine: `bench/nanogram-perf.sh` builds `mtproto-bench` with the
+  App Store build's code generation (rustc 1.99.1, fat LTO as Make.py's release `lto=fat` gives every
+  `rust_static_library`, opt-level 3, codegen-units 1, panic abort, `-Ctarget-cpu=apple-a12`, `--cfg aes_armv8`; the
+  iPhone's 3 reactor threads) for its checkout and a candidate, alternates them round by round and prints median (best);
+  the client reports its `proc_pid_rusage` v6 counters (instructions, cycles, P-core share, wake-ups, energy) and, through
+  the new feature `bench-stats` (off in app builds; `Engine::worker_stats`), every reactor thread's poll() wake-ups and
+  packets; new `idle` workload, `gzip` micro-benchmark and `sample` profile summary (`bench/sample-top.py`).
+  Numbers (M4 host, load 6-18 from other work, 5 rounds, A/A copies of one build; median): latency 2000 sequential calls
+  0.075 s CPU, 184k instructions/call (kernel included; starting and stopping the client is ~30 M), p50 1.38 ms; small 100k calls (128 in flight) 0.44 s, 34.6k instr/call, 837
+  packets, 19.7 MB peak; 1M calls 3.8 s, 34.1k instr/call; media 1 GB in 512 KB parts over 4 sessions 1.69 s, 9.3
+  instr/byte, 726 MB/s, 17.2 MB peak; 256 MB in 128 KB parts 0.41 s, 9.7 instr/byte; mixed 512 MB + 50 calls/s 0.93 s,
+  main-session p50/p99 4.2/9.0 ms. A/A: instructions agree within 0.1-1.1 %, CPU seconds within 18 %, energy within
+  18 %: compare instructions first. Idle 300 s (per minute): main session online 60 poll returns and 30 packets (a
+  ping every 2 s), process 33 wake-ups, 1.9 ms CPU, 2.5 mJ; offline 3.6 polls, 1.8 packets, 5.6 wake-ups, 0.19 ms;
+  worker threads wake 1.2 times a minute after their sessions' 60 s idle disconnect (the 60 s poll cap), 6.6 times
+  with 2 connected sessions each. gzip_packed decode 480-700 MB/s (20.8-24 instr/byte, 40 for 3 KB; 1.5 MB in 3.3 ms);
+  a one-shot inflate is 5-15 % cheaper, CRC-32 is 1-2 %. Hotspots: media = AES-IGE decrypt 51 %, SHA-256 25 %,
+  obfuscation AES-CTR 8 %, memmove 7 %, recv 5 %; small calls = recv 13 %, malloc/free ~12 %, SipHash of request and
+  query ids ~10 %, AES-IGE 8 %, two formatted query-trace log lines per call ~6 %, SHA-256 6 %, getsockopt(SO_NWRITE)
+  1.5 %. Fat LTO against none (same session, 5 rounds): small calls 2.1 % fewer instructions (34.3k against 35.0k a
+  call) and 2 % fewer cycles, gzip_packed decode 3.5-5 % fewer instructions a byte, media unchanged (crypto-bound).
+  Found on the way: the engine BUILD's "NO -Clto" comment does not hold for release builds, where Make.py's rules_rust
+  `lto=fat` adds `-Clto=fat` to every `rust_static_library` (rules_rust `lto.bzl`; the aquery in
+  docs/bazel-build-profiling.md), so by the comment's own reasoning each Rust archive internalizes its own std
+  (not checked on a binary: `verify-ios-link.sh` counts crate hashes, which a duplicate keeps); iOS Bazel does not use `third-party/nanogram-rust` (Mac only). Integration: `shared/shared-libraries.json` (nanogram-deps) must switch `mtproto-engine` to kind
+  `fork`, url klaipher/mtproto-engine, branch `nanogram`, and the commit once it is on `origin/nanogram`.
+
 ## 13.5 (202612022013) — 2026-12-02 — a4694ba23 (TestFlight; since 202612021030 / 9f85847ba)
 
 Built from sync/13.5 a4694ba23 (= main). Still no WidgetRuntime extension (its App ID is not registered yet).

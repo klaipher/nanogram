@@ -18,16 +18,23 @@ Wrapper internals and open items: `third-party/mtproto-engine/docs/swift-integra
 
 Load-bearing, and none of it shows up as a build error:
 
-- **No `-Clto` on the engine's Bazel targets.** Every `rust_static_library` in the app (also wallet-engine and tlottie)
-  shares ONE std: the archives embed identical std members and ld64 pulls a member only for an undefined symbol. LTO
-  internalizes std into the archive and duplicates it.
+- **The engine has no archive of its own.** `mtproto_engine_ffi` is a `rust_library`; the app links it through ONE
+  Rust archive, `//third-party/nanogram-rust:nanogram_rust_archive`, with the app's other Rust libraries (wallet-engine,
+  tlottie, tinyasr, tinylid). Release (`release_arm64`) passes rules_rust `lto=fat`, which adds `-Clto=fat` to every
+  `rust_static_library`: separate archives would each internalize their own std (+0.75 MB of `__text` for five, and
+  ld's "duplicate symbol `_rust_eh_personality`" warning). No `-Clto` in any engine target: rules_rust adds it to the
+  archive in release. `verify-ios-link.sh` (below) fails on duplicated std functions.
 - **Hardware crypto is re-applied by hand** in `MODULE.bazel`, because Bazel reads neither `.cargo/config.toml` nor
   target-specific Cargo features: `--cfg aes_armv8` is a `crate.annotation` on `aes`, and sha2's `asm` is in the spec.
   Without them crypto silently runs ~15x slower. The crates holding non-generic hot code (`aes`, `sha1`, `sha2`,
-  `flate2`, `miniz_oxide`, `adler2`, `simd-adler32`, `crc32fast`, `num-bigint`, `num-integer`) also carry
+  `flate2`, `crc32fast`, `num-bigint`, `num-integer`) also carry
   `-Copt-level=3` annotations: rules_rust otherwise builds them at opt-level 0 under `--configuration=debug_*`.
-  `third-party/mtproto-engine/scripts/verify-ios-link.sh <unstripped binary>` checks both crypto settings and the
-  single std.
+  `third-party/mtproto-engine/scripts/verify-ios-link.sh <unstripped binary>` checks both crypto settings, the
+  single std and the system zlib (next item).
+- **gzip_packed inflates with the system zlib** (flate2's `zlib` feature; Apple's libz takes about half the
+  instructions of miniz_oxide). libz-sys's build script is off (`gen_build_script = "off"` annotation): where its
+  probe fails it would compile its bundled zlib into the engine archive, and those unprefixed `inflate`/`deflate`
+  would take over MtProtoKit's too. `MTProtoEngineFFI` links `libz` (`sdk_dylibs`).
 - **Repin only the engine's crates:** `CARGO_BAZEL_REPIN=1 CARGO_BAZEL_REPIN_ONLY=mtproto_engine_crates`. A bare
   `CARGO_BAZEL_REPIN=1` also re-resolves the wallet's loosely pinned crates.
 - `third-party/mtproto-engine/.gitignore` ignores `/build/`, not `/build`: on a case-insensitive file system the bare
@@ -96,6 +103,14 @@ Load-bearing, and none of it shows up as a build error:
   engine's seeded `rpc/launch_gate_tests.rs` and on real sockets by its explorer (`LeadInterfered`); the engine logs
   `launch gate opened: …`, `salt corrected`, `time corrected`. Don't send anything on a lead-awaiting session that must
   bypass it: there is no bypass.
-- `Network.isUserOnline` (from `Account.shouldKeepOnlinePresence`, wired on iOS only) reaches every session through
-  `NetworkEngineSession.setOnline`; the Rust engine then uses tdlib's online keepalive timing. macOS, where Rust is the
+- **`rustEngineLogFilter` must keep exactly the levels `rustEngineLogCallback` keeps** (levels 0-1 always, the rest
+  while `MTLogEnabled()`). The engine asks it (`mt_engine_set_log_filter`, installed right after `mt_engine_create`)
+  before formatting its per-call query trace and skips the lines it refuses, so a stricter filter loses lines from the
+  network log and a looser one only costs CPU (two formatted lines per call: 31% of the engine's instructions with many
+  small calls).
+- `Network.isUserOnline` (from `Account.shouldKeepOnlinePresence`, wired on iOS only) reaches the main session only,
+  through `NetworkEngineSession.setOnline`; transfer sessions (`Download`) are never set online (see
+  `docs/subsystems/mtproto-rust-engine.md`). In the engine (klaipher fork, `nanogram`) any session pings every round
+  trip while an answer is awaited; with nothing awaited the online main session pings every 15 s and gives up on a
+  connection silent for 33 s, and every other session keeps the offline 60 s cadence. macOS, where Rust is the
   default, stays offline-timed until that cadence is measured there.

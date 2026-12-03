@@ -1,5 +1,5 @@
 load("@rules_cc//cc:objc_library.bzl", "objc_library")
-load("@rules_rust//rust:defs.bzl", "rust_static_library")
+load("@rules_rust//rust:defs.bzl", "rust_library")
 
 # tinylid (https://github.com/dkaraush/tinylid, the submodule in ./tinylid): spoken language identification, used by
 # the composer's dictation (submodules/TelegramUI/Components/Chat/ChatInputDictationEngine). See CLAUDE.md.
@@ -13,8 +13,9 @@ _TINYLID_FLAGS = [
     "-Cpanic=abort",
 ]
 
-rust_static_library(
-    name = "tinylid_archive",
+# Linked into the app through ONE app-wide Rust archive, //third-party/nanogram-rust:nanogram_rust_archive (see there).
+rust_library(
+    name = "tinylid_crate",
     crate_name = "tinylid",
     crate_root = "tinylid/src/lib.rs",
     srcs = glob(["tinylid/src/**/*.rs"]),
@@ -25,6 +26,7 @@ rust_static_library(
     edition = "2024",
     rustc_flags = _TINYLID_FLAGS,
     version = "0.1.0",
+    visibility = ["//third-party/nanogram-rust:__pkg__"],
 )
 
 objc_library(
@@ -32,7 +34,7 @@ objc_library(
     module_name = "TinyLID",
     enable_modules = True,
     hdrs = ["tinylid/include/tinylid.h"],
-    deps = [":tinylid_archive"],
+    deps = ["//third-party/nanogram-rust:nanogram_rust_archive"],
     visibility = ["//visibility:public"],
 )
 

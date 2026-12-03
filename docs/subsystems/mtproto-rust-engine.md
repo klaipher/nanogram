@@ -21,17 +21,22 @@ Wrapper internals, measured results and open items: `third-party/mtproto-engine/
 
 Load-bearing, and none of it shows up as a build error:
 
-- **No `-Clto` on the engine's Bazel targets.** Every `rust_static_library` in the app shares ONE std:
-  the archives embed identical std members and ld64 pulls a member only for an undefined symbol
-  (measured: one `core`/`alloc`/`std` alongside wallet-engine and tlottie). LTO internalizes std into
-  the archive and duplicates it.
+- **One Rust archive for the engine and every other Rust library of the app**
+  (`//third-party/nanogram-rust:nanogram_rust_archive`; the engine's FFI crate is a `rust_library`). Release (`release_arm64`) passes rules_rust `lto=fat`, which adds
+  `-Clto=fat` to every `rust_static_library`; separate archives would each internalize their own std. No `-Clto` in
+  the engine's targets. Measurements and the reasoning: `third-party/nanogram-rust/BUILD`.
 - **Hardware crypto is re-applied by hand** in `MODULE.bazel`: Bazel reads neither
   `.cargo/config.toml` (`--cfg aes_armv8`, now a `crate.annotation` on `aes`) nor target-specific
   Cargo features (sha2's `asm`, now in the spec). Without them crypto silently runs ~15x slower.
-  `third-party/mtproto-engine/scripts/verify-ios-link.sh <unstripped binary>` checks both and the
-  single std. The crates holding non-generic hot code (`aes`, `sha1`, `sha2`, `flate2`, `miniz_oxide`,
-  `adler2`, `simd-adler32`, `crc32fast`, `num-bigint`, `num-integer`) also carry `-Copt-level=3`
+  `third-party/mtproto-engine/scripts/verify-ios-link.sh <unstripped binary>` checks both, the
+  single std and the system zlib (next item). The crates holding non-generic hot code (`aes`, `sha1`,
+  `sha2`, `flate2`, `crc32fast`, `num-bigint`, `num-integer`) also carry `-Copt-level=3`
   annotations: rules_rust otherwise builds them at opt-level 0 under `--configuration=debug_*`.
+- **gzip_packed inflates with the system zlib** (flate2's `zlib` feature, since 2026-12-02: Apple's libz
+  takes about half the instructions of miniz_oxide). libz-sys's build script is off (`gen_build_script =
+  "off"` annotation): where its probe fails it would compile its bundled zlib into the engine archive,
+  and those unprefixed `inflate`/`deflate` would take over MtProtoKit's too. `MTProtoEngineFFI` links
+  `libz` (`sdk_dylibs`).
 - **Repin only the engine's crates:** `CARGO_BAZEL_REPIN=1 CARGO_BAZEL_REPIN_ONLY=mtproto_engine_crates`.
   A bare `CARGO_BAZEL_REPIN=1` also re-resolves the wallet's loosely pinned crates.
 - `third-party/mtproto-engine/.gitignore` ignores `/build/`, not `/build`: on a case-insensitive file
@@ -87,7 +92,20 @@ Load-bearing, and none of it shows up as a build error:
   uses it. On iOS no wrapper exists, `Network.switchEngine`/`disableRustEngine` have nothing to act
   on, and the network runs the engine resolved at launch directly, so with the switch off it is
   exactly a build without the factory. Even on macOS the wrapper exists only while Rust is in play.
-- `Network.isUserOnline` (from `Account.shouldKeepOnlinePresence`, wired on iOS only) reaches every
-  session through `NetworkEngineSession.setOnline`; the Rust engine then uses tdlib's online
-  keepalive timing. macOS, where Rust is the default, stays offline-timed until that cadence is
-  measured there.
+- `Network.isUserOnline` (from `Account.shouldKeepOnlinePresence`, wired on iOS only) reaches the
+  main session only, through `NetworkEngineSession.setOnline`. The engine (klaipher fork, since the
+  ping-cadence change) then pings at the round trip only while an answer is awaited; idle, the online
+  main session pings every 15 s (`ONLINE_IDLE_PING_INTERVAL`) and cuts a connection silent for 33 s.
+  macOS, where Rust is the default, stays offline-timed until that cadence is measured there.
+- **Transfer sessions (`Download`: downloads, uploads, `background()`) are never set online**
+  (Nanogram-only; upstream forwards the flag to them). Online, an idle transfer connection pinged
+  about every 2 s until its 60 s idle close. The engine already gives a worker round-trip-paced
+  liveness whenever queries, state or resend requests are outstanding (`uses_fast_liveness`, now
+  `was_busy` alone in the fork, was `online || was_busy`; for a worker `online` touches nothing else: `ping_disconnect_delay`,
+  `reads_excuse_pings` and the HTTP long polls look at it on the main session only), so a transfer
+  in progress behaves exactly as before; idle, it pings at the offline 60 s pace and closes after
+  60 s. tdlib does the same for its non-primary sessions (`Session::connection_online_update`).
+  Cost: a transfer connection that died silently while idle is found once the next request is on
+  it (the 5 s request timeout where it applies, the L08 probe, or the `3.5 × max(2, 1.5·rtt + 1)` s
+  read timeout, at least 7 s), not before. Do not forward the flag to workers again (an upstream
+  merge of `Download.swift` will try to). MtProtoKit ignores the flag. Test: `WorkerSessionOnlineTests`.

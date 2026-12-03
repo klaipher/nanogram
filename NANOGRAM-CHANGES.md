@@ -19,6 +19,31 @@ marked (check) were not re-verified against the code; correct them on the next c
 - Upstream: no (their CI uses other trade-offs).
 - Sync: expect conflicts in `MODULE.bazel(.lock)`, `versions.json`, `.gitmodules`; see docs/local-development.md "Keeping up with upstream".
 
+### Rust libraries: one archive (iOS), hardware AES in the Mac's archive (2026-12-02)
+- What: iOS links all of its Rust (MTProto engine FFI, wallet-engine, tlottie, tinyasr, tinylid) through ONE
+  `rust_static_library`, `//third-party/nanogram-rust:nanogram_rust_archive` (crate root `ios.rs`); the five crates are
+  `rust_library` targets and their objc_library wrappers depend on that archive. Upstream has one `rust_static_library`
+  per library. The Mac's single archive (`third-party/nanogram-rust`, Cargo) gets `--cfg aes_armv8` from
+  `third-party/nanogram-rust/.cargo/config.toml`.
+- Why: `release_arm64` passes rules_rust `lto=fat` (as upstream does), which LTO-s every `rust_static_library` on its
+  own: five internalized copies of std, +750 KB of `__text` against one archive, and ld's duplicate-symbol warning for
+  `_rust_eh_personality`. On the Mac, without the cfg the `aes` crate fell back to software AES: 13x the CPU time for
+  media downloads (CHANGELOG.md, Unreleased).
+- Where: `third-party/nanogram-rust/{BUILD,ios.rs,.cargo/config.toml,Cargo.lock}`, `third-party/mtproto-engine/BUILD`
+  (fork), `third-party/wallet-engine/BUILD`, `submodules/tlottie/BUILD`, `third-party/tinyasr/BUILD`,
+  `third-party/tinylid/BUILD`, `MODULE.bazel` (repin comment), docs/subsystems/mtproto-rust-engine.md,
+  `submodules/MTProtoRustEngine/CLAUDE.md`, `third-party/tinyasr/CLAUDE.md`.
+- Pin: `third-party/mtproto-engine` is klaipher/mtproto-engine `nanogram` (was the official TelegramMessenger
+  repository), listed in `shared/shared-libraries.json` as a fork with base official main 39ca2bc4; the fork carries the
+  Nanogram measurement harness (`bench/nanogram-perf.sh`, `bench-stats`) and the iOS build files. Upstream engine bumps
+  merge official main into the fork's `nanogram` and move the manifest commit with the pin.
+- Upstream: partly. Telegram's release build has the same duplicated std across its three Rust archives; the BUILD
+  change could go upstream without the speech libraries.
+- Sync: when upstream touches the Rust BUILD files or adds a Rust library, keep each crate a `rust_library` linked through
+  the one archive (add it to `ios.rs` and the archive's deps). Check a release build with
+  `third-party/mtproto-engine/scripts/verify-ios-link.sh <unstripped TelegramUI>` (one std, no duplicated std
+  functions, ARMv8 AES and SHA-256), and `nm` the archive for every header's functions.
+
 ### Strictness and guardrails
 - What: new modules use `strict_swift_library` (Swift 6 mode, warnings as errors); SwiftLint on changed lines; pre-push
   hook; crash guardrails (no runtime-trap removal flags); parity gate with the Mac app.
@@ -82,9 +107,60 @@ marked (check) were not re-verified against the code; correct them on the next c
   window of 2000 ids (an older id counts as seen), container mappings pruned after 1 h, one shared availability poll on iOS and
   `nw_path_monitor` on macOS, `MTTimer` leeway min(10%, 1 s), the transport-scheme `lastResponseTimestamp` written at most every
   10 min; Low Data Mode Wi-Fi counts as cellular for automatic downloads (`NetworkType.swift`).
+- Rust engine fork (2026-12-02, owner-approved): `third-party/mtproto-engine` comes from klaipher/mtproto-engine, branch
+  `nanogram` (based on Telegram's 39ca2bc4; `.gitmodules` url and branch, `tools/dev/upstream-sync/upstream-sync.json`
+  fork_url/fork_branch). The fork's own records (`NANOGRAM-CHANGES.md`, `CHANGELOG.md` at its root) list what differs;
+  first: the measurement baseline (`bench/nanogram-perf.sh`, the bench's kernel counters, the `bench-stats` feature,
+  off in app builds). Upstream: Telegram's engine without these. Sync: `tg sync-upstream` merges Telegram's engine
+  into the fork branch like tgcalls/webrtc; `shared/shared-libraries.json` must list the fork (kind fork, branch
+  `nanogram`) and its commit; run `cargo test --workspace` in the engine and `bench/nanogram-perf.sh --aa --rounds 1`.
+- Rust engine gzip_packed (2026-12-02, through the klaipher/mtproto-engine fork): the engine's flate2 uses the system zlib
+  (`zlib` feature, Apple's libz) instead of miniz_oxide, and `gunzip` inflates in one call into one buffer; about half the
+  instructions per answer byte. iOS build side: `MODULE.bazel` (flate2 spec, libz-sys `gen_build_script = "off"`), the
+  engine's `BUILD` links `libz`, `third-party/nanogram-rust/Cargo.lock` (Mac). Upstream: Telegram's engine uses miniz_oxide.
+  Sync: the fork's NANOGRAM-CHANGES.md "gzip_packed through the system zlib"; after a repin keep the libz-sys annotation and
+  run `third-party/mtproto-engine/scripts/verify-ios-link.sh` on a linked binary (check 4).
 - Where: `submodules/MtProtoKit`, `submodules/MTProtoRustEngine/Sources/MTProtoRustEngineMapping/RustEngineMapping.swift`,
   `submodules/TelegramCore/Sources/Network/`, docs/subsystems/mtproto-rust-engine.md, docs/subsystems/network-telemetry-and-web-proxy.md.
 - Upstream: no for the items above. Sync: tests `RustEngineMappingTests` and the MtProtoKit tests for the session window, availability poll and timer leeway.
+- Rust engine idle wake-ups (2026-12-03, klaipher/mtproto-engine `nanogram`):
+  the engine's reactor threads wake only for work that is due. Usage reports ride on turns a thread is awake for
+  anyway; a thread without an open connection sleeps until its nearest deadline or a command (Telegram's engine
+  looks every 60 s); while a ping waits, the probe samples the kernel send queue every 0.25 s from the start only for
+  a backlog of 16 KB or more, and for a smaller one only once the pong is late (Telegram's: from every ping until its
+  pong); idle sessions sharing a thread send a ping or acks that are due soon together.
+  What, how and sync notes: the engine's `NANOGRAM-CHANGES.md` ("Idle wake-ups") and `docs/protocol-coverage.md` §18;
+  numbers: CHANGELOG.md. Upstream: no. Sync: in the engine `cargo test --workspace`, `mtproto-bench run --suite
+  nanogram-idle` and `--suite nanogram-idle-links` against the previous pin.
+- Transfer sessions stay offline (2026-12-02, iOS and Mac, shared core): `Download` (downloads, uploads, `background()`) no
+  longer forwards `Network.isUserOnline` to its session; only the main session follows the user. Upstream forwards it to
+  every worker, and on the Rust engine an idle online worker pings about every 2 s until its 60 s idle close. A transfer in
+  progress keeps the engine's fast liveness through `was_busy`; MtProtoKit ignores the flag. Where: `Download.swift` (init
+  without `isUserOnline`), `Network.makeWorker`. Upstream: yes, forwards it. Sync: keep `Download.init` free of
+  `isUserOnline` and its `setOnline` subscription when merging `Download.swift`/`Network.swift`; test `WorkerSessionOnlineTests`.
+
+### Rust MTProto engine: hot path (klaipher/mtproto-engine fork)
+- What: the engine (`third-party/mtproto-engine`, klaipher fork) decrypts with AES-IGE in vector registers and hashes
+  msg_key while decrypting, hashes client-made ids without SipHash, copies received and sent bytes fewer times, asks
+  the kernel for the send queue only when it can have changed, keeps its per-pump buffers, and formats its per-call
+  query trace only when the host keeps Info lines. The Swift wrapper installs that filter: `rustEngineLogFilter` in
+  `RustEngineRuntime.swift` via the new C function `mt_engine_set_log_filter` (same rule as `rustEngineLogCallback`).
+- Why: CPU and battery (owner, 2026-12-02). Small calls -40% instructions, downloads -26 to -40% cycles (CHANGELOG
+  Unreleased, "Rust MTProto engine: the same work for about a quarter less CPU").
+- Where: `submodules/MTProtoRustEngine/Sources/MTProtoRustEngine/RustEngineRuntime.swift`,
+  `submodules/MTProtoRustEngine/CLAUDE.md`; in the engine: its NANOGRAM-CHANGES.md (three entries) and CHANGELOG.md.
+- Upstream: yes for the engine changes (no behaviour change); the Swift filter needs the engine's new C function.
+- Sync: keep `rustEngineLogFilter` equal to `rustEngineLogCallback`'s rule (a stricter filter loses network-log lines);
+  engine: `cargo test --workspace` (`query_trace_log`, `ffi.rs` `log_filter_decides_whether_the_query_trace_is_formatted`,
+  `message::tests::piecewise_decrypt_and_hash_matches_one_pass_reference`); re-measure with
+  `bench/nanogram-perf.sh --candidate`.
+
+### Rust MTProto engine: ping cadence (iOS, and the Mac through the shared core; 2026-12-02)
+- What: the engine pings at the round trip (tdlib's online timing) only while an answer is awaited. With nothing awaited the online main session pings every 15 s, cuts after 33 s without a packet and gives the server 35 s with every ping (also while busy); every other session idles on the offline timing (60-65 s, 135-140 s) whether or not the app is online. The first query after idling takes a ping along. Upstream (TelegramMessenger/mtproto-engine 39ca2bc4) pings every session told it is online about every 2 s.
+- Why: battery. The cellular radio never idled while the app was in front (owner's iPhone, build 202612021030).
+- Where: `third-party/mtproto-engine` `crates/mtproto-core/src/session/mod.rs` (`ONLINE_IDLE_PING_INTERVAL`, `ONLINE_IDLE_PING_DISCONNECT_DELAY`, `uses_fast_liveness`, `idles_online`, `server_disconnect_delay`, `flush_packet`), tests `crates/mtproto-core/src/session/ping_cadence_tests.rs`, engine docs `protocol-coverage.md` L01/L02/L03/L05. Commit 8c05965a, merged into the fork's `nanogram` (engine records: its NANOGRAM-CHANGES.md "Ping cadence").
+- Upstream: partly (the engine change could be offered as is; it deliberately leaves tdlib's online timing, which upstream mirrors).
+- Sync: Telegram's engine is merged into the fork's `nanogram` (`tg sync-upstream`), then `cargo test -p mtproto-core` (`session::tests::ping_cadence`) and `cargo test -p mtproto-engine` in `third-party/mtproto-engine`; W04 of the idle wake-ups sends pings early through `may_ping`/`ping_due_at`, so rerun `mtproto-bench run --suite nanogram-idle` when either changes.
 
 ### Composer and rich text
 - What: the rich-text editor (`RichTextEditor`), the InputDec engine, InstantPage V2 and message widgets are Telegram's (all in

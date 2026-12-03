@@ -141,11 +141,13 @@ use_repo(
 # Third-party crates of the Rust MTProto engine (third-party/mtproto-engine). Every version is pinned
 # with `=` to third-party/mtproto-engine/Cargo.lock. Kept apart from wallet_engine_crates so the two
 # lockfiles move independently. Repin only this repository:
-#   CARGO_BAZEL_REPIN=1 CARGO_BAZEL_REPIN_ONLY=mtproto_engine_crates ./build-input/bazel-9.3.2-darwin-arm64 build //third-party/mtproto-engine:mtproto_engine_ffi_archive
+#   CARGO_BAZEL_REPIN=1 CARGO_BAZEL_REPIN_ONLY=mtproto_engine_crates ./build-input/bazel-9.3.2-darwin-arm64 build //third-party/nanogram-rust:nanogram_rust_archive
 mtproto_engine_crates = use_extension("@rules_rust//crate_universe:extensions.bzl", "crate")
 mtproto_engine_crates.spec(package = "aes", features = ["zeroize"], repositories = ["mtproto_engine_crates"], version = "=0.8.4")
 mtproto_engine_crates.spec(package = "base64", repositories = ["mtproto_engine_crates"], version = "=0.22.1")
-mtproto_engine_crates.spec(package = "flate2", default_features = False, features = ["rust_backend"], repositories = ["mtproto_engine_crates"], version = "=1.1.10")
+# `zlib`: gzip_packed through the system zlib (`-lz`, Apple's libz in the SDK; MTProtoEngineFFI's sdk_dylibs). libz-sys
+# only declares the C functions; its build script is off (annotation below), so nothing is probed or compiled.
+mtproto_engine_crates.spec(package = "flate2", default_features = False, features = ["zlib"], repositories = ["mtproto_engine_crates"], version = "=1.1.10")
 mtproto_engine_crates.spec(package = "getrandom", repositories = ["mtproto_engine_crates"], version = "=0.3.4")
 mtproto_engine_crates.spec(package = "hmac", repositories = ["mtproto_engine_crates"], version = "=0.12.1")
 mtproto_engine_crates.spec(package = "libc", repositories = ["mtproto_engine_crates"], version = "=0.2.189")
@@ -163,16 +165,19 @@ mtproto_engine_crates.spec(package = "zeroize", repositories = ["mtproto_engine_
 # Bazel does not read. Without it the engine silently runs software AES (~15x slower).
 mtproto_engine_crates.annotation(crate = "aes", repositories = ["mtproto_engine_crates"], rustc_flags = ["--cfg", "aes_armv8", "-Copt-level=3"])
 # rules_rust builds these at the compilation mode's opt-level (0 under --configuration=debug_*).
-# They hold the engine's non-generic hot code (hashing, inflate, checksums, DH bignum math), which
+# They hold the engine's non-generic hot code (hashing, gzip framing, checksums, DH bignum math), which
 # does not inline into the -Copt-level=3 engine crates. Generic-only crates (cipher, digest, hmac,
-# inout, ...) are instantiated inside the engine crates and need no annotation.
+# inout, ...) are instantiated inside the engine crates and need no annotation. Inflate and deflate
+# themselves are the system zlib's.
 mtproto_engine_crates.annotation(crate = "sha1", repositories = ["mtproto_engine_crates"], rustc_flags = ["-Copt-level=3"])
 mtproto_engine_crates.annotation(crate = "sha2", repositories = ["mtproto_engine_crates"], rustc_flags = ["-Copt-level=3"])
 mtproto_engine_crates.annotation(crate = "flate2", repositories = ["mtproto_engine_crates"], rustc_flags = ["-Copt-level=3"])
-mtproto_engine_crates.annotation(crate = "miniz_oxide", repositories = ["mtproto_engine_crates"], rustc_flags = ["-Copt-level=3"])
-mtproto_engine_crates.annotation(crate = "adler2", repositories = ["mtproto_engine_crates"], rustc_flags = ["-Copt-level=3"])
-mtproto_engine_crates.annotation(crate = "simd-adler32", repositories = ["mtproto_engine_crates"], rustc_flags = ["-Copt-level=3"])
 mtproto_engine_crates.annotation(crate = "crc32fast", repositories = ["mtproto_engine_crates"], rustc_flags = ["-Copt-level=3"])
+# No build script for libz-sys: it would probe pkg-config and test-compile against the target SDK, and
+# where that fails it silently compiles its bundled zlib into the engine archive, whose unprefixed
+# inflate/deflate would then also take over MtProtoKit's and every other libz caller's in the app.
+# The symbols resolve against the SDK's libz.tbd (MTProtoEngineFFI: sdk_dylibs = ["libz"]).
+mtproto_engine_crates.annotation(crate = "libz-sys", gen_build_script = "off", repositories = ["mtproto_engine_crates"])
 mtproto_engine_crates.annotation(crate = "num-bigint", repositories = ["mtproto_engine_crates"], rustc_flags = ["-Copt-level=3"])
 mtproto_engine_crates.annotation(crate = "num-integer", repositories = ["mtproto_engine_crates"], rustc_flags = ["-Copt-level=3"])
 mtproto_engine_crates.from_specs(
