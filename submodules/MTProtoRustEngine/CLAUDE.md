@@ -108,6 +108,9 @@ Load-bearing, and none of it shows up as a build error:
   before formatting its per-call query trace and skips the lines it refuses, so a stricter filter loses lines from the
   network log and a looser one only costs CPU (two formatted lines per call: 31% of the engine's instructions with many
   small calls).
-- `Network.isUserOnline` (from `Account.shouldKeepOnlinePresence`, wired on iOS only) reaches every session through
-  `NetworkEngineSession.setOnline`; the Rust engine then uses tdlib's online keepalive timing. macOS, where Rust is the
+- `Network.isUserOnline` (from `Account.shouldKeepOnlinePresence`, wired on iOS only) reaches the main session only,
+  through `NetworkEngineSession.setOnline`; transfer sessions (`Download`) are never set online (see
+  `docs/subsystems/mtproto-rust-engine.md`). In the engine (klaipher fork, `nanogram`) any session pings every round
+  trip while an answer is awaited; with nothing awaited the online main session pings every 15 s and gives up on a
+  connection silent for 33 s, and every other session keeps the offline 60 s cadence. macOS, where Rust is the
   default, stays offline-timed until that cadence is measured there.

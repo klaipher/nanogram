@@ -4,6 +4,68 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- **Rust core: the tracks integrated, measured together against the baseline** (branch perf/rust-core; engine
+  klaipher/mtproto-engine `nanogram` = local submodule branch `nanogram/perf` ee9ada6c, a fast-forward of 39ca2bc4;
+  nanogram-deps 3ac638d on 336bade; nothing pushed by the agent). Owner (2026-12-02): "Роби по раст ядру все що ти
+  написав, міряй все і вмикай всі оптимізації ... Зроби форки якщо треба". Merged, not rebased, so every commit named in
+  the entries below exists: perf/rust-baseline (3825bf381, harness fc25d081), perf/rust-build-flags (369c5e243,
+  babb580d6; engine 2feb26f), perf/rust-zlib (855bc1ad6; engine c6bd5ed), perf/rust-hotpath (fbeb747ef; engine
+  e368d69), perf/rust-wakeups (0683e6492, e9426d70d; engine 51c51fd), fix/ping-cadence-rust (7008d1160; engine 8c05965)
+  and fix/ping-cadence-swift (9a75efcdc, 52e604847). Conflicts: records kept whole; the engine `BUILD`'s
+  `MTProtoEngineFFI` has both the app-wide archive dependency and `sdk_dylibs = ["libz"]`; `verify-ios-link.sh` has both
+  new checks; `gunzip` is the zlib track's one-shot decoder, which replaces the hot path's a883403 (its trailer test
+  stays); `third-party/nanogram-rust/Cargo.lock` (Mac) took both tracks' changes and resolves with `cargo metadata
+  --locked --offline` against wallet-engine 44a8b4f4 and this engine. Integration fixes: `MTProtoRustEngine/CLAUDE.md`
+  and `docs/subsystems/mtproto-rust-engine.md` no longer say every session is set online or that the engine's online
+  timing is tdlib's; the engine records got the ping cadence entry it lacked; `shared/shared-libraries.json` commit
+  2feb26fb -> ee9ada6c. Measured with `bench/nanogram-perf.sh` run from the baseline fc25d081 checkout with
+  `--candidate` the integrated engine (App Store code generation: rustc 1.99.1, fat LTO, opt 3, cgu 1, panic abort,
+  apple-a12, aes_armv8; builds alternated round by round, 5 rounds, median; Apple M4 at load 1.4-3.6, loopback through
+  netsim, not a phone; CPU s from wait4, instructions from proc_pid_rusage):
+
+  | Workload | CPU s | Instructions M | Cycles M | p50 / p99 ms | Peak RSS MB | Client packets |
+  |---|---|---|---|---|---|---|
+  | latency, 2000 sequential | 0.215 -> 0.191 | 361 -> 280 (-23%) | 248 -> 218 | 1.50 / 1.64 -> 1.50 / 1.62 | 3.8 -> 3.7 | 2000 -> 2000 |
+  | small 100k, 128 in flight | 0.361 -> 0.272 (-25%) | 3594 -> 2042 (-43%) | 1233 -> 898 | 0.44 / 1.44 -> 0.40 / 1.52 | 19.5 -> 17.8 | 822 -> 850 |
+  | small 1M, 128 in flight | 3.39 -> 2.57 (-24%) | 35456 -> 20037 (-43%) | 12110 -> 8922 (-26%) | 0.45 / 0.74 -> 0.41 / 1.50 | 54.6 -> 53.1 | 8223 -> 8514 |
+  | media 1 GiB, 512 KB parts | 1.51 -> 0.87 (-43%) | 9833 -> 9348 | 5969 -> 3452 (-42%) | 7.05 / 17.8 -> 7.01 / 16.1 | 17.0 -> 12.4 | 1569 -> 1310 |
+  | media 256 MiB, 128 KB parts | 0.388 -> 0.237 (-39%) | 2594 -> 2451 | 1504 -> 893 (-41%) | 1.98 / 2.15 -> 1.99 / 2.09 | 8.7 -> 5.8 | 684 -> 686 |
+  | mixed, 512 MiB + 50 calls/s | 0.747 -> 0.435 (-42%) | 4930 -> 4696 | 2982 -> 1734 (-42%) | 3.57 / 10.5 -> 4.07 / 9.5 | 14.8 -> 11.4 | 783 -> 693 |
+
+  Energy (the kernel's estimate): small 1M 12.7 -> 7.7 J, media 512 KB 4.9 -> 3.8 J. Media throughput is the fake
+  server's (815 -> 816 MB/s), so the saving shows as CPU time. Idle, per minute of a 300 s quiet window: process
+  wake-ups online 35.6 -> 5.6, offline 6.0 -> 3.4, online with connected workers 43.2 -> 8.6, online on 3g 66.6 -> 5.8,
+  online on satellite 96.4 -> 5.6, connected workers on satellite 109.2 -> 8.0; the online main thread 30 -> 4 packets
+  a minute (whole run 155 -> 25 pings); CPU online 4.33 -> 0.75 ms/min; steady online (a call every 5 s) 259 -> 84
+  wake-ups and 108 -> 36 packets per run. gzip_packed unpacking (MB/s of output): 3 KB 404 -> 640, 18 KB 753 -> 1214,
+  152 KB 758 -> 1276, 1.5 MB 552 -> 1194 (instructions per byte 20.6 -> 9.5 at 1.5 MB). Size (aarch64-apple-ios
+  archives with the same code generation, a dead-stripped link that references every exported C function): the
+  engine alone `__text` 974 -> 933 KB; all of the app's Rust, today's five fat-LTO archives -> the one archive,
+  `__text` 4,298,328 -> 3,506,668 B (-792 KB), `__TEXT` 4.85 -> 3.92 MB, duplicated std functions 100 -> 0. Two
+  latencies got worse on this bench, both bisected to the hot-path track's speed-up: the small-call p99 0.74 -> 1.50 ms
+  is tdlib's 1 ms `QUERY_DELAY` batching that the faster reactor now meets when it has drained its socket between the
+  bench driver's bursts (reactor timer wake-ups 26-45 -> 195-258 per 1M calls; 2-3.6% of calls at 1.25-1.75 ms, more
+  of them under 0.5 ms; an app far below 128 calls in flight is unaffected, an isolated call always waited it), and the
+  mixed scenario's main-session probes p50 3.2-3.6 -> 3.7-4.1 ms, which share the one fake-server process with a
+  512 MB download at the same MB/s (not isolated; for the phone measurement). Tests: engine `cargo test --workspace`
+  (toolchain 1.96.1) 1108 passed, 2 ignored, 1 failed: `http_named_addresses` in its own setup ("the accept queue never
+  filled", host loopback; passed 2 of 3 reruns, fails the same way at the baseline); `explorer_long` with
+  `EXPLORER_SEEDS=100` passed (201 s); `mtproto-fuzz` (fuzz profile, seed 20261203, 8 jobs), no failures: gunzip,
+  decrypt and frames 2,000,000 cases each, tl, stream, session and rpc 50,000 each, soak 4,000; nanogram-deps unit
+  tests 266 OK (10 skipped). Not run by the agent: Bazel, Xcode, the Swift tests (`WorkerSessionOnlineTests`). What
+  the owner's build checks first: (1) rules_rust accepts `//third-party/nanogram-rust:nanogram_rust_archive` with its
+  five `rust_library` deps (crate names in `ios.rs`, visibility, the renamed `tlottie_crate`), and one rustc invocation
+  takes the two crate hubs' copies of aes/sha2/zeroize; (2) crate_universe takes the hand-regenerated engine
+  `Cargo.Bazel.lock` (if not: `CARGO_BAZEL_REPIN=1 CARGO_BAZEL_REPIN_ONLY=mtproto_engine_crates`) and the libz-sys
+  `gen_build_script = "off"` annotation, and the rewritten `MODULE.bazel.lock` is committed (Make.py `--lock` fails
+  until then); (3) every binary links: `MTProtoEngineFFI` brings `-lz`, and in release a binary that reaches the one
+  LTO archive only through tlottie, the wallet or the speech wrappers relies on `-dead_strip` for the engine's
+  undefined `_inflate`/`_deflate`; (4) Swift compiles with warnings as errors: `mt_engine_set_log_filter(engine,
+  rustEngineLogFilter)` in `RustEngineRuntime.swift`, `Download.init` without `isUserOnline`; (5) on the unstripped
+  release TelegramUI, `third-party/mtproto-engine/scripts/verify-ios-link.sh`: one std and at most 10 (expected 0)
+  duplicated std functions, ARMv8 AES and SHA-256 in the engine, `_inflate` imported from libz and called by
+  flate2/mtproto_core; `nm` the archive for every header's functions (`mt_engine_set_log_filter`, 18 `tinyasr_`).
+
 - **Idle download and upload connections no longer ping every 2 s in the foreground (Rust engine; shared core: TelegramCore; branch fix/ping-cadence-swift, 9a75efcdc; test written, not run by the agent: `WorkerSessionOnlineTests`)**. Why: on the owner's iPhone (build 202612021030, Rust engine the 13.5 default) every connection pinged about every 2 s while the app was in front, so the cellular radio never idled. One cause is here: `Download.init` forwarded `Network.isUserOnline` to every transfer session (upstream does the same), and the engine gives an online session round-trip-paced liveness even while idle (`uses_fast_liveness = online || was_busy`, a ping every `max(2, 1.5·rtt + 1)` s, read timeout 3.5× that), until the worker's 60 s idle close; with up to 4 workers per datacenter and 8 per CDN target on Rust, every media/CDN datacenter touched kept its own 2 s ping. How: `Download` no longer subscribes to `isUserOnline` (parameter removed, `Network.makeWorker` updated); only the main session follows the user (`Network.swift`). A transfer in progress is unchanged: the engine's `was_busy` (unanswered queries, state or resend requests) gives a worker the same fast liveness, and for a non-main session `online` reaches nothing else (`ping_disconnect_delay`, `reads_excuse_pings` and the HTTP long polls read it on the main session only); tdlib keeps its non-primary sessions offline while nothing is in flight. MtProtoKit's `setOnline` is a no-op, so that engine is unchanged; macOS never sets the flag (iOS-only wiring), so the Mac sees no change until it does. Measured on the pinned engine (39ca2bc4) in a scratch copy of its session tests, worker session: idle 60 s, 29 pings online vs 1 offline; busy 30 s with 2 s answers, 14 pings either way; a dead connection under a query found after 7.1 s either way, also after 20 s and 50 s idle. Cost: a transfer connection that dies silently while idle is found once the next request is on it (the 5 s request timeout where it applies, the L08 probe, or the ≥ 7 s read timeout) instead of ~5.5 s after it died. The main session's 2 s cadence (goal 1) is the engine's part, not this change. Docs: `docs/subsystems/mtproto-rust-engine.md`, NANOGRAM-CHANGES.md (Rust MTProto engine, network).
 
 - **Rust MTProto engine: the open app's idle connections stop pinging every 2 s** (`third-party/mtproto-engine` local branch `nanogram/ping-cadence` 8c05965a on the official pin 39ca2bc4; branch fix/ping-cadence-rust; shared with the Mac through this core; cargo tests run by the agent: mtproto-core, mtproto-engine, mtproto-ffi). Why: on the owner's iPhone (build 202612021030, Rust engine the default since 13.5) every connection pinged about every 2 s while the app was in front, so the cellular radio never idled. The engine used tdlib's online timing (a ping every `max(2, 1.5·rtt + 1)` s, a cut after 2.5 of those without a packet) for every session told it is online (`uses_fast_liveness = online || was_busy` in `crates/mtproto-core/src/session/mod.rs`), and TelegramCore tells the media and worker sessions too (`Download.swift:95`). How: (1) round-trip-grade liveness only while an answer is awaited (a query, state or re-send request out), on every session: a waiting request on a dead connection is still cut in ~5 s on the main session and ~7 s on the others, also when the link died while the session idled, and the first query after idling takes a ping along (`refresh_busy` before the ping decision in `flush_packet`). (2) The online main session with nothing awaited pings every 15 s (`ONLINE_IDLE_PING_INTERVAL`) and cuts a connection silent for 33 s (`ONLINE_IDLE_PING_DISCONNECT_DELAY`); with the send queue sampled (`SO_NWRITE`, iOS and macOS) the probe still cuts a dead one about a second after the next ping (at most ~16 s after it died, was ~3 s). It gives the server 35 s with every ping, also while busy (`server_disconnect_delay`; Android's tgnet pings every 19 s with 35 s), so going idle needs no extra ping just to lengthen the server's delay. (3) Idle sessions other than the online main one (worker, media, CDN) keep the offline timing (a ping every 60-65 s, a cut after 135-140 s without a packet) whether or not the app is online, as tdlib does for non-primary sessions; while they transfer nothing changes. Going online still pings at once and wants an answer within a round trip, on every session. Expected: the idle foreground main session about 30 pings a minute to 4; each idle media or worker session about 30 to at most 1; unchanged while a request is out. Tests: `session::tests::ping_cadence` (9 tests on a fake clock; dropping the ping-along, the 35 s server delay or the busy-only fast liveness each fails at least one), `online_mode_pings_faster` and `a_session_receiving_answers_pings_no_more_than_the_server_needs` follow the new contract. Engine records: `docs/protocol-coverage.md` L01, L02, L03, L05, README, `docs/swift-integration.md`. Not published: the engine commit exists only in this worktree; pushing needs a klaipher/mtproto-engine fork (owner decision) and `shared/shared-libraries.json` moving `mtproto-engine` from `official` to that fork, or `check_shared.py` in the pre-push hook refuses the pin.

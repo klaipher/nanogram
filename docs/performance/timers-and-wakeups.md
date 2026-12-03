@@ -31,6 +31,10 @@
   is late (a drain is dated when a sample sees it, so a slow link still gets a probe timeout after it). Measure a
   change with `bench/nanogram-perf.sh --parts idle` and `mtproto-bench run --suite nanogram-idle-links` (per-thread
   poll() returns from the `bench-stats` counters), never against old numbers.
+- **Pings follow what is awaited** (engine L01, the fork's ping cadence): round-trip pings only while an answer is
+  awaited; idle, the online main session pings every 15 s and every other session every 60 s, and TelegramCore never
+  tells transfer sessions they are online (`Download.swift`). With the wake-up changes above, the idle online engine
+  went from 35.6 to 5.6 process wake-ups a minute (30 to 4 pings), 66.6 to 5.8 on a 3g link (2026-12-03, CHANGELOG).
 - **Open item: MtProtoKit's reachability poll on iOS.** `MTNetworkAvailability` (also the Rust runtime's reachability
   source) runs one shared 5 s `dispatch_source` timer on iOS for as long as any instance exists: 12 wake-ups a minute,
   more than the whole idle engine (3.2 a minute offline after W01-W04). macOS uses `nw_path_monitor` with no poll. The

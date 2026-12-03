@@ -123,7 +123,7 @@ marked (check) were not re-verified against the code; correct them on the next c
 - Where: `submodules/MtProtoKit`, `submodules/MTProtoRustEngine/Sources/MTProtoRustEngineMapping/RustEngineMapping.swift`,
   `submodules/TelegramCore/Sources/Network/`, docs/subsystems/mtproto-rust-engine.md, docs/subsystems/network-telemetry-and-web-proxy.md.
 - Upstream: no for the items above. Sync: tests `RustEngineMappingTests` and the MtProtoKit tests for the session window, availability poll and timer leeway.
-- Rust engine idle wake-ups (2026-12-03, klaipher/mtproto-engine, branch `nanogram/wakeups` until it is on `nanogram`):
+- Rust engine idle wake-ups (2026-12-03, klaipher/mtproto-engine `nanogram`):
   the engine's reactor threads wake only for work that is due. Usage reports ride on turns a thread is awake for
   anyway; a thread without an open connection sleeps until its nearest deadline or a command (Telegram's engine
   looks every 60 s); while a ping waits, the probe samples the kernel send queue every 0.25 s from the start only for
@@ -158,9 +158,9 @@ marked (check) were not re-verified against the code; correct them on the next c
 ### Rust MTProto engine: ping cadence (iOS, and the Mac through the shared core; 2026-12-02)
 - What: the engine pings at the round trip (tdlib's online timing) only while an answer is awaited. With nothing awaited the online main session pings every 15 s, cuts after 33 s without a packet and gives the server 35 s with every ping (also while busy); every other session idles on the offline timing (60-65 s, 135-140 s) whether or not the app is online. The first query after idling takes a ping along. Upstream (TelegramMessenger/mtproto-engine 39ca2bc4) pings every session told it is online about every 2 s.
 - Why: battery. The cellular radio never idled while the app was in front (owner's iPhone, build 202612021030).
-- Where: `third-party/mtproto-engine` `crates/mtproto-core/src/session/mod.rs` (`ONLINE_IDLE_PING_INTERVAL`, `ONLINE_IDLE_PING_DISCONNECT_DELAY`, `uses_fast_liveness`, `idles_online`, `server_disconnect_delay`, `flush_packet`), tests `crates/mtproto-core/src/session/ping_cadence_tests.rs`, engine docs `protocol-coverage.md` L01/L02/L03/L05. Local branch `nanogram/ping-cadence` 8c05965a on 39ca2bc4, not published (needs a klaipher/mtproto-engine fork).
+- Where: `third-party/mtproto-engine` `crates/mtproto-core/src/session/mod.rs` (`ONLINE_IDLE_PING_INTERVAL`, `ONLINE_IDLE_PING_DISCONNECT_DELAY`, `uses_fast_liveness`, `idles_online`, `server_disconnect_delay`, `flush_packet`), tests `crates/mtproto-core/src/session/ping_cadence_tests.rs`, engine docs `protocol-coverage.md` L01/L02/L03/L05. Commit 8c05965a, merged into the fork's `nanogram` (engine records: its NANOGRAM-CHANGES.md "Ping cadence").
 - Upstream: partly (the engine change could be offered as is; it deliberately leaves tdlib's online timing, which upstream mirrors).
-- Sync: rebase `nanogram/ping-cadence` onto the new official pin, then `cargo test -p mtproto-core` (`session::tests::ping_cadence`) and `cargo test -p mtproto-engine` in `third-party/mtproto-engine`.
+- Sync: Telegram's engine is merged into the fork's `nanogram` (`tg sync-upstream`), then `cargo test -p mtproto-core` (`session::tests::ping_cadence`) and `cargo test -p mtproto-engine` in `third-party/mtproto-engine`; W04 of the idle wake-ups sends pings early through `may_ping`/`ping_due_at`, so rerun `mtproto-bench run --suite nanogram-idle` when either changes.
 
 ### Composer and rich text
 - What: the rich-text editor (`RichTextEditor`), the InputDec engine, InstantPage V2 and message widgets are Telegram's (all in
