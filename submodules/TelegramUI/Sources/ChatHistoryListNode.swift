@@ -369,7 +369,6 @@ private func mappedChatHistoryViewListTransition(context: AccountContext, chatLo
 struct ChatHistoryWholeScan {
     var businessBotMessageId: EngineMessage.Id?
     var guestChatMessageId: EngineMessage.Id?
-    var possibleReactionsMessageIds: [EngineMessageAndThreadId]
 }
 
 final class ChatHistoryTransactionOpaqueState {
@@ -525,6 +524,23 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
             self.skippedDisplayedItemRangeRefresh = false
             self.listView.updateVisibleItemRange(force: true)
         }
+        self.updateVisiblePollsReport()
+    }
+    
+    override public func didExitHierarchy() {
+        super.didExitHierarchy()
+        self.updateVisiblePollsReport()
+    }
+    
+    /// Reports the open polls on screen when they change, and none while the chat is not shown. `isInHierarchy`, not
+    /// `view.window`: `didEnterHierarchy` runs from `willMoveToWindow`, before the window is set.
+    private func updateVisiblePollsReport() {
+        let isShown = self.isInHierarchy && self.isApplicationInForeground
+        guard let shown = self.visiblePollsReport.update(visible: Set(self.visiblePollMessages.keys), isShown: isShown) else {
+            return
+        }
+        let messages = shown.compactMap { self.visiblePollMessages[$0] }
+        self.context.account.viewTracker.updateVisiblePolls(clientId: self.visiblePollsClientId, messages: messages)
     }
     
     /// Incoming messages arrived while the chat was open (not ones loaded with another window); true if one
@@ -688,6 +704,11 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
     private let translationProcessingManager = ChatMessageThrottledProcessingManager(submitInterval: 1.0)
     private let refreshStoriesProcessingManager = ChatMessageThrottledProcessingManager()
     private let factCheckProcessingManager = ChatMessageThrottledProcessingManager(submitInterval: 1.0)
+    /// The translation and fact-check requests in flight, and the wait before a message is asked the same again after an
+    /// attempt that did not help (5 s doubling to 5 min, owner decision 2026-12-02). Keyed by the content asked about, so
+    /// an edited message is asked at once (review 2026-12-03).
+    private var translationRequests = PerKeyRequestBackoff<ChatTranslationRequestKey>(initialDelay: 5.0, maximumDelay: 300.0)
+    private var factCheckRequests = PerKeyRequestBackoff<ChatFactCheckRequestKey>(initialDelay: 5.0, maximumDelay: 300.0)
     private let inlineGroupCallsProcessingManager = ChatMessageThrottledProcessingManager(submitInterval: 1.0)
     
     let prefetchManager: InChatPrefetchManager
@@ -1045,6 +1066,13 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
     private var refreshDisplayedItemRangeTimer: SwiftSignalKit.Timer?
     private var skippedDisplayedItemRangeRefresh = false
     private var isApplicationInForeground = true
+    
+    /// The open polls on screen. Owner decision 2026-12-02: polls are refreshed only while on screen; the chat reports
+    /// them to the tracker (`AccountViewTracker.updateVisiblePolls`), and none while it is out of the window (covered by
+    /// another screen) or the app is in the background.
+    private var visiblePollMessages: [MessageId: Message] = [:]
+    private var visiblePollsReport = ShownItemsReport<MessageId>()
+    private lazy var visiblePollsClientId: Int32 = self.context.account.viewTracker.makeVisiblePollsClientId()
     private var applicationInForegroundDisposable: Disposable?
     
     private var genericReactionEffect: String?
@@ -1259,15 +1287,48 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
         self.refreshStoriesProcessingManager.process = { [weak context] messageIds in
             context?.account.viewTracker.refreshStoriesForMessageIds(messageIds: Set(messageIds.map(\.messageId)))
         }
+        // One request per message at a time, and the next after a wait that doubles (owner decision 2026-12-02): every
+        // visible-range change at least a second apart sent them again, also while the first was still on its way and
+        // after every failure. Only an attempt that did not help makes the next wait, and the key is the content asked
+        // about (review 2026-12-03): an edit drops the translation and brings a new fact-check, and the edited message
+        // waited for every attempt made for its old content, up to 5 min. A message no longer in the history on
+        // screen when the batch goes out is not asked.
         self.translationProcessingManager.process = { [weak self, weak context] messageIds in
-            if let context, let translationLang = self?.translationLang {
-                let _ = translateMessageIds(context: context, messageIds: Array(messageIds.map(\.messageId)), fromLang: translationLang.fromLang, toLang: translationLang.toLang).startStandalone()
+            guard let self, let context, let translationLang = self.translationLang else {
+                return
             }
+            let toLang = translationLang.toLang
+            let messages = self.currentHistoryMessages(Set(messageIds.map(\.messageId)))
+            let keys = self.translationRequests.begin(messages.values.compactMap { ChatTranslationRequestKey(message: $0, toLang: toLang) }, now: CACurrentMediaTime())
+            if keys.isEmpty {
+                return
+            }
+            let _ = (translateMessageIds(context: context, messageIds: keys.map(\.messageId), fromLang: translationLang.fromLang, toLang: toLang)
+            |> map { _ -> Set<ChatTranslationRequestKey> in }
+            |> then(ChatHistoryListNodeImpl.requestsThatHelped(context: context, keys: keys, messageId: { $0.messageId }, stillNeeded: { message, key in
+                return ChatTranslationRequestKey(message: message, toLang: key.toLang) != nil
+            }))
+            |> deliverOnMainQueue).startStandalone(next: { [weak self] helped in
+                self?.translationRequests.finish(keys, helped: helped, now: CACurrentMediaTime())
+            })
         }
-        self.factCheckProcessingManager.process = { [weak context] messageIds in
-            if let context {
-                let _ = context.engine.messages.getMessagesFactCheck(messageIds: Array(messageIds.map(\.messageId))).startStandalone()
+        self.factCheckProcessingManager.process = { [weak self, weak context] messageIds in
+            guard let self, let context else {
+                return
             }
+            let messages = self.currentHistoryMessages(Set(messageIds.map(\.messageId)))
+            let keys = self.factCheckRequests.begin(messages.values.compactMap { ChatFactCheckRequestKey(message: $0) }, now: CACurrentMediaTime())
+            if keys.isEmpty {
+                return
+            }
+            let _ = (context.engine.messages.getMessagesFactCheck(messageIds: keys.map(\.messageId))
+            |> map { _ -> Set<ChatFactCheckRequestKey> in }
+            |> then(ChatHistoryListNodeImpl.requestsThatHelped(context: context, keys: keys, messageId: { $0.messageId }, stillNeeded: { message, _ in
+                return ChatFactCheckRequestKey(message: message) != nil
+            }))
+            |> deliverOnMainQueue).startStandalone(next: { [weak self] helped in
+                self?.factCheckRequests.finish(keys, helped: helped, now: CACurrentMediaTime())
+            })
         }
         
         self.messageMentionProcessingManager.process = { [weak self, weak context] messageIds in
@@ -1377,6 +1438,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
                 self.skippedDisplayedItemRangeRefresh = false
                 self.listView.updateVisibleItemRange(force: true)
             }
+            self.updateVisiblePollsReport()
         })
         
         self.beginPresentationDataManagement(updated: updatedPresentationData.signal)
@@ -1564,6 +1626,9 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
         self.preloadRecommendedChannelsDisposable.dispose()
         self.refreshDisplayedItemRangeTimer?.invalidate()
         self.applicationInForegroundDisposable?.dispose()
+        if !self.visiblePollsReport.reported.isEmpty {
+            self.context.account.viewTracker.updateVisiblePolls(clientId: self.visiblePollsClientId, messages: [])
+        }
         self.genericReactionEffectDisposable?.dispose()
         self.adMessagesDisposable?.dispose()
         self.presentationDataDisposable?.dispose()
@@ -3424,11 +3489,20 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
                 scan.guestChatMessageId = message.id
             }
         }
+    }
+    
+    /// What a message on screen has refreshed (owner decision 2026-12-02: the messages on screen, not the whole loaded
+    /// window): its reactions in a group or channel (`messageWithReactionsProcessingManager`, then the tracker's 20 s per
+    /// message), and its poll while open (reported to the tracker, refreshed every 30 s while on screen).
+    private static func accumulateVisibleRefreshes(message: Message, possibleReactionsMessageIds: inout [MessageAndThreadId], pollMessages: inout [MessageId: Message]) {
         switch message.id.peerId.namespace {
         case Namespaces.Peer.CloudGroup, Namespaces.Peer.CloudChannel:
-            scan.possibleReactionsMessageIds.append(MessageAndThreadId(messageId: message.id, threadId: nil))
+            possibleReactionsMessageIds.append(MessageAndThreadId(messageId: message.id, threadId: nil))
         default:
             break
+        }
+        if message.media.contains(where: { ($0 as? TelegramMediaPoll)?.isClosed == false }) {
+            pollMessages[message.id] = message
         }
     }
     
@@ -3438,6 +3512,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
         var topVisibleMessageRange: ChatTopVisibleMessageRange?
         let isLoading = historyView.originalView.isLoading
         let translateToLanguage = transactionState.historyView.associatedData.translateToLanguage
+        var visiblePollMessages: [MessageId: Message] = [:]
         
         if let visible = displayedRange.visibleRange {
             let indexRange = (historyView.filteredEntries.count - 1 - visible.lastIndex, historyView.filteredEntries.count - 1 - visible.firstIndex)
@@ -3519,6 +3594,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
             var peerIdsWithRefreshStories: [PeerId] = []
             var visibleBusinessBotMessageId: EngineMessage.Id?
             var visibleGuestChatMessageId: EngineMessage.Id?
+            var possibleReactionsMessageIds: [MessageAndThreadId] = []
             
             if indexRange.0 <= indexRange.1 {
                 for i in (indexRange.0 ... indexRange.1) {
@@ -3529,6 +3605,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
                         if let author = message.author as? TelegramUser {
                             peerIdsWithRefreshStories.append(author.id)
                         }
+                        ChatHistoryListNodeImpl.accumulateVisibleRefreshes(message: message, possibleReactionsMessageIds: &possibleReactionsMessageIds, pollMessages: &visiblePollMessages)
                         
                         var hasUnconsumedMention = false
                         var hasUnconsumedContent = false
@@ -3653,6 +3730,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
                         }
                         
                         for (message, _, _, _, _) in messages {
+                            ChatHistoryListNodeImpl.accumulateVisibleRefreshes(message: message, possibleReactionsMessageIds: &possibleReactionsMessageIds, pollMessages: &visiblePollMessages)
                             var hasUnconsumedMention = false
                             var hasUnconsumedContent = false
                             var hasUnseenReactionsOrPollVotes = false
@@ -3726,7 +3804,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
             if let cachedWholeScan = transactionState.cachedWholeScan {
                 wholeScan = cachedWholeScan
             } else {
-                var scan = ChatHistoryWholeScan(businessBotMessageId: nil, guestChatMessageId: nil, possibleReactionsMessageIds: [])
+                var scan = ChatHistoryWholeScan(businessBotMessageId: nil, guestChatMessageId: nil)
                 for entry in historyView.filteredEntries {
                     switch entry {
                     case let .MessageEntry(message, _, _, _, _, _):
@@ -3835,8 +3913,8 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
                     let _ = self.displayUnseenReactionAnimations(messageIds: messageIdsWithUnseenReactions)
                 }
             }
-            if !wholeScan.possibleReactionsMessageIds.isEmpty {
-                self.messageWithReactionsProcessingManager.add(wholeScan.possibleReactionsMessageIds)
+            if !possibleReactionsMessageIds.isEmpty {
+                self.messageWithReactionsProcessingManager.add(possibleReactionsMessageIds)
             }
             if !downloadableResourceIds.isEmpty {
                 let _ = markRecentDownloadItemsAsSeen(postbox: self.context.account.postbox, items: downloadableResourceIds).startStandalone()
@@ -3948,6 +4026,9 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
                 }
             }
         }
+        
+        self.visiblePollMessages = visiblePollMessages
+        self.updateVisiblePollsReport()
         
         if !self.isSettingTopReplyThreadMessageShown {
             self.isSettingTopReplyThreadMessageShown = true
@@ -4398,6 +4479,49 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
             }
         }
         return nil
+    }
+    
+    /// The messages with these ids in the history the list shows now (a message of an album too); one no longer in it is
+    /// left out. One pass over the entries.
+    private func currentHistoryMessages(_ ids: Set<MessageId>) -> [MessageId: Message] {
+        var result: [MessageId: Message] = [:]
+        guard !ids.isEmpty, let historyView = self.historyView else {
+            return result
+        }
+        for entry in historyView.filteredEntries {
+            if case let .MessageEntry(message, _, _, _, _, _) = entry {
+                if ids.contains(message.id) {
+                    result[message.id] = message
+                }
+            } else if case let .MessageGroupEntry(_, messages, _) = entry {
+                for (message, _, _, _, _) in messages {
+                    if ids.contains(message.id) {
+                        result[message.id] = message
+                    }
+                }
+            }
+            if result.count == ids.count {
+                break
+            }
+        }
+        return result
+    }
+    
+    /// The keys of a finished translation or fact-check request whose message no longer needs it: it got what was asked,
+    /// or it is gone (`PerKeyRequestBackoff.finish`'s `helped`). Read from Postbox after the request's own write, not from
+    /// the history on screen, which can still show the message as it was.
+    private static func requestsThatHelped<Key: Hashable>(context: AccountContext, keys: [Key], messageId: @escaping (Key) -> MessageId, stillNeeded: @escaping (Message, Key) -> Bool) -> Signal<Set<Key>, NoError> {
+        return context.engine.data.get(EngineDataMap(keys.map { TelegramEngine.EngineData.Item.Messages.Message(id: messageId($0)) }))
+        |> map { messages -> Set<Key> in
+            var helped = Set<Key>()
+            for key in keys {
+                if let message = messages[messageId(key)] ?? nil, stillNeeded(message._asMessage(), key) {
+                    continue
+                }
+                helped.insert(key)
+            }
+            return helped
+        }
     }
     
     public func messageGroupInCurrentHistoryView(_ id: MessageId) -> [Message]? {
