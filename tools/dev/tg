@@ -269,15 +269,16 @@ cmd_project() {
     "${args[@]}"
 }
 
-# tg test [label | --suite all|sync]: one target, or a Make.py suite (default: all, every test, ~80 min).
+# tg test [label... | --suite all|sync]: test targets, or a Make.py suite (default: all, every test, ~80 min).
+# Several labels go to one bazel run, Make.py's TEST_SUITE_JOBS (4) at a time; the pre-push hook passes all of its own.
 cmd_test() {
   require_config
-  local args=()
+  local args=() label
   case "${1:-}" in
     "") ;;
     --suite) args=(--suite "${2:?usage: tg test --suite all|sync}") ;;
     --suite=*) args=("$1") ;;
-    *) args=(--target="$1") ;;
+    *) for label in "$@"; do args+=(--target="$label"); done ;;
   esac
   make_py test \
     --configurationPath="$CONFIG" \
@@ -1005,8 +1006,9 @@ Usage: tools/dev/tg <command> [options]
                         $TG_DSYM_DIR/<build number>/ (newest 20). Exit 3: uploaded, but the notes
                         are not set; run the command it prints, not testflight again
   project [--full]      Generate and open the Xcode project (simulator, no extensions)
-  test [label | --suite all|sync]  Run one test target, or a Make.py suite (default: all, every iOS
-                        and host test, ~80 min; sync: state sync and the Lean core, ~30 min)
+  test [label... | --suite all|sync]  Run test targets (several: one bazel run, 4 at a time), or a
+                        Make.py suite (default: all, every iOS and host test, ~80 min; sync: state
+                        sync and the Lean core, ~30 min)
   new-module <dir>      Create a Swift module that uses the strict Swift 6 preset
   strict-report         Count Swift 6 concurrency problems per module (~15 min)
   refresh-fake-profiles Re-date and re-sign the fake provisioning profiles (device builds)

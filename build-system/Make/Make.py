@@ -818,7 +818,17 @@ TEST_SUITES = {
         '//third-party/lean-runtime/...',
     ],
 }
+# Tests run at once by a suite or by several --target: each iOS test boots a simulator of its own, and at bazel's default
+# (one per core) the simulators starve each other into timeouts.
 TEST_SUITE_JOBS = 4
+
+
+def test_patterns_and_jobs(targets, suite):
+    """The bazel target patterns `Make.py test` runs and how many tests at once (None: bazel's default). One --target
+    keeps bazel's default; several (the pre-push hook passes every affected test) or a suite run TEST_SUITE_JOBS at once."""
+    if targets is not None:
+        return targets, (TEST_SUITE_JOBS if len(targets) > 1 else None)
+    return TEST_SUITES[suite], TEST_SUITE_JOBS
 
 
 def test(bazel, arguments):
@@ -850,13 +860,8 @@ def test(bazel, arguments):
     bazel_command_line.set_configuration('debug_sim_arm64')
     bazel_command_line.set_build_number('10000')
 
-    if arguments.target is not None:
-        # Several targets go to one bazel invocation, which runs them in parallel.
-        bazel_command_line.invoke_test(test_patterns=arguments.target, test_filter=arguments.testFilter)
-    else:
-        # A suite runs four tests at a time: each iOS test boots a simulator of its own, and at bazel's default (one per
-        # core) the simulators starve each other into timeouts.
-        bazel_command_line.invoke_test(test_patterns=TEST_SUITES[arguments.suite], test_filter=arguments.testFilter, test_jobs=TEST_SUITE_JOBS)
+    test_patterns, test_jobs = test_patterns_and_jobs(arguments.target, arguments.suite)
+    bazel_command_line.invoke_test(test_patterns=test_patterns, test_filter=arguments.testFilter, test_jobs=test_jobs)
 
 
 def query(bazel, arguments):
@@ -1085,7 +1090,7 @@ if __name__ == '__main__':
 
     testParser = subparsers.add_parser(
         'test', help='''
-            Run tests: a suite (default: every test), or one target.
+            Run tests: a suite (default: every test), or the --target ones.
             '''
     )
     add_project_and_build_common_arguments(testParser)
@@ -1101,7 +1106,8 @@ if __name__ == '__main__':
         type=str,
         action='append',
         default=None,
-        help='A bazel test target to run instead of a suite; repeat it to run several in one invocation, in parallel.'
+        help='A bazel test target to run instead of a suite; repeat it to run several in one invocation, four at a time '
+             '(TEST_SUITE_JOBS).'
     )
     testParser.add_argument(
         '--testFilter',

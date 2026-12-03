@@ -54,8 +54,10 @@ another failed (`--keep_going`). Since Telegram-iOS 13.5 it takes a suite (`TEST
 
 A suite runs four tests at a time (`TEST_SUITE_JOBS`): each iOS test boots a simulator of its own, and more at once
 timed tests out and filled the disk. Tests tagged `exclusive` (timed checks that broke beside other tests) run alone
-after the rest. `--target <label>` runs one test instead (or one package's, `//<package>:all`); repeated, it runs
-several side by side in one bazel run. `--testFilter Class` or `Class/testMethod` narrows an `ios_unit_test`. E.g.:
+after the rest. `--target <label>` runs one test instead (or one package's, `//<package>:all`) at bazel's default;
+repeated, it runs several in one bazel run, four at a time like a suite (`tools/dev/tg test <label> <label> ...`
+passes each label as a `--target`; the pre-push hook runs all of its tests that way). `--testFilter Class` or
+`Class/testMethod` narrows an `ios_unit_test`. E.g.:
 
 ```sh
 source ~/.zshrc 2>/dev/null; python3 build-system/Make/Make.py --overrideXcodeVersion --cacheDir ~/telegram-bazel-cache \
