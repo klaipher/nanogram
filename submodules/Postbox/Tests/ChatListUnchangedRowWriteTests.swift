@@ -7,6 +7,8 @@ import SwiftSignalKit
 /// chat's chat list row and its chat list index row again, unchanged. They are written only when what they hold
 /// changes; a chat with no index row yet still gets one, as before (`chatListGetAllPeerIds` lists the chats that have one).
 final class ChatListUnchangedRowWriteTests: XCTestCase {
+    // Set in setUp, cleared in tearDown (one test class instance per test).
+    // swiftlint:disable:next implicitly_unwrapped_optional
     private var fixture: PostboxFixture!
     private let namespace = PostboxFixture.messageNamespace
 

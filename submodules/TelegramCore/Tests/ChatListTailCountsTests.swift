@@ -9,7 +9,10 @@ import SwiftSignalKit
 /// least 10 entries). Its numbers must be what those lists gave: `chats` an `EngineChatList`'s `items.count`, `rows` the
 /// view's `entries.count`, after every random change of a real Postbox (holes, pins, moves, read marks included).
 final class ChatListTailCountsTests: XCTestCase {
+    // Set in setUp, cleared in tearDown (one test class instance per test).
+    // swiftlint:disable:next implicitly_unwrapped_optional
     private var postbox: Postbox!
+    // swiftlint:disable:next implicitly_unwrapped_optional
     private var directory: URL!
     private let accountPeerId = PeerId(namespace: Namespaces.Peer.CloudUser, id: PeerId.Id._internalFromInt64Value(1))
 

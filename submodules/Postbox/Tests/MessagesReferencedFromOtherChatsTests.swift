@@ -60,7 +60,10 @@ final class MessagesReferencedFromOtherChatsTests: XCTestCase {
 
     private let chat: Int64 = 700
     private let otherChat: Int64 = 701
+    // Set in setUp, cleared in tearDown (one test class instance per test).
+    // swiftlint:disable:next implicitly_unwrapped_optional
     private var calls: Calls!
+    // swiftlint:disable:next implicitly_unwrapped_optional
     private var fixture: PostboxFixture!
 
     override func setUp() {
@@ -71,7 +74,7 @@ final class MessagesReferencedFromOtherChatsTests: XCTestCase {
         let seed = MessageHistoryTableFixture.makeSeedConfiguration(messagesReferencedFromOtherChats: { transaction, ids in
             calls.append(ids)
             // A write the hook makes commits with the transaction that named the messages.
-            transaction.putItemCacheEntry(id: ItemCacheEntryId(collectionId: 1, key: MessagesReferencedFromOtherChatsTests.hookWriteKey), entry: CodableEntry(data: Data([UInt8(ids.count)])))
+            transaction.putItemCacheEntry(id: ItemCacheEntryId(collectionId: 1, key: MessagesReferencedFromOtherChatsTests.hookWriteKey), entry: CodableEntry(data: Data([UInt8(clamping: ids.count)])))
         })
         self.fixture = PostboxFixture(name: "MessagesReferencedFromOtherChatsTests", seedConfiguration: seed)
     }

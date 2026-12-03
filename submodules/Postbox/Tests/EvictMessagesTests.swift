@@ -9,6 +9,8 @@ import SwiftSignalKit
 final class EvictMessagesTests: XCTestCase {
     private let peer: Int64 = 910
     private let otherPeer: Int64 = 911
+    // Set in setUp, cleared in tearDown (one test class instance per test).
+    // swiftlint:disable:next implicitly_unwrapped_optional
     private var fixture: PostboxFixture!
 
     override func setUp() {

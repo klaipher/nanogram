@@ -7,6 +7,8 @@ import SwiftSignalKit
 /// that only asked whether the main list is short kept a whole tail view, which renders and emits on every change of a
 /// chat in it. The equivalence with a view made from scratch is in `ChatListFromScratchEquivalenceTests`.
 final class ChatListTailCountsViewTests: XCTestCase {
+    // Set in setUp, cleared in tearDown (one test class instance per test).
+    // swiftlint:disable:next implicitly_unwrapped_optional
     private var fixture: PostboxFixture!
     private let namespace = PostboxFixture.messageNamespace
 

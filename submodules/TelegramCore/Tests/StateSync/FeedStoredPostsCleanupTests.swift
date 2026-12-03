@@ -9,6 +9,8 @@ import TelegramApi
 /// user is not a member of, recorded a week ago or more, and only when nothing needs them; they leave no record of a
 /// deletion, so a fetch stores them again.
 final class FeedStoredPostsCleanupTests: XCTestCase {
+    // Set in setUp, cleared in tearDown (one test class instance per test).
+    // swiftlint:disable:next implicitly_unwrapped_optional
     private var fixture: StateSyncFixture!
     private let channel = StateSyncFixture.channelPeerId(501)
     /// The day the feed stored the posts (device clock), and a run 8 days later.

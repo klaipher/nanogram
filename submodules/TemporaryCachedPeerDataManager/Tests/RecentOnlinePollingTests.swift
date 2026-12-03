@@ -35,7 +35,7 @@ final class RecentOnlinePollingTests: XCTestCase {
         var requests: [Date] = []
         let fetch = Signal<Int32, NoError> { subscriber in
             requests.append(Date())
-            subscriber.putNext(Int32(requests.count))
+            subscriber.putNext(Int32(clamping: requests.count))
             subscriber.putCompletion()
             return EmptyDisposable
         }
