@@ -318,7 +318,8 @@ public protocol NetworkEngineSession: AnyObject {
     func setPaused(_ paused: Bool)
     /// The user is actively using the account (app in the foreground, primary account). An engine
     /// may use it to choose keepalive timing. Sessions start offline; `Network` applies its current
-    /// value right after creating a session.
+    /// value right after creating its main session. Nanogram-only: transfer (`.worker`) sessions are
+    /// never told and stay offline; an engine paces their liveness by what they have in flight.
     func setOnline(_ online: Bool)
     /// The launch gate (launch sync time, Part 3): from now on the session sends nothing but the request marked
     /// `isLaunchLead` (and its key's bind) until that request's first answer, its cancel, 10 s after it first went

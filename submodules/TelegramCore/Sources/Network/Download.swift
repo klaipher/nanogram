@@ -65,9 +65,15 @@ class Download: NSObject {
     let useRequestTimeoutTimers: Bool
     
     private var shouldKeepConnectionDisposable: Disposable?
-    private var isUserOnlineDisposable: Disposable?
 
-    init(queue: Queue, engine: NetworkEngine, requestGate: NetworkRequestGate, datacenterId: Int, isMedia: Bool, isCdn: Bool, context: MTContext, masterDatacenterId: Int, usageInfo: MTNetworkUsageCalculationInfo?, shouldKeepConnection: Signal<Bool, NoError>, isUserOnline: Signal<Bool, NoError>, useRequestTimeoutTimers: Bool) {
+    /// Nanogram-only: the session is never told the user is online (`NetworkEngineSession.setOnline`); upstream
+    /// forwards `Network.isUserOnline` to every transfer session. On the Rust engine an online session keeps
+    /// round-trip-paced liveness while idle (a ping about every 2 s, a ~7 s read timeout) until its 60 s idle
+    /// close, which kept the radio up after every download in the foreground. The engine gives a transfer session
+    /// that pace on its own whenever queries or resends are outstanding (`was_busy`, protocol-coverage L02), so a
+    /// transfer behaves the same; tdlib keeps its non-primary sessions offline while nothing is in flight
+    /// (`Session::connection_online_update`). MtProtoKit ignores the flag.
+    init(queue: Queue, engine: NetworkEngine, requestGate: NetworkRequestGate, datacenterId: Int, isMedia: Bool, isCdn: Bool, context: MTContext, masterDatacenterId: Int, usageInfo: MTNetworkUsageCalculationInfo?, shouldKeepConnection: Signal<Bool, NoError>, useRequestTimeoutTimers: Bool) {
         self.datacenterId = datacenterId
         self.isCdn = isCdn
         self.context = context
@@ -91,15 +97,11 @@ class Download: NSObject {
                 }
             }
         })
-        self.isUserOnlineDisposable = (isUserOnline |> distinctUntilChanged |> deliverOn(queue)).start(next: { [weak session] value in
-            session?.setOnline(value)
-        })
     }
 
     deinit {
         self.session.stop()
         self.shouldKeepConnectionDisposable?.dispose()
-        self.isUserOnlineDisposable?.dispose()
     }
     
     private func addRequest(_ request: NetworkEngineRequest) -> Disposable {
