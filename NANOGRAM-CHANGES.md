@@ -123,6 +123,15 @@ marked (check) were not re-verified against the code; correct them on the next c
 - Where: `submodules/MtProtoKit`, `submodules/MTProtoRustEngine/Sources/MTProtoRustEngineMapping/RustEngineMapping.swift`,
   `submodules/TelegramCore/Sources/Network/`, docs/subsystems/mtproto-rust-engine.md, docs/subsystems/network-telemetry-and-web-proxy.md.
 - Upstream: no for the items above. Sync: tests `RustEngineMappingTests` and the MtProtoKit tests for the session window, availability poll and timer leeway.
+- Rust engine idle wake-ups (2026-12-03, klaipher/mtproto-engine, branch `nanogram/wakeups` until it is on `nanogram`):
+  the engine's reactor threads wake only for work that is due. Usage reports ride on turns a thread is awake for
+  anyway; a thread without an open connection sleeps until its nearest deadline or a command (Telegram's engine
+  looks every 60 s); while a ping waits, the probe samples the kernel send queue every 0.25 s from the start only for
+  a backlog of 16 KB or more, and for a smaller one only once the pong is late (Telegram's: from every ping until its
+  pong); idle sessions sharing a thread send a ping or acks that are due soon together.
+  What, how and sync notes: the engine's `NANOGRAM-CHANGES.md` ("Idle wake-ups") and `docs/protocol-coverage.md` §18;
+  numbers: CHANGELOG.md. Upstream: no. Sync: in the engine `cargo test --workspace`, `mtproto-bench run --suite
+  nanogram-idle` and `--suite nanogram-idle-links` against the previous pin.
 
 ### Rust MTProto engine: hot path (klaipher/mtproto-engine fork)
 - What: the engine (`third-party/mtproto-engine`, klaipher fork) decrypts with AES-IGE in vector registers and hashes
