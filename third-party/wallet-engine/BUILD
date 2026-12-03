@@ -6,7 +6,6 @@ load(
     "rust_binary",
     "rust_library",
     "rust_shared_library",
-    "rust_static_library",
 )
 
 _RUST_RELEASE_FLAGS = [
@@ -130,8 +129,11 @@ _WALLET_ENGINE_METADATA_INPUTS = [
     "wallet-engine/crates/ton-connect-core/tests/**/*.rs",
 ])
 
-rust_static_library(
-    name = "wallet_engine_archive",
+# The crate the app links. Its uniffi exports reach the app through ONE app-wide Rust archive,
+# //third-party/nanogram-rust:nanogram_rust_archive (with the app's other Rust libraries), so the release build's
+# rules_rust `lto=fat` makes one LTO module with one std instead of one per library (measurements in that BUILD).
+rust_library(
+    name = "wallet_engine_crate",
     crate_name = "wallet_engine",
     crate_root = "wallet-engine/src/lib.rs",
     compile_data = _WALLET_ENGINE_COMPILE_DATA,
@@ -142,6 +144,7 @@ rust_static_library(
     srcs = _WALLET_ENGINE_SRCS,
     version = "0.0.6",
     deps = _WALLET_ENGINE_DEPS,
+    visibility = ["//third-party/nanogram-rust:__pkg__"],
 )
 
 rust_shared_library(
@@ -233,7 +236,7 @@ genrule(
 
 objc_library(
     name = "wallet_engine",
-    deps = [":wallet_engine_archive"],
+    deps = ["//third-party/nanogram-rust:nanogram_rust_archive"],
     sdk_frameworks = [
         "Foundation",
         "Security",

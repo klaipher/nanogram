@@ -1,5 +1,5 @@
 load("@rules_cc//cc:objc_library.bzl", "objc_library")
-load("@rules_rust//rust:defs.bzl", "rust_static_library")
+load("@rules_rust//rust:defs.bzl", "rust_library")
 
 # tinyasr (https://github.com/dkaraush/tinyasr, the submodule in ./tinyasr): on-device streaming speech recognition,
 # used by the composer's dictation (submodules/TelegramUI/Components/Chat/ChatInputDictationEngine). See CLAUDE.md.
@@ -23,9 +23,12 @@ _TINYASR_FLAGS = [
     "-Cpanic=abort",
 ]
 
-# The archive the app links: tinyasr's C API (`tinyasr/include/tinyasr.h`), one copy of tinyasr and of std.
-rust_static_library(
-    name = "tinyasr_archive",
+# The crate the app links: tinyasr's C API (`tinyasr/include/tinyasr.h`). It reaches the app through ONE app-wide Rust
+# archive, //third-party/nanogram-rust:nanogram_rust_archive (with the MTProto engine, wallet-engine, tlottie and
+# tinylid): release builds' rules_rust `lto=fat` LTO-s every rust_static_library, so separate archives would each
+# carry their own std (measurements in that BUILD).
+rust_library(
+    name = "tinyasr_crate",
     crate_name = "tinyasr",
     crate_root = "tinyasr/src/lib.rs",
     srcs = glob(["tinyasr/src/**/*.rs"]),
@@ -36,6 +39,7 @@ rust_static_library(
     edition = "2024",
     rustc_flags = _TINYASR_FLAGS,
     version = "0.1.0",
+    visibility = ["//third-party/nanogram-rust:__pkg__"],
 )
 
 objc_library(
@@ -45,7 +49,7 @@ objc_library(
     hdrs = [
         "tinyasr/include/tinyasr.h",
     ],
-    deps = [":tinyasr_archive"],
+    deps = ["//third-party/nanogram-rust:nanogram_rust_archive"],
     visibility = ["//visibility:public"],
 )
 

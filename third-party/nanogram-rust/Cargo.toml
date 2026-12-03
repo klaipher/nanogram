@@ -5,7 +5,8 @@ edition = "2021"
 publish = false
 
 # One archive for the three Rust libraries the Mac app links. Three separate fat-LTO archives each carry their own
-# copy of std, which the linker reports as a duplicate rust_eh_personality.
+# copy of std, which the linker reports as a duplicate rust_eh_personality. The iOS Bazel build links these three plus
+# tinyasr and tinylid as one archive too: BUILD next to this file (crate root ios.rs).
 [lib]
 name = "nanogram_rust"
 path = "src/lib.rs"

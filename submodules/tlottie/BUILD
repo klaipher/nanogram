@@ -1,6 +1,6 @@
 load("@rules_cc//cc:objc_library.bzl", "objc_library")
 
-load("@rules_rust//rust:defs.bzl", "rust_static_library", "rust_test")
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
 
 # Pinned, not inherited. rules_rust follows Bazel's compilation mode, so under
 # --configuration=debug_sim_arm64 this rasterizer would otherwise compile at
@@ -37,15 +37,18 @@ _TLOTTIE_FEATURES = [
     "c-api",
 ]
 
-rust_static_library(
-    name = "tlottie_archive",
+# The crate the app links. Its C API (tlottie/include/tlottie.h) reaches the app through ONE app-wide Rust archive,
+# //third-party/nanogram-rust:nanogram_rust_archive (with the app's other Rust libraries), so the release build's
+# rules_rust `lto=fat` makes one LTO module with one std instead of one per library (measurements in that BUILD).
+rust_library(
+    name = "tlottie_crate",
     crate_name = "tlottie",
     crate_root = "tlottie/src/lib.rs",
     srcs = _TLOTTIE_SRCS,
     crate_features = _TLOTTIE_FEATURES,
     edition = "2021",
     rustc_flags = _TLOTTIE_FLAGS,
-    visibility = ["//visibility:public"],
+    visibility = ["//third-party/nanogram-rust:__pkg__"],
 )
 
 # Tagged manual so it never joins an app build; run explicitly to verify a
@@ -84,7 +87,7 @@ objc_library(
         "-I{}/tlottie/include".format(package_name()),
     ],
     deps = [
-        ":tlottie_archive",
+        "//third-party/nanogram-rust:nanogram_rust_archive",
     ],
     visibility = ["//visibility:public"],
 )

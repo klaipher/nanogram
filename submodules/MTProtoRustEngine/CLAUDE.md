@@ -18,9 +18,12 @@ Wrapper internals and open items: `third-party/mtproto-engine/docs/swift-integra
 
 Load-bearing, and none of it shows up as a build error:
 
-- **No `-Clto` on the engine's Bazel targets.** Every `rust_static_library` in the app (also wallet-engine and tlottie)
-  shares ONE std: the archives embed identical std members and ld64 pulls a member only for an undefined symbol. LTO
-  internalizes std into the archive and duplicates it.
+- **The engine has no archive of its own.** `mtproto_engine_ffi` is a `rust_library`; the app links it through ONE
+  Rust archive, `//third-party/nanogram-rust:nanogram_rust_archive`, with the app's other Rust libraries (wallet-engine,
+  tlottie, tinyasr, tinylid). Release (`release_arm64`) passes rules_rust `lto=fat`, which adds `-Clto=fat` to every
+  `rust_static_library`: separate archives would each internalize their own std (+0.75 MB of `__text` for five, and
+  ld's "duplicate symbol `_rust_eh_personality`" warning). No `-Clto` in any engine target: rules_rust adds it to the
+  archive in release. `verify-ios-link.sh` (below) fails on duplicated std functions.
 - **Hardware crypto is re-applied by hand** in `MODULE.bazel`, because Bazel reads neither `.cargo/config.toml` nor
   target-specific Cargo features: `--cfg aes_armv8` is a `crate.annotation` on `aes`, and sha2's `asm` is in the spec.
   Without them crypto silently runs ~15x slower. The crates holding non-generic hot code (`aes`, `sha1`, `sha2`,

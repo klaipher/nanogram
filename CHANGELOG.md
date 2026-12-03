@@ -4,6 +4,94 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- **Rust build: one archive for all of the app's Rust (iOS), hardware AES for the Mac's Rust archive, every other
+  build-level option measured** (branch perf/rust-build-flags; engine klaipher/mtproto-engine `nanogram/build-flags`
+  2feb26f on 9ab55d9 (the baseline harness, fc25d081 cherry-picked) on `nanogram` 39ca2bc4; BUILD files unbuilt by the
+  agent: no Bazel, no app build; cargo-built aarch64-apple-ios archives and link tests instead). Owner (2026-12-02):
+  "Роби по раст ядру все ... міряй все і вмикай всі оптимізації ... Зроби форки якщо треба".
+  - **One Rust archive** (`//third-party/nanogram-rust:nanogram_rust_archive`, crate root
+    `third-party/nanogram-rust/ios.rs`): the engine's `mtproto_engine_ffi`, wallet-engine, tlottie, tinyasr and tinylid
+    are now `rust_library` targets (`mtproto_engine_ffi`, `wallet_engine_crate`, `tlottie_crate`, `tinyasr_crate`,
+    `tinylid_crate`), and their objc_library wrappers (MTProtoEngineFFI, wallet_engine, TLottieBinding, TinyASR,
+    TinyLID) all link that one `rust_static_library`. Why: Make.py's `release_arm64` passes rules_rust `lto=fat`, which
+    adds `-Clto=fat` to every `rust_static_library` (rules_rust 0.75 `lto.bzl`), so the App Store build carried five
+    fat-LTO archives, each with its own internalized std and a global `_rust_eh_personality` and
+    `std::panicking::EMPTY_PANIC` (ld-27106 warns "duplicate symbol", links anyway). The "NO -Clto, one shared std"
+    comments held only for non-release builds. How measured: the five crates built with cargo +1.99.1 for
+    aarch64-apple-ios with the Bazel release flags (opt-level 3, codegen-units 1, panic abort, fat LTO,
+    `-Ctarget-cpu=apple-a12`, `--cfg aes_armv8`), then a dead-stripped `clang -target arm64-apple-ios26.0` link of a
+    main that takes the address of all 568 exported C symbols: `__text` 4,293,132 B with five fat archives (today's
+    release) / 3,684,528 B with five non-LTO archives (debug and simulator builds) / 3,904,016 B with
+    engine+wallet+tlottie in one archive and the speech libraries separate / **3,543,252 B with all five in one archive
+    (-750 KB, -17.5 %; `__TEXT` -897 KB, `__DATA_CONST` -30 KB)**. Exports: the same 568 C symbols as the five archives
+    together, none defined twice, no ld warning. The libraries' code is the same (599 of 609 common engine functions
+    keep their exact size; AES-IGE, AES-CTR and session hot paths byte-for-byte the same size; a few shared std generics
+    now have more callers, so inlining moved in cold paths: tlottie's mask collection, tinyasr's text normalisation;
+    each crate's total within 1 %; tlottie rendering 8 of the app's animations, 7,940 frames at 512 px, 6 alternating
+    runs: 22,400 M instructions against 22,432 M). A binary that uses one library still dead-strips the rest (tlottie
+    alone: 627.5 KB from its own fat archive, 629.9 KB from the combined), and ld drops dead code before it checks
+    undefined symbols, so extensions and tests pay nothing. Without LTO (every other configuration) the archive is the
+    crates' rlibs plus one std, as before. `verify-ios-link.sh` (engine) now also fails on duplicated std functions
+    (five fat archives: 100, three-in-one + two: 99, one archive: 0, no LTO: 3); run it on the release build's
+    unstripped TelegramUI. Engine performance: unchanged by construction (same fat LTO over the engine and std); the
+    fat-vs-no-LTO gain the baseline measured (-2.1 % instructions on small calls) stays. Checked again on the final
+    tree (`bench/nanogram-perf.sh --candidate ~/Projects/wt/ios-rust-baseline/third-party/mtproto-engine --rounds 5
+    --parts cpu,gzip`, a = 2feb26f, b = baseline fc25d081, load 23 at start): the two mtproto-bench binaries have
+    byte-identical `__text`, `__TEXT,__const` and `__DATA_CONST,__const` (only LC_UUID and the signature differ), and
+    the medians agree within the noise floor (instructions latency 368.3 vs 373.3 M, small 1M 34548 vs 34718 M, media
+    512K 9965.5 vs 9964.7 M, media 128K 2632.2 vs 2633.1 M, mixed 5008.9 vs 5001.8 M; gunzip 20.61 vs 20.62
+    instructions a byte on difference-2m). Engine tests on the final tree: `cargo test --workspace --no-fail-fast`
+    1066 passed, 0 failed, 2 ignored (99 binaries).
+  - **Mac: the engine and wallet-engine ran software AES.** `third-party/nanogram-rust` (the Mac's single Rust archive)
+    had no `--cfg aes_armv8`: the Mac's `NanogramRustFFI.xcframework` of 2026-11-14 contains `aes::soft::fixslice` and
+    not one `aese`/`aesd` instruction (llvm-nm/llvm-objdump). Cost, measured with the engine bench (5 rounds, median,
+    M4): 1 GiB in 512 KB parts 21.3 s of CPU instead of 1.6 s (13x; 99 instead of 772 MB/s, 34x the instructions), 256
+    MB in 128 KB parts 5.4 s instead of 0.44 s. Fix: `third-party/nanogram-rust/.cargo/config.toml`
+    (`[target.aarch64-apple-darwin] rustflags = ["--cfg", "aes_armv8"]`; the Mac's build.sh runs cargo in that
+    directory). Checked: `cargo +1.99.1 rustc --lib --crate-type staticlib --release --locked --target
+    aarch64-apple-darwin` there gives 82 `aese`/`aesd` and no fixslice. Also: `third-party/nanogram-rust/Cargo.lock` was
+    stale against the wallet-engine pin (`url = "=2.5.9"`, chrono gone), so the Mac's `--locked` build failed; refreshed
+    offline (24 package lines: url 2.5.7 -> 2.5.9, form_urlencoded 1.2.3, chrono/iana-time-zone/windows-* removed). The
+    Mac picks both up with its next telegram-ios submodule bump; rebuild NanogramRustFFI.xcframework.
+  - **Measured and not kept** (mtproto-bench `run --suite nanogram --repeat 5` with every variant as a `--client` of one
+    invocation, order alternating; `gzip --rounds 5`; M4 host, load 8-40 from other work; median; instructions first):
+    - `-Ctarget-cpu=apple-a13`: rejected for correctness. The app is universal and iPadOS 26 runs on A12 iPads (iPad 8th
+      gen, Air 3, mini 5, Pro 2018/2020); with apple-a13 rustc emits ARMv8.4 RCPC2 loads and stores (113
+      `ldapur`/`ldapurb`/`stlur`/`stlurb` in the engine archive) that an A12 does not have. Gain: none measurable (small
+      1M calls +1.4 % instructions / -1.3 % cycles, media +0.2 %; AES/IGE/CTR code identical). .bazelrc keeps apple-a12.
+    - Toolchain: iOS's rules_rust toolchain is already 1.99.1, as the Mac. 1.96.1: small 1M +0.8 % instructions;
+      1.100.0: +3.4 % instructions, -3.7 % CPU s (within the host's noise); media within 0.3 %; gzip_packed decode
+      +0.4-1.8 % instructions a byte for both. Kept 1.99.1.
+    - Thin instead of fat LTO: small 1M +4.8 % instructions, gzip +2-3.5 % a byte. Release keeps fat.
+    - `opt-level=s` (I-cache): the engine's `__text` 969 -> 740 KB, but small 1M +27 % instructions (+7.5 % CPU), media
+      512K 3.6x the instructions (+72 % CPU; the AES/SHA intrinsics stop being inlined), gzip +1-2 % a byte. Rejected.
+    - PGO (`bench/nanogram-pgo.sh` in the engine): trained on the nanogram suite itself (the upper bound), small calls
+      -7 to -8 % instructions in two invocations, cycles -4 to -10 % in three of four medians (1M calls 3.72 -> 3.35 s
+      CPU), media and latency within noise, gzip -0.4 to -9 % a byte; trained on the `quick` suite (other workloads), -2
+      % instructions, cycles within noise. Not applicable to Bazel: profiles are keyed by symbol names, which carry each
+      crate's hash from `-Cmetadata`, and rules_rust's differs from Cargo's; the same profile on crates built with one
+      extra `-Cmetadata` gave 2327 "no profile data" warnings and the baseline's instruction count. Kept as a measuring
+      script only.
+    - Already right: overflow checks and debug assertions are off in every configuration (rules_rust's
+      `--codegen=opt-level=N` is followed by the targets' `-Copt-level=3`; `rustc --print cfg` has no
+      `debug_assertions`, and the archive has no "attempt to add with overflow"); `codegen-units=1` everywhere;
+      `-Zshare-generics` is nightly-only.
+  - Integration: `.gitmodules` and `tools/dev/upstream-sync/upstream-sync.json` point the engine at
+    klaipher/mtproto-engine `nanogram` (same lines as perf/rust-baseline). `shared/` moves to nanogram-deps 336bade
+    (local branch `perf/rust-build-flags` on `main` 05fff2d): the manifest's mtproto-engine entry is `kind` fork, url
+    klaipher, branch `nanogram`, commit 2feb26fb, base 39ca2bc4. Without it the pre-push hook stopped every push of
+    this branch (`check_shared.py --side ios`: "third-party/mtproto-engine is at 2feb26fb8e, the manifest commit is
+    39ca2bc4f5"); now 0 errors (`--strict` too). Push order: klaipher/mtproto-engine `nanogram` (fast-forward to the
+    engine pin) first, then nanogram-deps `main`, then this repository; before the fork push the hook says "2feb26fb8e
+    is not on origin/nanogram ... push the fork branch first" once the submodule's origin is the fork. If integration
+    merges more engine work (perf/rust-baseline, ping cadence), set the manifest `commit` to the pushed `nanogram` tip
+    in the same push series. The Mac takes the manifest and the engine pin together with its core bump. The speech track (perf/speech-build-flags) edits `third-party/tinyasr/BUILD` and `third-party/tinylid/BUILD`
+    too: keep its comments, `accelerate` feature and `sdk_frameworks`, with this branch's `rust_library` names and
+    archive dependency, and reword its "NO -Clto ... this archive" paragraph to point at
+    `third-party/nanogram-rust/BUILD`. Its finding that fat LTO slows tinyasr's model loading (19 %) applies to today's
+    release build too (rules_rust `lto=fat`); one archive neither adds nor removes that. `catalyst-build/gen.py`
+    (upstream's Catalyst port, unused here) still names the old archive labels.
+
 - **Rust MTProto engine: one measurement baseline for every Rust-core track; the engine moves to the klaipher fork**
   (branch perf/rust-baseline; engine klaipher/mtproto-engine `nanogram/perf-baseline` fc25d081 on `nanogram` = 39ca2bc4;
   tooling only, no app code path changes). Why: the owner (2026-12-02): "Роби по раст ядру все ... міряй все і вмикай всі

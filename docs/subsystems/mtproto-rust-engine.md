@@ -21,10 +21,10 @@ Wrapper internals, measured results and open items: `third-party/mtproto-engine/
 
 Load-bearing, and none of it shows up as a build error:
 
-- **No `-Clto` on the engine's Bazel targets.** Every `rust_static_library` in the app shares ONE std:
-  the archives embed identical std members and ld64 pulls a member only for an undefined symbol
-  (measured: one `core`/`alloc`/`std` alongside wallet-engine and tlottie). LTO internalizes std into
-  the archive and duplicates it.
+- **One Rust archive for the engine and every other Rust library of the app**
+  (`//third-party/nanogram-rust:nanogram_rust_archive`; the engine's FFI crate is a `rust_library`). Release (`release_arm64`) passes rules_rust `lto=fat`, which adds
+  `-Clto=fat` to every `rust_static_library`; separate archives would each internalize their own std. No `-Clto` in
+  the engine's targets. Measurements and the reasoning: `third-party/nanogram-rust/BUILD`.
 - **Hardware crypto is re-applied by hand** in `MODULE.bazel`: Bazel reads neither
   `.cargo/config.toml` (`--cfg aes_armv8`, now a `crate.annotation` on `aes`) nor target-specific
   Cargo features (sha2's `asm`, now in the spec). Without them crypto silently runs ~15x slower.
