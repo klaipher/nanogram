@@ -43,8 +43,9 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
   hour on the host (the per-update times above, which include a test round trip of a few µs; more on a phone). Lists
   without collapsed communities are unchanged (no views either way). Tests: Postbox `LinkedChatsSummaryViewTests` (6)
   and `LinkedChatsSummaryPairingTests` (10, the pairing against `mapToSignal` to new views on scripted and random
-  sessions with another process), run with `swift test`: 16 pass; whole Postbox suite 854, the 3 failures are
-  `SqliteValueBoxKeyRotationTests. testKeyProbesOfAQuietDatabaseNeverWait`'s timing under load (passes alone). Mutations
+  sessions with another process), run with `swift test`: 16 pass; the whole Postbox suite on the final tree, 855 tests,
+  passes (an earlier run under load failed only
+  `SqliteValueBoxKeyRotationTests.testKeyProbesOfAQuietDatabaseNeverWait`'s timing, which passes alone). Mutations
   caught: the first P6's pairing, no read hop, kept values sent while a read is pending, no external refresh, the winner
   by the list index, no read-state or cached-data trigger, a stored index never dropped. TelegramCore
   `CommunityChatListSummaryViewTests` and ChatListUI `ChatListCommunitySummaryPipelineTests` written, not run (Bazel
