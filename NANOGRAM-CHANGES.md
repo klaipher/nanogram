@@ -777,8 +777,9 @@ Entries below were in the code and CHANGELOG.md but not here; each was checked a
 ### Speech libraries on the matrix unit (tinyasr, tinylid from klaipher forks; iOS)
 - What: the submodules `third-party/tinyasr/tinyasr` and `third-party/tinylid/tinylid` come from our forks
   klaipher/tinyasr and klaipher/tinylid, branch `nanogram` (`.gitmodules`, `shared/shared-libraries.json` `kind: fork`):
-  upstream Telegram-iOS 13.5's pins (tinyasr 58acbfd, library version 6; tinylid dc720ee) plus one commit each, the
-  cargo feature `accelerate` (tinyasr 901eb45, tinylid 3e258cf). `third-party/tinyasr/BUILD` and
+  upstream Telegram-iOS 13.5's pins (tinyasr 58acbfd, library version 6; tinylid dc720ee) plus one code commit each, the
+  cargo feature `accelerate` (tinyasr 901eb45, tinylid 3e258cf), and a records commit on top (tinyasr 654ded3, tinylid
+  cd5b4ae: the forks' own CHANGELOG.md and NANOGRAM-CHANGES.md), which the pins name. `third-party/tinyasr/BUILD` and
   `third-party/tinylid/BUILD` build the crates with that feature and link `Accelerate.framework` (`sdk_frameworks` on
   `TinyASR` / `TinyLID`): tinyasr's f32 products (attention, f32 weights, Silero VAD) and every tinylid multiply run on
   `cblas_sgemm` (AMX / SME) instead of the crates' NEON panel kernels; tinyasr's int4 / int8 weights stay on its own
@@ -789,7 +790,7 @@ Entries below were in the code and CHANGELOG.md but not here; each was checked a
   Results agree with the NEON kernels to float rounding, but not bit for bit across thread counts any more: a
   threaded step splits the f32 products, and a stream's end-of-utterance probability differs in the third decimal
   (`TinyLibrariesTests.testAStreamOnThreadsWritesAsOnOne` compares it to 0.01; words and times are the same).
-- Where: `.gitmodules`, `shared` (nanogram-deps 74ed1dc), `third-party/tinyasr/BUILD`, `third-party/tinylid/BUILD`,
+- Where: `.gitmodules`, `shared` (nanogram-deps 04a67ea), `third-party/tinyasr/BUILD`, `third-party/tinylid/BUILD`,
   their `CLAUDE.md` ("Pinned", "Accelerate", "Build flags, measured", "Thread count is no longer bit-exact"),
   `tools/dev/upstream-sync/upstream-sync.json` (both pins name the fork); branches `perf/speech-build-flags`,
   `perf/speech` (7931981bc, 3c1824b2a).
@@ -799,6 +800,7 @@ Entries below were in the code and CHANGELOG.md but not here; each was checked a
   conflicts in `crate_features` / the objc targets: keep `accelerate` and `sdk_frameworks`. When upstream moves a pin
   (`tg sync-upstream` reports whether it is in the fork's `nanogram`), merge that commit into `nanogram`
   (`--allow-unrelated-histories` for tinyasr after the rewrite; never rebase: the branch only fast-forwards), then move
-  the manifest and the pin. Check: `cargo test --release --lib --features accelerate` in each submodule, an
+  the manifest and the pin; a change to the fork goes into its own CHANGELOG.md and NANOGRAM-CHANGES.md as well.
+  Check: `cargo test --release --lib --features accelerate` in each submodule, an
   `aarch64-apple-ios` staticlib's `nm --no-llvm-bc -gU` (18 / 7 C functions) and `-u` (`_cblas_sgemm`), the engine's
   host tests (`ChatInputDictationEngineTests`), `python3 shared/check_shared.py --side ios`.

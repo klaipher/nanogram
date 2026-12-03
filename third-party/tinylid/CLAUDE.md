@@ -7,8 +7,9 @@ and on-device message transcription use it to pick the language, and to correct 
 `submodules/TelegramUI/Components/Chat/ChatInputDictationEngine` (`TinyLIDModel.swift` is the Swift side of
 `tinylid/include/tinylid.h`).
 
-- **Pinned:** klaipher/tinylid `nanogram` `3e258cf` (2026-12-03) = upstream `dc720ee` (Telegram-iOS 13.5's pin) + one
-  commit, the cargo feature `accelerate` ("Accelerate" below; owner decision 2026-12-02/03, manifest
+- **Pinned:** klaipher/tinylid `nanogram` `cd5b4ae` (2026-12-03) = upstream `dc720ee` (Telegram-iOS 13.5's pin) + one
+  code commit, `3e258cf`, the cargo feature `accelerate` ("Accelerate" below), + a records commit (`cd5b4ae`: the
+  fork's own `CHANGELOG.md` and `NANOGRAM-CHANGES.md`; owner decision 2026-12-02/03, manifest
   `shared/shared-libraries.json` `kind: fork`). Upstream has moved on (`5fea3f0`, 32-bit ARM kernels, not taken).
   `dc720ee` itself (2026-11-23, the guide of 2026-11-24): **59 languages and `other`** (60 classes; the guide
   says 58), and **`tinylid_restrict`** (`TinyLIDModel.restricted(_:to:)`: a language outside the list given gives
@@ -55,7 +56,7 @@ engine's `CLAUDE.md`, Dictation).
 they run on Accelerate's `cblas_sgemm`, which Apple executes on the CPU's matrix unit (AMX from A13 / M1, SME on
 M4 / A18 class): at tinylid's shapes 14-17x the NEON panel kernel single-threaded (98 -> ~1500 GFLOP/s).
 
-- **Code:** the fork's one commit, `3e258cf` on `dc720ee` (`src/kernels/accelerate.rs`, the panel kernel cfg'd off).
+- **Code:** the fork's one code commit, `3e258cf` on `dc720ee` (`src/kernels/accelerate.rs`, the panel kernel cfg'd off).
   `BUILD` enables the feature and links `Accelerate.framework` (upstream's crate has no such feature: there the flag is
   a no-op, byte-identical archive).
 - **Checked at `3e258cf`** (2026-12-03, rustup 1.99.1): `cargo test --release --lib --features accelerate` 5 passed; an

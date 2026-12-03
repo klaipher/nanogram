@@ -7,8 +7,9 @@ transcription use it, instead of Apple's recognizers, for every language a serve
 `submodules/TelegramUI/Components/Chat/ChatInputDictationEngine` (`TinyASR.swift` is the Swift side of
 `tinyasr/include/tinyasr.h`).
 
-- **Pinned:** klaipher/tinyasr `nanogram` `901eb45` (2026-12-03) = upstream `58acbfd` (Telegram-iOS 13.5's pin,
-  **version 6**, below) + one commit, the cargo feature `accelerate` ("Accelerate" below). Before: dkaraush `58acbfd`
+- **Pinned:** klaipher/tinyasr `nanogram` `654ded3` (2026-12-03) = upstream `58acbfd` (Telegram-iOS 13.5's pin,
+  **version 6**, below) + one code commit, `901eb45`, the cargo feature `accelerate` ("Accelerate" below), + a records
+  commit (`654ded3`: the fork's own `CHANGELOG.md` and `NANOGRAM-CHANGES.md`). Before: dkaraush `58acbfd`
   (2026-11-24), `5a2c076` (2026-11-21, version 3).
 - **Why a fork** (owner decision 2026-12-02/03): the Accelerate commit, and upstream rewrote its history on 2026-12-02:
   its `main` became one commit without a parent, `bcf0eb1` (version 7; `166da6b` on top since), and no upstream ref
@@ -155,9 +156,10 @@ tinyasr's f32 products (`Packed`: attention's Q K^T and weights x V, the f32 wei
 multiply can run on Accelerate's `cblas_sgemm`, which Apple executes on the CPU's matrix unit (AMX from A13 / M1, SME
 on M4 / A18 class): at tinylid's shapes 14-17x the NEON panel kernel, single-threaded (98 -> ~1500 GFLOP/s on an M4).
 
-- **Code:** a cargo feature `accelerate` (Apple targets only; other targets ignore it) in each crate, the one commit of
-  our forks over upstream's pins: klaipher/tinyasr `nanogram` `901eb45` (on `58acbfd`; it also applies cleanly onto
-  upstream `bcf0eb1`), klaipher/tinylid `nanogram` `3e258cf` (on `dc720ee`). Upstream could take it as is.
+- **Code:** a cargo feature `accelerate` (Apple targets only; other targets ignore it) in each crate, the one code
+  commit of our forks over upstream's pins: klaipher/tinyasr `nanogram` `901eb45` (on `58acbfd`; it also applies cleanly
+  onto upstream `bcf0eb1`), klaipher/tinylid `nanogram` `3e258cf` (on `dc720ee`); each fork has a records commit on top.
+  Upstream could take it as is.
 - **BUILD:** `crate_features` lists `accelerate` and the objc targets link `Accelerate.framework` (`sdk_frameworks`; a
   `rust_static_library` can't carry a framework to the link). Without the fork commit the feature does not exist and
   the flag is a no-op (archives byte-identical, checked with the Bazel toolchain's rustc on 2026-12-02).
