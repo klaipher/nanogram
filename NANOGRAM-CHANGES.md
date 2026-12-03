@@ -124,6 +124,22 @@ marked (check) were not re-verified against the code; correct them on the next c
   `submodules/TelegramCore/Sources/Network/`, docs/subsystems/mtproto-rust-engine.md, docs/subsystems/network-telemetry-and-web-proxy.md.
 - Upstream: no for the items above. Sync: tests `RustEngineMappingTests` and the MtProtoKit tests for the session window, availability poll and timer leeway.
 
+### Rust MTProto engine: hot path (klaipher/mtproto-engine fork)
+- What: the engine (`third-party/mtproto-engine`, klaipher fork) decrypts with AES-IGE in vector registers and hashes
+  msg_key while decrypting, hashes client-made ids without SipHash, copies received and sent bytes fewer times, asks
+  the kernel for the send queue only when it can have changed, keeps its per-pump buffers, and formats its per-call
+  query trace only when the host keeps Info lines. The Swift wrapper installs that filter: `rustEngineLogFilter` in
+  `RustEngineRuntime.swift` via the new C function `mt_engine_set_log_filter` (same rule as `rustEngineLogCallback`).
+- Why: CPU and battery (owner, 2026-12-02). Small calls -40% instructions, downloads -26 to -40% cycles (CHANGELOG
+  Unreleased, "Rust MTProto engine: the same work for about a quarter less CPU").
+- Where: `submodules/MTProtoRustEngine/Sources/MTProtoRustEngine/RustEngineRuntime.swift`,
+  `submodules/MTProtoRustEngine/CLAUDE.md`; in the engine: its NANOGRAM-CHANGES.md (three entries) and CHANGELOG.md.
+- Upstream: yes for the engine changes (no behaviour change); the Swift filter needs the engine's new C function.
+- Sync: keep `rustEngineLogFilter` equal to `rustEngineLogCallback`'s rule (a stricter filter loses network-log lines);
+  engine: `cargo test --workspace` (`query_trace_log`, `ffi.rs` `log_filter_decides_whether_the_query_trace_is_formatted`,
+  `message::tests::piecewise_decrypt_and_hash_matches_one_pass_reference`); re-measure with
+  `bench/nanogram-perf.sh --candidate`.
+
 ### Composer and rich text
 - What: the rich-text editor (`RichTextEditor`), the InputDec engine, InstantPage V2 and message widgets are Telegram's (all in
   upstream 13.2). Ours is the composer typing path only: `ChatInputTextNode.replaceChangedRange` (attribute-safe range diff), a

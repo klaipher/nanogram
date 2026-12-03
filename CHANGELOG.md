@@ -4,6 +4,39 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- **Rust MTProto engine: the same work for about a quarter less CPU** (branch perf/rust-hotpath; engine
+  klaipher/mtproto-engine `nanogram/hotpath` e368d69, on the baseline fc25d081/a54fb84 = 39ca2bc4 + the measurement
+  harness; Swift: `RustEngineRuntime.swift`). Why: the owner (2026-12-02): "Роби по раст ядру все ... міряй все і
+  вмикай всі оптимізації"; the baseline's hotspots: media = AES-IGE decrypt 51% + msg_key SHA-256 25%, small calls =
+  query-trace formatting, SipHash of ids, allocations, getsockopt. How (engine commits; each A/B-measured alone, tests
+  first): (1) 0356924 AES-IGE chaining in vector registers (no GPR round trip on the serial chain: decrypt 2.94 -> 2.11,
+  encrypt 3.09 -> 2.22 cycles/byte) and `decrypt_message` decrypts straight from the packet and hashes msg_key in 256-byte
+  pieces as they come out, in the AES chain's shadow (512 KB: 4.41 -> 2.40 cycles/byte); (2) 4124c79 the per-call query
+  trace (two Info lines per call) is not formatted when the host drops Info: new C function `mt_engine_set_log_filter`
+  (additive, ABI 5), installed by `RustEngineRuntime` with the same rule as its log callback (levels 0-1 always, the
+  rest while `MTLogEnabled()`, still live) -> -31% instructions for small calls with network logging off;
+  (3) 7832bac/9aacee9 ids the client makes hash with a folded multiply (`IdMap`) instead of SipHash (-7%, -2.6%);
+  (4) 4a60403 one copy fewer per received byte and two per sent byte (-2.2% media instructions); (5) af93855 one
+  `getsockopt(SO_NWRITE)` per I/O turn and none while the queue is known empty (-1% media, -12% instructions for
+  sequential calls); (6) b706679/14594b4 kept buffers for RPC events and the dispatch snapshot, no per-call
+  `BTreeMap` for the submission order (-4.3%, -1.8%); (7) a883403 gunzip inflates straight into the declared size
+  (-1.6 to -2.0% instructions per byte). Numbers (`bench/nanogram-perf.sh --candidate`, baseline a54fb84 against
+  b706679, 5 rounds alternated, median; M4 at load 22-48, so mostly E-core time; instructions are the stable column):
+  1M small calls 33762 -> 20213 M instructions (-40%), 15819 -> 11717 M cycles, 5.11 -> 3.90 s CPU, 7.70 -> 5.87 J;
+  100k calls 3337 -> 1909 M (-43%), 0.51 -> 0.37 s; 2000 sequential calls 390 -> 308 M (-21%); 1 GiB in 512 KB parts
+  6791 -> 5046 M cycles (-26%; -40% in a run with more P-core time), 2.14 -> 1.64 s, 2.74 -> 1.90 J; 256 MiB in
+  128 KB parts 1794 -> 1320 M cycles, 0.88 -> 0.59 J; mixed 3360 -> 2341 M cycles, 1.00 -> 0.72 s. Idle wake-ups,
+  polls and packets unchanged (nanogram-idle, 40 s). 14594b4 measured on its own (small calls -1.6 to -1.8%). Tests:
+  `cargo test --workspace` in the engine (new tests listed in its CHANGELOG); Swift change not built here (no builds by
+  agents). Caveats: an M4 is not an A13-A18 (the IGE gain is latency-bound and should carry over, the SHA overlap
+  depends on the core's out-of-order window); on iOS randomness comes from CCRandomGenerateBytes, not getentropy.
+  Not done (measured or judged not worth it now): AES-CTR (already 0.32 cycles/byte, throughput-bound), the AES key
+  schedule per message (4.5% of small calls; needs unsafe or a forked `aes`), zero-copy result bodies and frames
+  (~5% of a download; changes the event and transport types), skipping the EAGAIN read (under 1%).
+  Integration: same fork switch as perf/rust-baseline (`.gitmodules`, `upstream-sync.json`; identical hunks);
+  `shared/shared-libraries.json` must list the fork; the Mac's NanogramRustFFI.xcframework must be rebuilt from this
+  engine before its Swift sees `mt_engine_set_log_filter`.
+
 - **Rust engine: gzip_packed through Apple's zlib, unpacked in one call (branch perf/rust-zlib; engine fork klaipher/mtproto-engine, local submodule branch `nanogram/zlib` = klaipher/nanogram 39ca2bc4 + baseline harness 1102b6e (= fc25d081) + 9abe6d6 (bench) + c6bd5ed (this change); needs the fork switch of perf/rust-baseline; tests run by the agent, no app build)**. Why: server answers (history, dialogs, getDifference, language packs) are gzip_packed and the engine inflated them with miniz_oxide through a streaming `GzDecoder` (32 KB BufReader copy, 16 KB chunk copy). Options measured side by side (`mtproto-bench gzip`, fat LTO, `-Ctarget-cpu=apple-a12`, 5 rounds, instructions per unpacked byte): miniz_oxide 20.6-22 on 40 KB-1.5 MB answers, zlib-rs 19-21 (its CRC-32 is software without `runtime_detection`; 16-18.6 with it), Apple's system libz 11-12 through the same decoder. How: flate2's `zlib` feature (libz-sys; Apple's libz 1.2.12 in both SDKs); `gunzip` parses the gzip header as flate2 does, inflates in one `decompress_vec(Finish)` into one allocation of the declared size + 258 bytes (room for zlib's fast loop: without it a 1 KB answer cost 45% more) and checks CRC-32 and size; bounds and budget charging unchanged. Official A/B (`bench/nanogram-perf.sh --candidate <this engine> --parts gzip --rounds 5`, a = baseline fc25d081): instructions per byte 3 KB 40.4 -> 22.7, 18 KB 24.1 -> 11.6, 39 KB 22.2 -> 10.7, 152 KB 21.0 -> 9.95, 381 KB 20.7 -> 9.7, 1.5 MB 20.7 -> 9.5; thread CPU per call 10.1 -> 6.1 µs, 31.0 -> 17.9, 64.6 -> 41.7, 264 -> 154, 918 -> 367, 3739 -> 1697 µs (loaded M4 host, medians); 1.2 KB 68.4 -> 18.2 and a 300 KB language pack 21.8 -> 8.6 instr/byte (side-by-side builds); 67 KB less peak heap per answer. Request gzip (default level): 0-16% fewer instructions, 5-15% more thread time for 1-18 KB requests (16 -> 18 µs at 1.2 KB). Build: `MODULE.bazel` flate2 spec `features = ["zlib"]`, libz-sys `gen_build_script = "off"` (its probe could otherwise compile a bundled zlib whose `inflate` would also replace MtProtoKit's), annotations for miniz_oxide/adler2/simd-adler32 gone; engine `BUILD`: `MTProtoEngineFFI` `sdk_dylibs = ["libz"]`; `Cargo.Bazel.lock` regenerated by replaying crate_universe's splice with cargo (`direct-cargo-bazel-deps`, `cargo update --workspace`: libz-sys 1.1.33, pkg-config 0.3.34, vcpkg 0.2.15 in, miniz_oxide 0.9.1, adler2, simd-adler32 out); `third-party/nanogram-rust/Cargo.lock` (Mac) the same packages. The owner's build: the first `bazel build` rewrites MODULE.bazel.lock (a `Make.py --lock` build fails until then); if crate_universe reports the engine's lock out of date, `CARGO_BAZEL_REPIN=1 CARGO_BAZEL_REPIN_ONLY=mtproto_engine_crates`; then `third-party/mtproto-engine/scripts/verify-ios-link.sh <unstripped TelegramUIFramework>` must print "calls from flate2 to the system libz's inflate". Tests: engine `cargo test --workspace`; new `tests/gunzip_edges.rs` (11 tests: every truncation and bit flip, header fields, corrupt blocks, lying trailers, zlib streams, the old streaming decoder as reference), green with libz, miniz_oxide and zlib-rs. Records: engine CHANGELOG.md, NANOGRAM-CHANGES.md, docs/protocol-coverage.md C06/C10; docs/subsystems/mtproto-rust-engine.md, submodules/MTProtoRustEngine/CLAUDE.md.
 
 - **Rust build: one archive for all of the app's Rust (iOS), hardware AES for the Mac's Rust archive, every other
