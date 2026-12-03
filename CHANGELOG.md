@@ -32,26 +32,47 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
   with the old top message within a transaction; an update that the next one replaces after its read, but within the
   three hops the old code waited, now goes out, where the old code dropped it with its type and scroll position);
   between list updates a change of a linked chat renders the community's newest message again, so a rename since the
-  last update shows there (the old code showed the old name until the next list update). Cost, per list update that
-  shows a collapsed community, per list subscription: views made 3 → 0 (one kept per subscription; one made when the set
-  of communities shown changes), transactions 3 → 1, queue hops before the update goes out 3 → 1; host (M-series,
-  release, SwiftPM, text messages, a ~8 µs round trip included) 28 → 15 µs with 3 linked chats, 39 → 19 µs with 10, 69 →
-  32 µs with 30; a linked chat's own change between updates costs as before (10 linked chats: 31 vs 30 µs per
-  transaction, 25 µs without any view). Per hour of normal use, assuming one list update per second per page while the
-  list is shown and the community in the window of all three v2 pages: 10,800 updates, 32,400 views made and removed and
-  32,400 transactions before, 0 views (3 kept) and 10,800 transactions after, about 0.42 s → 0.21 s of measured time per
-  hour on the host (the per-update times above, which include a test round trip of a few µs; more on a phone). Lists
-  without collapsed communities are unchanged (no views either way). Tests: Postbox `LinkedChatsSummaryViewTests` (6)
-  and `LinkedChatsSummaryPairingTests` (10, the pairing against `mapToSignal` to new views on scripted and random
-  sessions with another process), run with `swift test`: 16 pass; the whole Postbox suite on the final tree, 855 tests,
-  passes (an earlier run under load failed only
+  last update shows there (the old code showed the old name until the next list update); that includes an update of a
+  linked chat's own peer record (a rename, a photo, a member count: `peerCombinedReadStateMayHaveChanged` checks it), so
+  when the newest message is that chat's own post the row shows its new name at once, where the old code sent nothing
+  (its unread counts view saw an equal state). Cost, per list update that shows a collapsed community, per list
+  subscription: views made 3 → 0 (one kept per subscription; one made when the set of communities shown changes),
+  transactions 3 → 1, queue hops before the update goes out 3 → 1; host (M-series, release, SwiftPM, text messages, a ~8
+  µs round trip included; one run on an idle host) 28 → 15 µs with 3 linked chats, 39 → 19 µs with 10, 69 → 32 µs with
+  30 (the review's rerun on a loaded host, where an empty transaction took 44 µs: 114 → 54, 143 → 51, 194 → 118 µs, the
+  same direction, 2-4x the absolute times); a linked chat's own change between updates costs as before (10 linked chats:
+  31 vs 30 µs per transaction, 25 µs without any view). Per hour of normal use, assuming one list update per second per
+  page while the list is shown and the community in the window of all three v2 pages: 10,800 updates, 32,400 views made
+  and removed and 32,400 transactions before, 0 views (3 kept) and 10,800 transactions after, about 0.42 s → 0.21 s of
+  measured time per hour on the host (the per-update times above, which include a test round trip of a few µs; more on a
+  phone). The gain is mostly allocations, views and transactions not made per update; as CPU time it is small (about 0.2
+  s an hour on the host at that generous rate; a device trace would give the real rate). Lists without collapsed
+  communities are unchanged (no views either way). Review follow-up (44d2b7143 tests, a4478b37c Postbox): the generation
+  check and the kept view's dedupe had no test (removing either passed all 16); now
+  `LinkedChatsSummaryPairingStateTests` (the pairing with its updates, views and reads in the test's hands) drops a read
+  for a replaced update that arrives before its dispose, and `testTheKeptViewsUnchangedValueAddsNoOutput` checks that a
+  linked chat's peer record or an older message in a linked chat (the view sends an equal value) adds no output. The
+  pairing no longer sends its outputs or disposes the views and reads an update replaced while it holds its recursive
+  lock (it still starts them under it; a Postbox dispatches those to its queue):
+  `LinkedChatsSummaryPairingState.perform` queues the outputs decided under the lock, and the outermost call sends them
+  after releasing it, in that order and one at a time (another thread's or a reentering downstream's go out after the
+  one being sent), then disposes what was replaced (a late value of a replaced view or read is dropped by the view's
+  peers or the read's generation, both tested). The read is marked pending before the view and the read start, so a view
+  that sends as it starts waits for the read. Through a Postbox none of this went wrong before (everything is dispatched
+  to the Postbox queue), but a downstream waiting for a thread that disposed the subscription or sent to it deadlocked.
+  Tests: Postbox `LinkedChatsSummaryViewTests` (6), `LinkedChatsSummaryPairingTests` (12, the pairing against
+  `mapToSignal` to new views on scripted and random sessions with another process) and
+  `LinkedChatsSummaryPairingStateTests` (9), run with `swift test`: 27 pass (the state tests also 40 times in a row);
+  the whole Postbox suite on the final tree, 866 tests, passes (1 skipped; an earlier run under load failed only
   `SqliteValueBoxKeyRotationTests.testKeyProbesOfAQuietDatabaseNeverWait`'s timing, which passes alone). Mutations
   caught: the first P6's pairing, no read hop, kept values sent while a read is pending, no external refresh, the winner
-  by the list index, no read-state or cached-data trigger, a stored index never dropped. TelegramCore
-  `CommunityChatListSummaryViewTests` and ChatListUI `ChatListCommunitySummaryPipelineTests` written, not run (Bazel
-  only); Postbox, TelegramCore, ChatListUI and their three test libraries typecheck with the reference build's sim-dbg
-  params (and the three modules with the device-release params). Mac: compiles unchanged (the old signal stays); its
-  `applyCommunityChatListSummaries` makes the same three views per update for every community and can take
+  by the list index, no read-state or cached-data trigger, a stored index never dropped, no generation check, no dedupe,
+  no peer check on a replaced view's value, the pending mark after the view starts, sends or disposes under the lock, no
+  sending or depth gate in `perform`. TelegramCore `CommunityChatListSummaryViewTests` and ChatListUI
+  `ChatListCommunitySummaryPipelineTests` written, not run (Bazel only); Postbox, TelegramCore, ChatListUI and their
+  three test libraries typecheck with the reference build's sim-dbg params (and the three modules with the
+  device-release params). Mac: compiles unchanged (the old signal stays); its `applyCommunityChatListSummaries` makes
+  the same three views per update for every community and can take
   `communityChatListItemSummaries(postbox:pairedWith:communityIds:)` with its 13.5 sync.
 
 ## 13.5 (202612031543) — 2026-12-03 — 7d60c02d5 (TestFlight; since 202612022013 / a4694ba23)
