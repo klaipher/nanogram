@@ -11,8 +11,8 @@ import AccountContext
 final class ChatMessageRequestKeysTests: XCTestCase {
     private let messageId = MessageId(peerId: PeerId(namespace: Namespaces.Peer.CloudChannel, id: PeerId.Id._internalFromInt64Value(7)), namespace: Namespaces.Message.Cloud, id: 42)
 
-    private func message(text: String, attributes: [MessageAttribute] = [], stableVersion: UInt32 = 0) -> Message {
-        return Message(stableId: 1, stableVersion: stableVersion, id: self.messageId, globallyUniqueId: nil, groupingKey: nil, groupInfo: nil, threadId: nil, timestamp: 100, flags: [.Incoming], tags: [], globalTags: [], localTags: [], customTags: [], forwardInfo: nil, author: nil, text: text, attributes: attributes, media: [], peers: SimpleDictionary(), associatedMessages: SimpleDictionary(), associatedMessageIds: [], associatedMedia: [:], associatedThreadInfo: nil, associatedStories: [:])
+    private func message(text: String, attributes: [MessageAttribute] = [], stableVersion: UInt32 = 0) -> EngineMessage {
+        return EngineMessage(Message(stableId: 1, stableVersion: stableVersion, id: self.messageId, globallyUniqueId: nil, groupingKey: nil, groupInfo: nil, threadId: nil, timestamp: 100, flags: [.Incoming], tags: [], globalTags: [], localTags: [], customTags: [], forwardInfo: nil, author: nil, text: text, attributes: attributes, media: [], peers: SimpleDictionary(), associatedMessages: SimpleDictionary(), associatedMessageIds: [], associatedMedia: [:], associatedThreadInfo: nil, associatedStories: [:]))
     }
 
     private func translation(_ toLang: String) -> TranslationMessageAttribute {

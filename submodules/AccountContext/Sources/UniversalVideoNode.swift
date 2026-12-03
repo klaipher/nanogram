@@ -466,3 +466,24 @@ public final class UniversalVideoNode: ASDisplayNode {
         })
     }
 }
+
+// The video preload that `SharedPreloadRegistry` runs once per video (owner decision 2026-12-02). It lives here because
+// it passes the Postbox handle on, which AccountContext allows only in the files listed in
+// submodules/Postbox/AllowedPostboxAccess.txt; the registry itself needs no Postbox.
+private struct SharedVideoPreloadKey: Hashable {
+    let mediaBox: ObjectIdentifier
+    let resourceId: MediaResourceId
+    let duration: Double
+}
+
+/// Half a second covers a bubble whose visibility comes a layout pass after the prefetcher let the video go; a preload
+/// nobody holds runs on that long at most.
+private let sharedVideoPreloads = SharedPreloadRegistry<SharedVideoPreloadKey>(queue: Queue(name: "SharedVideoPreloads"), releaseDelay: 0.5)
+
+/// `preloadVideoResource` (the first `duration` seconds of a video), one run per video and account for every caller.
+public func sharedPreloadVideoResource(postbox: Postbox, userLocation: MediaResourceUserLocation, userContentType: MediaResourceUserContentType, resourceReference: MediaResourceReference, duration: Double) -> Signal<Never, NoError> {
+    let key = SharedVideoPreloadKey(mediaBox: ObjectIdentifier(postbox.mediaBox), resourceId: resourceReference.resource.id, duration: duration)
+    return sharedVideoPreloads.preload(key: key, start: {
+        return preloadVideoResource(postbox: postbox, userLocation: userLocation, userContentType: userContentType, resourceReference: resourceReference, duration: duration)
+    })
+}
