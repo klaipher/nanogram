@@ -7066,9 +7066,10 @@ public func chatListDownloadsState(context: AccountContext) -> Signal<ChatListDo
         }
     }
     
-    let displayRecentDownloads = context.account.postbox.tailChatListView(groupId: .root, filterPredicate: nil, count: 11, summaryComponents: ChatListEntrySummaryComponents())
-    |> map { view -> Bool in
-        return view.0.entries.count >= 10
+    // What a tail view of 11 with at least 10 entries gave, counted without keeping that view open.
+    let displayRecentDownloads = context.engine.messages.chatListTailCounts(group: .root, count: 11)
+    |> map { counts -> Bool in
+        return counts.rows >= 10
     }
     |> distinctUntilChanged
     

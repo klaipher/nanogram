@@ -91,6 +91,8 @@ public enum PostboxViewKey: Hashable {
     case isContact(id: PeerId)
     case associatedPeerIds(peerIds: Set<PeerId>)
     case chatListIndex(id: PeerId)
+    /// What `tailChatListView(groupId:count:)` without a filter would show, counted (`ChatListTailCountsView`).
+    case chatListTailCounts(groupId: PeerGroupId, count: Int)
     case peerTimeoutAttributes
     case messageHistoryThreadIndex(id: PeerId, summaryComponents: ChatListEntrySummaryComponents)
     case messageHistoryThreadInfo(peerId: PeerId, threadId: Int64)
@@ -209,6 +211,10 @@ public enum PostboxViewKey: Hashable {
             hasher.combine(peerIds)
         case let .chatListIndex(id):
             hasher.combine(id)
+        case let .chatListTailCounts(groupId, count):
+            hasher.combine(25)
+            hasher.combine(groupId)
+            hasher.combine(count)
         case .peerTimeoutAttributes:
             hasher.combine(17)
         case let .messageHistoryThreadIndex(id, _):
@@ -499,6 +505,12 @@ public enum PostboxViewKey: Hashable {
             } else {
                 return false
             }
+        case let .chatListTailCounts(groupId, count):
+            if case .chatListTailCounts(groupId, count) = rhs {
+                return true
+            } else {
+                return false
+            }
         case .peerTimeoutAttributes:
             if case .peerTimeoutAttributes = rhs {
                 return true
@@ -683,6 +695,8 @@ func postboxViewForKey(postbox: PostboxImpl, key: PostboxViewKey) -> MutablePost
         return MutableAssociatedPeerIdsView(postbox: postbox, peerIds: peerIds)
     case let .chatListIndex(id):
         return MutableChatListIndexView(postbox: postbox, id: id)
+    case let .chatListTailCounts(groupId, count):
+        return MutableChatListTailCountsView(postbox: postbox, groupId: groupId, count: count)
     case .peerTimeoutAttributes:
         return MutablePeerTimeoutAttributesView(postbox: postbox)
     case let .messageHistoryThreadIndex(id, summaryComponents):

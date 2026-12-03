@@ -123,6 +123,19 @@ public enum ChatListNamespaceEntry {
     }
 }
 
+/// Counts the chat list rows written, for tests (debug builds only): `chatListRows` the chat list table's chat rows,
+/// `indexRows` the chat list index table's rows.
+enum ChatListRowWriteCounters {
+    static var chatListRows = 0
+    static var indexRows = 0
+}
+
+/// Test hook: while set, the chat list table and the chat list index table write a chat's rows even when they are
+/// unchanged, as before, so a test can compare what both ways leave in the tables.
+enum ChatListRowWriteTestHooks {
+    static var writeUnchangedRows = false
+}
+
 final class ChatListTable: Table {
     static func tableSpec(_ id: Int32) -> ValueBoxTable {
         return ValueBoxTable(id: id, keyType: .binary, compactValuesOnCreation: true)
@@ -427,13 +440,20 @@ final class ChatListTable: Table {
             }
             
             if let (updatedGroupId, updatedOrderingIndex) = updatedIndex.includedIndex(peerId: peerId) {
+                var staysInPlace = false
                 if let (currentGroupId, currentOrderingIndex) = currentGroupAndIndex {
                     if currentGroupId != updatedGroupId || currentOrderingIndex != updatedOrderingIndex {
                         self.justRemoveMessageIndex(groupId: currentGroupId, index: currentOrderingIndex)
+                    } else {
+                        staysInPlace = true
                     }
                     addOperation(.RemoveEntry([currentOrderingIndex]), groupId: currentGroupId, to: &operations)
                 }
-                self.justInsertIndex(groupId: updatedGroupId, index: updatedOrderingIndex, topMessageIndex: rawTopMessageIndex)
+                if staysInPlace {
+                    self.justUpdateIndexInPlace(groupId: updatedGroupId, index: updatedOrderingIndex, topMessageIndex: rawTopMessageIndex)
+                } else {
+                    self.justInsertIndex(groupId: updatedGroupId, index: updatedOrderingIndex, topMessageIndex: rawTopMessageIndex)
+                }
                 addOperation(.InsertEntry(updatedOrderingIndex, topMessage), groupId: updatedGroupId, to: &operations)
             } else {
                 if let (currentGroupId, currentOrderingIndex) = currentGroupAndIndex {
@@ -486,7 +506,8 @@ final class ChatListTable: Table {
         }
     }
     
-    private func justInsertIndex(groupId: PeerGroupId, index: ChatListIndex, topMessageIndex: MessageIndex?) {
+    /// A chat row's value: the index of the chat's top message (without a draft's timestamp), or nothing.
+    private func rowValue(topMessageIndex: MessageIndex?) -> WriteBuffer {
         let buffer = WriteBuffer()
         if let topMessageIndex = topMessageIndex {
             var idNamespace = topMessageIndex.id.namespace
@@ -496,7 +517,31 @@ final class ChatListTable: Table {
             var indexTimestamp = topMessageIndex.timestamp
             buffer.write(&indexTimestamp, offset: 0, length: 4)
         }
+        return buffer
+    }
+
+    private func justInsertIndex(groupId: PeerGroupId, index: ChatListIndex, topMessageIndex: MessageIndex?) {
+        let buffer = self.rowValue(topMessageIndex: topMessageIndex)
+        #if DEBUG
+        ChatListRowWriteCounters.chatListRows += 1
+        #endif
         self.valueBox.set(self.table, key: self.key(groupId: groupId, index: index, type: .message), value: buffer)
+    }
+
+    /// The row of a chat that keeps its place, written only when the table does not hold exactly it already: a read
+    /// mark or an edit changes the chat's history but not its row, which was rewritten unchanged every time. Its top
+    /// message can still change in place (a draft's timestamp, or a minimum timestamp, decides the place), so the row is
+    /// compared, not assumed.
+    private func justUpdateIndexInPlace(groupId: PeerGroupId, index: ChatListIndex, topMessageIndex: MessageIndex?) {
+        let buffer = self.rowValue(topMessageIndex: topMessageIndex)
+        let key = self.key(groupId: groupId, index: index, type: .message)
+        if !ChatListRowWriteTestHooks.writeUnchangedRows, let current = self.valueBox.get(self.table, key: key), current == buffer {
+            return
+        }
+        #if DEBUG
+        ChatListRowWriteCounters.chatListRows += 1
+        #endif
+        self.valueBox.set(self.table, key: key, value: buffer)
     }
     
     private func justRemoveMessageIndex(groupId: PeerGroupId, index: ChatListIndex) {

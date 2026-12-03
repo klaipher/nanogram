@@ -87,6 +87,9 @@ final class ViewTracker {
     
     private let chatListHolesView = MutableChatListHolesView()
     private let chatListHolesViewSubscribers = Bag<ValuePipe<ChatListHolesView>>()
+    /// The tail counts views inside the combined views (by the combined view's index): they name a hole for the hole
+    /// managers as a chat list view does (`updateTrackedChatListHoles`).
+    private var chatListTailCountsViews: [Bag<(CombinedMutableView, ValuePipe<CombinedView>)>.Index: [MutableChatListTailCountsView]] = [:]
     
     private let forumTopicListHolesView = MutableForumTopicListHolesView()
     private let forumTopicListHolesViewSubscribers = Bag<ValuePipe<ForumTopicListHolesView>>()
@@ -272,6 +275,12 @@ final class ViewTracker {
         let record = (view, ValuePipe<CombinedView>())
         let index = self.combinedViews.add(record)
         
+        let tailCountsViews = view.views.values.compactMap { $0 as? MutableChatListTailCountsView }
+        if !tailCountsViews.isEmpty {
+            self.chatListTailCountsViews[index] = tailCountsViews
+            self.updateTrackedChatListHoles()
+        }
+        
         // A topic-list view's hole is tracked at once: a saved-messages index view was not, so its list waited for the
         // next transaction that changed something (TelegramCore's M5c, L-9).
         if view.views.keys.contains(where: { key in
@@ -319,6 +328,9 @@ final class ViewTracker {
     
     func removeCombinedView(_ index: Bag<(CombinedMutableView, ValuePipe<CombinedView>)>.Index) {
         self.combinedViews.remove(index)
+        if self.chatListTailCountsViews.removeValue(forKey: index) != nil {
+            self.updateTrackedChatListHoles()
+        }
     }
     
     func refreshViewsDueToExternalTransaction(postbox: PostboxImpl, currentTransaction: Transaction, fetchUnsentMessageIds: () -> [MessageId], fetchSynchronizePeerReadStateOperations: () -> [PeerId: PeerReadStateSynchronizationOperation]) {
@@ -337,6 +349,18 @@ final class ViewTracker {
                 mutableView.render(postbox: postbox)
                 pipe.putNext((ChatListView(mutableView), .Generic))
             }
+        }
+        
+        // The tail counts replaced chat list views, which are refreshed above; they live in combined views, which are not
+        // otherwise, so after another process's write (the share extension adding a chat) they kept the old count until a
+        // transaction here changed the group's rows. The hole they name is named again.
+        if !self.chatListTailCountsViews.isEmpty {
+            for index in Array(self.chatListTailCountsViews.keys) {
+                if let record = self.combinedViews.get(index), record.0.refreshDueToExternalTransaction(postbox: postbox) {
+                    record.1.putNext(record.0.immutableView())
+                }
+            }
+            self.updateTrackedChatListHoles()
         }
         
         if updateTrackedHoles {
@@ -443,8 +467,6 @@ final class ViewTracker {
             }
         }
         
-        self.updateTrackedChatListHoles()
-        
         if self.unsentMessageView.replay(transaction.unsentMessageOperations) {
             self.unsentViewUpdated()
         }
@@ -524,6 +546,8 @@ final class ViewTracker {
             self.updateTrackedHoles()
         }
         
+        // After the combined views: a tail counts view names a hole as a chat list view does.
+        self.updateTrackedChatListHoles()
         self.updateTrackedForumTopicListHoles()
     }
     
@@ -533,6 +557,13 @@ final class ViewTracker {
         for (view, _) in self.chatListViews.copyItems() {
             if let hole = view.firstHole() {
                 firstHoles.insert(ChatListHolesEntry(groupId: hole.0, hole: hole.1))
+            }
+        }
+        for (_, views) in self.chatListTailCountsViews {
+            for view in views {
+                if let hole = view.hole {
+                    firstHoles.insert(ChatListHolesEntry(groupId: view.groupId, hole: hole))
+                }
             }
         }
     

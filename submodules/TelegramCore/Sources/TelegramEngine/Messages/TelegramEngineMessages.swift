@@ -707,6 +707,20 @@ public extension TelegramEngine {
             }
         }
 
+        /// `chatList(group:count:)` counted, for a screen that only asks whether the list is short: `chats` is its
+        /// `items.count`, `rows` its view's entries (the chats, or a loading hole and the chats above it). Counted from the
+        /// group's top rows without rendering a list, and given again only when a number changes.
+        public func chatListTailCounts(group: EngineChatList.Group, count: Int) -> Signal<(chats: Int, rows: Int), NoError> {
+            let key: PostboxViewKey = .chatListTailCounts(groupId: group._asGroup(), count: count)
+            return self.account.postbox.combinedView(keys: [key])
+            |> map { views -> (chats: Int, rows: Int) in
+                guard let view = views.views[key] as? ChatListTailCountsView else {
+                    return (chats: 0, rows: 0)
+                }
+                return (chats: view.chats, rows: view.entries)
+            }
+        }
+
         public func chatListPeers(group: EngineChatList.Group, filterPredicate: ChatListFilterPredicate?, count: Int) -> Signal<([EnginePeer], Bool), NoError> {
             return self.account.viewTracker.tailChatListView(groupId: group._asGroup(), filterPredicate: filterPredicate, count: count)
             |> map { view, _ in

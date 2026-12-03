@@ -313,9 +313,10 @@ final class ChatListV2PageData {
                 if value {
                     return .single([])
                 }
-                return context.engine.messages.chatList(group: .root, count: 10)
-                |> map { chatList -> Bool in
-                    return chatList.items.count >= 5
+                // What `chatList(group: .root, count: 10).items.count >= 5` gave, counted without keeping that list open.
+                return context.engine.messages.chatListTailCounts(group: .root, count: 10)
+                |> map { counts -> Bool in
+                    return counts.chats >= 5
                 }
                 |> distinctUntilChanged
                 |> mapToSignal { hasChats -> Signal<[ChatListContactPeer], NoError> in
