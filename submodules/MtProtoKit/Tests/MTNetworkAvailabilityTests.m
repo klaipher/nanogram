@@ -206,6 +206,26 @@ static MTNetworkPathState MTNetworkAvailabilityTestsOffline(void) {
     XCTAssertEqualObjects(delegate.calls, @[]);
 }
 
+- (void)testAnInstanceMadeWhileALinkChangeWaitsKeepsItsNewConnection {
+    // A transport made during a settle wait dials on the path the system has then, the waiting change, not on the
+    // last published one. When the wait ends and publishes that change, it must not drop its new connection.
+    MTNetworkPathHub *hub = [[MTNetworkPathHub alloc] initWithSettleInterval:1.0 followsSystemPath:false];
+    MTNetworkAvailabilityTestsDelegate *firstDelegate = [[MTNetworkAvailabilityTestsDelegate alloc] init];
+    NS_VALID_UNTIL_END_OF_SCOPE MTNetworkAvailability *first = [self availabilityOn:hub delegate:firstDelegate];
+    [hub observePathState:MTNetworkAvailabilityTestsWifi()];
+    [hub observePathState:MTNetworkAvailabilityTestsCellular()];
+    // Registers right after the cellular path, well within the 1 s wait.
+    MTNetworkAvailabilityTestsDelegate *delegate = [[MTNetworkAvailabilityTestsDelegate alloc] init];
+    NS_VALID_UNTIL_END_OF_SCOPE MTNetworkAvailability *availability = [self availabilityOn:hub delegate:delegate];
+    XCTAssertTrue(MTNetworkAvailabilityTestsWaitUntil(3.0, ^bool{
+        return firstDelegate.calls.count >= 1;
+    }));
+    // A synchronous call on the availability queue: the publication has reached every instance.
+    [self instanceCountOf:hub];
+    XCTAssertEqualObjects(firstDelegate.calls, @[@true], @"the instance made on Wi-Fi redials on cellular");
+    XCTAssertEqualObjects(delegate.calls, @[], @"the instance made on cellular keeps its connection");
+}
+
 #pragma mark - The system monitor
 
 - (void)testTheSystemMonitorRunsOnlyWhileTheHubHasInstances {
@@ -273,6 +293,27 @@ static MTNetworkPathState MTNetworkAvailabilityTestsOffline(void) {
         });
         *hubValue = hubCount;
     };
+    // One edge of the window: both counts, taken once neither has moved for 0.3 s. The two monitors get each system
+    // update on queues of their own, one a few milliseconds after the other. Read in that gap, the update would fall
+    // inside the window for one count and outside it for the other, and the hub could seem to get one update more
+    // than the plain monitor (with either read order: whichever monitor the system serves first). This test runs in
+    // the pre-push hook and must not fail by chance. With both counts still around the read, every update falls on
+    // the same side of the edge for both, so the comparison stays exact, and a 5 s poll coming back (one update more
+    // in the window) still fails it, which a slack of 1 would let through. If the counts do not hold still within 10
+    // tries (updates more often than every 0.3 s for 3 s), that edge allows the hub one update of slack.
+    bool (^settledRead)(NSUInteger *, NSUInteger *) = ^bool(NSUInteger *hubValue, NSUInteger *rawValue) {
+        for (int attempt = 0; attempt < 10; attempt++) {
+            NSUInteger hubFirst = 0;
+            NSUInteger rawFirst = 0;
+            read(&hubFirst, &rawFirst);
+            MTNetworkAvailabilityTestsSpin(0.3);
+            read(hubValue, rawValue);
+            if (*hubValue == hubFirst && *rawValue == rawFirst) {
+                return true;
+            }
+        }
+        return false;
+    };
     NSUInteger hubBefore = 0;
     NSUInteger rawBefore = 0;
     XCTAssertTrue(MTNetworkAvailabilityTestsWaitUntil(5.0, ^bool{
@@ -281,15 +322,18 @@ static MTNetworkPathState MTNetworkAvailabilityTestsOffline(void) {
         read(&hubValue, &rawValue);
         return hubValue >= 1 && rawValue >= 1;
     }));
-    MTNetworkAvailabilityTestsSpin(0.5);
-    read(&hubBefore, &rawBefore);
+    MTNetworkAvailabilityTestsSpin(0.2);
+    bool startSettled = settledRead(&hubBefore, &rawBefore);
+    NSDate *windowStart = [NSDate date];
     MTNetworkAvailabilityTestsSpin(5.5);
     NSUInteger hubAfter = 0;
     NSUInteger rawAfter = 0;
-    read(&hubAfter, &rawAfter);
+    bool endSettled = settledRead(&hubAfter, &rawAfter);
+    NSTimeInterval window = -[windowStart timeIntervalSinceNow];
     nw_path_monitor_cancel(raw);
-    NSLog(@"MTNetworkAvailability: path %@; in 5.5 s the hub got %lu path updates, a plain monitor %lu", MTNetworkPathStateDescription(published), (unsigned long)(hubAfter - hubBefore), (unsigned long)(rawAfter - rawBefore));
-    XCTAssertLessThanOrEqual(hubAfter - hubBefore, rawAfter - rawBefore);
+    NSUInteger slack = (startSettled ? 0 : 1) + (endSettled ? 0 : 1);
+    NSLog(@"MTNetworkAvailability: path %@; in %.1f s the hub got %lu path updates, a plain monitor %lu (slack %lu)", MTNetworkPathStateDescription(published), window, (unsigned long)(hubAfter - hubBefore), (unsigned long)(rawAfter - rawBefore), (unsigned long)slack);
+    XCTAssertLessThanOrEqual(hubAfter - hubBefore, rawAfter - rawBefore + slack);
     if (published.available) {
         XCTAssertEqualObjects(delegate.calls, @[], @"updates that change nothing the state shows are not reported");
     } else {

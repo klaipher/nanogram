@@ -35,8 +35,9 @@ NS_ASSUME_NONNULL_BEGIN
 /// many instances the hub has, the published state (if any) and how many path states arrived since start.
 - (void)inspect:(void (^)(bool monitorRunning, NSUInteger instanceCount, bool hasPublished, MTNetworkPathState published, NSUInteger observedCount))block;
 
-/// Called by MTNetworkAvailability: on the availability queue when an instance starts, from its dealloc on
-/// any thread when it is gone.
+/// Called by MTNetworkAvailability: on the availability queue when an instance starts (it starts from the path
+/// the system has now, even while a change of it waits to be published), from its dealloc on any thread when it
+/// is gone.
 - (void)addAvailability:(MTNetworkAvailability *)availability;
 - (void)availabilityRemoved;
 
@@ -47,7 +48,8 @@ NS_ASSUME_NONNULL_BEGIN
 /// Tests: an instance on its own hub.
 - (instancetype)initWithDelegate:(id<MTNetworkAvailabilityDelegate>)delegate pathHub:(MTNetworkPathHub *)pathHub;
 
-/// The hub published `state` (availability queue). Tells the delegate when MTNetworkPathStateNeedsNotification.
+/// The hub published `state`, or registered the instance on the current path (availability queue). Tells the
+/// delegate when MTNetworkPathStateNeedsNotification.
 - (void)pathStatePublished:(MTNetworkPathState)state;
 
 @end
