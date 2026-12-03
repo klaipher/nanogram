@@ -115,3 +115,6 @@ Load-bearing, and none of it shows up as a build error:
   it (the 5 s request timeout where it applies, the L08 probe, or the `3.5 × max(2, 1.5·rtt + 1)` s
   read timeout, at least 7 s), not before. Do not forward the flag to workers again (an upstream
   merge of `Download.swift` will try to). MtProtoKit ignores the flag. Test: `WorkerSessionOnlineTests`.
+- **Measuring engine variants: one `CARGO_TARGET_DIR` per `git archive` export.** Archived files keep their commit
+  mtimes, so in a shared target directory cargo finds nothing newer and silently reuses the first export's build for
+  every variant (2026-12-02: an A/B binary that predated 14594b4 put that change at -1.8% instead of -3 to -4%).
