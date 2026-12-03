@@ -56,7 +56,13 @@ private func filteredCommunityChatListItems(_ items: [EngineChatList.Item]) -> [
     }
 }
 
-private func chatListNodeViewUpdateWithCommunitySummaries(account: Account, update: ChatListNodeViewUpdate) -> Signal<ChatListNodeViewUpdate, NoError> {
+/// A list update without the communities that are not collapsed, and the collapsed communities it shows.
+struct ChatListNodeViewUpdateBase {
+    let update: ChatListNodeViewUpdate
+    let communityIds: [EnginePeer.Id]
+}
+
+func chatListNodeViewUpdateBase(_ update: ChatListNodeViewUpdate) -> ChatListNodeViewUpdateBase {
     let baseItems = filteredCommunityChatListItems(update.list.items)
     let baseList = EngineChatList(
         items: baseItems,
@@ -66,46 +72,57 @@ private func chatListNodeViewUpdateWithCommunitySummaries(account: Account, upda
         hasLater: update.list.hasLater,
         isLoading: update.list.isLoading
     )
-    let baseUpdate = ChatListNodeViewUpdate(list: baseList, type: update.type, scrollPosition: update.scrollPosition)
-
     let communityIds = baseItems.compactMap { item in
         return communityPeerId(item: item)
     }
-    if communityIds.isEmpty {
-        return .single(baseUpdate)
+    return ChatListNodeViewUpdateBase(update: ChatListNodeViewUpdate(list: baseList, type: update.type, scrollPosition: update.scrollPosition), communityIds: communityIds)
+}
+
+/// A base update with its collapsed communities' summaries: each shows the newest message and the unread count of its
+/// linked chats. The first value for an update keeps the update's type and scroll position, later ones (the summaries
+/// changed while the list did not) are `.Generic` without one.
+func chatListNodeViewUpdate(base: ChatListNodeViewUpdateBase, summaries: [EnginePeer.Id: CommunityChatListItemSummary]?, isFirst: Bool) -> ChatListNodeViewUpdate {
+    guard let summaries else {
+        return base.update
     }
-
-    var isFirstSummary = true
-    return communityChatListItemSummaries(postbox: account.postbox, communityIds: communityIds)
-    |> map { summaries -> ChatListNodeViewUpdate in
-        let updatedType: ViewUpdateType
-        let updatedScrollPosition: ChatListNodeViewScrollPosition?
-        if isFirstSummary {
-            updatedType = update.type
-            updatedScrollPosition = update.scrollPosition
-            isFirstSummary = false
-        } else {
-            updatedType = .Generic
-            updatedScrollPosition = nil
+    let items = base.update.list.items.map { item -> EngineChatList.Item in
+        guard let communityId = communityPeerId(item: item), let summary = summaries[communityId], summary.hasLinkedPeers else {
+            return item
         }
+        let messages = summary.topMessage.map { [$0] } ?? item.messages
+        return item.withUpdatedCommunitySummary(messages: messages, readCounters: summary.readCounters ?? item.readCounters)
+    }
+    let list = EngineChatList(
+        items: items,
+        groupItems: base.update.list.groupItems,
+        additionalItems: base.update.list.additionalItems,
+        hasEarlier: base.update.list.hasEarlier,
+        hasLater: base.update.list.hasLater,
+        isLoading: base.update.list.isLoading
+    )
+    return ChatListNodeViewUpdate(list: list, type: isFirst ? base.update.type : .Generic, scrollPosition: isFirst ? base.update.scrollPosition : nil)
+}
 
-        let items = baseItems.map { item -> EngineChatList.Item in
-            guard let communityId = communityPeerId(item: item), let summary = summaries[communityId], summary.hasLinkedPeers else {
-                return item
-            }
-            let messages = summary.topMessage.map { [$0] } ?? item.messages
-            return item.withUpdatedCommunitySummary(messages: messages, readCounters: summary.readCounters ?? item.readCounters)
-        }
-
-        let list = EngineChatList(
-            items: items,
-            groupItems: baseList.groupItems,
-            additionalItems: baseList.additionalItems,
-            hasEarlier: baseList.hasEarlier,
-            hasLater: baseList.hasLater,
-            isLoading: baseList.isLoading
-        )
-        return ChatListNodeViewUpdate(list: list, type: updatedType, scrollPosition: updatedScrollPosition)
+/// The list's updates with the collapsed communities' summaries (P6 of the chat-list round, done again 2026-12-03).
+///
+/// This was `mapToSignal` of every update to `communityChatListItemSummaries(postbox:communityIds:)`, which made a peer
+/// view per community and a top chat message view and an unread counts view over their linked chats again for every
+/// update, three transactions on the Postbox queue before the update went out. Now one `.linkedChatsSummary` view is
+/// kept while the updates show the same communities, and each update gets its summaries from one read in a transaction
+/// that starts after the update's own (`Postbox.linkedChatsSummaries(pairedWith:peerIds:value:)`): what views made for
+/// it read, from the same store, so a transaction that changes the list and a summary (or a community's links), or
+/// another process's write, gives one output with both, as before. Equivalence: `LinkedChatsSummaryPairingTests`
+/// (Postbox), `ChatListCommunitySummaryPipelineTests` (here).
+func chatListNodeViewUpdatesWithCommunitySummaries(postbox: Postbox, updates: Signal<ChatListNodeViewUpdate, NoError>) -> Signal<ChatListNodeViewUpdate, NoError> {
+    let bases = updates
+    |> map { update -> ChatListNodeViewUpdateBase in
+        return chatListNodeViewUpdateBase(update)
+    }
+    return communityChatListItemSummaries(postbox: postbox, pairedWith: bases, communityIds: { base in
+        return base.communityIds
+    })
+    |> map { paired -> ChatListNodeViewUpdate in
+        return chatListNodeViewUpdate(base: paired.update, summaries: paired.value, isFirst: paired.isFirst)
     }
 }
 
@@ -284,19 +301,16 @@ public func chatListViewForLocation(chatListLocation: ChatListControllerLocation
         case let .initial(count, _):
             let signal: Signal<(ChatListView, ViewUpdateType), NoError>
             signal = account.viewTracker.tailChatListView(groupId: groupId._asGroup(), filterPredicate: filterPredicate, count: count, shouldLoadCanMessagePeer: shouldLoadCanMessagePeer)
-            return signal
+            return chatListNodeViewUpdatesWithCommunitySummaries(postbox: account.postbox, updates: signal
             |> map { view, updateType -> ChatListNodeViewUpdate in
                 return ChatListNodeViewUpdate(list: EngineChatList(view, accountPeerId: accountPeerId), type: updateType, scrollPosition: nil)
-            }
-            |> mapToSignal { update -> Signal<ChatListNodeViewUpdate, NoError> in
-                return chatListNodeViewUpdateWithCommunitySummaries(account: account, update: update)
-            }
+            })
         case let .navigation(index, _):
             guard case let .chatList(index) = index else {
                 return .never()
             }
             var first = true
-            return account.viewTracker.aroundChatListView(groupId: groupId._asGroup(), filterPredicate: filterPredicate, index: index, count: navigationCount, shouldLoadCanMessagePeer: shouldLoadCanMessagePeer)
+            return chatListNodeViewUpdatesWithCommunitySummaries(postbox: account.postbox, updates: account.viewTracker.aroundChatListView(groupId: groupId._asGroup(), filterPredicate: filterPredicate, index: index, count: navigationCount, shouldLoadCanMessagePeer: shouldLoadCanMessagePeer)
             |> map { view, updateType -> ChatListNodeViewUpdate in
                 let genericType: ViewUpdateType
                 if first {
@@ -306,10 +320,7 @@ public func chatListViewForLocation(chatListLocation: ChatListControllerLocation
                     genericType = updateType
                 }
                 return ChatListNodeViewUpdate(list: EngineChatList(view, accountPeerId: accountPeerId), type: genericType, scrollPosition: nil)
-            }
-            |> mapToSignal { update -> Signal<ChatListNodeViewUpdate, NoError> in
-                return chatListNodeViewUpdateWithCommunitySummaries(account: account, update: update)
-            }
+            })
         case let .scroll(index, sourceIndex, scrollPosition, animated, _):
             guard case let .chatList(index) = index else {
                 return .never()
@@ -318,7 +329,7 @@ public func chatListViewForLocation(chatListLocation: ChatListControllerLocation
             let directionHint: ListViewScrollToItemDirectionHint = sourceIndex > .chatList(index) ? .Down : .Up
             let chatScrollPosition: ChatListNodeViewScrollPosition = .index(index: index, position: scrollPosition, directionHint: directionHint, animated: animated)
             var first = true
-            return account.viewTracker.aroundChatListView(groupId: groupId._asGroup(), filterPredicate: filterPredicate, index: index, count: navigationCount, shouldLoadCanMessagePeer: shouldLoadCanMessagePeer)
+            return chatListNodeViewUpdatesWithCommunitySummaries(postbox: account.postbox, updates: account.viewTracker.aroundChatListView(groupId: groupId._asGroup(), filterPredicate: filterPredicate, index: index, count: navigationCount, shouldLoadCanMessagePeer: shouldLoadCanMessagePeer)
             |> map { view, updateType -> ChatListNodeViewUpdate in
                 let genericType: ViewUpdateType
                 let scrollPosition: ChatListNodeViewScrollPosition? = first ? chatScrollPosition : nil
@@ -329,10 +340,7 @@ public func chatListViewForLocation(chatListLocation: ChatListControllerLocation
                     genericType = updateType
                 }
                 return ChatListNodeViewUpdate(list: EngineChatList(view, accountPeerId: accountPeerId), type: genericType, scrollPosition: scrollPosition)
-            }
-            |> mapToSignal { update -> Signal<ChatListNodeViewUpdate, NoError> in
-                return chatListNodeViewUpdateWithCommunitySummaries(account: account, update: update)
-            }
+            })
         }
     case let .forum(peerId):
         let viewKey: PostboxViewKey = .messageHistoryThreadIndex(
