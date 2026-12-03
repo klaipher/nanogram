@@ -9,11 +9,12 @@ import Foundation
 /// dictation could switch to is a state of a hidden Markov model; a piece is evidence for each state (`evidence`:
 /// tinylid's probability, as a log, with `other` and unlisted classes spread evenly over the states, since they name
 /// none of them), and a change of language between two pieces costs `switchPenalty` nats. The Viterbi path over the
-/// pieces still open to revision gives the language of every piece: the route follows the latest piece's once it leads
-/// the route's own by `decisionMargin` (hysteresis), and its text is written from where that language's run of pieces
-/// starts (`Decision.from`). Like a CUSUM test, a switch needs the
-/// new language's evidence summed over its pieces to beat the old one's by the penalty (one piece rarely does: no
-/// single late verdict switches), and the run's start is where that evidence began (the turn, to a piece). A switch
+/// pieces still open to revision gives the language of every piece: the route follows the latest piece's (once it leads
+/// the route's own by `decisionMargin` when the track chose that route: hysteresis; the starting route has
+/// `startBonus`), and its text is written from where that language's run of pieces starts (`Decision.from`). Like a
+/// CUSUM test, a switch needs the new language's evidence summed over its pieces to beat the old one's by the penalty
+/// (one piece rarely does: no single late verdict switches), and the run's start is where that evidence began (the
+/// turn, to a piece). A switch
 /// that later evidence doesn't hold up drops out of the path: the language before it runs over it again and its text
 /// is written again (the undo). A second language between two runs of the first stays on the path once its pieces'
 /// evidence covers the two changes it costs, however long ago (a real turn and back is kept).
@@ -24,7 +25,7 @@ import Foundation
 /// groups, ru/uk) are confused on short speech: a piece of `seconds` counts `closeConfusion / seconds` of its
 /// probability for its close language too (the confusion measured on FLEURS dev: 2 s of Russian heard as Ukrainian
 /// 15% of the time, 1 s 35%). Tuned on FLEURS dev (en, ru, uk) and the engine's clips by a replay of the rule without
-/// tinyasr; see the engine's CLAUDE.md, "The language track". Values only.
+/// tinyasr; see the engine's CLAUDE.md, "The language track: the offline replay". Values only.
 public struct LanguageTrack {
     public struct Configuration: Equatable {
         /// Nats a change of language costs a path (the HMM's switch penalty).
