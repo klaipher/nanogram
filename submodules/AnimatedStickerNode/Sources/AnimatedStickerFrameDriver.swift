@@ -14,7 +14,10 @@ import SwiftSignalKit
 /// none the timer is not armed. In the background (audio can keep the app running) nothing ticks; on return each
 /// sticker goes on from the frame it showed, one interval later, as the old timers did when they were parked.
 final class AnimatedStickerFrameDriver {
-    /// A sticker's registration: what the node holds while it plays. `invalidate` (any thread) stops its frames.
+    /// A sticker's registration: what the node holds while it plays. `invalidate` (any thread) stops its frames, and so
+    /// does its release: the node's holder is its only owner, the driver keeps it weakly. A node can go while its play()
+    /// block still waits on the decode queue; the playback that block registers then dies with the block's reference to
+    /// the holder, where a strong reference here kept it ticking and decoding for the life of the app (review W1).
     final class Playback {
         fileprivate let id: Int
         private weak var driver: AnimatedStickerFrameDriver?
@@ -27,6 +30,10 @@ final class AnimatedStickerFrameDriver {
         fileprivate init(id: Int, driver: AnimatedStickerFrameDriver?) {
             self.id = id
             self.driver = driver
+        }
+
+        deinit {
+            self.invalidate()
         }
 
         func invalidate() {
@@ -42,7 +49,8 @@ final class AnimatedStickerFrameDriver {
     typealias TakeFrame = () -> ((AnimationRenderHopBatch?) -> Void)?
 
     private struct Registration {
-        let playback: Playback
+        /// Weak: see `Playback`.
+        weak var playback: Playback?
         let takeFrame: TakeFrame
         /// After the frames went to the main thread: decodes the sticker's next frame.
         let prepareNextFrame: () -> Void
@@ -104,6 +112,12 @@ final class AnimatedStickerFrameDriver {
         return playback
     }
 
+    /// Tests, on the queue: whether the timer waits for a frame time (false: parked).
+    var isArmedForTesting: Bool {
+        assert(self.queue.isCurrent())
+        return self.armedDeadline != nil
+    }
+
     private func remove(id: Int) {
         self.queue.async {
             self.registrations.removeValue(forKey: id)
@@ -152,8 +166,8 @@ final class AnimatedStickerFrameDriver {
                 self.schedule.remove(id: id)
                 continue
             }
-            // Stopped on the main thread after this tick began: its removal is on the way.
-            if !registration.playback.isValid {
+            // Stopped on the main thread after this tick began, or released: its removal is on the way.
+            guard let playback = registration.playback, playback.isValid else {
                 continue
             }
             if let work = registration.takeFrame() {

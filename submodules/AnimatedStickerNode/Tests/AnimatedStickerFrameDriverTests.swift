@@ -130,6 +130,34 @@ final class AnimatedStickerFrameDriverTests: XCTestCase {
         XCTAssertEqual(log.snapshot.frames.values.reduce(0, +), total, "nothing plays: nothing ticks")
     }
 
+    // Review W1: a sticker node that goes before its queued play() block runs never invalidates the playback that block
+    // registers (the block holds the node's playback holder, not the node). The driver must not be what keeps such a
+    // playback, its frame queue and its decoder alive: a playback nobody holds gets no more frames, and with none left
+    // the clock parks.
+    func testAPlaybackNobodyHoldsGetsNoMoreFramesAndTheClockParks() {
+        let queue = Queue(name: "AnimatedStickerFrameDriverTests.dropped")
+        let center = NotificationCenter()
+        let driver = self.makeDriver(queue: queue, center: center)
+        let log = Log()
+        var playback: AnimatedStickerFrameDriver.Playback? = self.add(driver, queue: queue, id: 1, framesPerSecond: 60, log: log)
+        withExtendedLifetime(playback) {
+            self.spin(0.2)
+        }
+        XCTAssertGreaterThan(log.snapshot.frames[1] ?? 0, 5)
+        // Released without `invalidate`, as the holder of a node that is gone is.
+        playback = nil
+        queue.sync {}
+        let droppedAt = log.snapshot
+        self.spin(0.3)
+        XCTAssertEqual(log.snapshot.frames[1] ?? 0, droppedAt.frames[1] ?? 0, "no frame taken for a playback nobody holds")
+        XCTAssertEqual(log.snapshot.prepared[1] ?? 0, droppedAt.prepared[1] ?? 0, "and no next frame decoded")
+        var isArmed = true
+        queue.sync {
+            isArmed = driver.isArmedForTesting
+        }
+        XCTAssertFalse(isArmed, "nothing plays: the clock is parked")
+    }
+
     func testAFirstFrameOnlyPlaybackFiresOnce() {
         let queue = Queue(name: "AnimatedStickerFrameDriverTests.once")
         let center = NotificationCenter()
