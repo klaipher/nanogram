@@ -146,8 +146,11 @@ marked (check) were not re-verified against the code; correct them on the next c
 
 ### Rust MTProto engine: hot path (klaipher/mtproto-engine fork)
 - What: the engine (`third-party/mtproto-engine`, klaipher fork) decrypts with AES-IGE in vector registers and hashes
-  msg_key while decrypting, hashes client-made ids without SipHash, copies received and sent bytes fewer times, asks
-  the kernel for the send queue only when it can have changed, keeps its per-pump buffers, and formats its per-call
+  msg_key while decrypting, builds each message's AES-256 key schedule in vector registers with the ARMv8 AES
+  instructions and runs the IGE rounds as `asm!` with the chaining block in the destination register (2026-12-03,
+  `crypto::aes_armv8`, the engine's only `unsafe`, owner-approved; the `aes` crate stays the fallback), hashes
+  client-made ids without SipHash, copies received and sent bytes fewer times, asks the kernel for the send queue only
+  when it can have changed, keeps its per-pump buffers, and formats its per-call
   query trace only when the host keeps Info lines. The Swift wrapper installs that filter: `rustEngineLogFilter` in
   `RustEngineRuntime.swift` via the new C function `mt_engine_set_log_filter` (same rule as `rustEngineLogCallback`).
 - Why: CPU and battery (owner, 2026-12-02). Small calls -40% instructions, downloads -26 to -40% cycles (CHANGELOG
@@ -157,8 +160,9 @@ marked (check) were not re-verified against the code; correct them on the next c
 - Upstream: yes for the engine changes (no behaviour change); the Swift filter needs the engine's new C function.
 - Sync: keep `rustEngineLogFilter` equal to `rustEngineLogCallback`'s rule (a stricter filter loses network-log lines);
   engine: `cargo test --workspace` (`query_trace_log`, `ffi.rs` `log_filter_decides_whether_the_query_trace_is_formatted`,
-  `message::tests::piecewise_decrypt_and_hash_matches_one_pass_reference`); re-measure with
-  `bench/nanogram-perf.sh --candidate`.
+  `message::tests::piecewise_decrypt_and_hash_matches_one_pass_reference`, `crypto::aes_armv8::tests`,
+  `crypto::aes_ige::tests`, and once with `RUSTFLAGS=-Ctarget-feature=-aes` for the runtime-detected path); re-measure
+  with `bench/nanogram-perf.sh --candidate`.
 
 ### Rust MTProto engine: ping cadence (iOS, and the Mac through the shared core; 2026-12-02)
 - What: the engine pings at the round trip (tdlib's online timing) only while an answer is awaited. With nothing awaited the online main session pings every 15 s, cuts after 33 s without a packet and gives the server 35 s with every ping (also while busy); every other session idles on the offline timing (60-65 s, 135-140 s) whether or not the app is online. The first query after idling takes a ping along on the online main session; on the other sessions only when the last ping went out more than about a quarter of the disconnect delay that ping gave the server before it (about 35 s for a worker), however long the idle, so otherwise a worker's first query goes without one and the L08 probe cuts a dead link at about 2.0 s instead of 1.0 s. Upstream (TelegramMessenger/mtproto-engine 39ca2bc4) pings every session told it is online about every 2 s.
