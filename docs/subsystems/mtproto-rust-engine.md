@@ -98,14 +98,25 @@ Load-bearing, and none of it shows up as a build error:
   main session pings every 15 s (`ONLINE_IDLE_PING_INTERVAL`) and cuts a connection silent for 33 s.
   macOS, where Rust is the default, stays offline-timed until that cadence is measured there.
 - **Transfer sessions (`Download`: downloads, uploads, `background()`) are never set online**
-  (Nanogram-only; upstream forwards the flag to them). Online, an idle transfer connection pinged
-  about every 2 s until its 60 s idle close. The engine already gives a worker round-trip-paced
+  (Nanogram-only; upstream forwards the flag to them; kept by the owner on 2026-12-03 although the fork's
+  cadence already idles workers offline: it saves each idle worker the ping going online sends, and guards
+  against an engine pin without that cadence). On the official engine, online, an idle transfer connection
+  pinged about every 2 s until its 60 s idle close. The engine already gives a worker round-trip-paced
   liveness whenever queries, state or resend requests are outstanding (`uses_fast_liveness`, now
   `was_busy` alone in the fork, was `online || was_busy`; for a worker `online` touches nothing else: `ping_disconnect_delay`,
   `reads_excuse_pings` and the HTTP long polls look at it on the main session only), so a transfer
-  in progress behaves exactly as before; idle, it pings at the offline 60 s pace and closes after
-  60 s. tdlib does the same for its non-primary sessions (`Session::connection_online_update`).
+  in progress keeps round-trip-paced liveness. Not quite as before: a worker's first query takes no ping
+  along when its last ping went out less than about a quarter of the disconnect delay that ping gave the
+  server before it (about 35 s for a worker), however long or short the idle was: `refresh_busy` counts
+  the start of the wait as a read, and off the online main session reads stand in for pings, so in
+  `may_ping` only the time since the last ping is left. Then the L08 probe cuts a dead link about 2.0 s
+  after that query, not 1.0 s.
+  Idle, it pings at the offline 60 s pace and closes after 60 s. tdlib does the same for its non-primary
+  sessions (`Session::connection_online_update`).
   Cost: a transfer connection that died silently while idle is found once the next request is on
   it (the 5 s request timeout where it applies, the L08 probe, or the `3.5 × max(2, 1.5·rtt + 1)` s
   read timeout, at least 7 s), not before. Do not forward the flag to workers again (an upstream
   merge of `Download.swift` will try to). MtProtoKit ignores the flag. Test: `WorkerSessionOnlineTests`.
+- **Measuring engine variants: one `CARGO_TARGET_DIR` per `git archive` export.** Archived files keep their commit
+  mtimes, so in a shared target directory cargo finds nothing newer and silently reuses the first export's build for
+  every variant (2026-12-02: an A/B binary that predated 14594b4 put that change at -1.8% instead of -3 to -4%).

@@ -169,7 +169,10 @@ on M4 / A18 class): at tinylid's shapes 14-17x the NEON panel kernel, single-thr
   archive links, "The archive" above) lists `accelerate`, and the objc targets `TinyASR` / `TinyLID` link
   `Accelerate.framework` (`sdk_frameworks`; a `rust_static_library` can't carry a framework to the link). In a fat-LTO
   build every binary that links any wrapper of the archive loads its one object; the release link's `-dead_strip`
-  (Make.py `--features=dead_strip`) drops tinyasr's unused code and its `_cblas_sgemm` reference there
+  (Make.py `--features=dead_strip`) drops tinyasr's unused code and its `_cblas_sgemm` reference in an executable
+  (the app, an extension) and in a framework linked with an exported-symbols list (release TelegramCore, TelegramUI,
+  WidgetRuntime: `Telegram/BUILD`, `exported_symbols_lists`). A dylib, framework or test bundle linked without one
+  exports every global of the object, so it keeps the whole object and needs libz and Accelerate too
   (`third-party/nanogram-rust/BUILD`, "Frameworks"). After a BUILD change, `nm --no-llvm-bc -u` of
   `libnanogram_rust.a` lists `_cblas_sgemm`. Without the fork commit the feature does not exist and the flag is a
   no-op (archives byte-identical, checked with the Bazel toolchain's rustc on 2026-12-02).

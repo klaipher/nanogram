@@ -1419,8 +1419,9 @@ public class Account {
         self.localInputActivityManager = PeerInputActivityManager(isLocal: true)
         self.accountPresenceManager = AccountPresenceManager(shouldKeepOnlinePresence: self.shouldKeepOnlinePresence.get(), network: network)
         #if os(iOS)
-        // iOS only for now: the Rust engine is the macOS default, and its online keepalive cadence
-        // (pings every 1-2 s while the account is in front) has not been measured there.
+        // iOS only for now: the Rust engine is the macOS default, and its online cadence (the idle main
+        // session pings every 15 s and cuts a connection silent for 33 s; every session pings at the round
+        // trip only while an answer is awaited) has not been measured there.
         network.isUserOnline.set(self.shouldKeepOnlinePresence.get())
         #endif
         let _ = (postbox.transaction { transaction -> Void in
