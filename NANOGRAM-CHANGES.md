@@ -498,7 +498,7 @@ Merge d1da73746 of `release-13.5` (91a390571), follow-ups up to 8b64e8b2f; detai
   stop's pass hear the capture from just before the window and their text follows those words (`joined`). Inside the
   window, or with nothing confirmed, the whole capture is heard as upstream does (past the window with nothing
   confirmed only on a verdict at the switch bar, 0.80, the stop's pass included, never `routeAmong` or the fallback
-  there: SO-86, pending the owner). Before a late switch tinylid hears
+  there: SO-86, owner decision 2026-12-03: yes). Before a late switch tinylid hears
   the window's pieces alone, the latest first (`turnPieces`, `findTurn`: pause-separated stretches of at least 2 s),
   and the first it is sure (0.80) is another language places the cut after it, so the speech in the window before the
   turn keeps its words too. A late switch back to the language the last switch left, with no piece of another
