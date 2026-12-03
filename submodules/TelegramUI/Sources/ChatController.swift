@@ -159,6 +159,7 @@ import ChatMediaEditorScreen
 import OpenUserGeneratedUrl
 import PeerInfoData
 import PeerInfoCommon
+import TemporaryCachedPeerDataManager
 
 public final class ChatControllerOverlayPresentationData {
     public let expandData: (ASDisplayNode?, () -> Void)
@@ -555,6 +556,11 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     private var historyReadsSuspendedWhileCovered = false
     private(set) var isOnScreen = false
     private let isOnScreenPromise = ValuePromise<Bool>(false, ignoreRepeated: true)
+    /// What a topic's chat title asks the forum's online count under (`messages.getOnlines`, every 30 s): shown from the
+    /// chat's making (its first count is asked during the push, as the forum list's, CL-47) until it leaves the screen,
+    /// then while `isOnScreen`, with the app in the foreground (owner decision CL-50; upstream asks for as long as the
+    /// chat exists, covered or in the background).
+    let onlineCountVisibility = RecentOnlineScreenVisibility(madeAheadOfShowing: false)
     public var isOnScreenSignal: Signal<Bool, NoError> {
         return self.isOnScreenPromise.get()
     }
@@ -8453,6 +8459,11 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         let isOnScreen = self.isAppeared && !self.historyReadsSuspendedWhileCovered
         self.isOnScreen = isOnScreen
         self.isOnScreenPromise.set(isOnScreen)
+        if isOnScreen {
+            self.onlineCountVisibility.appeared()
+        } else {
+            self.onlineCountVisibility.disappeared()
+        }
     }
     
     // A chat a tapped notification holds that a screen covers (the story viewer it opens, a sheet) must not read behind

@@ -115,4 +115,97 @@ final class RecentOnlinePollingTests: XCTestCase {
         disposable.dispose()
         XCTAssertEqual(active, 0)
     }
+
+    // MARK: - A screen's visibility (CL-50, CL-61)
+
+    private func values(of signal: Signal<Bool, NoError>) -> (values: () -> [Bool], disposable: Disposable) {
+        var values: [Bool] = []
+        let disposable = signal.start(next: { value in
+            values.append(value)
+        })
+        return ({ values }, disposable)
+    }
+
+    /// A screen made to be shown (a pushed forum list, a pushed topic) counts as shown from its making, so its first
+    /// count is asked during the push (owner decision CL-47), until it leaves the screen; again when it comes back.
+    func testAScreenMadeToBeShownIsShownFromItsMakingUntilItLeaves() {
+        let visibility = RecentOnlineScreenVisibility(madeAheadOfShowing: false)
+        let observed = self.values(of: visibility.isOnScreen(inForeground: .single(true)))
+        XCTAssertEqual(observed.values(), [true])
+        visibility.disappeared()
+        XCTAssertEqual(observed.values(), [true, false])
+        visibility.appeared()
+        XCTAssertEqual(observed.values(), [true, false, true])
+        visibility.appeared()
+        XCTAssertEqual(observed.values(), [true, false, true], "no repeats")
+        observed.disposable.dispose()
+    }
+
+    /// A topic's side list is made closed, ahead of its first open (`prewarmSideListPanel`): it is not shown until it
+    /// first appears (CL-61; it counted as shown while closed).
+    func testAScreenMadeAheadOfShowingIsNotShownUntilItAppears() {
+        let visibility = RecentOnlineScreenVisibility(madeAheadOfShowing: true)
+        let observed = self.values(of: visibility.isOnScreen(inForeground: .single(true)))
+        XCTAssertEqual(observed.values(), [false])
+        visibility.appeared()
+        XCTAssertEqual(observed.values(), [false, true])
+        visibility.disappeared()
+        XCTAssertEqual(observed.values(), [false, true, false])
+        observed.disposable.dispose()
+    }
+
+    /// In the background no screen is shown.
+    func testAShownScreenIsNotShownWithTheAppInTheBackground() {
+        let visibility = RecentOnlineScreenVisibility(madeAheadOfShowing: false)
+        let inForeground = ValuePromise<Bool>(true, ignoreRepeated: true)
+        let observed = self.values(of: visibility.isOnScreen(inForeground: inForeground.get()))
+        XCTAssertEqual(observed.values(), [true])
+        inForeground.set(false)
+        XCTAssertEqual(observed.values(), [true, false])
+        visibility.disappeared()
+        XCTAssertEqual(observed.values(), [true, false], "still not shown: no repeat")
+        visibility.appeared()
+        inForeground.set(true)
+        XCTAssertEqual(observed.values(), [true, false, true])
+        observed.disposable.dispose()
+    }
+
+    /// The topic's chat title (CL-50) and the side list beside it (CL-61) ask for the forum's count only while shown: a
+    /// closed side list asks nothing, the title asks from its making and stops when the topic leaves the screen.
+    func testATopicTitleAndAClosedSideListAskOnlyWhileShown() {
+        var subscriptions = 0
+        var active = 0
+        let poll = Signal<Int32?, NoError> { subscriber in
+            subscriptions += 1
+            active += 1
+            subscriber.putNext(30)
+            return ActionDisposable {
+                active -= 1
+            }
+        }
+        let sideList = RecentOnlineScreenVisibility(madeAheadOfShowing: true)
+        let sideListCount = RecentOnlinePolling.whileShown(poll, isShown: sideList.isOnScreen(inForeground: .single(true))).start()
+        XCTAssertEqual(subscriptions, 0, "a closed side list asks nothing")
+
+        let topic = RecentOnlineScreenVisibility(madeAheadOfShowing: false)
+        var titleValues: [Int32?] = []
+        let titleCount = RecentOnlinePolling.whileShown(poll, isShown: topic.isOnScreen(inForeground: .single(true))).start(next: { value in
+            titleValues.append(value)
+        })
+        XCTAssertEqual(subscriptions, 1, "the title asks from its making")
+        XCTAssertEqual(titleValues, [nil, 30])
+
+        sideList.appeared()
+        XCTAssertEqual(active, 2)
+        sideList.disappeared()
+        topic.disappeared()
+        XCTAssertEqual(active, 0, "the topic covered: nothing asks")
+        XCTAssertEqual(titleValues, [nil, 30], "the count shown stays")
+
+        topic.appeared()
+        XCTAssertEqual(active, 1)
+        sideListCount.dispose()
+        titleCount.dispose()
+        XCTAssertEqual(active, 0)
+    }
 }

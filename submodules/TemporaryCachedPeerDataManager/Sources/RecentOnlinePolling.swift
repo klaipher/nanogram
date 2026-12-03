@@ -51,3 +51,36 @@ public enum RecentOnlinePolling {
         )
     }
 }
+
+/// Whether a screen that shows a chat's online count is shown, for `RecentOnlinePolling.whileShown`: the forum list's
+/// header (`ChatListV2Screen`) and a topic's chat title (`ChatControllerImpl`, CL-50: it polled the forum's count every
+/// 30 s for as long as the topic existed, covered or in the background). Main queue only.
+public final class RecentOnlineScreenVisibility {
+    private let isShownValue: ValuePromise<Bool>
+
+    /// A screen made to be shown (pushed) counts as shown from its making, so its first count is asked during the push
+    /// (owner decision CL-47); one made ahead of showing (a topic's side list made closed before its first open,
+    /// `prewarmSideListPanel`) only from its first appearance (CL-61: it counted as shown while closed).
+    public init(madeAheadOfShowing: Bool) {
+        self.isShownValue = ValuePromise<Bool>(!madeAheadOfShowing, ignoreRepeated: true)
+    }
+
+    /// The screen is on screen (`viewDidAppear`, or its own notion of it).
+    public func appeared() {
+        self.isShownValue.set(true)
+    }
+
+    /// The screen left the screen (`viewDidDisappear`), or something covers it.
+    public func disappeared() {
+        self.isShownValue.set(false)
+    }
+
+    /// Shown, with the app in the foreground.
+    public func isOnScreen(inForeground: Signal<Bool, NoError>) -> Signal<Bool, NoError> {
+        return combineLatest(self.isShownValue.get(), inForeground)
+        |> map { isShown, inForeground -> Bool in
+            return isShown && inForeground
+        }
+        |> distinctUntilChanged
+    }
+}

@@ -163,7 +163,8 @@ extension ChatControllerImpl {
             customChatNavigationStack: self.customChatNavigationStack,
             presentationData: self.presentationData,
             historyNode: historyNode,
-            inviteRequestsContext: self.contentData?.inviteRequestsContext
+            inviteRequestsContext: self.contentData?.inviteRequestsContext,
+            onlineCountIsShown: self.onlineCountVisibility.isOnScreen(inForeground: self.context.sharedContext.applicationBindings.applicationInForeground)
         )
         self.pendingContentData = (contentData, historyNode)
         self.contentDataDisposable = (contentData.isReady.get()

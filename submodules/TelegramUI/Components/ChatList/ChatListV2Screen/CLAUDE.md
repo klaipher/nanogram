@@ -174,16 +174,19 @@ Code outside the screens reaches either one through `ChatListController` (Accoun
   keep looping (nil, the default). Anything new the chat list draws custom emoji in passes the count.
 - **A forum list's online count is asked only while the list is on screen** (owner decision 2026-12-02): the header's
   `messages.getOnlines` poll (forums of more than 50 members, every 30 s) runs under `ChatListV2Screen.isOnScreen` (shown,
-  from the screen's making until `viewDidDisappear` and again from `viewDidAppear`, with the app in the foreground; the
-  inline forum's header reads the root screen's) through `recentOnline(..., isShown:)`. Hidden, nothing is subscribed and
+  from the screen's making until `viewDidDisappear` and again from `viewDidAppear`, a side list only from its first
+  `viewDidAppear`, with the app in the foreground; `RecentOnlineScreenVisibility`; the inline forum's header reads the
+  root screen's) through `recentOnline(..., isShown:)`. Hidden, nothing is subscribed and
   the count shown stays; back on screen it is asked at once if the last answer is 30 s old, else when the 30 s end
   (`RecentOnlinePolling`, the manager's contexts stop asking as soon as nothing subscribes). It was asked every 30 s for
-  as long as the screen existed, covered or in the background. The old screen still polls while it exists. **Not under
-  a topic**: a topic's chat title subscribes the same forum's count (`ChatControllerContentData`, `recentOnline` without
-  `isShown`, upstream's, unchanged) and the manager runs one poll per chat while anything subscribes, so with a topic of
-  that forum open the poll goes on every 30 s (in the background too). The topic's side list (a `.forum` screen made
-  before its first open, `ChatControllerSideList.prewarmSideListPanel`) counts as shown while closed; it adds no
-  request only because it shares that poll. Whether the topic title's count is gated too is open (owner).
+  as long as the screen existed, covered or in the background. The old screen still polls while it exists. **Under a
+  topic** (owner decision CL-50): the topic's chat title subscribes the same forum's count, and the manager runs one
+  poll per chat while anything subscribes, so the title asks only while the topic is shown too
+  (`ChatControllerImpl.onlineCountVisibility`: from the chat's making until it leaves the screen, then while
+  `isOnScreen`, in the foreground; `ChatControllerContentData`). The topic's side list (a `.forum` screen made closed
+  before its first open, `ChatControllerSideList.prewarmSideListPanel`) is not shown until it is opened (CL-61); its
+  header's count comes when the open slide ends (`viewDidAppear`), from the poll the title keeps. A chat whose location
+  is the forum itself (`.peer`, view as messages) still asks while it exists, as upstream.
 - **One-time tips read their notice once** (`take(1)`; the stories tooltip through `ChatListV2TipCheck`): a notice is a
   live account-manager view, and the stories tooltip's read, made a second after every header and stories update, stayed
   open for good once the tip had been shown (one leaked view per typing change). The archive tooltip's read also re-ran
