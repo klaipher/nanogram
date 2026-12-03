@@ -206,6 +206,26 @@ static MTNetworkPathState MTNetworkAvailabilityTestsOffline(void) {
     XCTAssertEqualObjects(delegate.calls, @[]);
 }
 
+- (void)testAnInstanceMadeWhileALinkChangeWaitsKeepsItsNewConnection {
+    // A transport made during a settle wait dials on the path the system has then, the waiting change, not on the
+    // last published one. When the wait ends and publishes that change, it must not drop its new connection.
+    MTNetworkPathHub *hub = [[MTNetworkPathHub alloc] initWithSettleInterval:1.0 followsSystemPath:false];
+    MTNetworkAvailabilityTestsDelegate *firstDelegate = [[MTNetworkAvailabilityTestsDelegate alloc] init];
+    NS_VALID_UNTIL_END_OF_SCOPE MTNetworkAvailability *first = [self availabilityOn:hub delegate:firstDelegate];
+    [hub observePathState:MTNetworkAvailabilityTestsWifi()];
+    [hub observePathState:MTNetworkAvailabilityTestsCellular()];
+    // Registers right after the cellular path, well within the 1 s wait.
+    MTNetworkAvailabilityTestsDelegate *delegate = [[MTNetworkAvailabilityTestsDelegate alloc] init];
+    NS_VALID_UNTIL_END_OF_SCOPE MTNetworkAvailability *availability = [self availabilityOn:hub delegate:delegate];
+    XCTAssertTrue(MTNetworkAvailabilityTestsWaitUntil(3.0, ^bool{
+        return firstDelegate.calls.count >= 1;
+    }));
+    // A synchronous call on the availability queue: the publication has reached every instance.
+    [self instanceCountOf:hub];
+    XCTAssertEqualObjects(firstDelegate.calls, @[@true], @"the instance made on Wi-Fi redials on cellular");
+    XCTAssertEqualObjects(delegate.calls, @[], @"the instance made on cellular keeps its connection");
+}
+
 #pragma mark - The system monitor
 
 - (void)testTheSystemMonitorRunsOnlyWhileTheHubHasInstances {

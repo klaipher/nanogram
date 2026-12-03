@@ -80,7 +80,10 @@ static bool MTNetworkPathStateFromSystemPath(nw_path_t path, MTNetworkPathState 
         [self startSession];
     }
     if (_settler.hasPublished) {
-        [availability pathStatePublished:_settler.published];
+        // The path the system has now: the published one or, while a link or VPN change waits out the settle
+        // interval, that change. A new instance dials on it. Told the published path instead, it would hear the
+        // change when the wait ends and drop the connection it has just made.
+        [availability pathStatePublished:_settler.latest];
     }
 }
 
