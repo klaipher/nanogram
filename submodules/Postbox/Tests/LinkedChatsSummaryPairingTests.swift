@@ -342,6 +342,11 @@ final class LinkedChatsSummaryPairingTests: XCTestCase {
     /// transaction, so it comes after the update showing A and B: it is dropped, and that update's first output carries
     /// both summaries. Through a Postbox the replaced read's subscription is disposed before it runs; the generation
     /// check for a read that arrives anyway is `LinkedChatsSummaryPairingStateTests`'.
+    ///
+    /// The Postbox queue is held while both transactions are queued. `Postbox.transaction` reaches the queue in two
+    /// hops (`impl.with`, then `justDispatch`). Without the hold, the queue can run the first transaction's second hop,
+    /// and then the transaction, before the second one is queued; the first update's read then runs ahead of the second
+    /// transaction, and the order this test is about does not happen.
     func testTwoUpdatesQueuedBackToBackTheSecondBringingACommunity() {
         self.world.seed(communityCount: 2, linkedCount: 3, rootCount: 2, links: [0: [0], 1: [1, 2]])
         guard let world = self.world else {
@@ -360,6 +365,11 @@ final class LinkedChatsSummaryPairingTests: XCTestCase {
 
         let postbox = world.postbox
         let done = DispatchSemaphore(value: 0)
+        // Holds the Postbox queue until both transactions are queued behind it (see above).
+        let gate = DispatchSemaphore(value: 0)
+        world.fixture.queue.justDispatch {
+            gate.wait()
+        }
         let first = postbox.transaction { transaction in
             world.addMessage(transaction, peerId: world.root(0), id: 2, timestamp: 2000)
         }.start(completed: {
@@ -370,6 +380,7 @@ final class LinkedChatsSummaryPairingTests: XCTestCase {
         }.start(completed: {
             done.signal()
         })
+        gate.signal()
         for _ in 0 ..< 2 {
             let _ = done.wait(timeout: .now() + 10.0)
         }
