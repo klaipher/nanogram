@@ -34,9 +34,10 @@ final class AddedFeedReadCoalescingTests: StateSyncTestCase {
         return AddedFeedServices(postbox: self.fixture.postbox, network: self.network, accountPeerId: StateSyncFixture.accountPeerId, addUpdates: { _ in })
     }
 
-    /// A released feed whose first page (empty) is in, gathering reads for `interval`. `serverReadMark`: the read mark
-    /// every page of the server carries (`read_max_position`), nil for none.
-    private func makeFeed(queue: Queue, interval: Double, serverReadMark: EngineFeedPosition? = nil) -> AddedFeedContextImpl? {
+    /// A released feed whose first page (empty) is in, gathering reads for `interval` (nil: the app's own,
+    /// `addedFeedReadCommitInterval`). `serverReadMark`: the read mark every page of the server carries
+    /// (`read_max_position`), nil for none.
+    private func makeFeed(queue: Queue, interval: Double?, serverReadMark: EngineFeedPosition? = nil) -> AddedFeedContextImpl? {
         self.fixture.seedAccount(state: self.state(pts: 100))
         let page: ScriptedAnswer = .result(Api.feed.FeedMessages.feedMessages(.init(flags: serverReadMark == nil ? 0 : (1 << 2), maxPosition: nil, minPosition: nil, readMaxPosition: serverReadMark?.apiPosition, messages: [], chats: [], users: [])))
         self.server.always("feed.getFeed", { _ in page })
@@ -44,7 +45,11 @@ final class AddedFeedReadCoalescingTests: StateSyncTestCase {
         let services = self.services()
         var feed: AddedFeedContextImpl?
         queue.sync {
-            feed = AddedFeedContextImpl(queue: queue, services: services, filterId: 0, requestsHeld: false, readCommitInterval: interval)
+            if let interval {
+                feed = AddedFeedContextImpl(queue: queue, services: services, filterId: 0, requestsHeld: false, readCommitInterval: interval)
+            } else {
+                feed = AddedFeedContextImpl(queue: queue, services: services, filterId: 0, requestsHeld: false)
+            }
         }
         let windowEntryId = addedFeedCacheEntryId(filterId: 0)
         self.fixture.eventually {
@@ -67,6 +72,24 @@ final class AddedFeedReadCoalescingTests: StateSyncTestCase {
         XCTAssertFalse(self.server.waitForRequest(self.readFeed, count: 2, timeout: 1.5), "the reads went out more than once: \(self.server.requestNames)")
         XCTAssertEqual(self.sentReads, [self.readPayload(self.position(3))])
         XCTAssertEqual(self.storedReadMark(), self.position(3))
+        queue.sync {
+            feed = nil
+        }
+    }
+
+    // The 3 s rule itself (owner decision 2026-12-02), not only its constant: a feed made as the app makes it holds its
+    // reads past the old 0.5 s (nothing for 2 s), then sends them as one read with the highest mark. The only test that
+    // waits on the real interval; the others pass their own.
+    func testTheAppsFeedHoldsItsReadsForThreeSeconds() {
+        let queue = Queue()
+        var feed = self.makeFeed(queue: queue, interval: nil)
+        queue.async {
+            feed?.markRead(upTo: self.position(1))
+            feed?.markRead(upTo: self.position(2))
+        }
+        XCTAssertFalse(self.server.waitForRequest(self.readFeed, count: 1, timeout: 2.0), "the reads went out before 3 s: \(self.server.requestNames)")
+        XCTAssertTrue(self.server.waitForRequest(self.readFeed, count: 1, timeout: 5.0), "the reads were not sent: \(self.server.requestNames)")
+        XCTAssertEqual(self.sentReads, [self.readPayload(self.position(2))])
         queue.sync {
             feed = nil
         }
