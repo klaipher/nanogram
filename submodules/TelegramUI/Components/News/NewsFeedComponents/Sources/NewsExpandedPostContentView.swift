@@ -1138,6 +1138,8 @@ final class NewsExpandedPostContentView: UIView {
                 self.fadeOutSnapshot(of: view, transition: transition)
             }
         }
+        // The energy settings in effect, not `currentAutomaticMediaDownloadSettings.energyUsageSettings` (the stored ones):
+        // Power Saving turned on by the battery or the system changes only these. No test covers this line (NEWS-12).
         let bubbleInputs = NewsBubbleInputs(context: context, messages: component.messages, cutLength: cutLength, presentationData: content.presentationData, accountPeer: content.accountPeer, searchQuery: component.searchQuery, width: bubbleWidth, hasTextSelection: content.textSelection != nil, media: NewsBubbleMediaInputs(downloads: context.sharedContext.currentAutomaticMediaDownloadSettings, energy: context.sharedContext.energyUsageSettings, loadsMedia: loadsMedia))
         if !bubbleMessages.isEmpty {
             if !self.bubble.shows(bubbleInputs) {

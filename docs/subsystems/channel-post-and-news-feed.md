@@ -142,9 +142,12 @@ narrow on purpose:
 - **Only what the feed added.** `storeFeedMessages` records a post it adds (it was not stored before; `.Random`) of a
   broadcast channel the user is not a member of, by day, in the feed's cache collection (kinds 5, a day's posts, and 6,
   the days). A post stored before by anything else is never recorded. Records past 90 days go unexamined.
-- **Not the posts of earlier builds (NEWS-60).** Recording started with B2, so the posts the feed stored before it (about
-  a thousand a day of News use, some 60,000 after two months) have no record and are never cleaned: the database does
-  not shrink below what was there at the update, and the first runs evict nothing (their records are not 7 days old).
+- **Not the posts of earlier builds (NEWS-60).** Recording started with B2 (03b86f498), so the posts the feed stored
+  before it have no record and are never cleaned. Only the 13.5 builds before B2 stored any: the feed fetches and
+  stores posts only with `TELEGRAM_NEWS_FEED_API` defined, which TelegramCore's BUILD does from 91a390571 (2026-12-01;
+  the 13.1.1 and 13.2 imports had the `#if` without the define), so that is a day or two of use, about a thousand posts
+  a day of News. The database does not shrink below what was there at the update, and the first week's runs evict
+  nothing (`feedStoredPostsRetentionDays` = 7: no record is old enough yet).
   Whether to clean that backlog with a one-off backfill is decided after the "FeedCleanup" log of a night on the
   charger (device check NEWS-D09).
 - **When.** The BG processing task (on a charger) runs `TelegramEngine.Feed.cleanupStoredPosts` before its database

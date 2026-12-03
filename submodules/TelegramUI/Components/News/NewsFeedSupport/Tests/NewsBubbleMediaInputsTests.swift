@@ -4,6 +4,9 @@ import TelegramUIPreferences
 
 /// `NewsBubbleMediaInputs` (Nanogram, NEWS-12): an expanded row keeps its chat bubble only while the settings its media
 /// follow are the ones it was made with, so a change in Data and Storage or Power Saving reaches a kept bubble.
+/// These tests pin the struct's fields and its `==` only. The view's wiring is not covered: `NewsBubbleInputs.isSame`
+/// comparing `media`, and NewsExpandedPostContentView passing the energy settings in effect
+/// (`sharedContext.energyUsageSettings`, not `currentAutomaticMediaDownloadSettings.energyUsageSettings`).
 final class NewsBubbleMediaInputsTests: XCTestCase {
     private func inputs(downloads: MediaAutoDownloadSettings = .defaultSettings, energy: EnergyUsageSettings = .default, loadsMedia: Bool = true) -> NewsBubbleMediaInputs {
         return NewsBubbleMediaInputs(downloads: downloads, energy: energy, loadsMedia: loadsMedia)
