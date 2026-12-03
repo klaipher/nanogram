@@ -111,7 +111,7 @@ private func debugReportLocalSources(sharedContext: SharedAccountContext, contex
     let now = Date()
     let info = debugReportCurrentInfo(sharedContext: sharedContext, context: context)
     sources.append(DebugReportSource(section: .info, name: "device-and-app.txt", text: debugReportInfoText(info), modified: now))
-    sources.append(DebugReportSource(section: .energy, name: "energy.txt", text: DebugEnergy.monitor.report(context: DebugEnergy.currentContext()), modified: now))
+    sources.append(DebugReportSource(section: .energy, name: "energy.txt", text: DebugEnergy.reportText(), modified: now))
 
     if let reports = try? CrashReportStore.shared.reports() {
         for report in reports {
@@ -124,6 +124,8 @@ private func debugReportLocalSources(sharedContext: SharedAccountContext, contex
         if FileManager.default.fileExists(atPath: ledgerPath) {
             metricFiles.append(("disk-writes.json", ledgerPath))
         }
+        // The ledger's launch and resume histograms as text, split by app build (a day with an update mixes two).
+        sources.append(DebugReportSource(section: .energy, name: "first-frame.txt", text: LaunchHistogram.reportText(reporter.currentLedger()), modified: now))
     }
     sources.append(contentsOf: debugReportFileSources(section: .metricKit, files: metricFiles, treatment: .unchanged))
     if let context {

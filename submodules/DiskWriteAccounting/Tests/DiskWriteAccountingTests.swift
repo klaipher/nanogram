@@ -267,13 +267,188 @@ final class DiskWriteAccountingTests: XCTestCase {
         XCTAssertEqual(ledger.days["2026-11-12"]?.bytes["logs"], 5)
         XCTAssertEqual(ledger.days["2026-11-12"]?.siteBytes, [:])
     }
+
+    // MARK: This launch's writes by writer (owner's report 2026-12-03: 226.5 MB in one launch, ~60 MB explained)
+
+    func testTheLaunchBreakdownRanksTheWritersAndWhatNoWriterReported() {
+        let snapshot = DiskWriteSnapshot(bytes: ["sqlite.wal.postbox/db": 39_006_208, "mediaBox.other": 10_485_760, "logs": 524_288], writes: ["sqlite.wal.postbox/db": 9035, "mediaBox.other": 120, "logs": 40])
+        let lines = snapshot.launchBreakdownLines(logicalWriteBytes: 237_502_464)
+        XCTAssertEqual(lines, [
+            "Disk writes by writer, this launch, largest first: writers 47.7 MB of the kernel's 226.5 MB, unattributed 178.8 MB",
+            "    unattributed 178.8 MB (no writer reported it)",
+            "    sqlite.wal.postbox/db 37.2 MB (9035 writes)",
+            "    mediaBox.other 10.0 MB (120 writes)",
+            "    logs 512.0 KB (40 writes)"
+        ])
+    }
+
+    func testTheLaunchBreakdownSumsTheTailButAlwaysShowsTheUnattributedPart() {
+        let snapshot = DiskWriteSnapshot(bytes: ["a": 3 * 1_048_576, "b": 2 * 1_048_576, "c": 1_048_576, "d": 10], writes: ["a": 1, "b": 1, "c": 1, "d": 1])
+        let lines = snapshot.launchBreakdownLines(logicalWriteBytes: 6 * 1_048_576 + 10 + 1_572_864, limit: 2)
+        XCTAssertEqual(lines, [
+            "Disk writes by writer, this launch, largest first: writers 6.0 MB of the kernel's 7.5 MB, unattributed 1.5 MB",
+            "    a 3.0 MB (1 writes)",
+            "    b 2.0 MB (1 writes)",
+            "    unattributed 1.5 MB (no writer reported it)",
+            "    others 1.0 MB (2 writes)"
+        ])
+    }
+
+    func testTheLaunchBreakdownSaysWhenTheWritersReportMoreThanTheKernelCounted() {
+        let snapshot = DiskWriteSnapshot(bytes: ["a": 5 * 1_048_576], writes: ["a": 2])
+        let lines = snapshot.launchBreakdownLines(logicalWriteBytes: 4 * 1_048_576)
+        XCTAssertEqual(lines, [
+            "Disk writes by writer, this launch, largest first: writers 5.0 MB of the kernel's 4.0 MB, unattributed 0 B (the writers reported 1.0 MB more than the kernel counted)",
+            "    a 5.0 MB (2 writes)"
+        ])
+    }
+
+    func testTheLaunchBreakdownWithoutTheKernelCount() {
+        let snapshot = DiskWriteSnapshot(bytes: ["a": 2048], writes: ["a": 1])
+        XCTAssertEqual(snapshot.launchBreakdownLines(logicalWriteBytes: nil), [
+            "Disk writes by writer, this launch, largest first: writers 2.0 KB (the kernel's count is not available on this device)",
+            "    a 2.0 KB (1 writes)"
+        ])
+    }
+
+    func testTheLaunchBreakdownOfALaunchNoWriterReported() {
+        XCTAssertEqual(DiskWriteSnapshot().launchBreakdownLines(logicalWriteBytes: 2048), [
+            "Disk writes by writer, this launch, largest first: writers 0 B of the kernel's 2.0 KB, unattributed 2.0 KB",
+            "    unattributed 2.0 KB (no writer reported it)"
+        ])
+    }
+
+    func testTheLaunchBreakdownListsThisLaunchsPostboxCallSites() {
+        let snapshot = DiskWriteSnapshot(bytes: ["sqlite.wal.postbox/db": 8192], writes: ["sqlite.wal.postbox/db": 2], siteBytes: ["A.swift:1": 8192], siteWrites: ["A.swift:1": 2])
+        let lines = snapshot.launchBreakdownLines(logicalWriteBytes: 8192)
+        XCTAssertEqual(lines.last, "Postbox WAL by call site, this launch: A.swift:1 8.0 KB (2 commits)")
+        XCTAssertEqual(lines.first, "Disk writes by writer, this launch, largest first: writers 8.0 KB of the kernel's 8.0 KB, unattributed 0 B")
+        XCTAssertFalse(lines.dropFirst().contains { $0.contains("unattributed") }, "an unattributed part of 0 B gets no entry")
+    }
+
+    /// The in-memory counters are this process's since it started; the hourly, background and foreground reports
+    /// take deltas for the ledger and do not reset them, so the launch breakdown has every write since launch.
+    func testReportsDoNotResetWhatTheLaunchBreakdownReads() {
+        let accounting = DiskWriteAccounting()
+        let reporter = DiskWriteAccountingReporter(accounting: accounting, ledgerPath: nil)
+        accounting.add("logs", bytes: 1000)
+        reporter.report(reason: "hourly")
+        accounting.add("logs", bytes: 24)
+        reporter.report(reason: "foreground", savesLedger: false)
+        XCTAssertEqual(accounting.snapshot().bytes["logs"], 1024)
+        XCTAssertTrue(accounting.snapshot().launchBreakdownLines(logicalWriteBytes: 1024).contains("    logs 1.0 KB (2 writes)"))
+    }
+
+    // MARK: Launch and resume histograms per day and app build (EN-02: a day with an update mixed two builds)
+
+    func testLaunchAndResumeCountersAreKeptPerBuild() throws {
+        let directory = NSTemporaryDirectory() + "DiskWriteLedgerBuilds-" + UUID().uuidString
+        try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
+        defer {
+            let _ = try? FileManager.default.removeItem(atPath: directory)
+        }
+        let ledgerPath = directory + "/disk-writes.json"
+        let accounting = DiskWriteAccounting()
+        let reporter = DiskWriteAccountingReporter(accounting: accounting, ledgerPath: ledgerPath, build: "202612022013")
+        XCTAssertEqual(reporter.build, "202612022013")
+        LaunchHistogram.record("resume.firstFrame", seconds: 0.08, accounting: accounting)
+        reporter.report(reason: "hourly")
+        LaunchHistogram.record("resume.firstFrame", seconds: 0.3, accounting: accounting)
+        reporter.report(reason: "background")
+
+        // The update: the next process runs another build on the same day.
+        let next = DiskWriteAccounting()
+        let nextReporter = DiskWriteAccountingReporter(accounting: next, ledgerPath: ledgerPath, build: "202612031543")
+        LaunchHistogram.record("resume.firstFrame", seconds: 0.05, accounting: next)
+        next.add("logs", bytes: 10)
+        nextReporter.report(reason: "hourly")
+
+        let day = try XCTUnwrap(DiskWriteLedger.load(path: ledgerPath).days[DiskWriteAccountingReporter.dayKey(Date())])
+        XCTAssertEqual(day.countersByBuild["202612022013"]?["resume.firstFrame.count"], 2)
+        XCTAssertEqual(day.countersByBuild["202612022013"]?["resume.firstFrame.sumMs"], 380)
+        XCTAssertEqual(day.countersByBuild["202612031543"]?["resume.firstFrame.count"], 1)
+        XCTAssertEqual(day.counters, [:], "a known build's counters stay out of the day's unkeyed ones")
+        XCTAssertEqual(day.bytes["logs"], 10, "disk writes stay per day")
+        XCTAssertTrue(DiskWriteLedger.load(path: ledgerPath).formattedDays().contains("Counters, build 202612031543: resume.firstFrame.count=1"))
+    }
+
+    func testALaterAddKeepsEveryBuildsCountersAndTheLedgerSurvivesEncoding() throws {
+        var ledger = DiskWriteLedger()
+        ledger.add(DiskWriteSnapshot(bytes: ["a": 1], writes: ["a": 1]), day: "2026-12-04", build: "B")
+        XCTAssertEqual(ledger.days["2026-12-04"]?.countersByBuild, [:], "no counters, no build entry")
+        ledger.add(DiskWriteSnapshot(counters: ["resume.firstFrame.count": 1]), day: "2026-12-04", build: "B")
+        ledger.add(DiskWriteSnapshot(counters: ["resume.firstFrame.count": 2]), day: "2026-12-04", build: "C")
+        ledger.add(DiskWriteSnapshot(bytes: ["a": 1], writes: ["a": 1]), day: "2026-12-04", build: "B")
+        ledger.add(DiskWriteSnapshot(counters: ["launch.firstFrame.count": 1]), day: "2026-12-04")
+        let day = try XCTUnwrap(ledger.days["2026-12-04"])
+        XCTAssertEqual(day.countersByBuild, ["B": ["resume.firstFrame.count": 1], "C": ["resume.firstFrame.count": 2]])
+        XCTAssertEqual(day.counters, ["launch.firstFrame.count": 1], "a reporter without a build keeps the unkeyed counters")
+        XCTAssertEqual(day.bytes, ["a": 2])
+        let decoded = try JSONDecoder().decode(DiskWriteLedger.self, from: JSONEncoder().encode(ledger))
+        XCTAssertEqual(decoded, ledger)
+    }
+
+    func testADayWithoutBuildCountersKeepsItsShapeOnDisk() throws {
+        var ledger = DiskWriteLedger()
+        ledger.add(DiskWriteSnapshot(bytes: ["a": 1], writes: ["a": 1], counters: ["launch.firstFrame.count": 1]), day: "2026-12-04")
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let text = String(decoding: try encoder.encode(ledger), as: UTF8.self)
+        XCTAssertEqual(text, #"{"days":{"2026-12-04":{"bytes":{"a":1},"counters":{"launch.firstFrame.count":1},"siteBytes":{},"siteWrites":{},"writes":{"a":1}}}}"#)
+    }
+
+    func testTheCurrentLedgerHasWhatWasCountedSinceTheLastReport() {
+        let accounting = DiskWriteAccounting()
+        let reporter = DiskWriteAccountingReporter(accounting: accounting, ledgerPath: nil, build: "B")
+        LaunchHistogram.record("launch.firstFrame", seconds: 0.3, accounting: accounting)
+        let today = DiskWriteAccountingReporter.dayKey(Date())
+        XCTAssertEqual(reporter.currentLedger().days[today]?.countersByBuild["B"]?["launch.firstFrame.count"], 1)
+    }
+
+    /// 2026-12-03 from the owner's ledger, written before builds were kept apart: still read, as "build not recorded".
+    func testCountersWrittenBeforeBuildsWereKeptApartStillRead() throws {
+        let json = #"{"days":{"2026-12-03":{"bytes":{},"writes":{},"counters":{"resume.firstFrame.count":164,"resume.firstFrame.sumMs":21992,"resume.firstFrame.le100ms":40,"resume.firstFrame.le250ms":115,"resume.firstFrame.le500ms":7,"resume.firstFrame.le1000ms":2}}}}"#
+        let ledger = try JSONDecoder().decode(DiskWriteLedger.self, from: Data(json.utf8))
+        XCTAssertEqual(ledger.days["2026-12-03"]?.countersByBuild, [:])
+        let entries = LaunchHistogram.entries(in: ledger)
+        XCTAssertEqual(entries.count, 1)
+        let entry = try XCTUnwrap(entries.first)
+        XCTAssertNil(entry.build)
+        XCTAssertEqual(entry.kind, "resume.firstFrame")
+        XCTAssertEqual(entry.count, 164)
+        XCTAssertEqual(entry.meanMs ?? 0, 134.1, accuracy: 0.05)
+        XCTAssertEqual(entry.share(atMostMs: 100) ?? 0, 0.2439, accuracy: 0.0001)
+        XCTAssertEqual(entry.count(overMs: 250), 9)
+        XCTAssertEqual(LaunchHistogram.entryLine(entry), "2026-12-03 resume.firstFrame, build not recorded: 164 times, mean 134.1 ms, 24% within 100 ms, 9 over 250 ms (le100ms 40, le250ms 115, le500ms 7, le1000ms 2)")
+    }
+
+    func testTheFirstFrameReportSplitsADayByBuildNewestFirst() {
+        var ledger = DiskWriteLedger()
+        ledger.add(DiskWriteSnapshot(counters: ["resume.firstFrame.count": 131, "resume.firstFrame.sumMs": 17570, "resume.firstFrame.le100ms": 32, "resume.firstFrame.le250ms": 93, "resume.firstFrame.le500ms": 4, "resume.firstFrame.le1000ms": 2]), day: "2026-12-03", build: "202612022013")
+        ledger.add(DiskWriteSnapshot(counters: ["resume.firstFrame.count": 33, "resume.firstFrame.sumMs": 4422, "resume.firstFrame.le100ms": 8, "resume.firstFrame.le250ms": 22, "resume.firstFrame.le500ms": 3, "launch.firstFrame.count": 1, "launch.firstFrame.sumMs": 350, "launch.firstFrame.le500ms": 1]), day: "2026-12-03", build: "202612031543")
+        ledger.add(DiskWriteSnapshot(counters: ["resume.firstFrame.count": 2, "resume.firstFrame.sumMs": 180, "resume.firstFrame.le100ms": 2]), day: "2026-12-02")
+        let lines = LaunchHistogram.reportText(ledger).components(separatedBy: "\n")
+        XCTAssertTrue(lines[0].hasPrefix("Time to first frame, per day and app build"), lines[0])
+        let entries = lines.filter { $0.hasPrefix("2026-") }
+        XCTAssertEqual(entries, [
+            "2026-12-03 launch.firstFrame, build 202612031543: 1 times, mean 350.0 ms, 0% within 100 ms, 1 over 250 ms (le500ms 1)",
+            "2026-12-03 resume.firstFrame, build 202612031543: 33 times, mean 134.0 ms, 24% within 100 ms, 3 over 250 ms (le100ms 8, le250ms 22, le500ms 3)",
+            "2026-12-03 resume.firstFrame, build 202612022013: 131 times, mean 134.1 ms, 24% within 100 ms, 6 over 250 ms (le100ms 32, le250ms 93, le500ms 4, le1000ms 2)",
+            "2026-12-02 resume.firstFrame, build not recorded: 2 times, mean 90.0 ms, 100% within 100 ms, 0 over 250 ms (le100ms 2)"
+        ])
+    }
+
+    func testTheFirstFrameReportOfAnEmptyLedgerSaysSo() {
+        XCTAssertTrue(LaunchHistogram.reportText(DiskWriteLedger()).contains("No launch or resume was measured yet."))
+    }
 }
 
 final class DiskWriteAccountingReportingTests: XCTestCase {
     func testTheAppReporterIsInstalledOnce() {
-        let first = DiskWriteAccountingReporting.install(ledgerPath: NSTemporaryDirectory() + "a.json")
+        let first = DiskWriteAccountingReporting.install(ledgerPath: NSTemporaryDirectory() + "a.json", build: "202612031543")
         let second = DiskWriteAccountingReporting.install(ledgerPath: NSTemporaryDirectory() + "b.json")
         XCTAssertTrue(first === second)
+        XCTAssertEqual(first.build, "202612031543", "the app's reporter keys the launch and resume counters by its build")
         XCTAssertTrue(DiskWriteAccountingReporting.current === first)
         XCTAssertEqual(DiskWriteAccountingReporting.ledgerPath, NSTemporaryDirectory() + "a.json")
     }

@@ -42,7 +42,7 @@ enum DebugReportSection: CaseIterable, Equatable {
     var title: String {
         switch self {
         case .info: return "Device and app details, media decode capabilities"
-        case .energy: return "CPU, energy, battery and thermal numbers of this launch"
+        case .energy: return "CPU, energy, battery, thermal, memory and disk-write numbers of this launch; launch and resume times per day and app build"
         case .watch: return "Apple Watch part (its own manifest, energy numbers and log), when a watch is paired"
         case .crashes: return "Crash reports"
         case .metricKit: return "MetricKit reports (hangs, CPU, energy, disk writes, memory)"

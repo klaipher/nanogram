@@ -5,6 +5,48 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 ## Unreleased
 
 - **Share sheet: its Postbox views end when it closes, not when its state is freed** (branch fix/share-screen-live-views; APPCRIT-01 of the owner's log report of 2026-12-03). The "Postbox slow transaction ... live views" lines (Postbox.swift ~4357) showed that each use of the share/forward sheet, to one chat or several, left one block of about 1 `multiplePeers` + 174 `combined.peer` + 173 `combined.cachedPeerData` + 92 `combined.basicPeer` views alive, mostly until the process died (one partial release, 12-02 10:31 to 10:55, 7 to 4 sets; peak 10 sets, about 4,900 views, 11-29 21:58), on every build since 13.2 (202612031543: 17:40:39 `multiplePeers=1 peer=186 cachedPeerData=186 basicPeer=229`, 17:48:34 `multiplePeers=2 peer=360 cachedPeerData=359 basicPeer=321`). Every transaction updates each of those views. The block is `ShareScreenState`'s: `recentPeers()` (a `cachedItem` view, then a `multiplePeersView`), the messaging requirements of about 90 peers (`IsPremiumRequiredForMessaging`: cachedPeerData + basicPeer; `SendPaidMessageStars`: peer), the page's details (`Presence`: peer; `ParticipantCount`: cachedPeerData), the account peer and the folders; all were disposed only in its `deinit`, so a closed sheet's state that something still held kept them. What holds it is not proven from the code: every closure the screen and its components hand out captures the screen or the state weakly, and nothing found in Display, ComponentFlow or the chat and News presenters keeps the host; the device check below names it. Fix: 6008b9525 `ShareScreenSubscriptions` (slots, held weakly, that `stop()` disposes together; a slot made or set after `stop()` ends what it is given at once); 69cc4456a every subscription of `ShareScreenState` takes a slot (the fixed ones lazily, the folder pages' per load), `ShareScreenState.stop()` ends them and blocks new ones (`reload`, the search data, the requirements, folder pages), and it runs from `ShareScreen.dismiss`, from `ShareScreenHostController.dismiss(completion:)` / `dismiss(animated:completion:)` (a dismissal that skips the screen's own), from the share extension's account switch (the old state) and from `ShareScreen.deinit`; the state's `deinit` is `stop()`. The sheet is gone before `stop()` runs, so what it shows does not change. iOS only (ShareScreen is not shared with the Mac; nothing for the Mac to take). Upstream: the code is upstream's (identical to the 13.5 import 91a390571 apart from Send in HD), but whether upstream builds keep the state alive is not known; report it upstream only if the Memory Graph shows an upstream object holding it. Tests first: 13d4302c0 `ShareScreenSubscriptionsTests` (6 tests: stop ends every slot, a slot set after the stop ends at once, one made after it too, one subscription per slot, dropped slots are not kept, idempotent stop); run on the host only (SwiftSignalKit, the helper and the test file built with swiftc, run with xctest: 6 passed; mutants with `stop()` not disposing, or slots held strongly, fail 5 and 1); in Bazel they run in the combined build (`//submodules/TelegramUI/Components/ShareScreen:ShareScreenTests`). Host check: `swiftc -typecheck` of ShareScreen against the 202612031543 device build's params and of ShareScreenTestsLib against a module emitted from the new sources: clean; tglint 0 findings. Device check for the owner: share one message to 2 chats and close the sheet, also once to 1 chat and once closing without sending; the next "Postbox slow transaction ... live views" line must show no `multiplePeers` (or the count it had before) and no block of ~170 `combined.peer`; Xcode's Memory Graph after closing should show no `ShareScreenState`, `ShareScreen` or `ShareScreenHostController`; if any is still there, its retain path is the holder, the real leak this fix only defuses (MEM-01 may include it).
+- **Send Report accuracy: energy.txt per wall minute with an activity split, peak footprint, this launch's disk writes
+  by writer; launch/resume histograms per app build** (branch diag/report-accuracy on origin/main eea2f1745; cc45136d9,
+  fc9e5af75; not built). Why, from the owner's report of 2026-12-03 (verified findings EN-01/APPCRIT-03/ENERGY-CLOCK,
+  EN-02, EN-04/APPCRIT-08 and the verifiers' ledger note): (1) the launch window was `systemUptime`, which stops while
+  the device sleeps, under a "per minute of wall-clock time" header: the 17:57:03 launch spanned 48.5 min to the
+  18:45:34 export but read 38.2 min, so every rate was per awake minute (1.27 times too high: CPU 4.3% instead of 3.4%,
+  1969.7 instead of 1552.6 mJ/min, 1552 instead of 1223 wake-ups/min), and launches with different sleep shares could
+  not be compared; (2) the launch wrote 226.5 MB (`ri_logical_writes`) and only ~40-60 MB could be explained, because
+  the DiskWriteAccounting ledger is per day; (3) `resume.firstFrame` was per day only, so 12-02 and 12-03 (mean 127 and
+  134 ms against 87-90 ms) mixed 13.2/13.5 builds; (4) the launch's peak footprint (845.4 MB) was only in the critical
+  log. How: `EnergyNumbers` (one source with the watch) measures the window with `EnergyClockReading` (wall
+  `CLOCK_MONOTONIC_RAW`, awake `CLOCK_UPTIME_RAW`) and prints `Wall clock …, device awake …, asleep …`; the phone's
+  `SharedWakeupManager.updateAccounts` reports `inForeground`/`transactionsEnabled` (the state behind the short log's
+  `app foreground/background` and `enableBeginTransactions` lines) through `debugEnergyNoteAppActivity`, and the tracker
+  adds wall time per activity: `Foreground 7.3 min (15%), background-awake 4.5 min (9%), suspended/asleep 36.7 min
+  (76%)` (the owner's launch, recomputed); `EnergySampler` reads `ri_phys_footprint` and
+  `ri_lifetime_max_phys_footprint` (`Memory footprint now …, lifetime peak …`, the same ledger as the critlog's `peak`,
+  checked with a host probe); `DebugEnergy` appends `DiskWriteSnapshot.launchBreakdownLines`: the in-memory
+  DiskWriteAccounting counters (this process's since it started; the reports take deltas and never reset them, so no
+  launch snapshot is needed) by category, largest first, with `unattributed` = kernel total minus the writers' sum, and
+  this launch's Postbox WAL call sites; the app's ledger reporter is installed with `CFBundleVersion` and files the
+  launch/resume counters under `countersByBuild.<build>` (plain `counters` still read, shown as "build not recorded";
+  the key is left out when empty), rendered per day and build in the new `energy/first-frame.txt`
+  (`LaunchHistogram.reportText`; on the owner's ledger it reproduces 12-03 134.1 ms, 24% within 100 ms, 9 over 250 ms).
+  Docs: `docs/subsystems/background-diagnostic.md` (the energy part of Send Report, for the analysts),
+  `docs/subsystems/media-io.md`, `docs/README.md`. Tests (written first): `EnergyNumbersTests` (15 new: wall vs awake,
+  awake never above wall, the split and its transitions, untracked time, an activity noted before start, the owner's
+  launch rendered, memory line, launch lines placement, totals addition with old windows, an old ledger decoding, the
+  sampler's footprint), `DiskWriteAccountingTests` (14 new: the breakdown's ranking, tail, over-attribution, missing
+  kernel count, empty launch, call sites, reports not resetting it, per-build counters across two builds on one day, a
+  later add keeping every build, the JSON shape without build counters, the current ledger, old unkeyed counters, the
+  per-build text, an empty ledger's text). Run: both test files in a standalone swiftc + XCTest host probe with the
+  strict flags (37/37 and 30/30 pass), not through Bazel; `DebugEnergy.swift` type-checked for the iOS simulator (Swift
+  5, -warnings-as-errors, stub modules); `EnergyNumbers.swift` type-checked for watchOS and iOS; DiskWriteAccounting
+  type-checked in Swift 5 (the Mac's mode); `tglint.py lint` 0 findings. Bazel targets for the combined build:
+  `//submodules/EnergyNumbers:EnergyNumbersTests`, `//submodules/DiskWriteAccounting:DiskWriteAccountingTests`,
+  `//submodules/DebugSettingsUI:DebugSettingsUITests`, `//Tests/WatchAppModel:WatchAppModelTests`, the watch target.
+  Mac: no change needed; DiskWriteAccounting gains only defaulted parameters and new API, its reporter has no build so
+  its ledger keeps the old shape, and its energy numbers already use `Date` (wall time). Device check: Send Report after
+  a session with the phone locked for a while (`Wall clock` > `device awake`, the split adds up to the wall time, the
+  peak matches the last `Memory …: peak`, the writers plus `unattributed` add up to `Disk writes`; a large
+  `unattributed` then says how much no writer counts), and `energy/first-frame.txt` shows the new build's resumes under its own build number.
 
 ## 13.5 (202612031543) — 2026-12-03 — 7d60c02d5 (TestFlight; since 202612022013 / a4694ba23)
 

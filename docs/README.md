@@ -49,7 +49,7 @@ it still explains a decision.
 | Rust MTProto engine | [subsystems/mtproto-rust-engine.md](subsystems/mtproto-rust-engine.md) |
 | Network telemetry, WEB proxy carrier | [subsystems/network-telemetry-and-web-proxy.md](subsystems/network-telemetry-and-web-proxy.md) |
 | JPEG library | [subsystems/mozjpeg.md](subsystems/mozjpeg.md) |
-| Background diagnostic and the lock task | [subsystems/background-diagnostic.md](subsystems/background-diagnostic.md) |
+| Background diagnostic and the lock task; Send Report's energy part (`energy.txt`: wall and awake time, activity split, memory peak, disk writes by writer; `first-frame.txt`) | [subsystems/background-diagnostic.md](subsystems/background-diagnostic.md) |
 | Postbox: history views, shared-media removal, Engine refactor | [subsystems/postbox-history-and-shared-media.md](subsystems/postbox-history-and-shared-media.md), [subsystems/postbox-engine-refactor.md](subsystems/postbox-engine-refactor.md), [superpowers/postbox-refactor-log.md](superpowers/postbox-refactor-log.md) |
 | Channel posts, News feed | [subsystems/channel-post-and-news-feed.md](subsystems/channel-post-and-news-feed.md) |
 | Non-contact chats (suspicious peer) | [subsystems/suspicious-peer.md](subsystems/suspicious-peer.md) |
