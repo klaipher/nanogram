@@ -415,6 +415,22 @@ final class NewsFeedListView: UIView {
         }
     }
 
+    /// Nanogram (owner decision 2026-12-02): whether this list's rows load their posts' media
+    /// (`NewsFeedRowLoading.loadsMedia`; off while News is only loaded beside the selected tab). Turned on, the rows
+    /// already built ask for what they left (`NewsFeedPostComponent.View.mediaLoadingAllowed`), in one remeasure.
+    func setLoadsMedia(_ value: Bool) {
+        guard self.rowLoading.loadsMedia != value else {
+            return
+        }
+        self.rowLoading.loadsMedia = value
+        guard value else {
+            return
+        }
+        for view in self.coreList.loadedItemViews {
+            self.postRow(view)?.mediaLoadingAllowed()
+        }
+    }
+
     /// Nanogram: the page not shown is hidden, not taken out of the window, so its rows are told
     /// (`NewsFeedPageVisibility`): their bubbles' media stop playing and their time labels stop ticking there.
     override var isHidden: Bool {

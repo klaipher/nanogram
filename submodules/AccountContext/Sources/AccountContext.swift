@@ -1541,8 +1541,11 @@ public final class ChatMessageFeedItemActions {
     public let textSelection: ChatMessageFeedTextSelection?
     /// A search's query, highlighted in the bubble's text as a chat's in-message search highlights it.
     public let searchTextHighlight: String?
+    /// Nanogram: false while News is only loaded beside the selected tab, not yet opened (owner decision 2026-12-02):
+    /// the bubble is made with no automatic downloads, so it fetches no photo, file or video by the user's settings.
+    public let loadsMedia: Bool
 
-    public init(openUrl: @escaping (String) -> Void, openMessage: @escaping (EngineMessage) -> Bool, openPeer: @escaping (EnginePeer) -> Void, openInstantPage: @escaping (EngineMessage) -> Void, navigateToMessage: @escaping (EngineMessage.Id) -> Void, requestUpdate: @escaping () -> Void = {}, textSelection: ChatMessageFeedTextSelection? = nil, searchTextHighlight: String? = nil) {
+    public init(openUrl: @escaping (String) -> Void, openMessage: @escaping (EngineMessage) -> Bool, openPeer: @escaping (EnginePeer) -> Void, openInstantPage: @escaping (EngineMessage) -> Void, navigateToMessage: @escaping (EngineMessage.Id) -> Void, requestUpdate: @escaping () -> Void = {}, textSelection: ChatMessageFeedTextSelection? = nil, searchTextHighlight: String? = nil, loadsMedia: Bool = true) {
         self.openUrl = openUrl
         self.openMessage = openMessage
         self.openPeer = openPeer
@@ -1551,6 +1554,7 @@ public final class ChatMessageFeedItemActions {
         self.requestUpdate = requestUpdate
         self.textSelection = textSelection
         self.searchTextHighlight = searchTextHighlight
+        self.loadsMedia = loadsMedia
     }
 }
 

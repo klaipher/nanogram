@@ -322,7 +322,10 @@ private final class NewsGalleryItemView: UIView {
         self.durationLabel.alpha = isHidden ? 0.0 : 1.0
     }
 
-    func update(context: AccountContext, item: NewsGalleryMedia, size: CGSize, spoilerReveals: NewsSpoilerReveals?) {
+    /// `loadsMedia`: the list loads media (`NewsFeedRowLoading.loadsMedia`). Until it does, the picture waits
+    /// (`loadIfNeeded` is not called) and so does its spoiler's blurred cover, which would load the picture too; with
+    /// no picture there is nothing to cover.
+    func update(context: AccountContext, item: NewsGalleryMedia, size: CGSize, spoilerReveals: NewsSpoilerReveals?, loadsMedia: Bool) {
         if self.hiddenMediaDisposable == nil {
             self.hiddenMediaDisposable = (context.sharedContext.mediaManager.galleryHiddenMediaManager.hiddenIds()
             |> deliverOnMainQueue).start(next: { [weak self] ids in
@@ -362,7 +365,9 @@ private final class NewsGalleryItemView: UIView {
         }
         let apply = self.imageNode.asyncLayout()(TransformImageArguments(corners: ImageCorners(), imageSize: item.dimensions.aspectFilled(size), boundingSize: size, intrinsicInsets: UIEdgeInsets()))
         apply()
-        self.updateSpoiler(context: context, item: item, size: size, spoilerReveals: spoilerReveals)
+        if loadsMedia {
+            self.updateSpoiler(context: context, item: item, size: size, spoilerReveals: spoilerReveals)
+        }
         if let duration = item.videoDuration {
             // A text shadow, not a layer shadow: no offscreen pass for every video while scrolling.
             self.durationLabel.attributedText = newsVideoDurationString(duration: duration)
@@ -522,6 +527,9 @@ struct NewsBubbleInputs {
     let searchQuery: String?
     let width: CGFloat
     let hasTextSelection: Bool
+    /// The item was made with the user's automatic downloads, or with none while News is only loaded beside the
+    /// selected tab (`NewsFeedRowLoading.loadsMedia`): the first open makes the item again, with them.
+    let loadsMedia: Bool
 
     /// Messages, context and presentation by identity: a message that changed is another object (the feed's messages
     /// view renders it again), a presentation change is another `PresentationData`. Held strongly, so an identity is
@@ -533,7 +541,7 @@ struct NewsBubbleInputs {
         if self.context !== other.context || self.presentationData !== other.presentationData {
             return false
         }
-        if self.cutLength != other.cutLength || self.width != other.width || self.searchQuery != other.searchQuery || self.accountPeer != other.accountPeer {
+        if self.cutLength != other.cutLength || self.width != other.width || self.searchQuery != other.searchQuery || self.accountPeer != other.accountPeer || self.loadsMedia != other.loadsMedia {
             return false
         }
         if self.messages.count != other.messages.count {
@@ -760,6 +768,10 @@ final class NewsExpandedPostContentView: UIView {
     private let showMoreView = ComponentView<Empty>()
     private let galleryView = NewsHorizontalStripView()
     private var galleryItemViews: [NewsGalleryItemView] = []
+    /// Nanogram: whether the last layout's list loads media (`NewsFeedRowLoading.loadsMedia`, false while News is only
+    /// loaded beside the selected tab): until then no gallery picture is asked for, even as the strip lays itself out.
+    /// Taken at the layout, not read live, so a picture never loads before its spoiler's cover is in place.
+    private var loadsMedia = true
     /// The first layout places the subviews without animating them from their empty frames: a row morphing from
     /// compact makes this view during the morph's own animated pass, and the gallery (a scroll view, which clips)
     /// would show its photos growing out of a corner.
@@ -965,7 +977,7 @@ final class NewsExpandedPostContentView: UIView {
     /// Nanogram: the gallery's pictures load as they come near the strip's visible part: the items it shows and those
     /// within one strip's width beyond either edge (`newsGalleryLoadsItem`), on every layout and every offset change.
     private func loadGalleryItemsNearView() {
-        guard !self.galleryView.isHidden else {
+        guard !self.galleryView.isHidden, self.loadsMedia else {
             return
         }
         let visible = self.galleryView.bounds
@@ -998,6 +1010,8 @@ final class NewsExpandedPostContentView: UIView {
         let frameTransition: ComponentTransition = isRelayout ? transition : .immediate
         self.hasLaidOut = true
         let wasShowMore = self.hasShowMore
+        let loadsMedia = component.loading.loadsMedia
+        self.loadsMedia = loadsMedia
 
         // The channel line's right part: views, time, chevron.
         let secondaryColor = theme.list.itemSecondaryTextColor
@@ -1091,7 +1105,7 @@ final class NewsExpandedPostContentView: UIView {
             content.openMessage(id)
         }, requestUpdate: { [weak self] in
             self?.scheduleBubbleRelayout()
-        }, textSelection: content.textSelection, searchTextHighlight: component.searchQuery)
+        }, textSelection: content.textSelection, searchTextHighlight: component.searchQuery, loadsMedia: loadsMedia)
         let bubbleWidth = contentWidth + metrics.bubbleWidthOverhead
         // Show more toggled: the rows and the gallery below ride the pass's spring, and the rest of the text is
         // revealed. The cut is drawn as the start of the whole text, so the text stays put while a clip around it grows
@@ -1122,7 +1136,7 @@ final class NewsExpandedPostContentView: UIView {
                 self.fadeOutSnapshot(of: view, transition: transition)
             }
         }
-        let bubbleInputs = NewsBubbleInputs(context: context, messages: component.messages, cutLength: cutLength, presentationData: content.presentationData, accountPeer: content.accountPeer, searchQuery: component.searchQuery, width: bubbleWidth, hasTextSelection: content.textSelection != nil)
+        let bubbleInputs = NewsBubbleInputs(context: context, messages: component.messages, cutLength: cutLength, presentationData: content.presentationData, accountPeer: content.accountPeer, searchQuery: component.searchQuery, width: bubbleWidth, hasTextSelection: content.textSelection != nil, loadsMedia: loadsMedia)
         if !bubbleMessages.isEmpty {
             if !self.bubble.shows(bubbleInputs) {
                 self.bubble.update(item: context.sharedContext.makeChatMessageFeedItem(context: context, messages: bubbleMessages, presentationData: content.presentationData, accountPeer: content.accountPeer, actions: actions), inputs: bubbleInputs, width: bubbleWidth, synchronousLoad: synchronousLoad)
@@ -1210,7 +1224,7 @@ final class NewsExpandedPostContentView: UIView {
             for (index, media) in parts.gallery.enumerated() {
                 let view = self.galleryItemViews[index]
                 frameTransition.setFrame(view: view, frame: layout.items[index])
-                view.update(context: context, item: media, size: layout.items[index].size, spoilerReveals: component.spoilerReveals)
+                view.update(context: context, item: media, size: layout.items[index].size, spoilerReveals: component.spoilerReveals, loadsMedia: loadsMedia)
                 view.action = { [weak view] in
                     let _ = content.openMedia(media.message, media.media, view?.transition)
                 }

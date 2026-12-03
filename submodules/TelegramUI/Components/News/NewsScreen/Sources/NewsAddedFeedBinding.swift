@@ -59,6 +59,11 @@ final class NewsAddedFeedBinding {
     private var heldBack = Set<AnyHashable>()
     /// The last reveal: its posts and time, until `NewsFreshBlock.lifetime` later.
     private var freshReveal: (keys: Set<AnyHashable>, time: Double)?
+    /// When Added last revalidated on being shown (`revalidateOnAppear`), wall clock; nil before any this launch.
+    private var lastRevalidationTime: Double?
+    /// The revalidation an ask within 30 s of the last one postponed (`NewsAddedRevalidation.at`), until it runs or
+    /// Added stops being the page shown (`cancelOwedRevalidation`).
+    private var owedRevalidationTimer: SwiftSignalKit.Timer?
     var onPullRefreshEnded: ((NewsRefreshOutcome) -> Void)?
 
     /// What the list starts with is known: the stored window is read and, when it has posts, so are their messages. Its
@@ -157,10 +162,55 @@ final class NewsAddedFeedBinding {
 
     deinit {
         self.stateDisposable?.dispose()
+        self.owedRevalidationTimer?.invalidate()
+    }
+
+    /// Nanogram (owner decision 2026-12-02): News appeared, came back to the foreground, or the Added tab was selected.
+    /// Added re-checks its newest post and loads newer posts at its top (`AddedFeedContext.revalidate`, two
+    /// `feed.getFeed`) only while it is the page shown (`isShown`), and at most once every 30 s
+    /// (`newsAddedRevalidation`): every return from a post opened sent both. An ask within the 30 s runs when they are
+    /// over, if Added is still shown then: nothing else tells Added of newer posts (no posts are pushed to it, and its top
+    /// edge loads only what a revalidation found), so a dropped ask kept the New posts pill away for as long as Added
+    /// stayed on screen. A pull, Reload Feed and the jump to the newest posts do not come here and never wait.
+    func revalidateOnAppear(isShown: Bool) {
+        let now = CFAbsoluteTimeGetCurrent()
+        switch newsAddedRevalidation(isShown: isShown, lastRevalidationTime: self.lastRevalidationTime, now: now) {
+        case .notShown:
+            self.cancelOwedRevalidation()
+        case .now:
+            self.cancelOwedRevalidation()
+            self.lastRevalidationTime = now
+            self.feed.revalidate()
+        case let .at(time):
+            guard self.owedRevalidationTimer == nil else {
+                return
+            }
+            // Not a timer the user sees (what it shows follows the server's answer): the default leeway lets the system
+            // fire it with other wake-ups.
+            let timer = SwiftSignalKit.Timer(timeout: max(0.0, time - now), repeat: false, completion: { [weak self] in
+                guard let self else {
+                    return
+                }
+                self.owedRevalidationTimer = nil
+                // Cancelled whenever Added stops being shown, so it still is.
+                self.revalidateOnAppear(isShown: true)
+            }, queue: Queue.mainQueue())
+            self.owedRevalidationTimer = timer
+            timer.start()
+        }
+    }
+
+    /// Added is no longer the page shown (the other page, News left, the app in the background): a postponed revalidation
+    /// is dropped. Its next show asks again.
+    func cancelOwedRevalidation() {
+        self.owedRevalidationTimer?.invalidate()
+        self.owedRevalidationTimer = nil
     }
 
     /// News is shown for the first time: the feed's held requests go out.
     func releaseRequests() {
+        // Its first page and the newest-post probe go out now: that is a revalidation too.
+        self.lastRevalidationTime = CFAbsoluteTimeGetCurrent()
         self.feed.releaseRequests()
         self.ads.releaseRequests()
     }

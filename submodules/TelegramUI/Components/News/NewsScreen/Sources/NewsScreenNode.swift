@@ -122,10 +122,18 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
     private var voteQueue = NewsPostVoteQueue()
     private var skeletonRowLayoutCache: (width: CGFloat, theme: PresentationTheme, strings: PresentationStrings, layout: NewsSkeletonModelRow)?
     private var foregroundDisposable: Disposable?
+    /// The app's resigning active (`applicationIsActive`), observed only for Added's read mark (`flushAddedReadIfNotRead`).
+    private var applicationActiveDisposable: Disposable?
     var isScreenVisible = false
     /// The feeds' held requests went out (`didAppear`, the first time News is shown).
     private var didReleaseRequests = false
+    /// Nanogram (owner decision 2026-12-02): News loaded beside the selected tab before it is shown builds only the page
+    /// it opens on, and its rows load no posts' media, until it is first shown (`NewsPreload`).
+    private var preload = NewsPreload()
     private var isInForeground = true
+    /// The app is active: not in the app switcher, under Control Center or a system alert (it is inactive there before it
+    /// goes to the background, if it does).
+    private var isApplicationActive = true
     /// Another screen is over News (the media viewer, the in-app browser): its reads end until it is back.
     private var isCovered = false
     /// Actions for `messages.reportFeedEvents`; the lists' reads are their own (`NewsFeedListView.readMetrics`).
@@ -242,6 +250,7 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
 
         self.forYouList.reduceMotion = self.presentationData.reduceMotion
         self.forYouList.accentColor = self.presentationData.theme.list.itemAccentColor
+        self.forYouList.setLoadsMedia(self.preload.loadsMedia)
 
         self.forYouList.onEdgeReached = { [weak self] edge in
             if edge == .bottom {
@@ -379,11 +388,24 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
             } else {
                 // Only while News is on screen; didAppear revalidates when the user comes back to it.
                 if self.isScreenVisible {
-                    self.added.feed.revalidate()
+                    self.revalidateAddedIfShown()
                     self.forYou.refreshOnOpen()
                     self.feedEvents.uncover()
                 }
             }
+        })
+
+        // Nanogram (owner decision 2026-12-02): Added's read mark must not be lost. The app swiped away from the app switcher
+        // was only inactive while there, and the background, if it comes, comes right before the kill, too late for the
+        // mark's write and request. So the pending mark goes out when the app resigns active.
+        self.applicationActiveDisposable = (context.sharedContext.applicationBindings.applicationIsActive
+        |> distinctUntilChanged
+        |> deliverOnMainQueue).start(next: { [weak self] isActive in
+            guard let self else {
+                return
+            }
+            self.isApplicationActive = isActive
+            self.flushAddedReadIfNotRead()
         })
 
         self.settingsDisposable = (context.sharedContext.accountManager.sharedData(keys: [ApplicationSpecificSharedDataKeys.newsFeedSettings])
@@ -418,6 +440,7 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
 
     deinit {
         self.foregroundDisposable?.dispose()
+        self.applicationActiveDisposable?.dispose()
         self.settingsDisposable?.dispose()
         self.accountPeerDisposable?.dispose()
     }
@@ -882,23 +905,34 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
 
     /// Loaded before it is shown (the tab bar preloads News beside the selected tab), News sent nothing so far: its
     /// feeds held their requests. They go out once, when News is first shown or the user acts on it from its tab's
-    /// menu (Mark All as Read, Reload Feed), which does not count as opening it.
-    private func releaseRequestsIfNeeded() {
+    /// menu (Mark All as Read, Reload Feed), which does not count as opening it. True when they went out now.
+    @discardableResult
+    private func releaseRequestsIfNeeded() -> Bool {
         if self.didReleaseRequests {
-            return
+            return false
         }
         self.didReleaseRequests = true
         self.forYou.releaseRequests()
         self.added.releaseRequests()
         // Events a previous run left in the reporter's outbox go out now, not with the next action.
         self.context.engine.feed.resumeEventReporting()
+        return true
     }
 
     func didAppear() {
-        self.releaseRequestsIfNeeded()
+        let releasedRequests = self.releaseRequestsIfNeeded()
         self.isScreenVisible = true
         self.refreshController.isScreenVisible = true
-        self.added.feed.revalidate()
+        if self.preload.open() {
+            // The rows built before News was first shown ask for their posts' media now.
+            self.forYouList.setLoadsMedia(true)
+            self.addedList.setLoadsMedia(true)
+        }
+        // News's first open sends Added's first page and newest-post probe (`releaseRequests`): that is this appear's
+        // revalidation, and asking again would only postpone a second one to 30 s later.
+        if !releasedRequests {
+            self.revalidateAddedIfShown()
+        }
         // For you fetches a new batch, put above the rows under its New posts pill.
         self.forYou.refreshOnOpen()
         self.updateReadMetricsState()
@@ -910,6 +944,18 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         self.refreshController.isScreenVisible = false
         self.updateReadMetricsState()
         self.feedEvents.cover()
+    }
+
+    /// Added is the page shown: News on screen, in the foreground, with the Added tab selected.
+    private var isAddedShown: Bool {
+        return self.isScreenVisible && self.isInForeground && self.selectedSegment == 1
+    }
+
+    /// Added revalidates when it is shown, at most every 30 s (owner decision 2026-12-02, `revalidateOnAppear`); an ask
+    /// within the 30 s runs when they are over, unless Added stops being shown first (`updateReadMetricsState` cancels
+    /// it). With For you on screen it waits for the Added tab.
+    private func revalidateAddedIfShown() {
+        self.added.revalidateOnAppear(isShown: self.isAddedShown)
     }
 
     /// The tab bar's scroll to top, and a tap on the selected tab.
@@ -1007,7 +1053,7 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         // After the layout: revalidating can push the feed's state synchronously, and the Added list's update then
         // moves the header to its fold at once, leaving the animated layout nothing to animate.
         if index == 1 {
-            self.added.feed.revalidate()
+            self.revalidateAddedIfShown()
         } else {
             self.forYou.refreshOnOpen()
         }
@@ -1100,6 +1146,22 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         self.forYouList.readMetrics?.setState(isActive: isActive, isShown: !self.isSearchActive && self.selectedSegment == 0)
         self.addedList.readMetrics?.setState(isActive: isActive, isShown: !self.isSearchActive && self.selectedSegment == 1)
         self.searchContentNode?.setReadMetricsActive(isActive && self.isSearchActive)
+        self.flushAddedReadIfNotRead()
+        // Owner decision 2026-12-02: Added revalidates only while it is shown; one postponed to the end of its 30 s is
+        // dropped once it is not (the next show asks again).
+        if !self.isAddedShown {
+            self.added.cancelOwedRevalidation()
+        }
+    }
+
+    /// Nanogram (owner decision 2026-12-02): Added's read mark goes out at most every 3 s while Added is read; once it is
+    /// not (the other page, the search, News left or covered, the app inactive or in the background) what is pending
+    /// goes now (`newsAddedIsBeingRead`).
+    private func flushAddedReadIfNotRead() {
+        let isActive = self.isScreenVisible && self.isInForeground && !self.isCovered
+        if !newsAddedIsBeingRead(isActive: isActive, applicationIsActive: self.isApplicationActive, isSearchActive: self.isSearchActive, selectedPage: self.selectedSegment) {
+            self.added.feed.flushRead()
+        }
     }
 
     private func feedAction(_ action: EngineFeedAction, messageId: EngineMessage.Id, analytics: NewsListAnalytics) -> NewsFeedAction {
@@ -1552,6 +1614,7 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
     }
 
     private func bindAddedList(_ list: NewsFeedListView) {
+        list.setLoadsMedia(self.preload.loadsMedia)
         list.reduceMotion = self.presentationData.reduceMotion
         list.accentColor = self.presentationData.theme.list.itemAccentColor
         list.onEdgeReached = { [weak self] edge in
@@ -1604,7 +1667,8 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
     }
 
     private func updateForYouList(transition: CoreListTransition, anchorMode: CoreListAnchorMode = .automatic, animatesInsertions: Bool = true) {
-        guard let (layout, _) = self.validLayout else {
+        // Nanogram: not built before it is shown (`NewsPreload`).
+        guard let (layout, _) = self.validLayout, self.preload.buildsPage(0, selectedPage: self.selectedSegment) else {
             return
         }
         let environment = self.itemEnvironment(list: self.forYouList)
@@ -1635,7 +1699,10 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
     }
 
     private func updateAddedList(transition: CoreListTransition, anchorMode: CoreListAnchorMode = .preserveVisibleContent, animatesInsertions: Bool = true) {
-        guard let (layout, _) = self.validLayout else {
+        // Nanogram (owner decision 2026-12-02): the page is built when it is first shown, not while News opens on For you
+        // or is only loaded beside the selected tab (`NewsPreload`). Its feed's state is kept meanwhile; a window
+        // replaced before then positions the list at its first build (`pendingAddedReposition`).
+        guard let (layout, _) = self.validLayout, self.preload.buildsPage(1, selectedPage: self.selectedSegment) else {
             return
         }
         if self.added.jump == .loading && self.appliedAddedJump == nil {
@@ -1800,6 +1867,9 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         }
         if let position = newsNewestFullyVisiblePosition(rows: visible, viewport: self.addedList.viewport) {
             self.added.feed.markRead(upTo: position)
+            // A list still moving after the reading stopped (a fling, then the app switcher or a viewer over News): its
+            // mark goes out at once too, rather than waiting 3 s.
+            self.flushAddedReadIfNotRead()
         }
     }
 

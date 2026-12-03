@@ -68,6 +68,8 @@ final class AddedFeedReadWriteTests: StateSyncTestCase {
         reopenQueue.sync {
             reopened = nil
         }
+        // The feed's end does not cancel its read in flight (Nanogram): answer it, or it keeps the Postbox.
+        XCTAssertTrue(self.server.release("feed.readFeed", with: .result(Api.Updates.updatesTooLong)))
     }
 }
 #endif

@@ -3269,8 +3269,9 @@ public final class SharedAccountContextImpl: SharedAccountContext {
             },
             displayPollRestrictedToast: { _ in
             },
-            // The feed's videos play as the chat's do, by the user's autoplay settings.
-            automaticMediaDownloadSettings: feedActions != nil ? self.currentAutomaticMediaDownloadSettings : MediaAutoDownloadSettings.defaultSettings,
+            // The feed's videos play as the chat's do, by the user's autoplay settings. Nanogram: none is downloaded while
+            // News is only loaded beside the selected tab (`ChatMessageFeedItemActions.loadsMedia`).
+            automaticMediaDownloadSettings: feedActions.map { feedMediaDownloadSettings(self.currentAutomaticMediaDownloadSettings, loadsMedia: $0.loadsMedia) } ?? MediaAutoDownloadSettings.defaultSettings,
             pollActionState: ChatInterfacePollActionState(),
             stickerSettings: ChatInterfaceStickerSettings(),
             presentationContext: ChatPresentationContext(context: context, backgroundNode: backgroundNode as? WallpaperBackgroundNode)
@@ -5949,6 +5950,19 @@ func describeKeyboardHosting() -> String {
 
 private func emojiClearGroupContextController(presentationData: PresentationData, title: String, sourceView: UIView, sourceRect: CGRect, action: @escaping () -> Void) -> ViewController {
     return makeEmojiClearGroupContextController(presentationData: presentationData, title: title, sourceView: sourceView, sourceRect: sourceRect, action: action)
+}
+
+/// The automatic downloads of a News feed bubble (Nanogram): the user's, or none at all while News is only loaded beside
+/// the selected tab and not yet opened (owner decision 2026-12-02); on cellular and Wi-Fi alike, so no photo, file or video
+/// is fetched by them. Autoplay and the rest of the settings stay the user's.
+private func feedMediaDownloadSettings(_ settings: MediaAutoDownloadSettings, loadsMedia: Bool) -> MediaAutoDownloadSettings {
+    guard !loadsMedia else {
+        return settings
+    }
+    var settings = settings
+    settings.cellular.enabled = false
+    settings.wifi.enabled = false
+    return settings
 }
 
 /// The feed item's theme: the app's, with a post's buttons titled in the colour of the text around them, as without

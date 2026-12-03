@@ -336,7 +336,8 @@ top), so the post goes in above the first row, under the header, and the search 
 ## For you refreshes on opening, as Added; a cached feed opens still (2026-11-11)
 
 Opening the feed refreshes For you where Added revalidates: `didAppear`, the app coming to the foreground with News on
-screen, and selecting the For you tab (`NewsForYouFeedBinding.refreshOnOpen`). **The batch is handled as Added's newer
+screen, and selecting the For you tab (`NewsForYouFeedBinding.refreshOnOpen`; Added's own rule is below, "What opening
+News costs"). **The batch is handled as Added's newer
 posts are**: it goes into the rows above what is on screen, which stays put (that one pass takes
 `.preserveVisibleContent`, `updated(insertsAbove:)`; For you's default `.automatic` keeps a list resting at its top
 there, which would scroll the new posts in), and For you's own pill, on a page overlay of its own
@@ -378,6 +379,59 @@ theirs: the tab bar holds a tap on the News tab until it is ready, so a cached f
 rather than after a blank one. Capped at 0.5 s (`timeout`): the tab bar's own wait has no limit. A News the tab bar
 preloaded beside the selected tab (below, "Pinch, row swipes, and what a mode switch animates") is ready before its
 tab is tapped.
+
+## What opening News costs (owner decisions 2026-12-02)
+
+Three rules keep News's requests and work to what is on screen. The decisions are in `NewsFeedSupport`
+(`NewsFeedOpening.swift`, tested by `NewsFeedOpeningTests`); the read commits are TelegramCore's
+(`AddedFeedReadCoalescingTests`).
+
+- **Added revalidates only while it is the page shown, at most every 30 s** (`NewsAddedFeedBinding.revalidateOnAppear`,
+  `newsAddedRevalidation`, `NewsAddedRevalidation.interval`). A revalidation is the newest-post probe and a load of the
+  posts above the window, two `feed.getFeed` (`AddedFeedContext.revalidate`); it ran at every `didAppear` (every return
+  from a post opened), every foreground and every selection of the Added tab, whatever page was shown. Now `didAppear`
+  and the foreground ask only with Added selected (`isAddedShown`: News on screen, in the foreground, Added selected),
+  the Added tab's selection asks, and an ask within 30 s of the last revalidation (wall clock) is **postponed to the end
+  of the 30 s, not dropped** (`.at`, a one-shot timer on the default leeway): nothing else tells Added of newer posts
+  (none are pushed to it, `hasNewer` comes only from a revalidation, and the top edge's `loadNewer()` needs it), so a
+  dropped ask kept the pill away, and an empty Added empty, for as long as Added stayed on screen. The node cancels the
+  owed one whenever Added stops being shown (`updateReadMetricsState` → `cancelOwedRevalidation`; the next show asks
+  again). News's first open sends Added's first page and probe (`releaseRequests`), which counts as one, and its
+  `didAppear` does not ask. The New posts pill can show up to 30 s later. A pull, Reload Feed and the pill's or the tab's
+  jump to the newest posts are the user's own requests and never wait.
+- **Added's read mark goes out at most every 3 s while it is read, and at once when the reading stops.**
+  `AddedFeedContext.markRead` keeps the highest mark read and commits it (the stored read state, then `feed.readFeed`)
+  when its 3 s timer fires (`addedFeedReadCommitInterval`; it was 0.5 s; a timer the user does not see, on the default
+  leeway). `NewsScreenNode.flushAddedReadIfNotRead` (from `updateReadMetricsState`, and from the `applicationIsActive`
+  observer) flushes the pending mark (`flushRead`) whenever Added is not being read (`newsAddedIsBeingRead`): the other
+  page, the search, News left or covered, **the app inactive** or in the background. The app swiped away from the app
+  switcher is only inactive there (the background, if it comes, comes right before the kill, too late for the write and
+  the request), so the flush follows the app's resigning active, not the background. A mark read while Added is not
+  being read (a fling still moving under the switcher or a viewer) goes out at once. Mark All as Read goes out at once.
+  The mark never moves back: a commit sends nothing once the feed's mark has moved past it from elsewhere (another
+  session's `updateReadFeed`, the server's first page; `addedFeedReadCommitPosition`), and a mark still pending when the
+  feed goes (an account switch, a logout) is committed then. **No commit is ever cancelled** (`sendAddedFeedRead` keeps
+  no disposable): upstream's set of commits, disposed at the feed's deinit, cancelled a read in flight, which is where a
+  flushed mark usually is when the feed goes. The stored window carries the mark before its commit (`persist`), so
+  after a kill or crash the local mark can be ahead of the server's; **the first page sends it again** when the
+  server's is behind it and no commit is pending (`addedFeedReadMarkToResend`; it also re-sends a `feed.readFeed` that
+  failed), since re-reading those posts would send nothing. A crash within the 3 s still loses the marks no page's answer
+  stored (the earlier one stays, locally and on the server).
+- **News loaded beside the selected tab builds only the page it opens on, and loads no posts' media, until it is first
+  shown** (`NewsPreload`). The tab bar loads News about 0.6 s after launch (`TabBarControllerImpl.preloadNeighbour`), so
+  its For you rows are there for a swipe, but they fetched every thumbnail on screen and the hidden Added page built its
+  rows too. Now `updateAddedList` builds nothing until the Added page is first shown (its feed's state is kept; a window
+  replaced meanwhile positions the list at that first build, under the tab switch's shutter), and every list's
+  `NewsFeedRowLoading.loadsMedia` is off until the first `didAppear`: a compact row asks for no thumbnail (nor its
+  spoiler's blur; "▶ 0:12" waits with it, the square stays empty), an expanded row asks for no gallery picture
+  (`loadGalleryItemsNearView`, and no spoiler cover, which loads the picture too), and its chat bubble is made with no
+  automatic downloads (`ChatMessageFeedItemActions.loadsMedia`, cellular and Wi-Fi off in its settings). The first open
+  turns it on (`NewsFeedListView.setLoadsMedia`) and each row that left something unloaded updates once
+  (`mediaLoadingAllowed`, `hasDeferredMedia`; one coalesced CoreList remeasure), so thumbnails can show a moment after
+  the first open; a bubble made without downloads is made again (`NewsBubbleInputs.loadsMedia`). Not covered: avatars
+  (the chat list's cache, small), custom emoji in the text, and what the chat bubble loads itself regardless of
+  automatic downloads (a link preview's or a file's small preview, a sticker). The search, the menu's card and lists
+  made after the first open load media as before.
 
 ## Who gets News: `news_feed` and Premium (2026-11-26)
 
@@ -522,7 +576,8 @@ concealed, in both modes; a tap on one reveals it in place and opens nothing.
   begins neither over the header, the search, a pinch nor content with horizontal drags of its own, and a For you
   row's edge zones are measured in the row (in landscape the tab bar's own edge zones, measured from the screen's
   edges, are not the row's). The tab bar loads News beside the selected tab ahead of a swipe, as it does any tab
-  (`TabBarControllerImpl.preloadNeighbour`), so its rows are built before the swipe and not during it. Loading News
+  (`TabBarControllerImpl.preloadNeighbour`), so its rows are built before the swipe and not during it: the page it opens
+  on only, with no posts' media until News is first shown ("What opening News costs"). Loading News
   sends nothing to the server: both feeds are created with their requests held (`requestsHeld`, TelegramCore's
   `FeedRequestHold`), and the first `NewsScreenNode.didAppear()` releases them, starts the interests refresh
   (`refreshInterestCategories`) and resumes event reporting (`releaseRequestsIfNeeded`). The tab's menu (Mark All as

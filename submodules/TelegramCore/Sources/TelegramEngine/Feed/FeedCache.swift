@@ -77,6 +77,31 @@ func addedFeedSnapshotReadMark(cached: EngineFeedPosition?, readState: EngineFee
     return advancedFeedReadPosition(current: cached, candidate: readState) ?? cached
 }
 
+/// What a read commit of Added sends (Nanogram): `pending`, the highest mark read since the last commit, unless the
+/// feed's mark (`current`) has meanwhile moved past it from elsewhere (another session's `updateReadFeed`, the server's
+/// first page). Then nil: sending it would only repeat an older mark to the server, and the stored one never moves back.
+func addedFeedReadCommitPosition(pending: EngineFeedPosition, current: EngineFeedPosition?) -> EngineFeedPosition? {
+    if let current, current > pending {
+        return nil
+    }
+    return pending
+}
+
+/// The mark Added's first page sends again (Nanogram): the local mark (`local`) when the server's (`server`, the page's
+/// `read_max_position`, nil for none) is behind it, so a commit never reached the server. The stored window carries the
+/// mark before its commit (a page's answer stores it while reads gather for 3 s), so a kill or a crash then leaves it
+/// ahead; so does a `feed.readFeed` that failed. Re-reading those posts would send nothing, as the local mark never
+/// moves back. nil when the server has it or a later one, or while a commit is pending (`isCommitPending`: it sends it).
+func addedFeedReadMarkToResend(local: EngineFeedPosition?, server: EngineFeedPosition?, isCommitPending: Bool) -> EngineFeedPosition? {
+    guard let local, !isCommitPending else {
+        return nil
+    }
+    if let server, server >= local {
+        return nil
+    }
+    return local
+}
+
 func applyFeedReadState(transaction: Transaction, filterId: Int32, maxPosition: EngineFeedPosition) {
     let entryId = feedReadStateEntryId(filterId: filterId)
     let current = transaction.retrieveItemCacheEntry(id: entryId)?.get(FeedReadState.self)
