@@ -240,9 +240,8 @@
    "paths": [
     "third-party/opus/"
    ],
-   "note": "official pin: an upstream edit arrives as a new tag of the library; bump the submodule, no fork to patch",
-   "official_url": "https://github.com/xiph/opus.git",
-   "official_tag": "v1.6.1"
+   "fork_url": "https://github.com/klaipher/opus.git",
+   "fork_branch": "nanogram"
   },
   {
    "name": "opusfile",
