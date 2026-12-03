@@ -57,6 +57,12 @@
   With the 10 s lookahead the buffer stays at least 8 s ahead. Do not wake the thread per position update again.
   Within a pass the reader reports its state once per 0.1 s of media (`FFMpegLookaheadReportStep`), not once per
   packet: each report is a main-queue hop and a full player update.
+- **A video's predownload preload runs once for all its callers** (`sharedPreloadVideoResource`,
+  `SharedPreloadRegistry` in AccountContext; owner decision 2026-12-02). The chat's prefetcher (messages just off screen),
+  the bubble on screen and the chat list's prefetcher hold the same run, keyed by media box, resource and duration; it
+  stops 0.5 s after the last holder lets go, so the prefetcher-to-bubble hand-off continues it, and a finished run stays
+  done while held. Call `sharedPreloadVideoResource`, not `preloadVideoResource`, for a message video that another of
+  these may preload too. `SharedPreloadRegistryTests`.
 - **`UniversalSoftwareVideoSource` reads a complete file through one handle** (`CompleteResourceFileReader`,
   looked up once per `readImage`), straight into FFmpeg's buffer. Partial files still go through
   `MediaBox.resourceData`.
