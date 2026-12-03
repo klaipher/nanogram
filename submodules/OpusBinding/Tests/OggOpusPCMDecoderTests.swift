@@ -16,16 +16,16 @@ final class OggOpusPCMDecoderTests: XCTestCase {
             let amplitude = 2000.0 + Double((index / 10) % 5) * 2500.0
             for i in 0 ..< 960 {
                 let t = Double(index * 960 + i) / 48000.0
-                // At most 12000: clamped all the same, so the conversion can't trap.
-                let value = (sin(2.0 * Double.pi * 440.0 * t) * amplitude).rounded()
-                samples[i] = Int16(min(32767.0, max(-32768.0, value)))
+                // At most 12000, truncated as before; clamped all the same, so the conversion cannot trap.
+                let value = (sin(2.0 * Double.pi * 440.0 * t) * amplitude).rounded(.towardZero)
+                samples[i] = Int16(exactly: min(32767.0, max(-32768.0, value))) ?? 0
             }
             let count = samples.count * 2
             let written = samples.withUnsafeMutableBytes { buffer -> Bool in
                 guard let base = buffer.baseAddress else {
                     return false
                 }
-                return writer.writeFrame(base.assumingMemoryBound(to: UInt8.self), frameByteCount: UInt(count))
+                return writer.writeFrame(base.assumingMemoryBound(to: UInt8.self), frameByteCount: UInt(clamping: count))
             }
             XCTAssertTrue(written)
         }
@@ -50,7 +50,7 @@ final class OggOpusPCMDecoderTests: XCTestCase {
                 guard let base = bytes.baseAddress else {
                     return 0
                 }
-                return reader.read(base, bufSize: Int32(960 * 8))
+                return reader.read(base, bufSize: 960 * 8)
             }
             if count <= 0 {
                 break
