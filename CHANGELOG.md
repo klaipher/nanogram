@@ -43,6 +43,23 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
     (keeps the head, stand-in and hand-over from the cut, `keptHead`, `joined`) and 4 pin what stays (nothing
     confirmed, inside the window, a failed late switch, under the switch bar), and
     `DictationReplayTests.testALateTurnToEnglishKeepsTheRussianBeforeIt`.
+  - 506cde634 Dictation, the review of f33f47f3e (findings 1 and 2). (2) A late switch cut at its window's start, so
+    the first language spoken inside the window (up to 30 s) was rewritten in the new one. Before the switch tinylid
+    now hears the window's pieces alone, the latest first (`DictationCoordinator.turnPieces`: pause-separated
+    stretches joined up to 2 s), and the first it is sure is another language (0.80, the switch bar; `other` names
+    none) ends the walk: the cut is where the piece after it starts (`findTurn`, `placeLateSwitch`; one walk at a time
+    as a verdict, the stop waits for it). Real models, ru x4 then en: 6 pieces in 53 ms, 104 Russian words kept before
+    41.88 s (English from 42.77 s), where the window's start kept 85 and wrote the 4th clip's end as English. (1) With
+    the text before the window kept, a switch back after a false late switch kept the false route's words before its
+    own window for good (the whole-capture replay had repaired them). Every switch from a confirmed language leaves an
+    `Undo`; a late switch back to that language whose walk finds no piece of another language undoes it (its kept
+    words kept again, the returning route hears from its cut), until a verdict that heard none of that switch's window
+    confirms its language (any confirmation would not do: the next pause hears nearly the same 30 s). A real
+    ru->en->ru keeps its English (the walk stops on it); a failed switch puts the undo back. Trade-off for the owner: a
+    real switch never confirmed on its own whose language has left the switch back's window entirely is rewritten in
+    the returning language. Tests first: 7 `DictationCoordinatorTests` (5 red on the old code, the undo one with the
+    reviewer's "e0 e1 r2 live en"), `DictationReplayTests.testALateTurnToEnglishKeepsTheRussianBeforeIt` now checks the
+    4th Russian clip's words (Cyrillic 0.30 on the old code).
   - 7fa622d50 Engine tests no longer fill the disk: each run unzipped the models (~320 MB) into a new
     `$TMPDIR/dictation-models-<uuid>` and left ~90 `$TMPDIR/gunzip-<uuid>` folders, ~350 MB a run, none removed. The
     models now unzip once into `$TMPDIR/dictation-models/<gzip trailer>/`, reused by every run (moved into place, swept
@@ -60,8 +77,8 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
     two machine-speed-dependent streams: the paced clock is checked against CLOCK_UPTIME_RAW exactly, and a paced
     stream only for writing the clip.
   - Host suite on the final tree: `ChatInputDictationEngineTests` (swiftc + xctest, tinyasr and tinylid from cargo
-    at the fork commits with `accelerate`, the real models): 390 tests, 0 failures, 1 skipped (a manual memory
-    measurement), twice; 377 before f33f47f3e and 7fa622d50. Before the threads-test change: 4 failures, all in `testAStreamOnThreadsWritesAsOnOne`. The iOS
+    at the fork commits with `accelerate`, the real models): 397 tests, 0 failures, 1 skipped (a manual memory
+    measurement) after 506cde634; 390, twice, before it; 377 before f33f47f3e and 7fa622d50. Before the threads-test change: 4 failures, all in `testAStreamOnThreadsWritesAsOnOne`. The iOS
     unit-test targets (`ChatInputDictationModelsTests`, `OpusBindingTests` on the simulator) not run by the agent;
     `OpusBindingTests` ran on the host (14 tests). Not built with Bazel.
 - **Speech libraries: compiler flags measured, matrix multiplies prepared for the CPU's matrix unit** (branch
