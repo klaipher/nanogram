@@ -16,8 +16,8 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
     rewrote its history on 2026-12-02 (58acbfd on no upstream ref; a fresh clone got it only while GitHub kept the
     object): the fork holds it. Checked with rustup 1.99.1 (the app's rustc): `cargo test --release --lib --features
     accelerate` tinyasr 14 / tinylid 5 passed; `aarch64-apple-ios` staticlibs built with BUILD's flags export the 18 /
-    7 C functions and reference `_cblas_sgemm`. Push order: klaipher/tinyasr `nanogram`, klaipher/tinylid `nanogram`,
-    nanogram-deps `main` (74ed1dc), then this repository.
+    7 C functions and reference `_cblas_sgemm`. Push order: klaipher/tinyasr `nanogram` (654ded3), klaipher/tinylid
+    `nanogram` (cd5b4ae), nanogram-deps `main` (04a67ea), then this repository (bb65d8ed0 below).
   - 33bd33e30 Dictation: every tinylid verdict hears the LATEST 30 s of speech (`SpeechTrim.latestKeptRanges`), so a
     language the person turns to after 30 s is found and switched to; past 30 s each pause after new speech runs one
     (~100 ms of tinylid with Accelerate). This replaces perf/speech-pipeline's full-window rule (no pause verdict once
@@ -30,6 +30,29 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
     events and files unchanged), so `TinyLibrariesTests.testAStreamOnThreadsWritesAsOnOne` (4/4 setups failing, 2/2
     runs; passes without the feature) compares `p` to 0.01 and its decision exactly. Owner to judge: a `p` within
     rounding of 0.5 could end a sentence on one thread count and not another.
+  - f33f47f3e Dictation, the review of 33bd33e30 (finding 1): a switch decided past the window (its verdict heard only
+    the latest 30 s of speech) after a confirmed language replayed the whole capture, so minutes of text already written
+    in the first language came back rewritten in the new one, and a false late switch could do the same. Now the
+    finalized words that end by the window's first sample stay (`DictationCoordinator.keptHead(of:before:)`); the new
+    route's recognizer, its stand-in, a hand-over's pack and the stop's file pass hear the capture from halfway between
+    the last kept word and the next, and their text follows the kept words in the capture's times (`joined`). Inside
+    the window, or with nothing confirmed, the whole capture is heard as before; switching takes the same evidence as
+    before (0.80 to leave a confirmed language). Still rewritten: the window's own text, at most 30 s of speech (on the
+    real models, ru x4 then en: 85 Russian words kept, the ~6 s of Russian inside the window came out as an English
+    rendering). Tests first: 8 `DictationCoordinatorTests`, of which the 4 on the new behaviour failed on the old code
+    (keeps the head, stand-in and hand-over from the cut, `keptHead`, `joined`) and 4 pin what stays (nothing
+    confirmed, inside the window, a failed late switch, under the switch bar), and
+    `DictationReplayTests.testALateTurnToEnglishKeepsTheRussianBeforeIt`.
+  - 7fa622d50 Engine tests no longer fill the disk: each run unzipped the models (~320 MB) into a new
+    `$TMPDIR/dictation-models-<uuid>` and left ~90 `$TMPDIR/gunzip-<uuid>` folders, ~350 MB a run, none removed. The
+    models now unzip once into `$TMPDIR/dictation-models/<gzip trailer>/`, reused by every run (moved into place, swept
+    after a week unused), and the tests' own folders live in `$TMPDIR/dictation-engine-tests/<run>/`, removed when the
+    test bundle finishes (`TestResourcesTests`). Two full runs: no new folders, the cache stays at 298 MB.
+  - bb65d8ed0 Fork records: klaipher/tinyasr and klaipher/tinylid `nanogram` get one records-only commit each
+    (CHANGELOG.md, NANOGRAM-CHANGES.md: base, why the fork exists, the Accelerate commit, how to move the fork), tinyasr
+    654ded3 on 901eb45 and tinylid cd5b4ae on 3e258cf, no code change; the pins and `shared` (nanogram-deps 04a67ea,
+    local branch perf/speech) move to them. `check_shared.py --side ios` reports both as not on `origin/nanogram`
+    until the fork branches are pushed.
   - Review nits: 4f6a2431f `OggOpusPCMDecoder`'s end trim converted a crafted granule (up to `Int64.max`) with
     `(granule - preskip) * rate / 48000`, overflowing signed 64-bit (UB; in practice 0 samples decoded for 2^62 + 312):
     now split by 48000, exact and overflow-free (`testAGranuleFarPastTheEndTrimsNothing`, `testTheEndTrimAtThePreSkip`;
@@ -37,8 +60,8 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
     two machine-speed-dependent streams: the paced clock is checked against CLOCK_UPTIME_RAW exactly, and a paced
     stream only for writing the clip.
   - Host suite on the final tree: `ChatInputDictationEngineTests` (swiftc + xctest, tinyasr and tinylid from cargo
-    at the fork commits with `accelerate`, the real models): 377 tests, 0 failures, 1 skipped (a manual memory
-    measurement). Before the threads-test change: 4 failures, all in `testAStreamOnThreadsWritesAsOnOne`. The iOS
+    at the fork commits with `accelerate`, the real models): 390 tests, 0 failures, 1 skipped (a manual memory
+    measurement), twice; 377 before f33f47f3e and 7fa622d50. Before the threads-test change: 4 failures, all in `testAStreamOnThreadsWritesAsOnOne`. The iOS
     unit-test targets (`ChatInputDictationModelsTests`, `OpusBindingTests` on the simulator) not run by the agent;
     `OpusBindingTests` ran on the host (14 tests). Not built with Bazel.
 - **Speech libraries: compiler flags measured, matrix multiplies prepared for the CPU's matrix unit** (branch
