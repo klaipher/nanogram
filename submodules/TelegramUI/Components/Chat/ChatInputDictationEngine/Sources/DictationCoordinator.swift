@@ -532,7 +532,7 @@ public final class DictationCoordinator {
                     // being left, and its words stay. Where the language turned inside the window is looked for first
                     // (the review of f33f47f3e, finding 2); the switch is made there.
                     let minimum = Int(self.configuration.turnPiece * Double(DictationAudioStore.sampleRate))
-                    self.findTurn(TurnSearch(verdict: verdict, next: next, window: window, windowEnd: windowEnd, pieces: DictationCoordinator.turnPieces(ranges, minimum: minimum), turn: windowEnd, start: CFAbsoluteTimeGetCurrent()))
+                    self.findTurn(TurnSearch(verdict: verdict, next: next, window: window, windowEnd: windowEnd, pieces: DictationCoordinator.turnPieces(self.walkRanges(ranges, verdict: verdict), minimum: minimum), turn: windowEnd, start: CFAbsoluteTimeGetCurrent()))
                     return
                 }
                 if lateStart != nil, self.confirmedLanguage == nil, verdict.probability < SpeechVerdict.switchBar {
@@ -592,6 +592,33 @@ public final class DictationCoordinator {
         self.startRecognizer(next)
     }
 
+    /// What a late switch's walk hears (`findTurn`): the verdict's window, and, when the switch is back to the language
+    /// the last switch left (`undo`, which `placeLateSwitch` may run), the kept speech from that switch's cut to the
+    /// window too. The undo rewrites from that cut, so the walk hears all it would rewrite: a window that started after
+    /// the cut undid a real turn whose speech it never heard (SO-91, the review of 506cde634, finding 1). About 3 ms of
+    /// tinylid per second of speech.
+    private func walkRanges(_ ranges: [Range<Int>], verdict: SpeechVerdict) -> [Range<Int>] {
+        guard let undo = self.undo, undo.left == verdict.language, let first = ranges.first else {
+            return ranges
+        }
+        let cut = undo.keptHead?.from ?? 0
+        guard cut < first.lowerBound else {
+            return ranges
+        }
+        var before = self.trim.keptRanges().compactMap { range -> Range<Int>? in
+            let lower = max(range.lowerBound, cut)
+            let upper = min(range.upperBound, first.lowerBound)
+            return lower < upper ? lower ..< upper : nil
+        }
+        var window = ranges
+        if let last = before.last, last.upperBound == first.lowerBound {
+            // The stretch the window's start cut in two is one again: `turnPieces` never splits a stretch.
+            before.removeLast()
+            window[0] = last.lowerBound ..< first.upperBound
+        }
+        return before + window
+    }
+
     /// A late switch's walk: tinylid hears the window's pieces alone, the latest first, until one is another language
     /// (sure at the piece's bar and at least `SpeechVerdict.switchBar`, as leaving a confirmed language takes; `other`
     /// names none) or none is left. One piece at a time, as a verdict (`isIdentifying`): no verdict runs meanwhile, and
@@ -632,8 +659,9 @@ public final class DictationCoordinator {
     }
 
     /// The walk is done: the switch is made at the turn found. The words before it stay (`keptHead(of:before:)`: the
-    /// finalized ones that end by the turn), and the new route hears the rest. With no piece of another language in the
-    /// window, a switch back to the language the last switch left, while `undo` holds, undoes that switch: nothing
+    /// finalized ones that end by the turn), and the new route hears the rest. With no piece of another language in what
+    /// the walk heard (the window, back to that switch's cut: `walkRanges`), a switch back to the language the last
+    /// switch left, while `undo` holds, undoes that switch: nothing
     /// says the language being left was ever spoken, so its words are not kept, and the returning route hears from
     /// that switch's cut, its kept words kept again (the review of f33f47f3e, finding 1: a false switch's words before
     /// the window stayed for good).
@@ -648,6 +676,15 @@ public final class DictationCoordinator {
             return
         }
         guard !self.failedRoutes.contains(search.next) else {
+            self.verdictSettled()
+            return
+        }
+        if search.heard == 1, let latest = search.stoppedBy, latest.language == self.confirmedLanguage {
+            // The latest speech alone is the confirmed language, the one being left: a switch would give the new route
+            // none of the speech its verdict judged to be its language, and the live speech the walk just found to be
+            // the old one. The verdict is settled as unsure: no switch, nothing confirmed or reported (SO-91, the review
+            // of 506cde634, finding 2).
+            self.log?("the latest piece alone is \(latest.language) (\(String(format: "%.2f", latest.probability))), the confirmed language: no switch to \(verdict.language), nothing confirmed")
             self.verdictSettled()
             return
         }
