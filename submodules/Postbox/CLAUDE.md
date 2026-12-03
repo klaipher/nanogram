@@ -316,7 +316,10 @@ operation.
   next history operation, and after another process's write. The pairing sends a list update's first value from a read
   in a transaction of its own that starts after the update's (`Transaction.linkedChatsSummary`), so it sees the
   update's transaction and another process's writes; the kept view's values only go out while no such read is
-  pending and when they differ from the one shown. The key's linked chats are among `openViewReferences`' chats, as
+  pending and when they differ from the one shown. The pairing marks the read pending before it starts the view and
+  the read, disposes what an update replaced and sends its outputs only after releasing its lock (in the order decided,
+  one at a time, `LinkedChatsSummaryPairingState.perform`), and drops a replaced read's or view's late value by its
+  generation or peers (`LinkedChatsSummaryPairingStateTests`). The key's linked chats are among `openViewReferences`' chats, as
   the top chat message view's were. A change to what one of those three views reads or follows must be made here too
   (`LinkedChatsSummaryViewTests` compares with them; `LinkedChatsSummaryPairingTests` compares the pairing with
   `mapToSignal` to new views on scripted and random sessions, another process included).
