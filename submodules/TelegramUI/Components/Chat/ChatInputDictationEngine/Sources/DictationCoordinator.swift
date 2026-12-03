@@ -531,8 +531,14 @@ public final class DictationCoordinator {
         if decision.isDecisive, let current = self.route, let next = self.routing.route(for: language, current: current, isSure: true), !self.failedRoutes.contains(next), var cut = self.rewriteStart(for: language, from: decision.from) {
             if cut == decision.from, cut > 0 {
                 // The run's start places the turn to a piece: a sentence end shown within a piece before it takes the
-                // turn (`sentenceCut`), never before the pieces still on the path.
-                let floor = self.track.flatMap { $0.before != nil ? $0.pieces.first?.start : nil } ?? 0
+                // turn (`sentenceCut`), never before the pieces still on the path, nor back across text another
+                // language wrote: the sentence end is a word of the text part the cut falls in, which its route wrote
+                // from the part's start on (the words kept before it end by then: one sample after it, as `keptHead`
+                // rounds). The review of 41b701edf: en, one short es piece the track kept, then ru; the ru turn went
+                // back to the en "you." and the es text was written again in Russian.
+                let pathFloor = self.track.flatMap { $0.before != nil ? $0.pieces.first?.start : nil } ?? 0
+                let partStart = self.textParts.last(where: { $0.from <= cut })?.from ?? 0
+                let floor = max(pathFloor, partStart > 0 ? partStart + 1 : 0)
                 let atSentence = DictationCoordinator.sentenceCut(in: self.transcript, before: cut, notBefore: floor, within: self.configuration.maximumPiece)
                 if atSentence < cut {
                     self.log?("the turn at the sentence end before \(DictationCoordinator.seconds(atSentence)) s, the run from \(DictationCoordinator.seconds(cut)) s")
@@ -606,7 +612,12 @@ public final class DictationCoordinator {
     /// has finished and every word is final. With none timed (Apple's text without times), the words kept at an earlier
     /// switch stay kept, as before (the route then hears from where they end, even after the cut: text is never
     /// rewritten for want of times); nil from the dictation's start, or with no words kept at all (the whole capture is
-    /// heard again).
+    /// heard again). Kept as shown, a last word can keep tinyasr's "...": in a pause its end-of-turn head says the
+    /// speaker goes on after, tinyasr shows the last word's plain full stop (or no mark) as "..." until speech comes
+    /// back, shown only, never committed (third-party/tinyasr `session.rs`). Rare here: only when the old recognizer
+    /// wrote nothing for the new language's speech, so the word before the turn is still the last one shown; kept as
+    /// the user ruled for "..." (2026-11-21: "Keep tinyasr's '...'"; the review of 41b701edf left restoring the full
+    /// stop to the owner).
     private func head(before cut: Int) -> KeptHead? {
         guard cut > 0 else {
             return nil
@@ -1063,9 +1074,15 @@ public final class DictationCoordinator {
     /// second or two can end before the run starts, and a dictation's language is likelier to turn at a sentence end
     /// than inside a sentence. When a word shown that ends a sentence (. ? ! … 。 ？ ！, closing quotes and brackets after it allowed)
     /// ends within `seconds` before `cut` and not before `floor`, the turn is just after the last such word: halfway to
-    /// the next word, never after `cut`. Else `cut`. (The review of 5b2a585cd: on the real models a switch kept "...
-    /// fine with you. Sududy of masque", the English recognizer's rendering of the Russian's first second; the replay
-    /// tuned the window to a piece, 3 s: held out 1.8% → 1.6% of the speech in the wrong language.)
+    /// the next word, never after `cut`. Else `cut`. `follow` passes as `floor` the first piece still on the path and
+    /// one sample after the start of the text part the cut falls in: the turn never reaches back across text another
+    /// language wrote. (The review of 5b2a585cd: on the real models a switch kept "... fine with you. Sududy of
+    /// masque", the English recognizer's rendering of the Russian's first second; the replay tuned the window to a
+    /// piece, 3 s: held out 1.8% → 1.6% of the speech in the wrong language. That is the best case: every turn in the
+    /// replay's data is at a sentence end (a FLEURS clip's end). A language turned to mid-sentence costs the old
+    /// language's words after the last sentence end, up to a piece of them, written again in the new language: in
+    /// `testASwitchTakesTheTurnAtTheLastSentenceEndBeforeItsRun` "sududy" lies in the English audio and is written
+    /// again in Russian.) A word tinyasr shows ending "..." counts as a sentence end; see `head(before:)`.
     public static func sentenceCut(in transcript: DictationTranscript, before cut: Int, notBefore floor: Int, within seconds: Double) -> Int {
         let rate = Double(DictationAudioStore.sampleRate)
         let limit = Double(cut) / rate

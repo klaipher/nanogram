@@ -264,17 +264,28 @@ overturned. The app side is `ChatInputDictation` (`ChatInputDictationSession`, `
      agreeing re-decodes after it, so at a turn the sentence before it is often unsure (the review of 5b2a585cd, which
      kept finalized words only: on the real models the en→ru clip's second English sentence was never committed, even
      waited for 60 s, and on the replay below 8.0% of the held-out speech came out in the wrong language against 1.8%
-     keeping the words shown). **The turn is taken at a sentence end** shown within a piece (`maximumPiece`, 3 s)
-     before the run's start, when there is one (`sentenceCut`: . ? ! … 。 ？ ！, halfway to the next word; never before
-     the pieces still on the path; a log line "the turn at the sentence end before ... s"): the track places a turn to a
-     piece, so the old recognizer's words for the new language's first second or two can end before the run starts
-     (on the real models "... fine with you. Sududy of masque", the English recognizer's "Сегодня в Москве"), and a
-     language is likelier to turn at a sentence end than inside a sentence; on the replay 1.8% → 1.6% held out, 0.96% →
-     0.80% on the half that chose the window. Only backwards: a turn inside the run's first piece (the late ru→en
-     clip's last Russian word, "саду.", 40.88 ... 41.12 s, in the piece the English run starts with) is written again
-     in the new language; snapping forward to a sentence end there measured 1.1% on the replay, but a later decision
-     would cut back again unless the forward turn were found the same way every time (an open item). From the
-     dictation's start the route hears the whole capture (the start was a guess).
+     keeping the words shown). **The turn is taken at a sentence end** shown within a piece (`maximumPiece`, 3 s) before
+     the run's start, when there is one (`sentenceCut`: . ? ! … 。 ？ ！, halfway to the next word; never back across text
+     another language wrote, nor before the pieces still on the path: the sentence end is a word of the text part the
+     cut falls in, written by its route from the part's start; a log line "the turn at the sentence end before ... s";
+     the review of 41b701edf: en, one short es piece the track kept, then ru, and the ru turn went back to the en "you."
+     and wrote the es text again in Russian, which three weighed languages can do and two can't,
+     `testATurnAtASentenceEndNeverReachesBackOverAnotherLanguagesText`): the track places a turn to a piece, so the old
+     recognizer's words for the new language's first second or two can end before the run starts (on the real models
+     "... fine with you. Sududy of masque", the English recognizer's "Сегодня в Москве"), and a language is likelier to
+     turn at a sentence end than inside a sentence; on the replay 1.8% → 1.6% held out, 0.96% → 0.80% on the half that
+     chose the window. That is the best case: every turn in the replay's data is at a sentence end (a FLEURS clip's
+     end). A language turned to mid-sentence costs the old language's words after the last sentence end, up to a piece
+     of them, written again in the new language (the fake "sududy" in
+     `testASwitchTakesTheTurnAtTheLastSentenceEndBeforeItsRun` lies in the English audio and is written again in
+     Russian). A word kept as shown can keep tinyasr's display-only "..." (its plain full stop in a pause it expects the
+     speaker to go on after; rare: the old recognizer wrote nothing for the new language's speech), which also counts as
+     a sentence end; kept as the user ruled for "..." (`head(before:)`; restoring the full stop is the owner's call).
+     Only backwards: a turn inside the run's first piece (the late ru→en clip's last Russian word, "саду.", 40.88 ...
+     41.12 s, in the piece the English run starts with) is written again in the new language; snapping forward to a
+     sentence end there measured 1.1% on the replay, but a later decision would cut back again unless the forward turn
+     were found the same way every time (an open item). From the dictation's start the route hears the whole capture
+     (the start was a guess).
      Like a CUSUM test, a switch needs the new language's evidence summed over its pieces to beat the old one's by the
      penalty: **one piece switches only when it alone outweighs the penalty** (about 0.93 against the rest on a 3 s
      piece, 0.97 when the track chose the route; SO-87: any single late verdict at the bar did), and is undone when
@@ -741,8 +752,11 @@ real models), at the longest pause after 20 s with none (tinyasr's CAP); everyth
 finalized words only (origin/main; the track as first written) keeps the words up to the last commit before its cut;
 the track as it is now keeps every word shown before the cut (the recognizer is replaced there), which a live
 recognizer has written by the time a run of pieces decides, and takes the turn at the last sentence end (a clip's
-end here) within 3 s before the run's start. Not modelled: sentence ends inside a FLEURS clip (so the finalized-only
-rows err high, and the sentence-end turn has the true ends, where tinyasr's punctuation may be wrong), a new
+end here) within 3 s before the run's start, after the start of the text part the cut falls in. Not modelled:
+sentence ends inside a FLEURS clip (so the finalized-only rows err high, and the sentence-end turn has the true ends,
+where tinyasr's punctuation may be wrong), a turn mid-sentence (every language turn here is a clip's end, so a
+sentence end: the sentence-end turn's gain below is its best case; mid-sentence it costs the old language's words after
+the last sentence end, up to a piece of them, which the data can't show), a new
 recognizer's replay time (taken as caught up at once), a remembered start, `routeAmong`'s margin for the current
 language on another pack, stand-ins, routes that fail.
 
