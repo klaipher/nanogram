@@ -115,6 +115,11 @@ final class TinyLibrariesTests: XCTestCase {
     /// The same for a live stream, every event byte for byte, on a frozen clock: a stream times its next re-decode of the
     /// open sentence by how long the last one took on the wall clock, so on the real clock its events depend on how fast
     /// the machine was (a stalled run writes other partials), threads or not (the review of the threads change, M2).
+    /// But for the end-of-utterance probability (`eou`'s `p`), since Accelerate (tinyasr `901eb45`, 2026-12-03): a
+    /// threaded step splits the f32 products by rows and `cblas_sgemm` rounds a smaller product differently, so on ru.wav
+    /// `p` is 0.853-0.856 on 2-6 threads against 0.857 on one (host M4), with the words, times and every other event the
+    /// same; on the NEON kernel it was the same to the bit. `p` is compared to 0.01 and its decision (`p > 0.5`, the
+    /// sentence ends) exactly.
     func testAStreamOnThreadsWritesAsOnOne() throws {
         let asr = try Data(contentsOf: TestResources.modelURL("en-ru-uk.tzf"))
         let vad = try Data(contentsOf: TestResources.voiceActivityModelURL)
@@ -130,13 +135,36 @@ final class TinyLibrariesTests: XCTestCase {
             }
             return json + stream.finish()
         }
-        let reference = try write(try TinyASRModels(asr: asr, vad: vad, threads: 1))
-        XCTAssertTrue(reference.contains("\"commit\""), reference)
+        let reference = TinyLibrariesTests.withoutProbabilities(try write(try TinyASRModels(asr: asr, vad: vad, threads: 1)))
+        XCTAssertTrue(reference.events.contains("\"commit\""), reference.events)
+        XCTAssertFalse(reference.probabilities.isEmpty, reference.events)
         for setup in TinyLibrariesTests.threadedSetups {
             let models = try TinyASRModels(asr: asr, vad: vad, threads: setup.threads, parallelism: setup.parallelism, countsTasks: true)
-            XCTAssertEqual(try write(models), reference, "\(setup)")
+            let written = TinyLibrariesTests.withoutProbabilities(try write(models))
+            XCTAssertEqual(written.events, reference.events, "\(setup)")
+            XCTAssertEqual(written.probabilities.count, reference.probabilities.count, "\(setup)")
+            for (value, expected) in zip(written.probabilities, reference.probabilities) {
+                XCTAssertEqual(value, expected, accuracy: 0.01, "\(setup)")
+                XCTAssertEqual(value > 0.5, expected > 0.5, "\(setup)")
+            }
             XCTAssertGreaterThan(models.parallelSteps, 0, "\(setup)")
         }
+    }
+
+    /// A stream's events with each `"p":` number (the end-of-utterance probability) taken out, and those numbers.
+    private static func withoutProbabilities(_ json: String) -> (events: String, probabilities: [Double]) {
+        var events = ""
+        var probabilities: [Double] = []
+        var rest = Substring(json)
+        while let key = rest.range(of: "\"p\":") {
+            events += rest[..<key.upperBound]
+            let after = rest[key.upperBound...]
+            let number = after.prefix(while: { $0.isNumber || $0 == "." || $0 == "-" || $0 == "+" || $0 == "e" || $0 == "E" })
+            probabilities.append(Double(number) ?? Double.nan)
+            rest = after.dropFirst(number.count)
+        }
+        events += rest
+        return (events, probabilities)
     }
 
     /// The review of the threads change, I1 (the user, 2026-11-21: "Accept recommendations"): at most `threads` of a

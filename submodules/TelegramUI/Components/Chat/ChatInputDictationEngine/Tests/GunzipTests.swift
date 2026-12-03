@@ -42,9 +42,14 @@ enum GzipTestHelper {
         return data
     }
 
+    /// A new folder in this run's folder (`TestRunFolder`), which goes when the run ends.
     static func temporaryFolder() -> URL {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("gunzip-\(UUID().uuidString)")
-        try! FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        let url = TestRunFolder.shared.url.appendingPathComponent("gunzip-\(UUID().uuidString)")
+        do {
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        } catch {
+            XCTFail("can't make \(url.path): \(error)")
+        }
         return url
     }
 }

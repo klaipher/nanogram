@@ -1,22 +1,35 @@
 load("@rules_cc//cc:objc_library.bzl", "objc_library")
 load("@rules_rust//rust:defs.bzl", "rust_library")
 
-# tinyasr (https://github.com/dkaraush/tinyasr, the submodule in ./tinyasr): on-device streaming speech recognition,
+# tinyasr (https://github.com/dkaraush/tinyasr; the submodule in ./tinyasr is our fork klaipher/tinyasr, branch nanogram,
+# upstream's 58acbfd plus the `accelerate` feature): on-device streaming speech recognition,
 # used by the composer's dictation (submodules/TelegramUI/Components/Chat/ChatInputDictationEngine). See CLAUDE.md.
 #
 # Pinned, not inherited. rules_rust follows Bazel's compilation mode, so under --configuration=debug_* the recognizer
-# would otherwise compile at -Copt-level=0 and fall far behind real time.
+# would otherwise compile at -Copt-level=0 and fall far behind real time. 3 is the fastest level measured (CLAUDE.md
+# "Build flags", 2026-12-02): 2 is 8-12% slower, s 2.5x slower for 100 KB less code.
 #
 # NO -Clto, deliberately (the crate's own Cargo profile asks for thin LTO, which is for cargo builds). Every
 # rust_static_library in the app embeds the same std object members, and ld64 pulls an archive member only to resolve
 # a still-undefined symbol, so the app links ONE std shared by all the Rust archives. LTO would internalize std into
-# this archive's objects and duplicate it.
+# this archive's objects and duplicate it: with -Clto=fat an iOS link of this archive beside tinylid's fails on
+# duplicate `_rust_eh_personality` and `std::panicking::EMPTY_PANIC` (probe, 2026-12-02). Thin LTO links but gains
+# nothing measurable. rules_rust also passes -Cembed-bitcode=no, which rustc refuses beside -Clto.
+#
+# No -Ctarget-cpu beyond .bazelrc's apple-a12: apple-a13 (dotprod enabled statically) measured within noise, since the
+# integer kernels are picked at runtime and written as inline asm; and A12 iPads still run iOS 26.
 #
 # -Cpanic=abort: a panic cannot unwind across `extern "C"` anyway. Consequence to know: a tinyasr bug is an app crash.
 #
 # The `std` feature is required, not only for speed: without it the crate compiles its own `#[global_allocator]`,
 # `#[panic_handler]` and `rust_eh_personality`, which would collide with tinylid's and the other archives'. With `std`
-# it also detects `dotprod` at runtime, so no target-feature flag is needed and older chips take the f32 path.
+# it also detects `i8mm` and `dotprod` at runtime, so no target-feature flag is needed and older chips take the plain
+# NEON kernel.
+#
+# The `accelerate` feature (Apple only) runs the f32 products (attention, f32 weights, Silero VAD) on Accelerate's
+# cblas_sgemm, i.e. the CPU's matrix unit (AMX, SME): 17% off a file pass, 8% off a stream (M4). The TinyASR target
+# links Accelerate.framework for it. The feature is our fork's one commit (901eb45 on upstream's 58acbfd); upstream's
+# crate has no such feature, where the flag would change nothing (byte-identical archive). CLAUDE.md "Accelerate".
 _TINYASR_FLAGS = [
     "-Copt-level=3",
     "-Ccodegen-units=1",
@@ -35,6 +48,7 @@ rust_library(
     crate_features = [
         "std",
         "c-api",
+        "accelerate",
     ],
     edition = "2024",
     rustc_flags = _TINYASR_FLAGS,
@@ -49,6 +63,9 @@ objc_library(
     hdrs = [
         "tinyasr/include/tinyasr.h",
     ],
+    # cblas_sgemm for the `accelerate` feature. The crate reaches the link through
+    # //third-party/nanogram-rust:nanogram_rust_archive, and a rust_static_library can't carry a framework (see there).
+    sdk_frameworks = ["Accelerate"],
     deps = ["//third-party/nanogram-rust:nanogram_rust_archive"],
     visibility = ["//visibility:public"],
 )

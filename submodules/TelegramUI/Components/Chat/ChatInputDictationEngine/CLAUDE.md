@@ -4,6 +4,10 @@ The on-device speech engine: Swift over tinyasr (`third-party/tinyasr`) and tiny
 policy that runs them, for the composer's dictation and voice/video message transcription. Foundation only, so
 everything here runs as a host test with the real models:
 `./build-input/bazel-9.2.0-darwin-arm64 test //submodules/TelegramUI/Components/Chat/ChatInputDictationEngine:ChatInputDictationEngineTests --test_output=errors`.
+The tests unzip the models once into `$TMPDIR/dictation-models/<gzip trailer>/`, which every run reuses (~300 MB; an
+entry no run used for a week is swept), and keep their own files in `$TMPDIR/dictation-engine-tests/<run>/`, removed
+when the test bundle finishes (`TestResources`, `TestRunFolder`, `TestResourcesTests`). Until 2026-12-03 each run left
+~350 MB behind (`dictation-models-<uuid>`, `gunzip-<uuid>`), which filled the disk.
 
 **Being aligned with the guide of 2026-11-24** (`docs/superpowers/specs/2026-11-24-speech-on-device-guide.md`, which
 supersedes the one below): the differences, the user's decisions and the phases are in
@@ -187,14 +191,24 @@ overturned. The app side is `ChatInputDictation` (`ChatInputDictationSession`, `
     dictation starts.
   - A route is another one when its pack or its language differs, so **a sure verdict for another language of the
     same pack switches** (ru heard on en-ru-uk [en]): the recognizer is replaced and the whole capture replayed in it,
-    at the stop a file pass. A recording that changes language mid-way comes out in the last language confirmed (the
-    en→ru clip's English opening, replayed in Russian, still came out in Latin letters).
+    at the stop a file pass. A recording that changes language within its first 30 s of speech comes out in the last
+    language confirmed (the en→ru clip's English opening, replayed in Russian, still came out in Latin letters); past
+    them a switch keeps the text before the turn it finds in its verdict's window (Dictation, step 3).
 
 ## Dictation (`DictationCoordinator`, guide §7.1)
 
 1. Recognition starts on the first audio, on the starting route; the whole capture is kept.
-2. With Auto-Detect (an identifier), tinylid hears all the speech so far (30 s at most) at 1, 2, 5 and 10 s of speech
-   and after each pause (1 s with no kept frame) that follows new speech. One verdict at a time. Restricted (the user,
+2. With Auto-Detect (an identifier), tinylid hears the LATEST 30 s of the speech (all of it for the first 30 s;
+   `SpeechTrim.latestKeptRanges`) at 1, 2, 5 and 10 s of speech and after each pause (1 s with no kept frame) that
+   follows new speech. The owner, 2026-12-03: past 30 s a pause verdict hears the latest 30 s, not the first, so a
+   language the person turns to after 30 s is found and switched to, the text before that window staying as it was
+   (step 3) (`testAPauseVerdictPastTheWindowHearsTheLatestSpeech`,
+   `testEachPausePastTheWindowHearsTheLatestThirtySeconds`); upstream (and our full-window rule of 2026-12-02 before
+   it) heard only the first 30 s. Nothing is judged twice: a pause whose window is exactly what the last verdict heard
+   (the trim's threshold fell in a long pause and earlier quiet sound now counts, so the speech seconds grew with
+   nothing new at the end) runs none (`testNoVerdictHearsWhatTheLastOneHeard`). Cost with Accelerate (tinylid at
+   `3e258cf`, host M4): ~9 ms per 5 s check, ~100 ms per 30 s window, so one per pause of a long dictation (it was 450 ms
+   on the NEON kernel). One verdict at a time. Restricted (the user,
    2026-11-26; the guide's §7.2, our rule from 2026-11-25 until then, listed every language a listed model writes) to
    the keyboards' languages (both of a two-language keyboard: it is two input modes, tagged `ml=1`, and
    `activeInputModes` lists both, checked on the iOS 27.0 simulator), the system language and the languages the models
@@ -219,9 +233,67 @@ overturned. The app side is `ChatInputDictation` (`ChatInputDictationSession`, `
    `tinylid_restrict`; `ChatInputDictationLanguages.identification`): one language per session means something must
    choose among them. One language checked, or a language picked from the card: no tinylid.
 3. A sure language on another route: the recognizer is replaced and the new one gets the whole capture in 320 ms
-   pieces (its text grows); on the same route it is confirmed. A confirmed language leads the next dictation.
+   pieces (its text grows and replaces the old); on the same route it is confirmed. A confirmed language leads the next
+   dictation.
+   **A switch past the window** (its verdict heard only the latest 30 s of the speech) after a confirmed language
+   (`other`'s too) keeps the text before that window: earlier verdicts judged that speech, in the language being left.
+   The review of 33bd33e30 (2026-12-03): the whole capture was replayed, so three minutes of Russian and then 30 s of
+   English came back as an English rendering of the Russian, after ~50 s of stream decoding on the M4 (a stop waited for
+   all of it). Kept: the finalized words that end by the window's first sample, with their punctuation
+   (`DictationCoordinator.keptHead(of:before:)`). The new route's recognizer, its stand-in, a hand-over's pack and the
+   stop's file pass hear the capture from halfway between the last kept word and the next (never after the window's
+   start), and their text follows the kept words, its times moved to the capture's (`DictationCoordinator.joined`; a
+   tail without times, Apple's, leaves the whole untimed; the hand-over compares the two recognizers' own texts,
+   `shownHeardText`). The replay is then the window and what followed it, not the recording.
+   **The turn inside the window** (the review of f33f47f3e, finding 2): before the switch, tinylid hears the window's
+   pieces alone, the latest first (`DictationCoordinator.turnPieces`: the window's pause-separated stretches, each
+   joined with the ones before it up to at least `turnPiece`, 2 s; a stretch is never split). The first piece it is
+   sure is another language (at the piece's bar and at least 0.80, as leaving a confirmed language takes; `other`
+   names none) ends the walk, and the cut is where the piece after it starts (`findTurn`, `placeLateSwitch`); with none,
+   the window's start. Cut at the window's start, the first language spoken inside the window (up to 30 s of it) was
+   rewritten in the new one. Cost: one tinylid pass per piece heard, stopping at the turn (on the real models, 6 pieces
+   in 53 ms on the M4); one walk at a time, as a verdict (`isIdentifying`), so no verdict runs meanwhile and the stop
+   waits for it. A false switch (30 s of TV heard as `other` over a confirmed Russian) now rewrites only the pieces
+   after the last one tinylid is sure is Russian alone. The turn is placed to a piece: a stretch with no pause in it
+   that holds the turn is kept or rewritten whole, and a piece of the new language heard alone as the old one ends the
+   walk early, leaving the speech before it as written (ru/uk is where that happens: tinylid v12 heard 23 of 300 FLEURS
+   2 s Russian clips as Ukrainian at 0.75 or more, against 1 of 600 for en/ru; the walk needs 0.80).
+   **A false switch undone** (the review of f33f47f3e, finding 1): keeping the text before the window, a switch back
+   after a false late switch kept the false route's words before the new window for good (up to 30 s of them; the
+   whole-capture replay used to repair them). Every switch from a confirmed language leaves an undo (`Undo`: the
+   language left, the words it kept, where its window ended). A late switch back to that language whose walk finds no
+   piece of another language in its window undoes the switch: the words it kept are kept again, and the returning
+   route hears from its cut, so everything the false route wrote is written again. The undo goes when a verdict whose
+   window starts at or after the switch's window end (it heard none of it) confirms the switch's language: that speech
+   was then judged on its own, as any speech before a window. Not "any confirmation since": the next pause hears
+   nearly the switch's own 30 s again and would confirm a false switch as readily as the switch itself. A real
+   ru→en→ru keeps its English: its switch back's window holds English pieces, and a long English stretch has a
+   verdict that heard only English. A failed switch puts the undo back as it was. Trade-off: a real switch whose
+   language is never confirmed on its own and has left the switch back's window entirely (no pause verdict reaching
+   0.80 for 30 s of speech after it) is rewritten in the returning language.
+   The whole capture is still heard inside the window, with nothing confirmed (the start was a guess, so its text is no
+   better than the new language's), and when no timed word ends before the turn (Apple's text without times; words
+   kept at an earlier switch stay kept then). A failed switch goes back to the working route with the words that route
+   kept (none when it heard the whole capture). A late switch takes the evidence any switch takes: leaving a confirmed
+   language needs 0.80 (`SpeechVerdict.switchBar`) over the window, whose 30 s of speech have the lowest bar (0.50)
+   already, so no late switch is easier than one at 10 s; a walk whose latest piece is the old language, sure, still
+   switches (the route changes for what follows) but rewrites nothing before the window's end. Tests:
+   `testALateSwitchKeepsTheTextBeforeItsWindow`, `testALateVerdictUnderTheSwitchBarChangesNothing`,
+   `testALateSwitchWithNothingConfirmedReplaysTheWholeCapture`,
+   `testASwitchInsideTheWindowReplaysTheWholeCaptureAfterAConfirmation`, `testAFailedLateSwitchGoesBackWithTheWholeCapture`,
+   `testALateSwitchsStandInAndItsPackHearFromTheCut`, `testTheKeptHeadIsTheFinalizedWordsBeforeTheWindow`,
+   `testAJoinedTranscriptPutsTheTailInTheCapturesTimes`, `testALateSwitchFindsTheTurnInsideItsWindow`,
+   `testAPieceUnderTheSwitchBarDoesntEndTheWalk`, `testASwitchBackUndoesAFalseLateSwitch`,
+   `testASwitchBackAfterARealTurnKeepsIt`, `testAConfirmationOnItsOwnEndsTheUndo`, `testAFailedSwitchKeepsTheUndo`,
+   `testTurnPiecesJoinStretchesFromTheLatestBack`; on the real models
+   `DictationReplayTests.testALateTurnToEnglishKeepsTheRussianBeforeIt` (4 x ru-long then 3 x en + en-short: the switch
+   at 61 s of speech; its walk hears 6 pieces and stops on the 4th clip's last, ru 0.85, and keeps 104 Russian words
+   before 41.88 s, the English starting at 42.77 s; cut at the window's start, 85 words before 34.9 s were kept and the
+   4th clip's end came out as an English rendering).
+   Open for the owner: stricter late switches (two late verdicts in a row, or no switch from a real confirmed language
+   to `other`'s fallback past the window) were not added.
 4. Stop: the recognizer finishes; with no language confirmed in the speech itself (none, or only `other`'s guess), one
-   more verdict on all the speech (a real language at 0.60 after at least 1 s → `route(for:)`, reported once its route
+   more verdict on the speech, its latest 30 s as above (`testTheStopsVerdictHearsTheLatestSpeech`; a real language at 0.60 after at least 1 s → `route(for:)`, reported once its route
    writes it; on a remembered start nothing else moves it; else `routeAmong`; else `other` at 0.60 with no real language at the floor
    → the fallback's route, unless `other` confirmed it already); another route → one full-context pass
    (`DictationFilePass`) whose text is the result.
@@ -357,6 +429,12 @@ pack downloads (step 6 above), and never send audio off the phone:
   the debug availability line reports the locale each path would use.
 
 ## Voice and video messages (`MessageTranscriber`, guide §7.2)
+
+**The audio (Nanogram, 2026-12-02):** a voice message's Ogg Opus is decoded by libopus straight at 16 kHz
+(`OggOpusPCMDecoder` in OpusBinding, `VoiceMessageAudio` in ChatMessageLocalTranscription); anything else sent as a
+voice message (a bot's MP3 or M4A) and video messages go the old way (`convertOpusToAAC`, then `MessageAudioDecoder`).
+On the host M4 a 58 s message: 30 ms of CPU and 3.9 MB at the peak, against 206 ms and 20.5 MB through AAC; tinyasr
+wrote the same words from both on six clips. The level for the log is vDSP's, on the decoding queue.
 
 The first 90 s cut to speech; tinylid on the first 30 s of it (waited for up to 30 s the first time); at least 0.5 s
 of speech for a verdict. Sure at 0.60 → `route(for:)`; `other` on top at 0.60 → an unknown language; otherwise unsure
@@ -495,6 +573,19 @@ there is no ru/uk double pass.
   the recording stops before its last sentence seems finished; kept as is in dictation and messages (the user,
   2026-11-21: "Keep tinyasr's '...'").
 - **Beam:** 4 with `dotprod`, 2 without (`DictationDeviceCapability.beamWidth`); iOS has no device tiering.
+- **The live stream's clock (Nanogram, 2026-12-02):** in Low Power Mode or at thermal state serious/critical a
+  dictation's stream gets `TinyASRClock.paced` (the wall clock at twice its rate: tinyasr's gap rule then spaces its
+  re-decodes of the open sentence twice as far apart, as on a phone half as fast), else the wall clock
+  (`DictationDeviceCapability.streamClock`, read when the recognizer is made, logged on its ready line). The live
+  stream is dictation's biggest cost: 256 ms of CPU per second of audio on the host M4 (one thread, en-ru-uk, 63 s of
+  Russian in 100 ms pushes) against 17 ms in file mode; paced, 177-208 (load ~10 / 30-45), words final 0.02-0.09 s
+  later, the same text on that clip (a measurement; `TinyASRClockTests` checks the clock exactly and that a paced
+  stream writes the clip, since two streams on machine-timed clocks can't be compared in a test).
+- **Loaded models and the background (Nanogram, 2026-12-02):** `ChatInputDictationModels` releases what is loaded when
+  the app goes to the background, unless a dictation, the message queue or a story's captions hold it, and a use that
+  ends in the background releases at once (the idle timer doesn't fire in a suspended app); nothing is loaded ahead
+  there. On the host: tinylid 34 MB (its 4-bit file unpacked to floats), en-ru-uk with the VAD 55.5 MB; reloading
+  takes 17-38 ms and 118-302 ms (a busy host).
 - **Threads:** the store loads every pack with the performance cores' count (`DictationDeviceCapability.tinyASRThreads`,
   2 on an iPhone). tinyasr splits its bigger steps into about four tasks a thread, which run on GCD at the caller's
   QoS, **at most that many of a step's at once** (`TinyASRParallelism.capped`; the review of the threads change, I1,
@@ -502,7 +593,9 @@ there is no ru/uk double pass.
   `testAtMostThreadsTasksRunAtOnce`). Per step: two sessions of a pack stepping at once (a stand-in's catch-up beside
   the live stream, a file pass) each run theirs. GCD still picks the cores, so one of the two may be an efficiency
   core; its worker then takes fewer tasks (they are taken one at a time). The app's models count nothing; tests ask
-  for the counters (`countsTasks`). A file is written the same to the bit as on one thread; a live stream's partials
+  for the counters (`countsTasks`). A file is written with the same words as on one thread (to the bit before Accelerate; since, the f32 products
+  round per row split: a stream's end-of-utterance probability differs in the third decimal, `third-party/tinyasr/
+  CLAUDE.md` "Thread count is no longer bit-exact"); a live stream's partials
   depend on how long its re-decodes take on the wall clock, threads or not (`TinyASRClock`; tests use `.frozen`).
   Details and why GCD: `third-party/tinyasr/CLAUDE.md`. The recognizer's ready line and the message line log the
   count. On the host, capped at 6: file mode (the stop's pass, messages) about 1.45–1.5x, streaming (the live
@@ -552,6 +645,41 @@ there is no ru/uk double pass.
   `DictationReplayTests` case. The live card's sessions of one recording (a language change, a resume after a pause)
   keep one slot, each session's WAV and note in it: a later session hears what the tap still keeps (the last 150 s, cut
   by a trim), not always all an earlier one heard. Off, nothing more is kept and what was kept stays, to be sent.
+
+## Hardware paths (measured on the host M4, 2026-12-02; the probes were scratch, not kept)
+
+Where tinyasr's time goes (one thread, beam 4, 291 s file pass, `sample`): its int8 kernel (`smmla` on the M4) 50%, its
+f32 GEMM 14%, element-wise layers (Swoosh, attention weights, convolutions, activation packing) about 16%, the beam
+search the rest; greedy instead of beam 4 is 27% less CPU, beam 2 20% less (58 s: 1374, 1095, 1007 ms). Silero VAD
+over a whole file runs first, on the caller's thread: 78 ms per 58 s.
+
+One Zipformer-sized layer (k 384-1536, n 384-2048), per call:
+
+| rows | tinyasr int4 on `smmla` | Accelerate `cblas_sgemm` (SME), f32 | GPU, MPS f16, one buffer / 24 chained |
+|---|---|---|---|
+| 8 (a live step) | 34-42 µs, 112-140 GMAC/s | 44-54 µs | 246-247 µs / 73-77 µs |
+| 64-500 (a file pass) | 0.29-3.6 ms, 119-145 GMAC/s | 0.08-0.72 ms, 480-730 GMAC/s | 0.30-0.56 ms / 0.09-0.32 ms |
+
+- **Live dictation:** nothing beats the CPU kernel at 8 rows; dispatch costs more than the layer. The lever is how
+  often the stream re-decodes (the paced clock above; a re-decode policy is tinyasr's).
+- **AMX/SME through Accelerate:** adopted where the libraries already compute in f32: since 2026-12-03 tinyasr's f32
+  products (attention, f32 weights, Silero VAD) and all of tinylid run on `cblas_sgemm` through the forks' `accelerate`
+  feature (`third-party/tinyasr/CLAUDE.md` "Accelerate"; file -17%, stream -8%, tinylid ~5x). What is NOT worth it is
+  moving the int4 / int8 weights there: 3.7-6.1x per matrix product in file mode, but public BLAS is f32 (8x the int4
+  bytes: a 55 MB pack would hold ~0.4 GB) or f16 (4x); matrix products are about two thirds of the pass, so at most
+  about 2x overall. The M4's SME has int8 outer products (`SME_I8I32`) that could keep int4 weights, but that is a hand-written
+  streaming-mode kernel inside tinyasr (Rust's SME support is unstable), only on chips with SME (the M4; which iPhones
+  have it is unverified here).
+- **GPU (Metal/MPSGraph):** 3-11x per layer (64-500 rows) when a whole pass is chained, but it means the whole encoder
+  as Metal (every element-wise op, f16 weights or dequantizing kernels), the beam search stays on the CPU, and the GPU's
+  power ramp on a phone is unmeasured here. Not worth it for the live stream.
+- **Neural Engine (Core ML):** needs the Zipformer2 encoder converted to Core ML from its training checkpoint (the app
+  has only TZF files) and served beside them per pack; int4/palettized weights keep memory near TZF's; a stream needs
+  stateful models (iOS 18 `MLState`); the decoder, joiner, beam search and VAD stay on the CPU. Likely the biggest
+  energy win for file passes, unmeasured: a project for tinyasr's author and the server, not app code.
+- **Memory the libraries could save:** tinylid unpacks its 4-bit weights to f32 (4.4 MB file, 34 MB loaded); tinyasr
+  copies the pack into the heap (55.5 MB dirty) and every file's samples (`tinyasr_file_new`: 3.84 MB a minute beside the
+  app's own). Both are tinyasr/tinylid changes.
 
 ## Tunables
 
@@ -777,7 +905,8 @@ In the frames, the English recognizer's gibberish for the Russian speech drops a
   `replacesText` forwarding (M7).
 - **Measured on a phone** (the iPhone Duo, 2026-11-21, a debug build, tinyasr `054bd19`: version 3 re-decodes a stream more often, unmeasured): tinyasr at beam 4 writes a 30 s file at a
   real-time factor of 0.018 on one thread, 0.011 on two capped (Rules, "Threads"). **Not yet:** tinylid's ms per
-  verdict; the replay time of a switch late in a long dictation (the whole capture is re-read); the benchmark's third
+  verdict; the replay time of a switch back that undoes a false one long before (the capture is re-read from its cut);
+  the benchmark's third
   round (the phone locked mid-run).
 - **No FLEURS numbers for the guide's rules on iOS** (the energy trim and the bars); Android's are the guide's.
 - **Deferred minors:** speech permission denied with mixed candidates; a switch target that fails before its first

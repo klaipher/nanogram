@@ -62,6 +62,70 @@ final class SpeechTrimTests: XCTestCase {
         XCTAssertEqual(limited.reduce(0) { $0 + $1.count }, 16000)
     }
 
+    /// The dictation's verdicts hear the LATEST `languageWindow` of the speech (the owner, 2026-12-03): the kept ranges
+    /// taken from the end, the earliest of them cut at its start.
+    func testTheLatestKeptAudioIsTakenFromTheEnd() {
+        let audio = SpeechTrimTests.silence(frames: 17) + SpeechTrimTests.sine(frames: 33) + SpeechTrimTests.silence(frames: 23) + SpeechTrimTests.sine(frames: 13) + SpeechTrimTests.silence(frames: 30)
+        var trim = SpeechTrim()
+        trim.append(audio)
+        let all = trim.keptRanges()
+        XCTAssertEqual(all.count, 2)
+        let first = all[0]
+        let last = all[1]
+        // More than there is: all of it.
+        XCTAssertEqual(trim.latestKeptRanges(limitSamples: 10_000_000), all)
+        // Less than the last range: its end.
+        XCTAssertEqual(trim.latestKeptRanges(limitSamples: 1000), [last.upperBound - 1000 ..< last.upperBound])
+        // Exactly the last range.
+        XCTAssertEqual(trim.latestKeptRanges(limitSamples: last.count), [last])
+        // The last range and the end of the one before.
+        XCTAssertEqual(trim.latestKeptRanges(limitSamples: last.count + 2000), [first.upperBound - 2000 ..< first.upperBound, last])
+        // Nothing asked for, nothing kept.
+        XCTAssertEqual(trim.latestKeptRanges(limitSamples: 0), [])
+        XCTAssertEqual(SpeechTrim().latestKeptRanges(limitSamples: 16000), [])
+        // The same as the first ones while all of it fits.
+        XCTAssertEqual(trim.latestKeptRanges(limitSamples: first.count + last.count), trim.keptRanges(limitSamples: first.count + last.count))
+    }
+
+    /// The dictation asks after every buffer (`DictationCoordinator.scheduleVerdict`): each answer is the whole
+    /// recording's so far, as if trimmed at once. Mixed levels with runs of digital silence (many equal energies at the
+    /// 10th percentile) and pieces that split frames; the same every run.
+    func testEveryAnswerAfterEachAppendIsTheWholeRecordingsSoFar() {
+        var state: UInt32 = 2026
+        func next() -> UInt32 {
+            state = state &* 1664525 &+ 1013904223
+            return state >> 8
+        }
+        var audio: [Float] = []
+        for _ in 0 ..< 60 {
+            let frames = Int(next() % 40) + 1
+            switch next() % 4 {
+            case 0:
+                audio += SpeechTrimTests.silence(frames: frames)
+            case 1:
+                audio += SpeechTrimTests.noise(frames: frames, decibels: -60.0 + Float(next() % 20))
+            default:
+                audio += SpeechTrimTests.sine(frames: frames, amplitude: Float(next() % 100 + 1) / 400.0)
+            }
+        }
+        var trim = SpeechTrim()
+        var offset = 0
+        var checks = 0
+        while offset < audio.count {
+            let end = min(audio.count, offset + Int(next() % 3000) + 1)
+            trim.append(Array(audio[offset ..< end]))
+            offset = end
+            let heard = Array(audio[0 ..< end - end % SpeechTrim.frameSamples])
+            let whole = SpeechTrim.keptRanges(of: heard)
+            XCTAssertEqual(trim.keptRanges(), whole)
+            XCTAssertEqual(trim.keptRanges(limitSamples: 16000), SpeechTrim.keptRanges(of: heard, limitSamples: 16000))
+            XCTAssertEqual(trim.speechSeconds, Double(whole.reduce(0) { $0 + $1.count }) / 16000.0)
+            XCTAssertEqual(trim.silenceAfterSpeechSeconds, whole.last.map { Double(heard.count - $0.upperBound) / 16000.0 })
+            checks += 1
+        }
+        XCTAssertGreaterThan(checks, 100)
+    }
+
     func testSilenceAfterSpeech() {
         var trim = SpeechTrim()
         trim.append(SpeechTrimTests.silence(frames: 40))

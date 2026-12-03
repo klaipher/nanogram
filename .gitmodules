@@ -118,9 +118,11 @@
 	shallow = true
 [submodule "third-party/tinyasr/tinyasr"]
 	path = third-party/tinyasr/tinyasr
-	url = https://github.com/dkaraush/tinyasr.git
+	url = https://github.com/klaipher/tinyasr.git
+	branch = nanogram
 	shallow = true
 [submodule "third-party/tinylid/tinylid"]
 	path = third-party/tinylid/tinylid
-	url = https://github.com/dkaraush/tinylid.git
+	url = https://github.com/klaipher/tinylid.git
+	branch = nanogram
 	shallow = true

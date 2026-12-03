@@ -13,7 +13,8 @@ enum TestResources {
         return URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(path)
     }
 
-    /// tinylid's model, gzipped in its submodule as the server serves it (since `dc720ee`), unzipped once per run.
+    /// tinylid's model, gzipped in its submodule as the server serves it (since `dc720ee`), unzipped into the cache that
+    /// runs share (`modelCacheFolder`).
     static var tinylidModelURL: URL {
         return TestResources.unzipped("tinylid.bin", from: "third-party/tinylid/tinylid/tinylid.bin.gz")
     }
@@ -42,35 +43,119 @@ enum TestResources {
         return TestResources.allPacks.first(where: { $0.languages.contains(language) })
     }
 
-    private static let unzipLock = NSLock()
-    private static let unzippedFolder: URL = {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("dictation-models-\(UUID().uuidString)")
-        try! FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        return url
-    }()
+    /// The models unzipped, in one folder of the temporary directory that every run reuses (each run used to unzip ~320 MB
+    /// into a new `dictation-models-<uuid>` folder and remove none of it, which filled the disk on 2026-12-03). An entry
+    /// is a folder named by the file's gzip trailer (`gzipTrailerKey`: the CRC-32 and length of what it unzips to), so a
+    /// changed model gets an entry of its own and is never served stale. A file is unzipped under a name of its own and
+    /// moved into place, so runs side by side never read each other's half-written files. The first unzip of a run
+    /// sweeps the folder (`sweep`).
+    static let modelCacheFolder = FileManager.default.temporaryDirectory.appendingPathComponent("dictation-models")
+    /// In an unzip's name until it is moved into place.
+    static let unzippingMarker = ".unzipping-"
+
+    /// What this process has unzipped (by workspace path), and whether it has swept the cache.
+    private final class Unzipped: @unchecked Sendable {
+        let lock = NSLock()
+        var urls: [String: URL] = [:]
+        var didSweep = false
+    }
+    private static let unzippedFiles = Unzipped()
 
     /// One of tinyasr's models ("en-ru-uk.tzf", "silero_vad.onnx"), gzipped in the submodule as the server serves it,
-    /// unzipped with the app's own `Gunzip` once per test run.
+    /// unzipped with the app's own `Gunzip` into the cache that runs share.
     static func modelURL(_ fileName: String) -> URL {
         return TestResources.unzipped(fileName, from: "third-party/tinyasr/tinyasr/models/\(fileName).gz")
     }
 
-    /// `path` (workspace-relative, gzipped) unzipped as `fileName` in the run's folder, once.
+    /// `path` (workspace-relative, gzipped) unzipped as `fileName` in its cache entry, once.
     private static func unzipped(_ fileName: String, from path: String) -> URL {
-        TestResources.unzipLock.lock()
+        let state = TestResources.unzippedFiles
+        state.lock.lock()
         defer {
-            TestResources.unzipLock.unlock()
+            state.lock.unlock()
         }
-        let destination = TestResources.unzippedFolder.appendingPathComponent(fileName)
-        if !FileManager.default.fileExists(atPath: destination.path) {
-            let source = TestResources.url(path)
-            do {
-                try Gunzip.decompress(source, to: destination)
-            } catch {
-                XCTFail("can't unzip \(source.path): \(error)")
+        if let url = state.urls[path] {
+            return url
+        }
+        let fileManager = FileManager.default
+        if !state.didSweep {
+            state.didSweep = true
+            TestResources.sweep(TestResources.modelCacheFolder, now: Date())
+        }
+        let source = TestResources.url(path)
+        guard let key = TestResources.gzipTrailerKey(source) else {
+            XCTFail("can't read the gzip trailer of \(source.path)")
+            return source
+        }
+        let folder = TestResources.modelCacheFolder.appendingPathComponent(key)
+        let destination = folder.appendingPathComponent(fileName)
+        do {
+            try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
+            if !fileManager.fileExists(atPath: destination.path) {
+                let unzipping = folder.appendingPathComponent(fileName + TestResources.unzippingMarker + UUID().uuidString)
+                try Gunzip.decompress(source, to: unzipping)
+                do {
+                    try fileManager.moveItem(at: unzipping, to: destination)
+                } catch {
+                    // Another run moved its copy in first: the same bytes.
+                    try? fileManager.removeItem(at: unzipping)
+                    if !fileManager.fileExists(atPath: destination.path) {
+                        throw error
+                    }
+                }
+            }
+            // Used now: the sweep keeps the entry for another week.
+            try? fileManager.setAttributes([.modificationDate: Date()], ofItemAtPath: folder.path)
+        } catch {
+            XCTFail("can't unzip \(source.path): \(error)")
+        }
+        state.urls[path] = destination
+        return destination
+    }
+
+    /// The last 8 bytes of a gzip file in hex: the CRC-32 and the length (mod 2^32) of what it unzips to. Nil when it
+    /// can't be read or is shorter than a gzip header and trailer.
+    static func gzipTrailerKey(_ url: URL) -> String? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else {
+            return nil
+        }
+        defer {
+            try? handle.close()
+        }
+        do {
+            let length = try handle.seekToEnd()
+            guard length >= 18 else {
+                return nil
+            }
+            try handle.seek(toOffset: length - 8)
+            guard let trailer = try handle.read(upToCount: 8), trailer.count == 8 else {
+                return nil
+            }
+            return trailer.map { String(format: "%02x", $0) }.joined()
+        } catch {
+            return nil
+        }
+    }
+
+    /// Removes from the model cache `folder` the entries no run has used for a week, and in the others the unzips a crash
+    /// left (not touched for an hour; one in progress is written to all the time).
+    static func sweep(_ folder: URL, now: Date) {
+        let fileManager = FileManager.default
+        func age(_ url: URL) -> TimeInterval {
+            let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+            return modified.map { now.timeIntervalSince($0) } ?? 0.0
+        }
+        let entries = (try? fileManager.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        for entry in entries {
+            if age(entry) > 7.0 * 24.0 * 3600.0 {
+                try? fileManager.removeItem(at: entry)
+                continue
+            }
+            let files = (try? fileManager.contentsOfDirectory(at: entry, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+            for file in files where file.lastPathComponent.contains(TestResources.unzippingMarker) && age(file) > 3600.0 {
+                try? fileManager.removeItem(at: file)
             }
         }
-        return destination
     }
 
     static var voiceActivityModelURL: URL {
@@ -194,5 +279,37 @@ enum TestResources {
     static func scaled(_ samples: [Float], toDecibels decibels: Float) -> [Float] {
         let gain = pow(10.0, (decibels - TestResources.rmsDecibels(samples)) / 20.0)
         return samples.map { $0 * gain }
+    }
+}
+
+/// This run's folder for the tests' own files (`GzipTestHelper.temporaryFolder`), in the temporary directory, removed
+/// when the test bundle finishes. A run that crashed leaves its folder, which a later run removes after a day.
+final class TestRunFolder: NSObject, XCTestObservation, @unchecked Sendable {
+    static let shared = TestRunFolder()
+    static let parent = FileManager.default.temporaryDirectory.appendingPathComponent("dictation-engine-tests")
+
+    let url: URL
+
+    private override init() {
+        TestRunFolder.removeStaleRuns(in: TestRunFolder.parent, now: Date())
+        self.url = TestRunFolder.parent.appendingPathComponent(UUID().uuidString)
+        super.init()
+        XCTestObservationCenter.shared.addTestObserver(self)
+    }
+
+    func testBundleDidFinish(_ testBundle: Bundle) {
+        try? FileManager.default.removeItem(at: self.url)
+    }
+
+    /// Removes the run folders in `parent` not touched for a day (a run adds folders to its own as it goes).
+    static func removeStaleRuns(in parent: URL, now: Date) {
+        let fileManager = FileManager.default
+        let runs = (try? fileManager.contentsOfDirectory(at: parent, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        for run in runs {
+            let modified = (try? run.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+            if let modified, now.timeIntervalSince(modified) > 24.0 * 3600.0 {
+                try? fileManager.removeItem(at: run)
+            }
+        }
     }
 }

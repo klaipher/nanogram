@@ -337,6 +337,12 @@ public enum ChatInputDictationModels {
 
     private static var idleReleaseWork: DispatchWorkItem?
     private static var memoryWarningObserver: NSObjectProtocol?
+    private static var backgroundObservers: [NSObjectProtocol] = []
+    /// From `didEnterBackground` to `willEnterForeground`: the idle release's timer doesn't run while the app is
+    /// suspended, so a use that ends meanwhile releases at once, and nothing is loaded ahead.
+    private static var isInBackground = false
+    /// Releases asked of the store so far, idle, background and memory warning (tests).
+    private(set) static var releaseCount = 0
     /// The two users of the loaded models, each held until it ends: a dictation, and the message transcriptions'
     /// queue. Flags, not a count: a dictation can end twice (cancelled after it completed), and the queue holds per job
     /// but lets go once it is empty.
@@ -359,7 +365,7 @@ public enum ChatInputDictationModels {
     /// Debug Settings ▸ Delete Downloaded: every downloaded file goes, and the loaded models with them unless in use.
     public static func deleteDownloaded() {
         if ChatInputDictationModels.releasesLoadedModelsOnDeletion {
-            ChatInputDictationModels.store.releaseLoadedModels()
+            ChatInputDictationModels.releaseLoadedModels()
         }
         ChatInputDictationModels.library.deleteAll()
     }
@@ -375,6 +381,9 @@ public enum ChatInputDictationModels {
         // Most recordings never become a dictation: what is loaded for one goes after `idleRelease` unless one starts
         // (or a message transcription holds it: its end schedules the release).
         ChatInputDictationModels.scheduleIdleReleaseIfUnused()
+        guard !ChatInputDictationModels.isInBackground else {
+            return
+        }
         let store = ChatInputDictationModels.store
         store.languageIdentifier { _ in
         }
@@ -433,6 +442,31 @@ public enum ChatInputDictationModels {
         ChatInputDictationModels.scheduleIdleReleaseIfUnused()
     }
 
+    /// The app went to the background: what is loaded goes now rather than after `idleRelease` (on the host M4, tinylid
+    /// keeps 34 MB and a pack with the VAD 55.5 MB, which jetsam counts against a suspended app, and a suspended app's
+    /// timer doesn't fire), unless a dictation, the message queue or a story's captions use it: each lets go at once
+    /// when it ends in the background. Returns whether it went now. Main queue.
+    @discardableResult
+    static func appDidEnterBackground() -> Bool {
+        ChatInputDictationModels.isInBackground = true
+        guard !ChatInputDictationModels.isHeld else {
+            return false
+        }
+        ChatInputDictationModels.cancelIdleRelease()
+        ChatInputDictationModels.releaseLoadedModels()
+        return true
+    }
+
+    /// The app is coming back: releases go after `idleRelease` again. Main queue.
+    static func appWillEnterForeground() {
+        ChatInputDictationModels.isInBackground = false
+    }
+
+    private static func releaseLoadedModels() {
+        ChatInputDictationModels.releaseCount += 1
+        ChatInputDictationModels.store.releaseLoadedModels()
+    }
+
     static func cancelIdleRelease() {
         ChatInputDictationModels.idleReleaseWork?.cancel()
         ChatInputDictationModels.idleReleaseWork = nil
@@ -443,9 +477,14 @@ public enum ChatInputDictationModels {
             return
         }
         ChatInputDictationModels.idleReleaseWork?.cancel()
+        if ChatInputDictationModels.isInBackground {
+            ChatInputDictationModels.idleReleaseWork = nil
+            ChatInputDictationModels.releaseLoadedModels()
+            return
+        }
         let work = DispatchWorkItem {
             ChatInputDictationModels.idleReleaseWork = nil
-            ChatInputDictationModels.store.releaseLoadedModels()
+            ChatInputDictationModels.releaseLoadedModels()
         }
         ChatInputDictationModels.idleReleaseWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + ChatInputDictationModels.idleRelease, execute: work)
@@ -456,7 +495,15 @@ public enum ChatInputDictationModels {
             return
         }
         ChatInputDictationModels.memoryWarningObserver = NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main, using: { _ in
-            ChatInputDictationModels.store.releaseLoadedModels()
+            ChatInputDictationModels.releaseLoadedModels()
         })
+        ChatInputDictationModels.backgroundObservers = [
+            NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main, using: { _ in
+                _ = ChatInputDictationModels.appDidEnterBackground()
+            }),
+            NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main, using: { _ in
+                ChatInputDictationModels.appWillEnterForeground()
+            })
+        ]
     }
 }

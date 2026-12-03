@@ -4,17 +4,27 @@ import Foundation
 ///
 /// - Recognition starts at once, on the starting route (`SpeechRouting.startingRoute`), and the whole capture is kept.
 /// - Speech is found by energy (`SpeechTrim`); every time below is seconds of that speech.
-/// - With an identifier (Auto-Detect), tinylid hears all the speech so far (at most `languageWindow` of it) at each of
-///   `verdictPoints`, and after each pause (`pauseSeconds` with no kept frame) that follows new speech. One verdict at
-///   a time; points passed meanwhile collapse into the next.
+/// - With an identifier (Auto-Detect), tinylid hears the latest `languageWindow` of the speech (all of it for the first
+///   30 s; the owner, 2026-12-03: a language the person turns to later is found) at each of `verdictPoints`, and after
+///   each pause (`pauseSeconds` with no kept frame) that follows new speech, unless it would hear just what the last
+///   verdict heard. One verdict at a time; points passed meanwhile collapse into the next.
 ///   - A sure language (`SpeechVerdict.judge`; `other` as the top class stands for `otherFallback`) on another route:
 ///     the recognizer is replaced, the new one gets the whole capture in pieces of at most `replayPiece`, and its text
-///     replaces the old as it grows.
+///     replaces the old as it grows. Past the window (the verdict heard only the latest `languageWindow` of the
+///     speech) with a language confirmed, the speech before the window was judged already: its words stay (`keptHead`:
+///     the finalized ones that end before the window), the new recognizer gets the capture from between the last of
+///     them and the next word, and its text follows them (`joined`). The review of 33bd33e30: the whole capture then
+///     rewrote minutes of text in the new language. Before such a switch tinylid hears the window's pieces alone, the
+///     latest first (`findTurn`, `turnPieces`), and the first it is sure is another language places the cut after it,
+///     so the speech in the window before the turn keeps its words too (the review of f33f47f3e, finding 2). A switch
+///     back to the language the last switch left, with no piece of another language in its window, undoes that
+///     switch while no verdict that heard none of its window has confirmed its language (`Undo`; finding 1): the
+///     returning route hears from that switch's cut.
 ///   - A sure language on the same route is confirmed. Either way it is reported (`languageConfirmed`) for next time,
 ///     unless it was `other`'s fallback: that one confirms the route for this dictation only, and sets no switch bar
 ///     of its own (leaving it takes the last real confirmation's).
 /// - `finish()`: the recognizer finishes. If no language was ever confirmed in the speech itself (none, or only
-///   `other`'s guess), one more verdict on all the speech: a real language at `finalSureBar` or more (after at least a
+///   `other`'s guess), one more verdict on the speech (its latest `languageWindow`): a real language at `finalSureBar` or more (after at least a
 ///   second of speech) `routeFor`, reported only when it is sure at the live bar for that much speech and its route
 ///   writes it (the pass wrote, or none was needed); else `routeAmong`; else, with `other` on top at that bar, no
 ///   `other` confirmation yet and no real language at the floor, the fallback's route. A route that differs is one
@@ -48,8 +58,12 @@ public final class DictationCoordinator {
         public var remembered: String?
         public var verdictPoints: [Double] = [1.0, 2.0, 5.0, 10.0]
         public var pauseSeconds: Double = 1.0
-        /// Seconds of speech tinylid hears at most (it reads only the first 30 s).
+        /// Seconds of speech tinylid hears at most (it reads only the first 30 s of what it is given): the latest that
+        /// much of the dictation's speech.
         public var languageWindow: Double = 30.0
+        /// The least speech tinylid hears alone when a late switch looks for its turn (`turnPieces`): 2 s, where
+        /// tinylid v12 told en from ru on 99%+ of FLEURS clips (ru from uk on 86%).
+        public var turnPiece: Double = 2.0
         /// The stop's verdict: sure at this, after at least `finalMinimumSpeech` seconds.
         public var finalSureBar: Double = 0.60
         public var finalMinimumSpeech: Double = 1.0
@@ -149,7 +163,7 @@ public final class DictationCoordinator {
     private var otherFallback: String? {
         return self.isOnRememberedStart ? self.configuration.remembered : self.configuration.otherFallback
     }
-    /// A verdict is in flight (tests pace on it).
+    /// A verdict is in flight, or a late switch's walk (`findTurn`) (tests pace on it).
     public private(set) var isIdentifying = false
 
     /// The language the speech is taken to be in: the confirmed one, else the route's first.
@@ -168,13 +182,67 @@ public final class DictationCoordinator {
     private var trim = SpeechTrim()
     private var didStart = false
     private var nextPoint = 0
-    /// The speech seconds the last verdict heard: a pause verdict needs speech after it.
+    /// The speech seconds when the last verdict ran (or a pause found nothing new to hear): a pause verdict needs
+    /// speech after it.
     private var lastVerdictSpeech: Double = 0.0
+    /// The capture's ranges the last verdict heard. A pause whose window would be the same (the trim's threshold fell
+    /// and earlier quiet sound now counts, so the speech seconds grew with nothing new at the end) runs no verdict: no
+    /// tinylid pass on what it has already judged (30 s is ~100 ms of tinylid on the host M4 with Accelerate).
+    private var lastVerdictRanges: [Range<Int>] = []
+
+    /// The words kept at a switch past the window (`keptHead(of:before:)`), and the capture's sample the route's
+    /// recognizers (the pack's and a stand-in's) hear from: their text follows those words (`joined`). Nil: they hear the
+    /// whole capture and their text is the dictation's.
+    private struct KeptHead: Equatable {
+        var transcript: DictationTranscript
+        var from: Int
+    }
+    private var keptHead: KeptHead?
+
+    /// The last switch, while a switch back can undo it (`placeLateSwitch`): the confirmed language it left, the words
+    /// it kept (nil: its route heard the whole capture) and where its verdict's window ended. Dropped once a verdict
+    /// whose window starts there or later (it heard none of the switch's) confirms the switch's language: that speech
+    /// was then judged on its own, as the speech before any window was.
+    private struct Undo {
+        var left: String
+        var keptHead: KeptHead?
+        var windowEnd: Int
+    }
+    private var undo: Undo?
+    /// `undo` before the last switch: a switch whose recognizer can't be made puts it back.
+    private var undoBeforeSwitch: Undo?
+
+    /// A switch past the window while tinylid hears its window's pieces alone, the latest first (`findTurn`).
+    private struct TurnSearch {
+        var verdict: SpeechVerdict
+        var next: SpeechRoute
+        var window: Double
+        var windowEnd: Int
+        /// Still to hear, the latest first (`turnPieces`).
+        var pieces: [[Range<Int>]]
+        /// The start of the earliest piece heard that tinylid wasn't sure is another language; the window's end before
+        /// any.
+        var turn: Int
+        var heard = 0
+        /// The piece that ended the walk was this language, sure.
+        var stoppedBy: SpeechVerdict?
+        var start: CFAbsoluteTime
+    }
+
+    /// Where the route's recognizers hear the capture from.
+    private var hearsFrom: Int {
+        return self.keptHead?.from ?? 0
+    }
+    /// The text shown after the kept words: what the route's recognizer (or stand-in) wrote, as it wrote it. The
+    /// hand-over compares the pack's text with it.
+    private var shownHeardText = ""
 
     private var recognizer: DictationRecognizing?
     /// The route whose recognizer last became ready, and the language confirmed before a switch: a switch whose
-    /// recognizer can't be made (a pack that can't download) goes back to it instead of ending the dictation.
+    /// recognizer can't be made (a pack that can't download) goes back to it instead of ending the dictation. With it the
+    /// words it kept (none for a route that heard the whole capture).
     private var workingRoute: SpeechRoute?
+    private var workingKeptHead: KeptHead?
     private var confirmedBeforeSwitch: (language: String?, fromOther: Bool, lastReal: String?) = (nil, false, nil)
     /// Routes whose recognizer couldn't be made: not switched to again in this dictation.
     private var failedRoutes: [SpeechRoute] = []
@@ -220,9 +288,9 @@ public final class DictationCoordinator {
         /// The pack's recognizer while the stand-in is still `recognizer`; nil once it is `recognizer` itself (at the
         /// stop, or when the stand-in ended), its text still held.
         var pending: DictationRecognizing?
-        /// The samples it has consumed so far (its `consumed`), against the live capture's length.
+        /// How far into the capture it has heard (`hearsFrom` and its `consumed`), against the live capture's length.
         var consumed: Int
-        /// Its latest text, not shown yet.
+        /// Its latest text, not shown yet, as it wrote it (without the kept words).
         var held: DictationTranscript?
     }
     private var catchUp: CatchUp?
@@ -329,9 +397,19 @@ public final class DictationCoordinator {
             return
         }
         if speech >= (points.first ?? 0.0), speech - self.lastVerdictSpeech > 0.1, let silence = self.trim.silenceAfterSpeechSeconds, silence >= self.configuration.pauseSeconds {
+            if self.verdictRanges() == self.lastVerdictRanges {
+                // Nothing new at the end: the latest window is what the last verdict heard.
+                self.lastVerdictSpeech = speech
+                return
+            }
             self.log?("pause after \(String(format: "%.1f", speech)) s of speech")
             self.runVerdict(.pause)
         }
+    }
+
+    /// What a verdict hears: the latest `languageWindow` of the speech, as ranges of the capture.
+    private func verdictRanges() -> [Range<Int>] {
+        return self.trim.latestKeptRanges(limitSamples: Int(self.configuration.languageWindow * Double(DictationAudioStore.sampleRate)))
     }
 
     private func runVerdict(_ kind: VerdictKind) {
@@ -339,7 +417,7 @@ public final class DictationCoordinator {
             return
         }
         let rate = Double(DictationAudioStore.sampleRate)
-        let ranges = self.trim.keptRanges(limitSamples: Int(self.configuration.languageWindow * rate))
+        let ranges = self.verdictRanges()
         var samples: [Float] = []
         for range in ranges where range.upperBound <= self.capture.count {
             samples += self.capture[range]
@@ -351,7 +429,11 @@ public final class DictationCoordinator {
             return
         }
         let window = Double(samples.count) / rate
+        // Past the window: the speech before this sample was not heard (it was judged by earlier verdicts).
+        let firstSpeech = self.trim.keptRanges().first?.lowerBound ?? 0
+        let lateStart = ranges.first.flatMap { $0.lowerBound > firstSpeech ? $0.lowerBound : nil }
         self.lastVerdictSpeech = self.trim.speechSeconds
+        self.lastVerdictRanges = ranges
         self.isIdentifying = true
         let start = CFAbsoluteTimeGetCurrent()
         let queue = self.queue
@@ -364,12 +446,14 @@ public final class DictationCoordinator {
                 guard !self.isDone else {
                     return
                 }
-                self.handleVerdict(kind, scores: scores, window: window, milliseconds: DictationModelStore.milliseconds(since: start))
+                self.handleVerdict(kind, scores: scores, window: window, ranges: ranges, lateStart: lateStart, milliseconds: DictationModelStore.milliseconds(since: start))
             }
         }
     }
 
-    private func handleVerdict(_ kind: VerdictKind, scores rawScores: [String: Double]?, window: Double, milliseconds: Int) {
+    /// `ranges`: what the verdict heard, as ranges of the capture. `lateStart`: the capture's sample the verdict's window
+    /// started at when it heard only the latest `languageWindow` of the speech (past the window), else nil.
+    private func handleVerdict(_ kind: VerdictKind, scores rawScores: [String: Double]?, window: Double, ranges: [Range<Int>], lateStart: Int?, milliseconds: Int) {
         let scores = rawScores ?? [:]
         // `other` on top stands for the fallback (the user's words: "when the language detected is 'other'"). A
         // confirmation it made sets no switch bar of its own (fix pass 3's ruling): the bar is the last real
@@ -429,22 +513,133 @@ public final class DictationCoordinator {
         }
 
         if let verdict, verdict.isSure, let next = self.routing.route(for: verdict.language, current: self.route, isSure: true), !self.failedRoutes.contains(next) {
-            if let current = self.route, next.differs(from: current) {
-                self.confirmedBeforeSwitch = (self.confirmedLanguage, self.isConfirmedFromOther, self.lastRealConfirmed)
-                self.log?("switch \(DictationCoordinator.describe(current)) → \(DictationCoordinator.describe(next)) at \(String(format: "%.1f", window)) s")
-                self.route = next
-                self.routeChanged?(next)
-                self.startRecognizer(next)
+            if self.route.map({ next.differs(from: $0) }) ?? false {
+                if lateStart != nil, self.confirmedLanguage != nil, let windowEnd = ranges.last?.upperBound {
+                    // Past the window, after a confirmation: the speech before the window was judged in the language
+                    // being left, and its words stay. Where the language turned inside the window is looked for first
+                    // (the review of f33f47f3e, finding 2); the switch is made there.
+                    let minimum = Int(self.configuration.turnPiece * Double(DictationAudioStore.sampleRate))
+                    self.findTurn(TurnSearch(verdict: verdict, next: next, window: window, windowEnd: windowEnd, pieces: DictationCoordinator.turnPieces(ranges, minimum: minimum), turn: windowEnd, start: CFAbsoluteTimeGetCurrent()))
+                    return
+                }
+                // Inside the window, or with nothing confirmed (the start was a guess), the language heard is the whole
+                // speech's: the new route hears it all. Words kept at an earlier switch stay kept.
+                self.switchRoute(to: next, head: self.confirmedLanguage == nil ? nil : self.keptHead, windowEnd: ranges.last?.upperBound ?? self.capture.count, window: window, note: "")
+            } else if let undo = self.undo, let windowStart = ranges.first?.lowerBound, windowStart >= undo.windowEnd {
+                self.log?("\(verdict.language) confirmed on speech the last switch's verdict didn't hear: that switch stays")
+                self.undo = nil
             }
-            self.confirm(verdict.language, fromOther: verdict.isOther)
-            // The language is known now: the route's pack may be downloading (a switch's says so once it is asked for).
-            self.considerStandIn()
+            self.settleSure(verdict)
         }
+        self.verdictSettled()
+    }
+
+    /// After a sure verdict, its switch made (or none needed): its language is the dictation's.
+    private func settleSure(_ verdict: SpeechVerdict) {
+        self.confirm(verdict.language, fromOther: verdict.isOther)
+        // The language is known now: the route's pack may be downloading (a switch's says so once it is asked for).
+        self.considerStandIn()
+    }
+
+    /// A verdict (and a late switch's walk) is done: the stop goes on, else the next verdict may run.
+    private func verdictSettled() {
         if self.isFinishing {
             self.continueFinishing()
         } else {
             self.scheduleVerdict()
         }
+    }
+
+    /// The route is replaced: the new one hears the capture from `head`'s cut (all of it without one) and its text
+    /// follows `head`'s words. `windowEnd`: where the switch's verdict window ended (`Undo`).
+    private func switchRoute(to next: SpeechRoute, head: KeptHead?, windowEnd: Int, window: Double, note: String) {
+        guard let current = self.route else {
+            return
+        }
+        self.confirmedBeforeSwitch = (self.confirmedLanguage, self.isConfirmedFromOther, self.lastRealConfirmed)
+        self.undoBeforeSwitch = self.undo
+        // Leaving a confirmed language, the switch may be undone by a switch back to it (`placeLateSwitch`).
+        self.undo = self.confirmedLanguage.map { Undo(left: $0, keptHead: head, windowEnd: windowEnd) }
+        self.keptHead = head
+        let kept = head.map { ", the text before \(DictationCoordinator.seconds($0.from)) s kept (\(DictationCoordinator.wordCount($0.transcript.text)) words)" } ?? ""
+        self.log?("switch \(DictationCoordinator.describe(current)) → \(DictationCoordinator.describe(next)) at \(String(format: "%.1f", window)) s\(note)\(kept)")
+        self.route = next
+        self.routeChanged?(next)
+        self.startRecognizer(next)
+    }
+
+    /// A late switch's walk: tinylid hears the window's pieces alone, the latest first, until one is another language
+    /// (sure at the piece's bar and at least `SpeechVerdict.switchBar`, as leaving a confirmed language takes; `other`
+    /// names none) or none is left. One piece at a time, as a verdict (`isIdentifying`): no verdict runs meanwhile, and
+    /// the stop waits for it. ~9 ms of tinylid per 5 s piece with Accelerate on the host M4: a 30 s window is ~100 ms.
+    private func findTurn(_ search: TurnSearch) {
+        guard let identifier = self.identifier, let piece = search.pieces.first else {
+            self.placeLateSwitch(search)
+            return
+        }
+        var samples: [Float] = []
+        for range in piece where range.upperBound <= self.capture.count {
+            samples += self.capture[range]
+        }
+        let seconds = Double(samples.count) / Double(DictationAudioStore.sampleRate)
+        self.isIdentifying = true
+        let queue = self.queue
+        identifier.identify(samples, exact: false) { [weak self] scores in
+            queue.async {
+                guard let self else {
+                    return
+                }
+                self.isIdentifying = false
+                guard !self.isDone else {
+                    return
+                }
+                var walked = search
+                walked.pieces.removeFirst()
+                walked.heard += 1
+                if let scores, let verdict = SpeechVerdict.judge(scores, speechSeconds: seconds, confirmed: search.verdict.language), verdict.isSure, verdict.language != search.verdict.language {
+                    walked.stoppedBy = verdict
+                    self.placeLateSwitch(walked)
+                    return
+                }
+                walked.turn = piece.first?.lowerBound ?? walked.turn
+                self.findTurn(walked)
+            }
+        }
+    }
+
+    /// The walk is done: the switch is made at the turn found. The words before it stay (`keptHead(of:before:)`: the
+    /// finalized ones that end by the turn), and the new route hears the rest. With no piece of another language in the
+    /// window, a switch back to the language the last switch left, while `undo` holds, undoes that switch: nothing
+    /// says the language being left was ever spoken, so its words are not kept, and the returning route hears from
+    /// that switch's cut, its kept words kept again (the review of f33f47f3e, finding 1: a false switch's words before
+    /// the window stayed for good).
+    private func placeLateSwitch(_ search: TurnSearch) {
+        let verdict = search.verdict
+        let found = search.stoppedBy.map { "\(search.heard) heard alone, the last \($0.language) \(String(format: "%.2f", $0.probability))" } ?? "\(search.heard) heard alone, none of another language"
+        self.log?("the turn: \(found), \(DictationModelStore.milliseconds(since: search.start)) ms")
+        guard let current = self.route, search.next.differs(from: current) else {
+            // A failed make took the route back to this one meanwhile: the verdict confirms it.
+            self.settleSure(verdict)
+            self.verdictSettled()
+            return
+        }
+        guard !self.failedRoutes.contains(search.next) else {
+            self.verdictSettled()
+            return
+        }
+        var head = self.keptHead
+        var note = ""
+        if search.stoppedBy == nil, let undo = self.undo, undo.left == verdict.language {
+            head = undo.keptHead
+            note = ", the switch from \(undo.left) undone (no piece of the window is \(self.confirmedLanguage ?? "-"), nor did a verdict on its own confirm it)"
+        } else if let kept = DictationCoordinator.keptHead(of: self.transcript, before: search.turn) {
+            head = KeptHead(transcript: kept.transcript, from: kept.from)
+        }
+        // Else no timed word ends before the turn: words kept at an earlier switch stay kept (a stand-in's text has no
+        // times).
+        self.switchRoute(to: search.next, head: head, windowEnd: search.windowEnd, window: search.window, note: note)
+        self.settleSure(verdict)
+        self.verdictSettled()
     }
 
     /// A sure verdict's language is the dictation's. `fromOther`: it was `other` on top, standing for the fallback: it
@@ -621,6 +816,10 @@ public final class DictationCoordinator {
                     self.languageConfirmed?(language)
                 }
             }
+            // With the words that route kept (none when it heard the whole capture), and the switch that made it still
+            // undoable as it was.
+            self.keptHead = self.workingKeptHead
+            self.undo = self.undoBeforeSwitch
             self.startRecognizer(working)
         } else {
             self.fail(failure)
@@ -629,13 +828,15 @@ public final class DictationCoordinator {
 
     private func recognizerReady(_ recognizer: DictationRecognizing) {
         if self.isStandInWriting && self.standInWrote && !self.isFinishing {
-            // The hand-over, unseen: the pack's recognizer hears the whole capture again while the stand-in writes on;
-            // its text replaces the stand-in's once it has caught up (`recognizerUpdated`). (After the stop the pack is
-            // used only when the stand-in wrote nothing: nothing to catch up with then.)
-            self.catchUp = CatchUp(pending: recognizer, consumed: 0, held: nil)
+            // The hand-over, unseen: the pack's recognizer hears the whole capture again (from `hearsFrom`, as the
+            // stand-in did) while the stand-in writes on; its text replaces the stand-in's once it has caught up
+            // (`recognizerUpdated`). (After the stop the pack is used only when the stand-in wrote nothing: nothing to
+            // catch up with then.)
+            self.catchUp = CatchUp(pending: recognizer, consumed: self.hearsFrom, held: nil)
             self.workingRoute = self.route
+            self.workingKeptHead = self.keptHead
             self.replayCapture(into: recognizer)
-            self.log?("the pack is in: recognizer \(recognizer.language) started in \(DictationModelStore.milliseconds(since: self.recognizerStart)) ms, given \(DictationCoordinator.seconds(self.capture.count)) s, and catches up while the stand-in writes on")
+            self.log?("the pack is in: recognizer \(recognizer.language) started in \(DictationModelStore.milliseconds(since: self.recognizerStart)) ms, given \(DictationCoordinator.seconds(self.capture.count - self.hearsFrom)) s, and catches up while the stand-in writes on")
             return
         }
         if self.isStandInWriting || self.isMakingStandIn {
@@ -647,17 +848,18 @@ public final class DictationCoordinator {
         self.recognizer = recognizer
         self.isRecognizerFinished = false
         self.workingRoute = self.route
+        self.workingKeptHead = self.keptHead
         self.replayCapture(into: recognizer)
-        self.log?("recognizer \(recognizer.language) started in \(DictationModelStore.milliseconds(since: self.recognizerStart)) ms, given \(DictationCoordinator.seconds(self.capture.count)) s")
+        self.log?("recognizer \(recognizer.language) started in \(DictationModelStore.milliseconds(since: self.recognizerStart)) ms, given \(DictationCoordinator.seconds(self.capture.count - self.hearsFrom)) s")
         self.reportStarted()
         if self.isFinishing {
             self.continueFinishing()
         }
     }
 
-    /// The whole capture, in pieces: a replay's text grows.
+    /// The whole capture (after the kept words: from `hearsFrom`), in pieces: a replay's text grows.
     private func replayCapture(into recognizer: DictationRecognizing) {
-        var offset = 0
+        var offset = self.hearsFrom
         while offset < self.capture.count {
             let end = min(offset + self.configuration.replayPiece, self.capture.count)
             recognizer.append(Array(self.capture[offset ..< end]))
@@ -693,7 +895,7 @@ public final class DictationCoordinator {
         guard var catchUp = self.catchUp else {
             return
         }
-        catchUp.consumed = count
+        catchUp.consumed = self.hearsFrom + count
         self.catchUp = catchUp
         self.endCatchUpIfCaughtUp()
     }
@@ -706,12 +908,22 @@ public final class DictationCoordinator {
         let rate = Double(DictationAudioStore.sampleRate)
         // Nil: no speech found at all, so no pause after it either.
         let pauseSamples = self.trim.silenceAfterSpeechSeconds.map { Int($0 * rate) } ?? 0
-        if DictationCoordinator.hasCaughtUp(catchUp.held, shownText: self.transcript.text, unheardSamples: self.capture.count - catchUp.consumed, pauseSamples: pauseSamples, allowance: self.configuration.catchUpAllowance, minimumPause: Int(self.configuration.catchUpPause * rate)) {
+        // Both texts as their recognizers wrote them, after the same kept words.
+        if DictationCoordinator.hasCaughtUp(catchUp.held, shownText: self.shownHeardText, unheardSamples: self.capture.count - catchUp.consumed, pauseSamples: pauseSamples, allowance: self.configuration.catchUpAllowance, minimumPause: Int(self.configuration.catchUpPause * rate)) {
             self.endCatchUp()
         }
     }
 
-    private func publish(_ transcript: DictationTranscript, replacesText: Bool) {
+    /// `heard`: the route's recognizer's (or stand-in's, or the stop's pass's) text over the capture from `hearsFrom`, its
+    /// times counted from there. Shown after the kept words, in the capture's times.
+    private func publish(_ heard: DictationTranscript, replacesText: Bool) {
+        let transcript: DictationTranscript
+        if let head = self.keptHead {
+            transcript = DictationCoordinator.joined(head: head.transcript, tail: heard, tailFrom: head.from)
+        } else {
+            transcript = heard
+        }
+        self.shownHeardText = heard.text
         self.transcript = transcript
         self.transcriptUpdated?(transcript, replacesText)
     }
@@ -736,6 +948,97 @@ public final class DictationCoordinator {
         return text.split(whereSeparator: { $0.isWhitespace || $0.isNewline }).count
     }
 
+    /// What a switch past the window keeps of the text shown (`transcript`, times in the capture's): its finalized words
+    /// that end by `windowStart` (the capture's sample the verdict's window started at), each with what follows it up
+    /// to the next word (punctuation), and the sample the route that follows hears from: halfway from the last of them
+    /// to the next word (the silence between), the end of the last when there is no next one, never after
+    /// `windowStart`. Nil when no timed word ends by then (none written yet, or Apple's text without times).
+    public static func keptHead(of transcript: DictationTranscript, before windowStart: Int) -> (transcript: DictationTranscript, from: Int)? {
+        let rate = Double(DictationAudioStore.sampleRate)
+        let limit = Double(windowStart) / rate
+        let text = transcript.text as NSString
+        let finalizedLength = min((transcript.finalized as NSString).length, text.length)
+        var count = 0
+        for segment in transcript.segments {
+            guard NSMaxRange(segment.range) <= finalizedLength, segment.end <= limit else {
+                break
+            }
+            count += 1
+        }
+        guard count > 0 else {
+            return nil
+        }
+        let segments = Array(transcript.segments.prefix(count))
+        let last = segments[count - 1]
+        let next = count < transcript.segments.count ? transcript.segments[count] : nil
+        var end = NSMaxRange(last.range)
+        let wordsEnd = min(finalizedLength, next?.range.location ?? finalizedLength)
+        while end < wordsEnd, let scalar = UnicodeScalar(text.character(at: end)), !CharacterSet.whitespacesAndNewlines.contains(scalar) {
+            end += 1
+        }
+        var fromSeconds = last.end
+        if let next, next.start > last.end {
+            fromSeconds = (last.end + next.start) * 0.5
+        }
+        let from = max(0, min(windowStart, Int((min(fromSeconds, limit) * rate).rounded())))
+        return (DictationTranscript(finalized: text.substring(to: end), volatile: "", segments: segments), from)
+    }
+
+    /// The pieces a late switch's walk hears alone (`findTurn`): the window's kept ranges (its stretches of speech
+    /// between pauses) from the latest back, each joined with the ones before it until it holds at least `minimum`
+    /// samples; an earliest one with less joins the piece after it. The latest piece first. A stretch is never split:
+    /// a turn without a pause inside it is placed at one end of it.
+    public static func turnPieces(_ ranges: [Range<Int>], minimum: Int) -> [[Range<Int>]] {
+        var pieces: [[Range<Int>]] = []
+        var piece: [Range<Int>] = []
+        var count = 0
+        for range in ranges.reversed() {
+            piece.insert(range, at: 0)
+            count += range.count
+            if count >= minimum {
+                pieces.append(piece)
+                piece = []
+                count = 0
+            }
+        }
+        if !piece.isEmpty {
+            if let earliest = pieces.popLast() {
+                pieces.append(piece + earliest)
+            } else {
+                pieces.append(piece)
+            }
+        }
+        return pieces
+    }
+
+    /// The words kept at a switch past the window (`head`), then what the route that follows wrote (`tail`, over the
+    /// capture from its sample `tailFrom`, its times counted from there): one transcript in the capture's times, a space
+    /// between the two, the tail's unsure part still the end. A tail with words but no times (Apple's may give none)
+    /// leaves the whole without times, as `DictationWordTimes` does: nothing is then cut by time rather than the wrong
+    /// words.
+    public static func joined(head: DictationTranscript, tail: DictationTranscript, tailFrom: Int) -> DictationTranscript {
+        let tail = tail.offsetting(by: Double(tailFrom) / Double(DictationAudioStore.sampleRate))
+        let headText = head.text
+        guard !headText.isEmpty else {
+            return tail
+        }
+        guard !tail.text.isEmpty else {
+            return DictationTranscript(finalized: headText, volatile: "", segments: head.segments)
+        }
+        let separator = tail.text.first.map { $0.isWhitespace || $0.isNewline } == true ? "" : " "
+        let shift = (headText as NSString).length + (separator as NSString).length
+        var segments: [DictationTranscript.Segment] = []
+        if !tail.segments.isEmpty || DictationCoordinator.wordCount(tail.text) == 0 {
+            segments = head.segments + tail.segments.map { segment in
+                DictationTranscript.Segment(range: NSRange(location: segment.range.location + shift, length: segment.range.length), start: segment.start, end: segment.end)
+            }
+        }
+        if tail.finalized.isEmpty {
+            return DictationTranscript(finalized: headText, volatile: separator + tail.volatile, segments: segments)
+        }
+        return DictationTranscript(finalized: headText + separator + tail.finalized, volatile: tail.volatile, segments: segments)
+    }
+
     /// The catch-up ends (caught up, or final): the stand-in goes if it still writes, and the pack's text replaces its
     /// in one piece. A final text with no word in it leaves the stand-in's (as the stop's file pass that writes nothing
     /// leaves the live text).
@@ -752,7 +1055,7 @@ public final class DictationCoordinator {
             self.log?("the pack's recognizer ended its catch-up with no text: the stand-in's stays")
             return
         }
-        if DictationCoordinator.wordCount(held.text) == 0 && DictationCoordinator.wordCount(self.transcript.text) > 0 {
+        if DictationCoordinator.wordCount(held.text) == 0 && DictationCoordinator.wordCount(self.shownHeardText) > 0 {
             self.log?("the pack's recognizer ended its catch-up with no words: the stand-in's text stays")
             return
         }
@@ -873,7 +1176,7 @@ public final class DictationCoordinator {
                 // Asked for → writing: the download line goes now (not while it was asked for).
                 self.publishStandingIn()
                 self.replayCapture(into: recognizer)
-                self.log?("stand-in \(recognizer.language) started in \(DictationModelStore.milliseconds(since: start)) ms, given \(DictationCoordinator.seconds(self.capture.count)) s")
+                self.log?("stand-in \(recognizer.language) started in \(DictationModelStore.milliseconds(since: start)) ms, given \(DictationCoordinator.seconds(self.capture.count - self.hearsFrom)) s")
                 if let deferred = self.deferredMakeFailure {
                     self.deferredMakeFailure = nil
                     self.failedRoutes.append(deferred.route)
@@ -1105,14 +1408,16 @@ public final class DictationCoordinator {
     }
 
     /// `found`: the real language the stop's verdict was sure of at the live bar, confirmed (and reported) only if the pass
-    /// writes; one that writes nothing leaves the dictation's language as it was.
+    /// writes; one that writes nothing leaves the dictation's language as it was. Words kept at a switch past the window
+    /// stay: the pass hears what the route heard (from `hearsFrom`).
     private func runFilePass(_ route: SpeechRoute, found: String?) {
-        self.log?("the last check names \(DictationCoordinator.describe(route)): one pass over \(DictationCoordinator.seconds(self.capture.count)) s")
+        let samples = self.hearsFrom > 0 ? Array(self.capture[min(self.hearsFrom, self.capture.count)...]) : self.capture
+        self.log?("the last check names \(DictationCoordinator.describe(route)): one pass over \(DictationCoordinator.seconds(samples.count)) s")
         self.isFilePassRunning = true
         let start = CFAbsoluteTimeGetCurrent()
         let queue = self.queue
         let generation = self.generation
-        self.cancelFilePass = self.transcribeFile(route, self.capture) { [weak self] transcript in
+        self.cancelFilePass = self.transcribeFile(route, samples) { [weak self] transcript in
             queue.async {
                 guard let self, self.generation == generation, !self.isDone else {
                     return

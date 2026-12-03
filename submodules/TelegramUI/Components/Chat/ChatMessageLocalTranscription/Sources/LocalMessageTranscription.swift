@@ -553,18 +553,37 @@ public final class LocalMessageTranscription {
             return data.path
         }
         |> timeout(120.0, queue: Queue.mainQueue(), alternate: .single(nil))
-        let audioPath: Signal<String?, NoError> = path
-        |> mapToSignal { path -> Signal<String?, NoError> in
+        /// The audio as the models hear it, with its level in dBFS (for the log), both worked out on the decoding queue.
+        let decoded: Signal<(samples: [Float], level: Float)?, NoError> = path
+        |> mapToSignal { path -> Signal<[Float]?, NoError> in
             guard let path else {
                 return .single(nil)
             }
             if file.isVoice {
-                return convertOpusToAAC(sourcePath: path, allocateTempFile: {
-                    return EngineTempBox.shared.tempFile(fileName: "audio.m4a").path
-                })
+                // Telegram's voice messages are Ogg Opus: decoded straight at 16 kHz (`VoiceMessageAudio`). Anything else
+                // sent as a voice message (a bot's MP3 or M4A) goes the general way: to AAC, then `MessageAudioDecoder`.
+                return Signal<[Float]?, NoError> { subscriber in
+                    subscriber.putNext(VoiceMessageAudio.decodeOggOpus(path: path))
+                    subscriber.putCompletion()
+                    return EmptyDisposable
+                }
+                |> runOn(decodeQueue)
+                |> mapToSignal { samples -> Signal<[Float]?, NoError> in
+                    if let samples {
+                        return .single(samples)
+                    }
+                    transcriptionLog("\(id.id): not an Ogg Opus voice message: converted to AAC")
+                    return convertOpusToAAC(sourcePath: path, allocateTempFile: {
+                        return EngineTempBox.shared.tempFile(fileName: "audio.m4a").path
+                    })
+                    |> deliverOn(decodeQueue)
+                    |> map { path -> [Float]? in
+                        return path.flatMap { MessageAudioDecoder.decode(url: URL(fileURLWithPath: $0)) }
+                    }
+                }
             }
             // AVAudioFile tells the container by the extension; the downloaded resource has none.
-            return Signal { subscriber in
+            return Signal<String?, NoError> { subscriber in
                 let copy = EngineTempBox.shared.tempFile(fileName: "video.mp4").path
                 let _ = try? FileManager.default.removeItem(atPath: copy)
                 let linked = (try? FileManager.default.linkItem(atPath: path, toPath: copy)) != nil || (try? FileManager.default.copyItem(atPath: path, toPath: copy)) != nil
@@ -573,26 +592,29 @@ public final class LocalMessageTranscription {
                 return EmptyDisposable
             }
             |> runOn(decodeQueue)
+            |> map { path -> [Float]? in
+                return path.flatMap { MessageAudioDecoder.decode(url: URL(fileURLWithPath: $0)) }
+            }
         }
-        let samples: Signal<[Float]?, NoError> = audioPath
-        |> deliverOn(decodeQueue)
-        |> map { path -> [Float]? in
-            return path.flatMap { MessageAudioDecoder.decode(url: URL(fileURLWithPath: $0)) }
+        |> map { samples -> (samples: [Float], level: Float)? in
+            guard let samples, !samples.isEmpty else {
+                return nil
+            }
+            return (samples, VoiceMessageAudio.level(samples))
         }
-        run.disposables.append((samples
-        |> deliverOnMainQueue).startStrict(next: { samples in
+        run.disposables.append((decoded
+        |> deliverOnMainQueue).startStrict(next: { decoded in
             guard !run.isDone else {
                 return
             }
-            guard let samples, !samples.isEmpty else {
+            guard let decoded else {
                 transcriptionLog("\(id.id): no audio (download, conversion or decoding)")
                 finish(.server(.failed))
                 return
             }
+            let samples = decoded.samples
+            let level = decoded.level
             run.audioSeconds = Double(samples.count) / Double(MessageAudioDecoder.sampleRate)
-            // The level tells a silent message from a decoding problem in the log.
-            let power = samples.reduce(Float(0.0)) { $0 + $1 * $1 } / Float(samples.count)
-            let level = power > 0.0 ? 10.0 * log10(power) : -160.0
             transcriptionLog("\(id.id): audio ready in \(Int(((CFAbsoluteTimeGetCurrent() - start) * 1000.0).rounded())) ms, \(String(format: "%.1f", Double(samples.count) / Double(MessageAudioDecoder.sampleRate))) s at \(String(format: "%.1f", level)) dBFS")
             transcriber.transcribe(samples, callbackQueue: DispatchQueue.main, downloadProgress: { value in
                 if !run.isDone {

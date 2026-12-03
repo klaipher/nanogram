@@ -5,10 +5,21 @@ import ChatInputDictationEngine
 /// Scores scripted by call index and the window's speech seconds; records every call.
 private final class FakeIdentifier: DictationLanguageIdentifying {
     private let lock = NSLock()
-    private let scores: (Int, Double) -> [String: Double]
+    private let scores: (Int, Double, Set<Int>) -> [String: Double]
     private var _windows: [Double] = []
+    private var _levels: [Set<Int>] = []
 
     init(_ scores: @escaping (_ call: Int, _ seconds: Double) -> [String: Double]) {
+        self.scores = { call, seconds, _ in scores(call, seconds) }
+    }
+
+    /// Answers by what the window holds: its tones' levels (`FakeIdentifier.levels`).
+    init(byLevels scores: @escaping (_ levels: Set<Int>) -> [String: Double]) {
+        self.scores = { _, _, levels in scores(levels) }
+    }
+
+    /// Answers by the call's index, the window's speech seconds and its tones' levels.
+    init(byWindow scores: @escaping (_ call: Int, _ seconds: Double, _ levels: Set<Int>) -> [String: Double]) {
         self.scores = scores
     }
 
@@ -18,13 +29,52 @@ private final class FakeIdentifier: DictationLanguageIdentifying {
         return self._windows
     }
 
+    /// Each window's tones (`FakeIdentifier.levels`), in the order heard.
+    var levels: [Set<Int>] {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        return self._levels
+    }
+
+    /// The tones in `samples`, as their amplitudes in hundredths: the peak of each burst of sound (bursts are apart by
+    /// at least 10 ms of near silence) that lasts 10 ms or more, so a burst cut short at the window's edge doesn't count.
+    static func levels(_ samples: [Float]) -> Set<Int> {
+        var levels = Set<Int>()
+        var peak: Float = 0.0
+        var loud = 0
+        var quiet = 0
+        for sample in samples {
+            let magnitude = abs(sample)
+            if magnitude < 0.001 {
+                quiet += 1
+                if quiet >= 160 {
+                    if loud >= 160 {
+                        levels.insert(Int((peak * 100.0).rounded()))
+                    }
+                    peak = 0.0
+                    loud = 0
+                }
+                continue
+            }
+            quiet = 0
+            loud += 1
+            peak = max(peak, magnitude)
+        }
+        if loud >= 160 {
+            levels.insert(Int((peak * 100.0).rounded()))
+        }
+        return levels
+    }
+
     func identify(_ samples: [Float], exact: Bool, completion: @escaping ([String: Double]?) -> Void) {
         let seconds = Double(samples.count) / 16000.0
+        let levels = FakeIdentifier.levels(samples)
         self.lock.lock()
         let call = self._windows.count
         self._windows.append(seconds)
+        self._levels.append(levels)
         self.lock.unlock()
-        let result = self.scores(call, seconds)
+        let result = self.scores(call, seconds, levels)
         DispatchQueue.global().async {
             completion(result)
         }
@@ -128,6 +178,8 @@ final class DictationCoordinatorTests: XCTestCase {
     private var heldStandIns: [() -> Void] = []
     private var standInsComplete = true
     private var transcripts: [String] = []
+    /// The same, whole (with the words' times).
+    private var published: [DictationTranscript] = []
     /// The texts published as one replacement (`replacesText`: the stand-in's giving way to the pack's).
     private var replacements: [String] = []
 
@@ -217,6 +269,7 @@ final class DictationCoordinatorTests: XCTestCase {
         }
         coordinator.transcriptUpdated = { [unowned self] transcript, replacesText in
             self.transcripts.append(transcript.text)
+            self.published.append(transcript)
             if replacesText {
                 self.replacements.append(transcript.text)
             }
@@ -240,11 +293,20 @@ final class DictationCoordinatorTests: XCTestCase {
         return coordinator
     }
 
-    /// Speech as the trim sees it: 270 ms of a -17 dBFS sine, 90 ms of silence (merged by the margins).
-    private static func speech(_ seconds: Double) -> [Float] {
+    /// Speech as the trim sees it: 270 ms of a -17 dBFS sine, 90 ms of silence (merged by the margins). `amplitude`
+    /// tells one stretch from another (`FakeIdentifier.levels`).
+    private static func speech(_ seconds: Double, amplitude: Double = 0.2) -> [Float] {
         let count = Int(seconds * 16000.0)
         return (0 ..< count).map { index in
-            index % 5760 < 4320 ? Float(0.2 * sin(Double(index) * 2.0 * Double.pi * 440.0 / 16000.0)) : 0.0
+            index % 5760 < 4320 ? Float(amplitude * sin(Double(index) * 2.0 * Double.pi * 440.0 / 16000.0)) : 0.0
+        }
+    }
+
+    /// A steady sine with no gaps (a hum at a low `amplitude`).
+    private static func tone(_ seconds: Double, amplitude: Double) -> [Float] {
+        let count = Int(seconds * 16000.0)
+        return (0 ..< count).map { index in
+            Float(amplitude * sin(Double(index) * 2.0 * Double.pi * 440.0 / 16000.0))
         }
     }
 
@@ -348,6 +410,679 @@ final class DictationCoordinatorTests: XCTestCase {
         // 1, 2, the pause after 3 s of speech (its margin included), 5, 10.
         self.assertWindows(identifier.windows, [1.0, 2.0, 3.2, 5.0, 10.0])
         XCTAssertEqual(self.makeRoutes.count, 1)
+    }
+
+    /// The owner, 2026-12-03: past 30 s of speech a pause verdict hears the LATEST `languageWindow` (30 s) of it, not the
+    /// first, so a language the person turns to after 30 s is found. Seven times 5 s of English (level 20) with a pause,
+    /// then 5 s of Russian (level 30) and a pause: that pause's verdict hears 30 s ending with the Russian and the
+    /// dictation switches. On the first 30 s (upstream, and the full-window rule before) the Russian was never heard.
+    func testAPauseVerdictPastTheWindowHearsTheLatestSpeech() {
+        let identifier = FakeIdentifier(byLevels: { levels in
+            levels.contains(30) ? ["ru": 0.9, "en": 0.1] : DictationCoordinatorTests.unsure
+        })
+        let coordinator = self.makeCoordinator(candidates: ["en", "ru"], identifier: identifier)
+        var audio: [Float] = []
+        for _ in 0 ..< 7 {
+            audio += DictationCoordinatorTests.speech(5.0) + DictationCoordinatorTests.silence(1.5)
+        }
+        audio += DictationCoordinatorTests.speech(5.0, amplitude: 0.3) + DictationCoordinatorTests.silence(1.5)
+        self.feed(coordinator, audio)
+        self.waitUntil { self.made.count == 2 }
+        XCTAssertEqual(self.routes, [.pack(self.enru, languages: ["ru"])])
+        XCTAssertEqual(self.confirmed, ["ru"])
+        XCTAssertEqual(identifier.windows.last ?? 0.0, 30.0, accuracy: 0.01)
+        XCTAssertEqual(identifier.levels.last, [20, 30])
+        // No window before it held any Russian.
+        XCTAssertEqual(identifier.levels.dropLast().filter { $0.contains(30) }, [])
+    }
+
+    /// Past 30 s every pause that follows new speech hears the latest 30 s, each what the last one didn't (with
+    /// Accelerate tinylid costs ~9 ms per 5 s of speech, ~100 ms for 30 s, on the host M4). Eight times 5 s of speech,
+    /// each at its own level (11 ... 18), and a pause: the pauses after 32, 38 and 43 s of speech hear 30 s that end with
+    /// the newest speech and have let go of the oldest.
+    func testEachPausePastTheWindowHearsTheLatestThirtySeconds() {
+        let identifier = FakeIdentifier { _, _ in DictationCoordinatorTests.unsure }
+        let coordinator = self.makeCoordinator(candidates: ["en", "ru"], identifier: identifier)
+        var audio: [Float] = []
+        for index in 0 ..< 8 {
+            audio += DictationCoordinatorTests.speech(5.0, amplitude: 0.11 + 0.01 * Double(index)) + DictationCoordinatorTests.silence(1.5)
+        }
+        self.feed(coordinator, audio)
+        let whole = zip(identifier.windows, identifier.levels).filter { $0.0 >= 29.99 }.map { $0.1 }
+        XCTAssertEqual(whole, [Set(11 ... 16), Set(12 ... 17), Set(13 ... 18)], "\(identifier.windows) \(identifier.levels)")
+        XCTAssertEqual(self.makeRoutes.count, 1)
+    }
+
+    /// No verdict hears what the last one heard (the owner, 2026-12-03: no repeated work when nothing new was heard).
+    /// The trim's threshold follows the quietest tenth of the recording, so a long pause can make earlier quiet sound
+    /// count as speech: the speech seconds grow in a pause with nothing new at its end. A hum (-40 dBFS) for 4 s, under
+    /// the threshold while it is the quietest tenth, then 31 s of speech and a pause: the verdict in the pause hears the
+    /// latest 30 s; as the pause goes on, its digital silence becomes the quietest tenth, the hum counts, the speech
+    /// grows by about 4 s, and the latest 30 s are still the same audio: no second verdict on them.
+    func testNoVerdictHearsWhatTheLastOneHeard() {
+        let speechEnd = Int(35.0 * 16000.0)
+        let audio = DictationCoordinatorTests.tone(4.0, amplitude: 0.0141) + DictationCoordinatorTests.tone(31.0, amplitude: 0.2) + DictationCoordinatorTests.silence(6.0)
+        // The premise, on the trim itself: the hum is cut 1.5 s into the pause and counts by its end.
+        var trim = SpeechTrim()
+        trim.append(Array(audio[0 ..< speechEnd + 24000]))
+        let atPause = trim.speechSeconds
+        let endAtPause = trim.keptRanges().last?.upperBound
+        XCTAssertGreaterThanOrEqual(trim.silenceAfterSpeechSeconds ?? 0.0, 1.0)
+        trim.append(Array(audio[(speechEnd + 24000)...]))
+        XCTAssertGreaterThan(trim.speechSeconds - atPause, 3.5)
+        // Nothing new at the end: the same last frame of speech.
+        XCTAssertEqual(trim.keptRanges().last?.upperBound, endAtPause)
+
+        let identifier = FakeIdentifier { _, _ in DictationCoordinatorTests.unsure }
+        let coordinator = self.makeCoordinator(candidates: ["en", "ru"], identifier: identifier)
+        self.feed(coordinator, audio)
+        // 1, 2, 5 and 10 s, then the pause's 30 s, once.
+        self.assertWindows(identifier.windows, [1.0, 2.0, 5.0, 10.0, 30.0])
+    }
+
+    /// The stop's verdict (no language confirmed) hears the latest 30 s as well: 34 s of English with no pause, 4 s of
+    /// Russian, and the stop at once; the Russian decides the stop's file pass.
+    func testTheStopsVerdictHearsTheLatestSpeech() {
+        let identifier = FakeIdentifier(byLevels: { levels in
+            levels.contains(30) ? ["ru": 0.7, "en": 0.3] : DictationCoordinatorTests.unsure
+        })
+        let coordinator = self.makeCoordinator(candidates: ["en", "ru"], identifier: identifier)
+        self.feed(coordinator, DictationCoordinatorTests.speech(34.0) + DictationCoordinatorTests.speech(4.0, amplitude: 0.3))
+        self.queue.sync {
+            coordinator.finish()
+        }
+        self.waitUntil { !self.finished.isEmpty }
+        XCTAssertEqual(identifier.windows.last ?? 0.0, 30.0, accuracy: 0.01)
+        XCTAssertEqual(identifier.levels.last, [20, 30])
+        XCTAssertEqual(self.fileRoutes.map(\.0), [.pack(self.enru, languages: ["ru"])])
+        XCTAssertEqual(self.finished, ["file ru"])
+    }
+
+    // MARK: - A switch past the window
+
+    /// Seven times 5 s of English (level 20), each followed by a 1.5 s pause: 45.5 s.
+    private static func lateEnglish() -> [Float] {
+        var audio: [Float] = []
+        for _ in 0 ..< 7 {
+            audio += DictationCoordinatorTests.speech(5.0) + DictationCoordinatorTests.silence(1.5)
+        }
+        return audio
+    }
+
+    /// 5 s of another language (level 30) and a 1.5 s pause, after `lateEnglish`.
+    private static func lateTurn() -> [Float] {
+        return DictationCoordinatorTests.speech(5.0, amplitude: 0.3) + DictationCoordinatorTests.silence(1.5)
+    }
+
+    /// What a recognizer wrote of `lateEnglish`: e0 ... e6, one word over each 5 s of it.
+    private static let lateEnglishWords: DictationTranscript = {
+        var text = ""
+        var segments: [DictationTranscript.Segment] = []
+        for index in 0 ..< 7 {
+            if !text.isEmpty {
+                text += " "
+            }
+            segments.append(DictationTranscript.Segment(range: NSRange(location: (text as NSString).length, length: 2), start: 6.5 * Double(index), end: 6.5 * Double(index) + 5.0))
+            text += "e\(index)"
+        }
+        return DictationTranscript(finalized: text, volatile: "", segments: segments)
+    }()
+
+    /// e0 and e1 of `lateEnglishWords`: what a switch on the latest 30 s after `lateEnglish` and `lateTurn` keeps.
+    private static let lateKeptWords = DictationTranscript(finalized: "e0 e1", volatile: "", segments: Array(DictationCoordinatorTests.lateEnglishWords.segments.prefix(2)))
+
+    /// Where the route that follows hears from: halfway from e1's end (11.5 s) to e2's start (13 s).
+    private static let lateCut = Int(12.25 * 16000.0)
+
+    /// What the Russian route of a switch cut at `lateCut` wrote: r2 ... r6 over e2 ... e6 and r7 over the turn, its
+    /// times counted from the cut.
+    private static let lateRussianWords: DictationTranscript = {
+        var text = ""
+        var segments: [DictationTranscript.Segment] = []
+        for index in 2 ..< 8 {
+            if !text.isEmpty {
+                text += " "
+            }
+            let start = 6.5 * Double(index) - 12.25
+            segments.append(DictationTranscript.Segment(range: NSRange(location: (text as NSString).length, length: 2), start: start, end: start + 5.0))
+            text += "r\(index)"
+        }
+        return DictationTranscript(finalized: text, volatile: "", segments: segments)
+    }()
+
+    /// 5 s of English again (level 40) and a 1.5 s pause, after `lateTurn`.
+    private static func lateReturn() -> [Float] {
+        return DictationCoordinatorTests.speech(5.0, amplitude: 0.4) + DictationCoordinatorTests.silence(1.5)
+    }
+
+    private static let sureEnglish: [String: Double] = ["en": 0.9, "ru": 0.1]
+    private static let sureRussian: [String: Double] = ["ru": 0.9, "en": 0.1]
+
+    /// The late-switch tests' tinylid. The first two calls (the points at 1 and 2 s of speech): sure of English, which
+    /// is confirmed. A window of 30 s (a verdict past the window): English when it holds level 40 (`lateReturn`), else
+    /// `turn` when it holds level 30 (`lateTurn`), else English. Anything else (a pause's window under 30 s, and the
+    /// pieces a late switch hears alone): `piece` by the levels it holds, unsure unless given.
+    private static func lateIdentifier(turn: [String: Double] = DictationCoordinatorTests.sureRussian, piece: @escaping (Set<Int>) -> [String: Double] = { _ in DictationCoordinatorTests.unsure }) -> FakeIdentifier {
+        return FakeIdentifier(byWindow: { call, seconds, levels in
+            if call < 2 {
+                return DictationCoordinatorTests.sureEnglish
+            }
+            if seconds >= 29.99 {
+                if levels.contains(40) {
+                    return DictationCoordinatorTests.sureEnglish
+                }
+                return levels.contains(30) ? turn : DictationCoordinatorTests.sureEnglish
+            }
+            return piece(levels)
+        })
+    }
+
+    /// The premise of the late-switch tests: the verdict in the pause after `lateTurn` (1 s into it) hears 30 s that
+    /// start inside e2, after `lateCut`.
+    private func assertTheLateWindowStartsInsideE2(file: StaticString = #filePath, line: UInt = #line) {
+        var trim = SpeechTrim()
+        trim.append(DictationCoordinatorTests.lateEnglish() + Array(DictationCoordinatorTests.lateTurn().prefix(Int(6.0 * 16000.0))))
+        let start = trim.latestKeptRanges(limitSamples: Int(30.0 * 16000.0)).first?.lowerBound ?? 0
+        XCTAssertGreaterThan(start, DictationCoordinatorTests.lateCut, file: file, line: line)
+        XCTAssertLessThan(start, Int(18.0 * 16000.0), file: file, line: line)
+    }
+
+    /// The review of 33bd33e30 (finding 1): a switch decided past the window (its verdict heard only the latest 30 s of
+    /// the speech) after a confirmed language keeps the text of the speech before that window, which earlier verdicts
+    /// judged: the new route hears the capture from between the last word kept and the next, and its text follows the
+    /// kept one, in the capture's times. Before, it heard the whole capture and its text replaced everything: three
+    /// minutes of Russian came back as an English rendering of Russian speech. English confirmed at 1 s, seven times
+    /// 5 s of English written e0 ... e6, then 5 s of Russian: the switch keeps e0 e1 (the window starts inside e2).
+    /// tinylid is sure of no piece of the window heard alone (`testALateSwitchFindsTheTurnInsideItsWindow`), so the cut
+    /// is the window's start.
+    func testALateSwitchKeepsTheTextBeforeItsWindow() {
+        self.assertTheLateWindowStartsInsideE2()
+        let identifier = DictationCoordinatorTests.lateIdentifier()
+        let coordinator = self.makeCoordinator(candidates: ["en", "ru"], identifier: identifier)
+        let english = DictationCoordinatorTests.lateEnglish()
+        let turn = DictationCoordinatorTests.lateTurn()
+        self.feed(coordinator, english)
+        XCTAssertEqual(self.confirmed, ["en"])
+        XCTAssertEqual(self.made.count, 1)
+        let englishRecognizer = self.made[0]
+        self.queue.sync {
+            englishRecognizer.callbacks.update(DictationCoordinatorTests.lateEnglishWords)
+        }
+        self.feed(coordinator, turn)
+        self.waitUntil { self.made.count == 2 }
+        XCTAssertEqual(self.routes, [.pack(self.enru, languages: ["ru"])])
+        XCTAssertEqual(self.confirmed, ["en", "ru"])
+        let russianRecognizer = self.made[1]
+        XCTAssertTrue(russianRecognizer.appends.allSatisfy { $0 <= 5120 }, "\(russianRecognizer.appends)")
+        XCTAssertEqual(self.queue.sync { russianRecognizer.totalAppended }, english.count + turn.count - DictationCoordinatorTests.lateCut)
+        // Until it writes, the English text stays; its first text follows the words kept, in the capture's times.
+        XCTAssertEqual(self.queue.sync { self.transcripts.last }, "e0 e1 e2 e3 e4 e5 e6")
+        self.queue.sync {
+            russianRecognizer.callbacks.update(DictationCoordinatorTests.word("привет", 1.0, 1.5))
+        }
+        var expected = DictationCoordinatorTests.lateKeptWords
+        expected.finalized += " привет"
+        expected.segments.append(DictationTranscript.Segment(range: NSRange(location: 6, length: 6), start: 13.25, end: 13.75))
+        XCTAssertEqual(self.queue.sync { self.published.last }, expected)
+        self.queue.sync {
+            coordinator.finish()
+        }
+        self.waitUntil { !self.finished.isEmpty }
+        XCTAssertEqual(self.finished, ["e0 e1 live ru"])
+        // The fake's two words over all it heard (39.75 s from the cut at 12.25 s).
+        XCTAssertEqual(self.finishedTranscripts.first?.segments.map(\.start), [0.0, 6.5, 12.25, 32.125])
+        XCTAssertEqual(self.finishedTranscripts.first?.segments.map(\.end), [5.0, 11.5, 32.125, 52.0])
+        XCTAssertTrue(self.logs.contains(where: { $0.contains("the text before 12.25 s kept") }), "\(self.logs)")
+    }
+
+    /// A late switch with no language confirmed before it: no verdict judged the earlier speech sure (the starting route
+    /// was a guess), so the new route hears the whole capture and its text replaces the guess, as inside the window.
+    func testALateSwitchWithNothingConfirmedReplaysTheWholeCapture() {
+        let identifier = FakeIdentifier(byLevels: { levels in
+            levels.contains(30) ? ["ru": 0.9, "en": 0.1] : DictationCoordinatorTests.unsure
+        })
+        let coordinator = self.makeCoordinator(candidates: ["en", "ru"], identifier: identifier)
+        let english = DictationCoordinatorTests.lateEnglish()
+        let turn = DictationCoordinatorTests.lateTurn()
+        self.feed(coordinator, english)
+        XCTAssertEqual(self.confirmed, [])
+        let englishRecognizer = self.made[0]
+        self.queue.sync {
+            englishRecognizer.callbacks.update(DictationCoordinatorTests.lateEnglishWords)
+        }
+        self.feed(coordinator, turn)
+        self.waitUntil { self.made.count == 2 }
+        XCTAssertEqual(self.routes, [.pack(self.enru, languages: ["ru"])])
+        let russianRecognizer = self.made[1]
+        XCTAssertEqual(self.queue.sync { russianRecognizer.totalAppended }, english.count + turn.count)
+        self.queue.sync {
+            russianRecognizer.callbacks.update(DictationCoordinatorTests.word("привет", 1.0, 1.5))
+        }
+        XCTAssertEqual(self.queue.sync { self.published.last }, DictationCoordinatorTests.word("привет", 1.0, 1.5))
+    }
+
+    /// A late switch takes the evidence any switch takes: leaving a confirmed language needs `SpeechVerdict.switchBar`
+    /// (0.80) over the window, as inside it. Russian at 0.79 on the latest 30 s after English was confirmed (over the
+    /// 30 s bar of 0.50, under the switch bar): no switch, nothing kept or replayed, the English text as it was.
+    func testALateVerdictUnderTheSwitchBarChangesNothing() {
+        let identifier = FakeIdentifier(byLevels: { levels in
+            levels.contains(30) ? ["ru": 0.79, "en": 0.21] : ["en": 0.9, "ru": 0.1]
+        })
+        let coordinator = self.makeCoordinator(candidates: ["en", "ru"], identifier: identifier)
+        self.feed(coordinator, DictationCoordinatorTests.lateEnglish())
+        XCTAssertEqual(self.confirmed, ["en"])
+        let englishRecognizer = self.made[0]
+        self.queue.sync {
+            englishRecognizer.callbacks.update(DictationCoordinatorTests.lateEnglishWords)
+        }
+        self.feed(coordinator, DictationCoordinatorTests.lateTurn())
+        XCTAssertEqual(identifier.levels.last, [20, 30])
+        XCTAssertEqual(self.routes, [])
+        XCTAssertEqual(self.queue.sync { self.made.count }, 1)
+        XCTAssertEqual(self.confirmed, ["en"])
+        XCTAssertEqual(self.queue.sync { self.published.last }, DictationCoordinatorTests.lateEnglishWords)
+        XCTAssertFalse(self.queue.sync { self.logs.contains(where: { $0.hasPrefix("switch ") }) }, "\(self.logs)")
+    }
+
+    /// A switch whose verdict heard all the speech (inside the window) replays the whole capture even after a
+    /// confirmation: the language it heard is the speech's from its start.
+    func testASwitchInsideTheWindowReplaysTheWholeCaptureAfterAConfirmation() {
+        let identifier = FakeIdentifier { call, _ in
+            switch call {
+            case 0:
+                return ["en": 0.9, "ru": 0.1]
+            case 2:
+                return ["ru": 0.9, "en": 0.1]
+            default:
+                return DictationCoordinatorTests.unsure
+            }
+        }
+        let coordinator = self.makeCoordinator(candidates: ["en", "ru"], identifier: identifier)
+        self.feed(coordinator, DictationCoordinatorTests.speech(3.0))
+        XCTAssertEqual(self.confirmed, ["en"])
+        let englishRecognizer = self.made[0]
+        self.queue.sync {
+            englishRecognizer.callbacks.update(DictationCoordinatorTests.word("hello", 0.2, 0.8))
+        }
+        self.feed(coordinator, DictationCoordinatorTests.speech(3.0))
+        self.waitUntil { self.made.count == 2 }
+        XCTAssertEqual(self.confirmed, ["en", "ru"])
+        let russianRecognizer = self.made[1]
+        XCTAssertEqual(self.queue.sync { russianRecognizer.totalAppended }, 96000)
+        self.queue.sync {
+            russianRecognizer.callbacks.update(DictationCoordinatorTests.word("привет", 0.2, 0.8))
+        }
+        XCTAssertEqual(self.queue.sync { self.transcripts.last }, "привет")
+    }
+
+    /// A late switch whose recognizer can't be made goes back to the route that worked with the whole capture, as any
+    /// failed switch (`testAFailedSwitchGoesBackToTheWorkingRoute`): that route kept nothing, and nothing stays kept.
+    func testAFailedLateSwitchGoesBackWithTheWholeCapture() {
+        self.failingRoutes = ["ru"]
+        let identifier = FakeIdentifier(byLevels: { levels in
+            levels.contains(30) ? ["ru": 0.9, "en": 0.1] : ["en": 0.9, "ru": 0.1]
+        })
+        let coordinator = self.makeCoordinator(candidates: ["en", "ru"], identifier: identifier)
+        let english = DictationCoordinatorTests.lateEnglish()
+        let turn = DictationCoordinatorTests.lateTurn()
+        self.feed(coordinator, english)
+        let englishRecognizer = self.made[0]
+        self.queue.sync {
+            englishRecognizer.callbacks.update(DictationCoordinatorTests.lateEnglishWords)
+        }
+        self.feed(coordinator, turn)
+        self.waitUntil { self.made.count == 2 }
+        XCTAssertEqual(self.makeRoutes, [.pack(self.enru, languages: ["en"]), .pack(self.enru, languages: ["ru"]), .pack(self.enru, languages: ["en"])])
+        let again = self.made[1]
+        XCTAssertEqual(self.queue.sync { again.totalAppended }, english.count + turn.count)
+        self.queue.sync {
+            again.callbacks.update(DictationCoordinatorTests.word("again", 0.2, 0.8))
+        }
+        XCTAssertEqual(self.queue.sync { self.published.last }, DictationCoordinatorTests.word("again", 0.2, 0.8))
+    }
+
+    /// A late switch to a pack that downloads: Apple's stand-in hears from the cut too and its text follows the words
+    /// kept (with none of the times, since it gave none for its own); at the hand-over the pack's recognizer hears from
+    /// the cut, and its text, caught up, replaces the stand-in's after the same words.
+    func testALateSwitchsStandInAndItsPackHearFromTheCut() {
+        self.downloading = [self.esitpt.name]
+        let identifier = DictationCoordinatorTests.lateIdentifier(turn: ["es": 0.9, "en": 0.1])
+        let coordinator = self.makeCoordinator(candidates: ["en", "ru"], identifier: identifier, standIn: true)
+        let english = DictationCoordinatorTests.lateEnglish()
+        let turn = DictationCoordinatorTests.lateTurn()
+        self.feed(coordinator, english)
+        let englishRecognizer = self.made[0]
+        self.queue.sync {
+            englishRecognizer.callbacks.update(DictationCoordinatorTests.lateEnglishWords)
+        }
+        self.feed(coordinator, turn)
+        self.waitUntil { self.standIns.count == 1 }
+        XCTAssertEqual(self.routes, [.pack(self.esitpt, languages: ["es"])])
+        let standIn = self.standIns[0]
+        let heard = english.count + turn.count - DictationCoordinatorTests.lateCut
+        XCTAssertEqual(self.queue.sync { standIn.totalAppended }, heard)
+        self.queue.sync {
+            standIn.callbacks.update(DictationTranscript(finalized: "hola", volatile: ""))
+        }
+        XCTAssertEqual(self.queue.sync { self.published.last }, DictationTranscript(finalized: "e0 e1 hola", volatile: ""))
+        let held = self.heldMakes
+        XCTAssertEqual(held.count, 1)
+        self.queue.sync {
+            held[0]()
+        }
+        self.waitUntil { self.made.count == 2 }
+        let tinyASR = self.made[1]
+        XCTAssertEqual(self.queue.sync { tinyASR.totalAppended }, heard)
+        XCTAssertEqual(self.replacements, [])
+        self.queue.sync {
+            tinyASR.callbacks.update(DictationCoordinatorTests.word("uno", 0.5, 1.0))
+        }
+        XCTAssertEqual(self.replacements, ["e0 e1 uno"])
+        var expected = DictationCoordinatorTests.lateKeptWords
+        expected.finalized += " uno"
+        expected.segments.append(DictationTranscript.Segment(range: NSRange(location: 6, length: 3), start: 12.75, end: 13.25))
+        XCTAssertEqual(self.queue.sync { self.published.last }, expected)
+        XCTAssertEqual(self.queue.sync { standIn.cancelCalls }, 1)
+    }
+
+    /// The review of f33f47f3e (finding 2): a late switch looks for where its language starts inside its window. Cut at
+    /// the window's start, the first language spoken inside the window (up to 30 s of it) was rewritten in the new one.
+    /// tinylid hears the window's pieces alone (`turnPieces`: its pause-separated stretches, joined up to 2 s), the
+    /// latest first; the first it is sure (at the switch bar) is another language ends the walk, and the cut is where
+    /// the piece after it starts. English confirmed, e0 ... e6, then 5 s of Russian: the turn's piece is Russian and
+    /// e6's English, so e0 ... e6 all stay, and the Russian route hears from e6's end (44 s).
+    func testALateSwitchFindsTheTurnInsideItsWindow() {
+        let identifier = DictationCoordinatorTests.lateIdentifier(piece: { levels in
+            levels == [30] ? DictationCoordinatorTests.sureRussian : DictationCoordinatorTests.sureEnglish
+        })
+        let coordinator = self.makeCoordinator(candidates: ["en", "ru"], identifier: identifier)
+        let english = DictationCoordinatorTests.lateEnglish()
+        let turn = DictationCoordinatorTests.lateTurn()
+        self.feed(coordinator, english)
+        XCTAssertEqual(self.confirmed, ["en"])
+        let englishRecognizer = self.made[0]
+        self.queue.sync {
+            englishRecognizer.callbacks.update(DictationCoordinatorTests.lateEnglishWords)
+        }
+        let callsBefore = identifier.levels.count
+        self.feed(coordinator, turn)
+        self.waitUntil { self.made.count == 2 }
+        XCTAssertEqual(self.routes, [.pack(self.enru, languages: ["ru"])])
+        XCTAssertEqual(self.confirmed, ["en", "ru"])
+        // The window; then alone the turn's piece (Russian: on) and e6's (English: the turn is after it).
+        XCTAssertEqual(Array(identifier.levels.dropFirst(callsBefore)), [[20, 30], [30], [20]])
+        let russianRecognizer = self.made[1]
+        XCTAssertEqual(self.queue.sync { russianRecognizer.totalAppended }, english.count + turn.count - Int(44.0 * 16000.0))
+        self.queue.sync {
+            russianRecognizer.callbacks.update(DictationCoordinatorTests.word("привет", 1.5, 2.0))
+        }
+        XCTAssertEqual(self.queue.sync { self.transcripts.last }, "e0 e1 e2 e3 e4 e5 e6 привет")
+        self.queue.sync {
+            coordinator.finish()
+        }
+        self.waitUntil { !self.finished.isEmpty }
+        XCTAssertEqual(self.finished, ["e0 e1 e2 e3 e4 e5 e6 live ru"])
+        XCTAssertTrue(self.logs.contains(where: { $0.contains("the text before 44.00 s kept (7 words)") }), "\(self.logs)")
+    }
+
+    /// A piece tinylid is sure of only under the switch bar doesn't end the walk: leaving the switch's language takes
+    /// 0.80, as leaving a confirmed one does. e6 heard alone as English at 0.79: the walk goes on to the window's start.
+    func testAPieceUnderTheSwitchBarDoesntEndTheWalk() {
+        let identifier = DictationCoordinatorTests.lateIdentifier(piece: { levels in
+            levels == [30] ? DictationCoordinatorTests.sureRussian : ["en": 0.79, "ru": 0.21]
+        })
+        let coordinator = self.makeCoordinator(candidates: ["en", "ru"], identifier: identifier)
+        let english = DictationCoordinatorTests.lateEnglish()
+        let turn = DictationCoordinatorTests.lateTurn()
+        self.feed(coordinator, english)
+        let englishRecognizer = self.made[0]
+        self.queue.sync {
+            englishRecognizer.callbacks.update(DictationCoordinatorTests.lateEnglishWords)
+        }
+        self.feed(coordinator, turn)
+        self.waitUntil { self.made.count == 2 }
+        let russianRecognizer = self.made[1]
+        XCTAssertEqual(self.queue.sync { russianRecognizer.totalAppended }, english.count + turn.count - DictationCoordinatorTests.lateCut)
+    }
+
+    /// The review of f33f47f3e (finding 1): a false late switch is undone by the switch back. Before that fix a switch
+    /// back replayed the whole capture and so repaired it; with the text before the window kept, the false route's
+    /// words in the switch back's window were rewritten, the ones before it (up to 30 s of them) kept for good. A
+    /// switch back to the language the last switch left, whose walk finds no piece of the language being left (nor of
+    /// any other) in its window, while no verdict that heard none of that switch's window has confirmed its language,
+    /// undoes that switch: the words it kept are kept again, and the returning route hears from its cut. English
+    /// confirmed, e0 ... e6; the turn (level 30) makes the 30 s window Russian, though no piece of it is: the Russian
+    /// route rewrites from 12.25 s (r2 ... r7); 5 s of English again: the switch back hears from 12.25 s as well.
+    func testASwitchBackUndoesAFalseLateSwitch() {
+        let identifier = DictationCoordinatorTests.lateIdentifier()
+        let coordinator = self.makeCoordinator(candidates: ["en", "ru"], identifier: identifier)
+        let english = DictationCoordinatorTests.lateEnglish()
+        let turn = DictationCoordinatorTests.lateTurn()
+        let back = DictationCoordinatorTests.lateReturn()
+        self.feed(coordinator, english)
+        let englishRecognizer = self.made[0]
+        self.queue.sync {
+            englishRecognizer.callbacks.update(DictationCoordinatorTests.lateEnglishWords)
+        }
+        self.feed(coordinator, turn)
+        self.waitUntil { self.made.count == 2 }
+        let russianRecognizer = self.made[1]
+        XCTAssertEqual(self.queue.sync { russianRecognizer.totalAppended }, english.count + turn.count - DictationCoordinatorTests.lateCut)
+        self.queue.sync {
+            russianRecognizer.callbacks.update(DictationCoordinatorTests.lateRussianWords)
+        }
+        XCTAssertEqual(self.queue.sync { self.transcripts.last }, "e0 e1 r2 r3 r4 r5 r6 r7")
+        self.feed(coordinator, back)
+        self.waitUntil { self.made.count == 3 }
+        XCTAssertEqual(self.routes, [.pack(self.enru, languages: ["ru"]), .pack(self.enru, languages: ["en"])])
+        XCTAssertEqual(self.confirmed, ["en", "ru", "en"])
+        let again = self.made[2]
+        XCTAssertEqual(self.queue.sync { again.totalAppended }, english.count + turn.count + back.count - DictationCoordinatorTests.lateCut)
+        // Until it writes, the false route's text stays.
+        XCTAssertEqual(self.queue.sync { self.transcripts.last }, "e0 e1 r2 r3 r4 r5 r6 r7")
+        self.queue.sync {
+            coordinator.finish()
+        }
+        self.waitUntil { !self.finished.isEmpty }
+        XCTAssertEqual(self.finished, ["e0 e1 live en"])
+        XCTAssertTrue(self.logs.contains(where: { $0.contains("undone") && $0.contains("the text before 12.25 s kept (2 words)") }), "\(self.logs)")
+    }
+
+    /// A switch back after a real turn keeps it: its walk finds the language being left in its window, and nothing is
+    /// undone. English confirmed, e0 ... e6, 5 s of Russian whose piece is Russian (the switch keeps e0 ... e6 and the
+    /// Russian route writes r7), then 5 s of English again: the walk hears that piece (English), then the turn's
+    /// (Russian), and stops: r7 stays, and the English route hears from its end.
+    func testASwitchBackAfterARealTurnKeepsIt() {
+        let identifier = DictationCoordinatorTests.lateIdentifier(piece: { levels in
+            levels == [30] ? DictationCoordinatorTests.sureRussian : DictationCoordinatorTests.sureEnglish
+        })
+        let coordinator = self.makeCoordinator(candidates: ["en", "ru"], identifier: identifier)
+        let english = DictationCoordinatorTests.lateEnglish()
+        let turn = DictationCoordinatorTests.lateTurn()
+        let back = DictationCoordinatorTests.lateReturn()
+        self.feed(coordinator, english)
+        let englishRecognizer = self.made[0]
+        self.queue.sync {
+            englishRecognizer.callbacks.update(DictationCoordinatorTests.lateEnglishWords)
+        }
+        self.feed(coordinator, turn)
+        self.waitUntil { self.made.count == 2 }
+        let russianRecognizer = self.made[1]
+        self.queue.sync {
+            // Heard from 44 s: r7 over the turn (45.5 ... 50.5 s).
+            russianRecognizer.callbacks.update(DictationCoordinatorTests.word("r7", 1.5, 6.5))
+        }
+        XCTAssertEqual(self.queue.sync { self.transcripts.last }, "e0 e1 e2 e3 e4 e5 e6 r7")
+        self.feed(coordinator, back)
+        self.waitUntil { self.made.count == 3 }
+        XCTAssertEqual(self.routes, [.pack(self.enru, languages: ["ru"]), .pack(self.enru, languages: ["en"])])
+        let again = self.made[2]
+        XCTAssertEqual(self.queue.sync { again.totalAppended }, english.count + turn.count + back.count - Int(50.5 * 16000.0))
+        self.queue.sync {
+            coordinator.finish()
+        }
+        self.waitUntil { !self.finished.isEmpty }
+        XCTAssertEqual(self.finished, ["e0 e1 e2 e3 e4 e5 e6 r7 live en"])
+        XCTAssertFalse(self.logs.contains(where: { $0.contains("undone") }), "\(self.logs)")
+    }
+
+    /// The undo holds only until a verdict that heard none of the switch's window confirms its language: that one
+    /// judged the speech after the switch on its own, so the switch's text was judged as any text before a window. After
+    /// the false switch, six more times 5 s of the turn's level with pauses: the pause verdict after the sixth hears none
+    /// of the switch's window and is sure of Russian. Then English again: its walk is sure of nothing, and the cut is the
+    /// window's start, as for any late switch.
+    func testAConfirmationOnItsOwnEndsTheUndo() {
+        let identifier = DictationCoordinatorTests.lateIdentifier()
+        let coordinator = self.makeCoordinator(candidates: ["en", "ru"], identifier: identifier)
+        let english = DictationCoordinatorTests.lateEnglish()
+        let turn = DictationCoordinatorTests.lateTurn()
+        var more: [Float] = []
+        for _ in 0 ..< 6 {
+            more += DictationCoordinatorTests.lateTurn()
+        }
+        let back = DictationCoordinatorTests.lateReturn()
+        self.feed(coordinator, english)
+        let englishRecognizer = self.made[0]
+        self.queue.sync {
+            englishRecognizer.callbacks.update(DictationCoordinatorTests.lateEnglishWords)
+        }
+        self.feed(coordinator, turn)
+        self.waitUntil { self.made.count == 2 }
+        let russianRecognizer = self.made[1]
+        self.queue.sync {
+            russianRecognizer.callbacks.update(DictationCoordinatorTests.lateRussianWords)
+        }
+        self.feed(coordinator, more)
+        // The premise: a 30 s window that holds the turn's level alone (none of the switch's window).
+        XCTAssertFalse(zip(identifier.windows, identifier.levels).filter { $0.0 >= 29.99 && $0.1 == [30] }.isEmpty, "\(identifier.levels)")
+        self.feed(coordinator, back)
+        self.waitUntil { self.made.count == 3 }
+        let again = self.made[2]
+        // From r7's end (50.5 s): the words before the switch back's window stay.
+        XCTAssertEqual(self.queue.sync { again.totalAppended }, english.count + turn.count + more.count + back.count - Int(50.5 * 16000.0))
+        self.queue.sync {
+            coordinator.finish()
+        }
+        self.waitUntil { !self.finished.isEmpty }
+        XCTAssertEqual(self.finished, ["e0 e1 r2 r3 r4 r5 r6 r7 live en"])
+        XCTAssertFalse(self.logs.contains(where: { $0.contains("undone") }), "\(self.logs)")
+    }
+
+    /// A switch whose recognizer can't be made leaves the undo as it was: a false switch, a failed one to a third
+    /// language (back to the false route, with the words it kept), then the switch back still undoes the false one.
+    func testAFailedSwitchKeepsTheUndo() {
+        self.failingRoutes = ["es"]
+        let identifier = FakeIdentifier(byWindow: { call, seconds, levels in
+            if call < 2 {
+                return DictationCoordinatorTests.sureEnglish
+            }
+            if seconds >= 29.99 {
+                if levels.contains(40) {
+                    return DictationCoordinatorTests.sureEnglish
+                }
+                if levels.contains(50) {
+                    return ["es": 0.9, "ru": 0.1]
+                }
+                return levels.contains(30) ? DictationCoordinatorTests.sureRussian : DictationCoordinatorTests.sureEnglish
+            }
+            return DictationCoordinatorTests.unsure
+        })
+        let coordinator = self.makeCoordinator(candidates: ["en", "ru"], identifier: identifier)
+        let english = DictationCoordinatorTests.lateEnglish()
+        let turn = DictationCoordinatorTests.lateTurn()
+        // Spanish (level 50) on its pause's window.
+        let spanish = DictationCoordinatorTests.speech(2.5, amplitude: 0.5) + DictationCoordinatorTests.silence(1.5)
+        let back = DictationCoordinatorTests.lateReturn()
+        self.feed(coordinator, english)
+        let englishRecognizer = self.made[0]
+        self.queue.sync {
+            englishRecognizer.callbacks.update(DictationCoordinatorTests.lateEnglishWords)
+        }
+        self.feed(coordinator, turn)
+        self.waitUntil { self.made.count == 2 }
+        let russianRecognizer = self.made[1]
+        self.queue.sync {
+            russianRecognizer.callbacks.update(DictationCoordinatorTests.lateRussianWords)
+        }
+        self.feed(coordinator, spanish)
+        self.waitUntil { self.made.count == 3 }
+        XCTAssertEqual(self.makeRoutes.map(\.firstLanguage), ["en", "ru", "es", "ru"])
+        let russianAgain = self.made[2]
+        XCTAssertEqual(self.queue.sync { russianAgain.totalAppended }, english.count + turn.count + spanish.count - DictationCoordinatorTests.lateCut)
+        self.queue.sync {
+            russianAgain.callbacks.update(DictationCoordinatorTests.lateRussianWords)
+        }
+        self.feed(coordinator, back)
+        self.waitUntil { self.made.count == 4 }
+        let again = self.made[3]
+        XCTAssertEqual(self.queue.sync { again.totalAppended }, english.count + turn.count + spanish.count + back.count - DictationCoordinatorTests.lateCut)
+        self.queue.sync {
+            coordinator.finish()
+        }
+        self.waitUntil { !self.finished.isEmpty }
+        XCTAssertEqual(self.finished, ["e0 e1 live en"])
+    }
+
+    private typealias Segment = DictationTranscript.Segment
+
+    /// What a late switch keeps (`DictationCoordinator.keptHead`): the finalized words that end by the window's first
+    /// sample, each with what follows it up to the next word; the route that follows hears from halfway between the
+    /// last of them and the next word, but not after the window's start. Nothing when no timed word ends by then.
+    func testTheKeptHeadIsTheFinalizedWordsBeforeTheWindow() {
+        let transcript = DictationTranscript(finalized: "one, two three", volatile: " four", segments: [
+            Segment(range: NSRange(location: 0, length: 4), start: 0.0, end: 1.0),
+            Segment(range: NSRange(location: 5, length: 3), start: 1.4, end: 2.0),
+            Segment(range: NSRange(location: 9, length: 5), start: 2.2, end: 3.0),
+            Segment(range: NSRange(location: 15, length: 4), start: 3.2, end: 3.6)
+        ])
+        let twoWords = DictationCoordinator.keptHead(of: transcript, before: 40000)
+        XCTAssertEqual(twoWords?.transcript, DictationTranscript(finalized: "one, two", volatile: "", segments: Array(transcript.segments.prefix(2))))
+        XCTAssertEqual(twoWords?.from, 33600)
+        // The window starts before halfway to the next word: from its start.
+        let oneWord = DictationCoordinator.keptHead(of: transcript, before: 17600)
+        XCTAssertEqual(oneWord?.transcript, DictationTranscript(finalized: "one,", volatile: "", segments: Array(transcript.segments.prefix(1))))
+        XCTAssertEqual(oneWord?.from, 17600)
+        // "four" ends by then too, but the recognizer may still revise it.
+        let finalized = DictationCoordinator.keptHead(of: transcript, before: 64000)
+        XCTAssertEqual(finalized?.transcript, DictationTranscript(finalized: "one, two three", volatile: "", segments: Array(transcript.segments.prefix(3))))
+        XCTAssertEqual(finalized?.from, 49600)
+        XCTAssertNil(DictationCoordinator.keptHead(of: transcript, before: 8000))
+        XCTAssertNil(DictationCoordinator.keptHead(of: DictationTranscript(finalized: "untimed words", volatile: ""), before: 64000))
+    }
+
+    /// The pieces a late switch hears alone (`DictationCoordinator.turnPieces`): the window's kept ranges from the latest
+    /// back, each joined with the ones before it until it holds at least the minimum; an earliest one with less joins
+    /// the piece after it. The latest piece first.
+    func testTurnPiecesJoinStretchesFromTheLatestBack() {
+        let ranges = [0 ..< 10, 20 ..< 25, 30 ..< 33, 40 ..< 52, 60 ..< 64, 70 ..< 75]
+        XCTAssertEqual(DictationCoordinator.turnPieces(ranges, minimum: 8), [[60 ..< 64, 70 ..< 75], [40 ..< 52], [20 ..< 25, 30 ..< 33], [0 ..< 10]])
+        XCTAssertEqual(DictationCoordinator.turnPieces([0 ..< 3, 10 ..< 20], minimum: 8), [[0 ..< 3, 10 ..< 20]])
+        XCTAssertEqual(DictationCoordinator.turnPieces([0 ..< 3], minimum: 8), [[0 ..< 3]])
+        XCTAssertEqual(DictationCoordinator.turnPieces([], minimum: 8), [])
+    }
+
+    /// A late switch's text (`DictationCoordinator.joined`): the words kept, a space, and what the route that follows
+    /// wrote, its times moved to the capture's and its unsure tail still the end. A tail with words but no times leaves
+    /// the whole untimed (`DictationWordTimes`: then nothing is cut by time rather than the wrong words).
+    func testAJoinedTranscriptPutsTheTailInTheCapturesTimes() {
+        let head = DictationTranscript(finalized: "one, two", volatile: "", segments: [
+            Segment(range: NSRange(location: 0, length: 4), start: 0.0, end: 1.0),
+            Segment(range: NSRange(location: 5, length: 3), start: 1.4, end: 2.0)
+        ])
+        let tail = DictationTranscript(finalized: "drei", volatile: " vier", segments: [
+            Segment(range: NSRange(location: 0, length: 4), start: 0.5, end: 1.0),
+            Segment(range: NSRange(location: 5, length: 4), start: 1.25, end: 1.5)
+        ])
+        XCTAssertEqual(DictationCoordinator.joined(head: head, tail: tail, tailFrom: 32000), DictationTranscript(finalized: "one, two drei", volatile: " vier", segments: head.segments + [
+            Segment(range: NSRange(location: 9, length: 4), start: 2.5, end: 3.0),
+            Segment(range: NSRange(location: 14, length: 4), start: 3.25, end: 3.5)
+        ]))
+        let unsureOnly = DictationTranscript(finalized: "", volatile: "drei", segments: [Segment(range: NSRange(location: 0, length: 4), start: 0.5, end: 1.0)])
+        XCTAssertEqual(DictationCoordinator.joined(head: head, tail: unsureOnly, tailFrom: 32000), DictationTranscript(finalized: "one, two", volatile: " drei", segments: head.segments + [
+            Segment(range: NSRange(location: 9, length: 4), start: 2.5, end: 3.0)
+        ]))
+        XCTAssertEqual(DictationCoordinator.joined(head: head, tail: DictationTranscript(finalized: "", volatile: ""), tailFrom: 32000), head)
+        XCTAssertEqual(DictationCoordinator.joined(head: head, tail: DictationTranscript(finalized: "drei", volatile: ""), tailFrom: 32000), DictationTranscript(finalized: "one, two drei", volatile: ""))
     }
 
     func testSureLanguageOnAnotherRouteReplaysTheCapture() {
