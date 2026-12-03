@@ -4,6 +4,39 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- **Dictation: one language track decides the language, the turn, the undo and how far back text is rewritten**
+  (owner decision 2026-12-03 on SO-91: "do it the best-practice way, so it works as well as possible"; SO-84 ... SO-91).
+  What: tinylid hears each piece of speech once (closed at a 1 s pause or at 3 s; the open piece at 1 and 2 s, as the
+  first decisions were) and `LanguageTrack` runs a Viterbi pass (a hidden Markov model with a switch penalty) over the
+  pieces of the latest 30 s: tinylid's log-probabilities as evidence (`other` and unlisted classes spread evenly, floor
+  0.02, a close language's share mixed into short pieces for ru/uk and id/ms), 2.5 nats a change of language, the
+  starting language 2 nats ahead, 0.5 nats of margin before a route the track chose changes, confirmation (reporting)
+  at a 4-nat lead. The route follows the latest piece's language; the text from that run's start is written in it, the
+  finalized words before it kept. It replaces the verdict bars and the 0.80 switch bar in the live dictation, the late
+  switch's walk (`findTurn`, `turnPieces`, `walkRanges`) and the `Undo` record: one piece no longer switches (SO-87), a
+  turn is placed to a piece in a long stretch too (SO-89), a false switch is undone and a real second language kept by
+  the same path (SO-84, SO-88), nothing older than 30 s of speech is rewritten, confirmed or not (SO-86); `other` stands
+  for the fallback only when sure at the old bars and until a real language is confirmed (SO-87); a turn inside the
+  first 30 s keeps the text before it (the en→ru clip's English stays English); with a language confirmed the stop
+  hears the open piece as the last one (SO-77 in part). The stop's verdict with nothing confirmed, message
+  transcription and the routing rules are unchanged. Why: the latest-30 s verdicts followed a later turn only once the
+  new language dominated the window (~23 s of speech) and missed shorter ones. How it was chosen: an offline replay
+  (`tools/dev/dictation-lid-eval`, real tinylid on the host, the old rule ported beside the new) on the engine's clips
+  and FLEURS dev ru/uk/en dictations, tuned on one half and reported on the other. Held out (118 dictations, 120
+  turns): speech written in the wrong language 13.0% → 1.8%, turns missed 75 → 4, a later turn followed after 23.3 →
+  4.7 s of speech (median), false switches 3 → 4, the first switch from a wrong start 2.1 s either way, wrong
+  confirmations 1 → 0, tinylid audio a minute of speech 158 → 62 s, at most 4.1 s of audio a decision (was 60).
+  Details and sources: the engine's CLAUDE.md, "The language track: the offline replay". Commits 5b2a585cd (the track,
+  tests, engine docs, NANOGRAM-CHANGES), 774abd831 (the replay harness). Tests: `LanguageTrackTests` (new), the
+  late-switch section of `DictationCoordinatorTests` rewritten for the track (the walk and undo tests replaced; scripted
+  tinylid answers made content-consistent, and first-switch fakes at 0.95), `DictationReplayTests` (two new real-model
+  cases: an English sentence inside Russian kept, a Ukrainian turn after Russian found). Not run under Bazel or XCTest
+  (the combined build runs them); a scratch host probe compiled the engine's sources with the same test bodies (XCTest
+  shimmed) against host tinyasr/tinylid dylibs and the real models: all of `LanguageTrackTests`,
+  `DictationCoordinatorTests` and `DictationReplayTests` pass; `swiftc -typecheck` of sources and tests with
+  `-warnings-as-errors` and `tglint lint` clean; the Swift track matches the Python one on 1093 decisions. Mac: no
+  change (the Mac's transcription is Apple-only; the engine is iOS's).
+
 ## 13.5 (202612031543) — 2026-12-03 — 7d60c02d5 (TestFlight; since 202612022013 / a4694ba23)
 
 Built from main 7d60c02d5: the perf round `round/perf-2026-12` (16 branches: Rust MTProto engine on klaipher/mtproto-engine ee9ada6c, libopus klaipher/opus 80d0c3d1, tinyasr/tinylid klaipher forks 654ded3/cd5b4ae, chat list, Postbox chat-list views, News, chat screen, dictation SO-86/SO-91, pre-push parallel tests; nanogram-deps 4cf002e) and the Postbox D4 fix below. Pre-push hook: 62 of 62 test labels passed. The release build links every extension (no WidgetRuntime extension yet: its App ID is not registered). Mac: the core pin did not move this round (owner waiver until the Mac 13.5 sync). The detailed before/after numbers are in the round's optimization changelog (Claude Docs, "Nanogram iOS: оптимізації раунду 2026-12").
