@@ -10,56 +10,6 @@ import UIKit
 
 private let sharedQueue = Queue()
 
-// Audio can keep the app running in the background, where sticker frames are decoded for nobody.
-// There a firing playback timer stops itself instead, and is started again on return, so playback
-// continues from the same frame with the same mode and loop count.
-private final class AnimatedStickerBackgroundGate {
-    static let shared = AnimatedStickerBackgroundGate()
-
-    private struct ParkedTimer {
-        weak var timer: SwiftSignalKit.Timer?
-        let holder: Atomic<SwiftSignalKit.Timer?>
-    }
-
-    private let isInBackground = Atomic<Bool>(value: false)
-    private let parkedTimers = Atomic<[ParkedTimer]>(value: [])
-
-    private init() {
-        let _ = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: nil, using: { [weak self] _ in
-            let _ = self?.isInBackground.swap(true)
-        })
-        let _ = NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: nil, using: { [weak self] _ in
-            guard let self else {
-                return
-            }
-            let _ = self.isInBackground.swap(false)
-            DispatchQueue.global(qos: .userInitiated).async {
-                self.resumeParkedTimers()
-            }
-        })
-    }
-
-    // Called on a node's queue by a firing timer.
-    func parkIfInBackground(timer: SwiftSignalKit.Timer, holder: Atomic<SwiftSignalKit.Timer?>) -> Bool {
-        if !self.isInBackground.with({ $0 }) {
-            return false
-        }
-        timer.invalidate()
-        let _ = self.parkedTimers.modify { $0 + [ParkedTimer(timer: timer, holder: holder)] }
-        return true
-    }
-
-    private func resumeParkedTimers() {
-        let parkedTimers = self.parkedTimers.swap([])
-        for parkedTimer in parkedTimers {
-            // Not when the node paused, stopped or restarted playback meanwhile.
-            if let timer = parkedTimer.timer, parkedTimer.holder.with({ $0 === timer }) {
-                timer.start()
-            }
-        }
-    }
-}
-
 private class AnimatedStickerNodeDisplayEvents: ASDisplayNode {
     private var value: Bool = false
     var updated: ((Bool) -> Void)?
@@ -257,7 +207,8 @@ public final class DefaultAnimatedStickerNodeImpl: ASDisplayNode, AnimatedSticke
     
     public var frameColorUpdated: ((UIColor) -> Void)?
     
-    private let timer = Atomic<SwiftSignalKit.Timer?>(value: nil)
+    // The sticker's playback on the shared frame clock, while it plays (named for the per-sticker timer it replaced).
+    private let timer = Atomic<AnimatedStickerFrameDriver.Playback?>(value: nil)
     private let frameSource = Atomic<QueueLocalObject<AnimatedStickerFrameSourceWrapper>?>(value: nil)
     
     private var directData: (Data, String, Int, Int, String?, EmojiFitzModifier?, Bool)?
@@ -355,6 +306,9 @@ public final class DefaultAnimatedStickerNodeImpl: ASDisplayNode, AnimatedSticke
         self.fetchDisposable.dispose()
         self.timer.swap(nil)?.invalidate()
     }
+    
+    /// The one timer of all playing stickers (owner decision 2026-12-02), on their decode queue.
+    private static let frameDriver = AnimatedStickerFrameDriver(queue: sharedQueue, didEnterBackground: UIApplication.didEnterBackgroundNotification, willEnterForeground: UIApplication.willEnterForegroundNotification)
     
     private static let hardwareRendererPool = AnimationRendererPool(generate: {
         if #available(iOS 10.0, *) {
@@ -554,6 +508,77 @@ public final class DefaultAnimatedStickerNodeImpl: ASDisplayNode, AnimatedSticke
                 break
             }
         }
+        // The sticker's part of each tick of the shared clock (`AnimatedStickerFrameDriver`): on the decode queue, the
+        // frame decoded ahead and what the main thread does with it; then the next frame is decoded.
+        let frameHandlers: (QueueLocalObject<AnimatedStickerFrameQueue>, Int, Double) -> (takeFrame: AnimatedStickerFrameDriver.TakeFrame, prepareNextFrame: () -> Void) = { [weak self] frameQueue, frameRate, duration in
+            let takeFrame: AnimatedStickerFrameDriver.TakeFrame = {
+                let frame = frameQueue.syncWith { frameQueue in
+                    return frameQueue.take(draw: true)
+                }
+                guard let frame else {
+                    return nil
+                }
+                return { hopBatch in
+                    guard let strongSelf = self else {
+                        return
+                    }
+                    
+                    strongSelf.renderer?.renderer.render(queue: strongSelf.queue, width: frame.width, height: frame.height, bytesPerRow: frame.bytesPerRow, data: frame.data, type: frame.type, mulAlpha: frame.multiplyAlpha, completion: {
+                        guard let strongSelf = self else {
+                            return
+                        }
+                        if !strongSelf.reportedStarted {
+                            strongSelf.reportedStarted = true
+                            strongSelf.started()
+                        }
+                    }, averageColor: strongSelf.frameColorUpdated == nil ? nil : { color in
+                        guard let strongSelf = self else {
+                            return
+                        }
+                        strongSelf.frameColorUpdated?(color)
+                    }, hopBatch: hopBatch)
+                    
+                    strongSelf.frameUpdated(frame.index, frame.totalFrames)
+                    strongSelf.currentFrameIndex = frame.index
+                    strongSelf.currentFrameCount = frame.totalFrames
+                    strongSelf.currentFrameRate = frameRate
+                    
+                    if frame.isLastFrame {
+                        var stopped = false
+                        var stopNow = false
+                        if case .still = strongSelf.playbackMode {
+                            stopNow = true
+                        } else if case .once = strongSelf.playbackMode {
+                            stopNow = true
+                        } else if case let .count(count) = strongSelf.playbackMode {
+                            strongSelf.currentLoopCount += 1
+                            if count <= strongSelf.currentLoopCount {
+                                stopNow = true
+                            }
+                        } else if strongSelf.stopAtNearestLoop {
+                            stopNow = true
+                        }
+                        if stopNow {
+                            strongSelf.stop()
+                            strongSelf.isPlaying = false
+                            stopped = true
+                        }
+                        
+                        strongSelf.completed(stopped)
+                    }
+                    
+                    let timestamp: Double = frameRate > 0 ? Double(frame.index) / Double(frameRate) : 0
+                    strongSelf.playbackStatus.publish(AnimatedStickerStatus(playing: strongSelf.isPlaying, duration: duration, timestamp: timestamp))
+                }
+            }
+            let prepareNextFrame: () -> Void = {
+                frameQueue.with { frameQueue in
+                    frameQueue.generateFramesIfNeeded()
+                }
+            }
+            return (takeFrame, prepareNextFrame)
+        }
+        let frameDriver = DefaultAnimatedStickerNodeImpl.frameDriver
         if self.isSetUpForPlayback {
             let directData = self.directData
             let cachedData = self.cachedData
@@ -561,7 +586,7 @@ public final class DefaultAnimatedStickerNodeImpl: ASDisplayNode, AnimatedSticke
             let timerHolder = self.timer
             let frameSourceHolder = self.frameSource
             let useMetalCache = self.useMetalCache ?? false
-            self.queue.async { [weak self] in
+            self.queue.async {
                 var maybeFrameSource: AnimatedStickerFrameSource? = frameSourceHolder.with { $0 }?.syncWith { $0 }.value
                 if maybeFrameSource == nil {
                     let notifyUpdated: (() -> Void)? = nil
@@ -597,79 +622,18 @@ public final class DefaultAnimatedStickerNodeImpl: ASDisplayNode, AnimatedSticke
                 
                 let duration: Double = frameSource.frameRate > 0 ? Double(frameSource.frameCount) / Double(frameSource.frameRate) : 0
                 let frameRate = frameSource.frameRate
+                let (takeFrame, prepareNextFrame) = frameHandlers(frameQueue, frameRate, duration)
                 
-                let timerEvent: () -> Void = {
-                    let frame = frameQueue.syncWith { frameQueue in
-                        return frameQueue.take(draw: true)
-                    }
-                    if let frame = frame {
-                        Queue.mainQueue().async {
-                            guard let strongSelf = self else {
-                                return
-                            }
-                            
-                            strongSelf.renderer?.renderer.render(queue: strongSelf.queue, width: frame.width, height: frame.height, bytesPerRow: frame.bytesPerRow, data: frame.data, type: frame.type, mulAlpha: frame.multiplyAlpha, completion: {
-                                guard let strongSelf = self else {
-                                    return
-                                }
-                                if !strongSelf.reportedStarted {
-                                    strongSelf.reportedStarted = true
-                                    strongSelf.started()
-                                }
-                            }, averageColor: strongSelf.frameColorUpdated == nil ? nil : { color in
-                                guard let strongSelf = self else {
-                                    return
-                                }
-                                strongSelf.frameColorUpdated?(color)
-                            })
-                            
-                            strongSelf.frameUpdated(frame.index, frame.totalFrames)
-                            strongSelf.currentFrameIndex = frame.index
-                            strongSelf.currentFrameCount = frame.totalFrames
-                            strongSelf.currentFrameRate = frameRate
-                            
-                            if frame.isLastFrame {
-                                var stopped = false
-                                var stopNow = false
-                                if case .still = strongSelf.playbackMode {
-                                    stopNow = true
-                                } else if case .once = strongSelf.playbackMode {
-                                    stopNow = true
-                                } else if case let .count(count) = strongSelf.playbackMode {
-                                    strongSelf.currentLoopCount += 1
-                                    if count <= strongSelf.currentLoopCount {
-                                        stopNow = true
-                                    }
-                                } else if strongSelf.stopAtNearestLoop {
-                                    stopNow = true
-                                }
-                                if stopNow {
-                                    strongSelf.stop()
-                                    strongSelf.isPlaying = false
-                                    stopped = true
-                                }
-                                
-                                strongSelf.completed(stopped)
-                            }
-
-                            let timestamp: Double = frameRate > 0 ? Double(frame.index) / Double(frameRate) : 0
-                            strongSelf.playbackStatus.publish(AnimatedStickerStatus(playing: strongSelf.isPlaying, duration: duration, timestamp: timestamp))
-                        }
-                    }
-                    frameQueue.with { frameQueue in
-                        frameQueue.generateFramesIfNeeded()
+                // Held before the first frame goes out: a last frame stops the playback from the main thread.
+                let _ = timerHolder.swap(frameDriver.add(framesPerSecond: frameRate, repeats: !firstFrame, takeFrame: takeFrame, prepareNextFrame: prepareNextFrame))
+                // The first frame at once, on its own; the clock brings the next one an interval later (one more when only
+                // the first frame was asked for, as the old one-shot timer did).
+                if let work = takeFrame() {
+                    Queue.mainQueue().async {
+                        work(nil)
                     }
                 }
-                
-                let timer = SwiftSignalKit.Timer(timeout: 1.0 / Double(frameRate), repeat: !firstFrame, completion: { firingTimer in
-                    if AnimatedStickerBackgroundGate.shared.parkIfInBackground(timer: firingTimer, holder: timerHolder) {
-                        return
-                    }
-                    timerEvent()
-                }, queue: queue)
-                let _ = timerHolder.swap(timer)
-                timerEvent()
-                timer.start()
+                prepareNextFrame()
             }
         } else {
             self.isSetUpForPlayback = true
@@ -682,7 +646,7 @@ public final class DefaultAnimatedStickerNodeImpl: ASDisplayNode, AnimatedSticke
             let timerHolder = self.timer
             let frameSourceHolder = self.frameSource
             let useMetalCache = self.useMetalCache ?? false
-            self.queue.async { [weak self] in
+            self.queue.async {
                 var maybeFrameSource: AnimatedStickerFrameSource?
                 let notifyUpdated: (() -> Void)? = nil
                 if let directData = directData {
@@ -716,74 +680,10 @@ public final class DefaultAnimatedStickerNodeImpl: ASDisplayNode, AnimatedSticke
                 
                 let duration: Double = frameSource.frameRate > 0 ? Double(frameSource.frameCount) / Double(frameSource.frameRate) : 0
                 let frameRate = frameSource.frameRate
+                let (takeFrame, prepareNextFrame) = frameHandlers(frameQueue, frameRate, duration)
                 
-                let timer = SwiftSignalKit.Timer(timeout: 1.0 / Double(frameRate), repeat: !firstFrame, completion: { firingTimer in
-                    if AnimatedStickerBackgroundGate.shared.parkIfInBackground(timer: firingTimer, holder: timerHolder) {
-                        return
-                    }
-                    let frame = frameQueue.syncWith { frameQueue in
-                        return frameQueue.take(draw: true)
-                    }
-                    if let frame = frame {
-                        Queue.mainQueue().async {
-                            guard let strongSelf = self else {
-                                return
-                            }
-                            
-                            strongSelf.renderer?.renderer.render(queue: strongSelf.queue, width: frame.width, height: frame.height, bytesPerRow: frame.bytesPerRow, data: frame.data, type: frame.type, mulAlpha: frame.multiplyAlpha, completion: {
-                                guard let strongSelf = self else {
-                                    return
-                                }
-                                if !strongSelf.reportedStarted {
-                                    strongSelf.reportedStarted = true
-                                    strongSelf.started()
-                                }
-                            }, averageColor: strongSelf.frameColorUpdated == nil ? nil : { color in
-                                guard let strongSelf = self else {
-                                    return
-                                }
-                                strongSelf.frameColorUpdated?(color)
-                            })
-                            
-                            strongSelf.frameUpdated(frame.index, frame.totalFrames)
-                            strongSelf.currentFrameIndex = frame.index
-                            strongSelf.currentFrameCount = frame.totalFrames
-                            strongSelf.currentFrameRate = frameRate
-                            
-                            if frame.isLastFrame {
-                                var stopped = false
-                                var stopNow = false
-                                if case .still = strongSelf.playbackMode {
-                                    stopNow = true
-                                } else if case .once = strongSelf.playbackMode {
-                                    stopNow = true
-                                } else if case let .count(count) = strongSelf.playbackMode {
-                                    strongSelf.currentLoopCount += 1
-                                    if count <= strongSelf.currentLoopCount {
-                                        stopNow = true
-                                    }
-                                } else if strongSelf.stopAtNearestLoop {
-                                    stopNow = true
-                                }
-                                if stopNow {
-                                    strongSelf.stop()
-                                    strongSelf.isPlaying = false
-                                    stopped = true
-                                }
-                                
-                                strongSelf.completed(stopped)
-                            }
-                                                        
-                            let timestamp: Double = frameRate > 0 ? Double(frame.index) / Double(frameRate) : 0
-                            strongSelf.playbackStatus.publish(AnimatedStickerStatus(playing: strongSelf.isPlaying, duration: duration, timestamp: timestamp))
-                        }
-                    }
-                    frameQueue.with { frameQueue in
-                        frameQueue.generateFramesIfNeeded()
-                    }
-                }, queue: queue)
-                let _ = timerHolder.swap(timer)
-                timer.start()
+                // The first frame comes with the clock, an interval from now.
+                let _ = timerHolder.swap(frameDriver.add(framesPerSecond: frameRate, repeats: !firstFrame, takeFrame: takeFrame, prepareNextFrame: prepareNextFrame))
             }
         }
     }
