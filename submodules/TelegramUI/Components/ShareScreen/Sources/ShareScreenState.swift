@@ -35,6 +35,8 @@ struct ShareScreenSelection {
 
 final class ShareScreenState {
     let context: AccountContext
+    /// Every subscription below takes its slot here, so that `stop()` ends them all when the sheet goes away.
+    private let subscriptions = ShareScreenSubscriptions()
     var updated: ((Bool) -> Void)?
     private(set) var revision = 0
     var selection = ShareScreenSelection()
@@ -55,7 +57,7 @@ final class ShareScreenState {
     // `isQueryInProgress` turns on only once a search has taken a moment, so that searches that end at
     // once (a folder tab's, local only) do not make the loupe pulse.
     private var isQueryPending = false
-    private let queryProgressDisposable = MetaDisposable()
+    private lazy var queryProgressDisposable = self.subscriptions.slot()
     private(set) var createdGroup: EnginePeer?
     private(set) var foundPeers: [EnginePeer] = []
     var didPlayRepostAnimation = false
@@ -78,8 +80,8 @@ final class ShareScreenState {
     }
     private(set) var messagingRequirements: [EnginePeer.Id: ShareScreenMessagingRequirement] = [:]
     private var requirementPeerIds = Set<EnginePeer.Id>()
-    private let requirementsDisposable = MetaDisposable()
-    private let displayPeersDisposable = MetaDisposable()
+    private lazy var requirementsDisposable = self.subscriptions.slot()
+    private lazy var displayPeersDisposable = self.subscriptions.slot()
     private var displayPeers: [EnginePeer.Id: EnginePeer] = [:]
 
     func displayPeer(_ peer: EnginePeer) -> EnginePeer {
@@ -111,6 +113,7 @@ final class ShareScreenState {
     }
 
     private func updateMessagingRequirements() {
+        guard !self.subscriptions.isStopped else { return }
         let peers = self.peers + self.recommendations + self.communityPeers + self.selection.peers + self.folderCache.values.flatMap { $0.peers }
         let ids = Set(peers.map(\.id))
         guard ids != self.requirementPeerIds else { return }
@@ -213,9 +216,9 @@ final class ShareScreenState {
     }
 
     private func loadFolderPage(_ id: Int32) {
-        guard id != self.filterId, self.folderDisposables[id] == nil else { return }
-        let disposable = MetaDisposable()
-        let detailsDisposable = MetaDisposable()
+        guard !self.subscriptions.isStopped, id != self.filterId, self.folderDisposables[id] == nil else { return }
+        let disposable = self.subscriptions.slot()
+        let detailsDisposable = self.subscriptions.slot()
         self.folderDisposables[id] = disposable
         self.folderDetailsDisposables[id] = detailsDisposable
         let query = self.query
@@ -263,12 +266,12 @@ final class ShareScreenState {
     }
 
     private var generation = 0
-    private let peersDisposable = MetaDisposable()
-    private let avatarPrewarmDisposable = MetaDisposable()
-    private let detailsDisposable = MetaDisposable()
-    private let filtersDisposable = MetaDisposable()
-    private let recommendationsDisposable = MetaDisposable()
-    private let accountPeerDisposable = MetaDisposable()
+    private lazy var peersDisposable = self.subscriptions.slot()
+    private lazy var avatarPrewarmDisposable = self.subscriptions.slot()
+    private lazy var detailsDisposable = self.subscriptions.slot()
+    private lazy var filtersDisposable = self.subscriptions.slot()
+    private lazy var recommendationsDisposable = self.subscriptions.slot()
+    private lazy var accountPeerDisposable = self.subscriptions.slot()
     private var searchDataStarted = false
 
     init(context: AccountContext) {
@@ -285,7 +288,8 @@ final class ShareScreenState {
     }
 
     private func startSearchDataIfNeeded() {
-        guard !self.searchDataStarted else { return }
+        // Also reached from a main-queue hop after the first page, which can run after `stop()`.
+        guard !self.searchDataStarted, !self.subscriptions.isStopped else { return }
         self.searchDataStarted = true
         let context = self.context
         self.filtersDisposable.set((context.engine.peers.updatedChatListFilters()
@@ -314,20 +318,16 @@ final class ShareScreenState {
     }
 
     deinit {
-        for disposable in self.folderDisposables.values { disposable.dispose() }
-        for disposable in self.folderDetailsDisposables.values { disposable.dispose() }
-        self.requirementsDisposable.dispose()
-        self.displayPeersDisposable.dispose()
-        self.communityDisposable.dispose()
-        self.topicsDisposable.dispose()
-        self.pendingForumTimer.dispose()
-        self.peersDisposable.dispose()
-        self.avatarPrewarmDisposable.dispose()
-        self.queryProgressDisposable.dispose()
-        self.detailsDisposable.dispose()
-        self.filtersDisposable.dispose()
-        self.recommendationsDisposable.dispose()
-        self.accountPeerDisposable.dispose()
+        self.subscriptions.stop()
+    }
+
+    /// The sheet is gone (dismissed, or replaced by another account's): ends every subscription now and starts none
+    /// after it, instead of waiting for `deinit`. The state of a closed sheet outlived it in the field and kept about
+    /// 440 Postbox views per use alive, each updated by every transaction (APPCRIT-01, `ShareScreenSubscriptions`).
+    /// What the sheet shows does not change. Idempotent.
+    func stop() {
+        self.firstLoadCompleted = nil
+        self.subscriptions.stop()
     }
 
     private var communityChatIds: [EnginePeer.Id: Set<EnginePeer.Id>] = [:]
@@ -343,7 +343,7 @@ final class ShareScreenState {
     private(set) var communityPeers: [EnginePeer] = []
     private(set) var communityParticipantCounts: [EnginePeer.Id: Int] = [:]
     private(set) var communityLoading = false
-    private let communityDisposable = MetaDisposable()
+    private lazy var communityDisposable = self.subscriptions.slot()
     private var communityCache: [EnginePeer.Id: ([EnginePeer], [EnginePeer.Id: Int])] = [:]
 
     var navigationWillChange: ((EnginePeer.Id, Bool) -> Void)?
@@ -431,11 +431,11 @@ final class ShareScreenState {
     private(set) var forumPeer: EnginePeer?
     private(set) var forumTopics: [Topic] = []
     private(set) var topicsLoading = false
-    private let topicsDisposable = MetaDisposable()
+    private lazy var topicsDisposable = self.subscriptions.slot()
     private var topicsCache: [EnginePeer.Id: [Topic]] = [:]
 
     private var pendingForumPeer: EnginePeer?
-    private let pendingForumTimer = MetaDisposable()
+    private lazy var pendingForumTimer = self.subscriptions.slot()
 
     func openForum(_ peer: EnginePeer) {
         guard self.forumPeer == nil, self.pendingForumPeer?.id != peer.id else { return }
@@ -651,6 +651,7 @@ final class ShareScreenState {
 
     // `keepsResults`: `peers` (and `isLoading`, `peersQuery`) stay as they are until the new results.
     private func reload(keepPeers: Bool = false, keepsResults: Bool = false, animated: Bool = false) {
+        guard !self.subscriptions.isStopped else { return }
         self.generation += 1
         let generation = self.generation
         let context = self.context

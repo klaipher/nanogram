@@ -138,6 +138,17 @@ public final class ShareScreenHostController: ViewController {
         super.viewDidDisappear(animated)
         self.navigation.viewDidDisappear(animated)
     }
+
+    // The screen's own `dismiss` comes here too; these catch a dismissal that skips it.
+    override public func dismiss(completion: (() -> Void)? = nil) {
+        self.screen.hostDismissed()
+        super.dismiss(completion: completion)
+    }
+
+    override public func dismiss(animated flag: Bool, completion: (() -> Void)? = nil) {
+        self.screen.hostDismissed()
+        super.dismiss(animated: flag, completion: completion)
+    }
 }
 
 private final class ShareScreenHeaderComponent: Component {
@@ -519,6 +530,7 @@ public final class ShareScreen: ViewControllerComponentContainer {
                 self.caption = self.captureCaption?() ?? self.caption
                 self.endEditing()
                 self.model.updated = nil
+                self.model.stop()
                 self.context = account.context
                 self.model = ShareScreenState(context: account.context)
                 self.model.defersItemsUntilFirstLoad = true
@@ -625,7 +637,12 @@ public final class ShareScreen: ViewControllerComponentContainer {
     }
 
     required public init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-    deinit { self.accountInUse.dispose(); self.completionDisposable.dispose(); self.linkDisposable.dispose(); self.groupDisposable.dispose(); self.saveDisposable.dispose(); self.peerDisposable.dispose() }
+    deinit { self.accountInUse.dispose(); self.completionDisposable.dispose(); self.linkDisposable.dispose(); self.groupDisposable.dispose(); self.saveDisposable.dispose(); self.peerDisposable.dispose(); self.model.stop() }
+
+    /// The host was dismissed without this screen's `dismiss` (by the window or another screen): the sheet is gone.
+    fileprivate func hostDismissed() {
+        self.model.stop()
+    }
 
     fileprivate var copyTitle: String? {
         let strings = self.context.sharedContext.currentPresentationData.with { $0.strings }
@@ -670,6 +687,8 @@ public final class ShareScreen: ViewControllerComponentContainer {
     }
 
     override public func dismiss(completion: (() -> Void)? = nil) {
+        // The sheet is gone: its subscriptions end now, whoever still holds the state (APPCRIT-01).
+        self.model.stop()
         if !self.didNotifyDismiss {
             self.didNotifyDismiss = true
             self.dismissed?()
