@@ -4,6 +4,49 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- **Send Report accuracy: energy.txt per wall minute with an activity split, peak footprint, this launch's disk writes
+  by writer; launch/resume histograms per app build** (branch diag/report-accuracy on origin/main eea2f1745; cc45136d9,
+  fc9e5af75; not built). Why, from the owner's report of 2026-12-03 (verified findings EN-01/APPCRIT-03/ENERGY-CLOCK,
+  EN-02, EN-04/APPCRIT-08 and the verifiers' ledger note): (1) the launch window was `systemUptime`, which stops while
+  the device sleeps, under a "per minute of wall-clock time" header: the 17:57:03 launch spanned 48.5 min to the
+  18:45:34 export but read 38.2 min, so every rate was per awake minute (1.27 times too high: CPU 4.3% instead of 3.4%,
+  1969.7 instead of 1552.6 mJ/min, 1552 instead of 1223 wake-ups/min), and launches with different sleep shares could
+  not be compared; (2) the launch wrote 226.5 MB (`ri_logical_writes`) and only ~40-60 MB could be explained, because
+  the DiskWriteAccounting ledger is per day; (3) `resume.firstFrame` was per day only, so 12-02 and 12-03 (mean 127 and
+  134 ms against 87-90 ms) mixed 13.2/13.5 builds; (4) the launch's peak footprint (845.4 MB) was only in the critical
+  log. How: `EnergyNumbers` (one source with the watch) measures the window with `EnergyClockReading` (wall
+  `CLOCK_MONOTONIC_RAW`, awake `CLOCK_UPTIME_RAW`) and prints `Wall clock …, device awake …, asleep …`; the phone's
+  `SharedWakeupManager.updateAccounts` reports `inForeground`/`transactionsEnabled` (the state behind the short log's
+  `app foreground/background` and `enableBeginTransactions` lines) through `debugEnergyNoteAppActivity`, and the tracker
+  adds wall time per activity: `Foreground 7.3 min (15%), background-awake 4.5 min (9%), suspended/asleep 36.7 min
+  (76%)` (the owner's launch, recomputed); `EnergySampler` reads `ri_phys_footprint` and
+  `ri_lifetime_max_phys_footprint` (`Memory footprint now …, lifetime peak …`, the same ledger as the critlog's `peak`,
+  checked with a host probe); `DebugEnergy` appends `DiskWriteSnapshot.launchBreakdownLines`: the in-memory
+  DiskWriteAccounting counters (this process's since it started; the reports take deltas and never reset them, so no
+  launch snapshot is needed) by category, largest first, with `unattributed` = kernel total minus the writers' sum, and
+  this launch's Postbox WAL call sites; the app's ledger reporter is installed with `CFBundleVersion` and files the
+  launch/resume counters under `countersByBuild.<build>` (plain `counters` still read, shown as "build not recorded";
+  the key is left out when empty), rendered per day and build in the new `energy/first-frame.txt`
+  (`LaunchHistogram.reportText`; on the owner's ledger it reproduces 12-03 134.1 ms, 24% within 100 ms, 9 over 250 ms).
+  Docs: `docs/subsystems/background-diagnostic.md` (the energy part of Send Report, for the analysts),
+  `docs/subsystems/media-io.md`, `docs/README.md`. Tests (written first): `EnergyNumbersTests` (15 new: wall vs awake,
+  awake never above wall, the split and its transitions, untracked time, an activity noted before start, the owner's
+  launch rendered, memory line, launch lines placement, totals addition with old windows, an old ledger decoding, the
+  sampler's footprint), `DiskWriteAccountingTests` (14 new: the breakdown's ranking, tail, over-attribution, missing
+  kernel count, empty launch, call sites, reports not resetting it, per-build counters across two builds on one day, a
+  later add keeping every build, the JSON shape without build counters, the current ledger, old unkeyed counters, the
+  per-build text, an empty ledger's text). Run: both test files in a standalone swiftc + XCTest host probe with the
+  strict flags (37/37 and 30/30 pass), not through Bazel; `DebugEnergy.swift` type-checked for the iOS simulator (Swift
+  5, -warnings-as-errors, stub modules); `EnergyNumbers.swift` type-checked for watchOS and iOS; DiskWriteAccounting
+  type-checked in Swift 5 (the Mac's mode); `tglint.py lint` 0 findings. Bazel targets for the combined build:
+  `//submodules/EnergyNumbers:EnergyNumbersTests`, `//submodules/DiskWriteAccounting:DiskWriteAccountingTests`,
+  `//submodules/DebugSettingsUI:DebugSettingsUITests`, `//Tests/WatchAppModel:WatchAppModelTests`, the watch target.
+  Mac: no change needed; DiskWriteAccounting gains only defaulted parameters and new API, its reporter has no build so
+  its ledger keeps the old shape, and its energy numbers already use `Date` (wall time). Device check: Send Report after
+  a session with the phone locked for a while (`Wall clock` > `device awake`, the split adds up to the wall time, the
+  peak matches the last `Memory …: peak`, the writers plus `unattributed` add up to `Disk writes`; a large
+  `unattributed` then says how much no writer counts), and `energy/first-frame.txt` shows the new build's resumes under its own build number.
+
 ## 13.5 (202612031543) — 2026-12-03 — 7d60c02d5 (TestFlight; since 202612022013 / a4694ba23)
 
 Built from main 7d60c02d5: the perf round `round/perf-2026-12` (16 branches: Rust MTProto engine on klaipher/mtproto-engine ee9ada6c, libopus klaipher/opus 80d0c3d1, tinyasr/tinylid klaipher forks 654ded3/cd5b4ae, chat list, Postbox chat-list views, News, chat screen, dictation SO-86/SO-91, pre-push parallel tests; nanogram-deps 4cf002e) and the Postbox D4 fix below. Pre-push hook: 62 of 62 test labels passed. The release build links every extension (no WidgetRuntime extension yet: its App ID is not registered). Mac: the core pin did not move this round (owner waiver until the Mac 13.5 sync). The detailed before/after numbers are in the round's optimization changelog (Claude Docs, "Nanogram iOS: оптимізації раунду 2026-12").
