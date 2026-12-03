@@ -79,7 +79,7 @@ final class CompressedAnimationRenderer: ASDisplayNode, AnimationRenderer {
         self.layer.backgroundColor = nil
     }
         
-    func render(queue: Queue, width: Int, height: Int, bytesPerRow: Int, data: Data, type: AnimationRendererFrameType, mulAlpha: Bool, completion: @escaping () -> Void, averageColor: ((UIColor) -> Void)?) {
+    func render(queue: Queue, width: Int, height: Int, bytesPerRow: Int, data: Data, type: AnimationRendererFrameType, mulAlpha: Bool, completion: @escaping () -> Void, averageColor: ((UIColor) -> Void)?, hopBatch: AnimationRenderHopBatch?) {
         guard let layer = self.layer as? MetalImageLayer else {
             completion()
             return
@@ -103,8 +103,8 @@ final class CompressedAnimationRenderer: ASDisplayNode, AnimationRenderer {
                     completion()
                 })
             case .decodedBgra:
-                // Decoded as SoftwareAnimationRenderer does: premultiplied BGRA.
-                queue.async { [weak self] in
+                // Decoded as SoftwareAnimationRenderer does: premultiplied BGRA (with the tick's other frames, `hopBatch`).
+                AnimationRenderHopBatch.dispatch(hopBatch, queue: queue) { [weak self] in
                     let bytesPerRow = width * 4
                     var bgra = Data(count: bytesPerRow * height)
                     bgra.withUnsafeMutableBytes { dest in
@@ -115,7 +115,7 @@ final class CompressedAnimationRenderer: ASDisplayNode, AnimationRenderer {
                             decodeYUVAToRGBA(sourceAddress.assumingMemoryBound(to: UInt8.self), destAddress.assumingMemoryBound(to: UInt8.self), Int32(clamping: width), Int32(clamping: height), Int32(clamping: bytesPerRow))
                         }
                     }
-                    Queue.mainQueue().async {
+                    return {
                         guard let self, let layer = self.layer as? MetalImageLayer else {
                             completion()
                             return

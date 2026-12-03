@@ -115,10 +115,12 @@ final class SoftwareAnimationRenderer: ASDisplayNode, AnimationRenderer {
         }
     }
         
-    func render(queue: Queue, width: Int, height: Int, bytesPerRow: Int, data: Data, type: AnimationRendererFrameType, mulAlpha: Bool, completion: @escaping () -> Void, averageColor: ((UIColor) -> Void)?) {
+    func render(queue: Queue, width: Int, height: Int, bytesPerRow: Int, data: Data, type: AnimationRendererFrameType, mulAlpha: Bool, completion: @escaping () -> Void, averageColor: ((UIColor) -> Void)?, hopBatch: AnimationRenderHopBatch?) {
         assert(bytesPerRow > 0)
         let renderAsTemplateImage = self.renderAsTemplateImage
-        queue.async { [weak self] in
+        // The image is made on `queue` and shown on the main thread; within a tick of the sticker clock, together with
+        // the other stickers' frames (`hopBatch`).
+        AnimationRenderHopBatch.dispatch(hopBatch, queue: queue) { [weak self] in
             switch type {
             case .argb:
                 let calculatedBytesPerRow = DeviceGraphicsContextSettings.shared.bytesPerRow(forWidth: Int(width))
@@ -264,7 +266,7 @@ final class SoftwareAnimationRenderer: ASDisplayNode, AnimationRenderer {
                 }
             }
             
-            Queue.mainQueue().async {
+            return {
                 guard let strongSelf = self else {
                     return
                 }

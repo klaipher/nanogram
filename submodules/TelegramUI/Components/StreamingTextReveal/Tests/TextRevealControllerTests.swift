@@ -386,6 +386,137 @@ final class TextRevealControllerTests: XCTestCase {
         XCTAssertGreaterThan(controller.revealedCount, before)
     }
 
+    // MARK: - Waiting for text (the bubbles stop their display link)
+
+    /// Ticks at `frameRate` like `simulate`, and when `pausesWhileWaiting` stops ticking while the cursor waits for text,
+    /// resuming at the next update or the final message, as the bubbles do with their display link.
+    private func simulateLink(_ updates: [(Double, Int)], final: (Double, Int)?, pausesWhileWaiting: Bool, frameRate: Double = 60.0, tail: Double = 3.0) -> (frames: [Frame], ticks: Int) {
+        let start = 1000.0
+        let controller = TextRevealController(initialRevealedCount: 0, initialLength: 0)
+        var pending = updates.map { (time: start + $0.0, length: $0.1) }
+        let finalEvent = final.map { (time: start + $0.0, length: $0.1) }
+        let end = (finalEvent?.time ?? pending.last?.time ?? start) + tail
+        let frameDuration = 1.0 / frameRate
+        var frames: [Frame] = []
+        var ticks = 0
+        var isPaused = false
+        var finalized = false
+        var frameIndex = 0
+        while true {
+            let time = start + Double(frameIndex) * frameDuration
+            frameIndex += 1
+            if time > end {
+                break
+            }
+            while let next = pending.first, next.time <= time + 1e-9 {
+                pending.removeFirst()
+                if isPaused {
+                    controller.resume(at: next.time)
+                    isPaused = false
+                }
+                controller.observeUpdate(latestLength: next.length, at: next.time)
+            }
+            if !finalized, pending.isEmpty, let finalEvent, finalEvent.time <= time + 1e-9 {
+                if isPaused {
+                    controller.resume(at: finalEvent.time)
+                    isPaused = false
+                }
+                controller.finalize(finalLength: finalEvent.length)
+                finalized = true
+            }
+            if isPaused {
+                continue
+            }
+            let (_, isComplete) = controller.tick(now: time)
+            ticks += 1
+            frames.append(Frame(time: time, revealed: controller.revealedCount, latest: controller.latestLength))
+            if isComplete {
+                break
+            }
+            if pausesWhileWaiting && controller.isWaitingForText {
+                isPaused = true
+            }
+        }
+        return (frames, ticks)
+    }
+
+    func testWaitingForTextMeansTheCursorReachedEverythingThatArrived() {
+        let controller = TextRevealController(initialRevealedCount: 0, initialLength: 0)
+        XCTAssertTrue(controller.isWaitingForText, "nothing arrived yet")
+        controller.observeUpdate(latestLength: 40, at: 10.0)
+        XCTAssertFalse(controller.isWaitingForText)
+        var time = 10.0
+        while !controller.isWaitingForText && time < 12.0 {
+            time += 1.0 / 60.0
+            let _ = controller.tick(now: time)
+        }
+        XCTAssertEqual(controller.revealedCount, 40.0)
+        controller.finalize(finalLength: 40)
+        XCTAssertFalse(controller.isWaitingForText, "a finish to run is not waiting")
+    }
+
+    /// Owner decision 2026-12-02: the link stops between chunks instead of ticking at 60 Hz for nothing, and the reveal
+    /// after it starts again moves exactly as if it had ticked all along.
+    func testStoppingWhileWaitingRevealsExactlyAsTickingAllAlong() {
+        let slow: [(Double, Int)] = (0 ..< 6).map { (Double($0) * 3.0 + 0.004, ($0 + 1) * 200) }
+        // The last value: whether the cursor waits long enough for the stop to save most ticks (a steady stream like the
+        // recorded one is paced to reach each chunk's end about when the next comes, so it waits little).
+        let cases: [([(Double, Int)], (Double, Int)?, Bool)] = [
+            (self.recordedStream, self.recordedFinal, false),
+            (slow, (18.5, 1300), true),
+            (slow, nil, true),
+            ([(0.0, 13), (0.4, 30), (2.2, 31), (2.25, 400)], (5.0, 420), true)
+        ]
+        for (updates, final, waitsLong) in cases {
+            for frameRate in [60.0, 120.0] {
+                let ticking = self.simulateLink(updates, final: final, pausesWhileWaiting: false, frameRate: frameRate)
+                let stopping = self.simulateLink(updates, final: final, pausesWhileWaiting: true, frameRate: frameRate)
+                var byTime: [Double: Double] = [:]
+                for frame in ticking.frames {
+                    byTime[frame.time] = frame.revealed
+                }
+                for frame in stopping.frames {
+                    guard let expected = byTime[frame.time] else {
+                        XCTFail("a frame the ticking reveal does not have at \(frame.time)")
+                        continue
+                    }
+                    XCTAssertEqual(frame.revealed, expected, accuracy: 1e-6, "at \(frame.time - 1000.0) s, \(frameRate) Hz, \(updates.count) updates")
+                }
+                XCTAssertEqual(ticking.frames.last?.revealed ?? -1.0, stopping.frames.last?.revealed ?? -2.0, accuracy: 1e-6)
+                if final != nil {
+                    XCTAssertEqual(ticking.frames.last?.time ?? -1.0, stopping.frames.last?.time ?? -2.0, accuracy: 1e-9, "the finish ends on the same frame")
+                }
+                XCTAssertLessThanOrEqual(stopping.ticks, ticking.ticks)
+                if waitsLong {
+                    XCTAssertLessThan(Double(stopping.ticks), Double(ticking.ticks) * 0.8, "it stops between chunks, \(updates.count) updates at \(frameRate) Hz")
+                }
+            }
+        }
+    }
+
+    func testResumeWithoutAPauseChangesNothing() {
+        let controller = TextRevealController(initialRevealedCount: 0, initialLength: 0)
+        controller.observeUpdate(latestLength: 300, at: 0.0)
+        var time = 0.0
+        for _ in 0 ..< 10 {
+            time += 1.0 / 60.0
+            let _ = controller.tick(now: time)
+        }
+        let before = controller.revealedCount
+        controller.resume(at: time + 0.5 / 60.0)
+        time += 1.0 / 60.0
+        let _ = controller.tick(now: time)
+        let reference = TextRevealController(initialRevealedCount: 0, initialLength: 0)
+        reference.observeUpdate(latestLength: 300, at: 0.0)
+        var referenceTime = 0.0
+        for _ in 0 ..< 11 {
+            referenceTime += 1.0 / 60.0
+            let _ = reference.tick(now: referenceTime)
+        }
+        XCTAssertGreaterThan(controller.revealedCount, before)
+        XCTAssertEqual(controller.revealedCount, reference.revealedCount, accuracy: 1e-9)
+    }
+
     // MARK: - Shrinking text
 
     func testShorterTextClampsTheCursor() {

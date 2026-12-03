@@ -51,7 +51,10 @@ public final class PollBubbleTimerNode: ASDisplayNode {
     private let hierarchyTrackingNode: HierarchyTrackingNode
     private var inHierarchyValue: Bool = false
     
+    // Every frame while the ring runs (the last minute), on screen only.
     private var animator: ConstantDisplayLinkAnimator?
+    // Above a minute: one wake when the text changes (`PollBubbleTimerSchedule`).
+    private var nextChangeTimer: Foundation.Timer?
     private let textNode: ImmediateTextNode
     private let contentNode: ASDisplayNode
     private var currentContentState: ContentState?
@@ -74,20 +77,33 @@ public final class PollBubbleTimerNode: ASDisplayNode {
         
         super.init()
         
+        self.addSubnode(self.hierarchyTrackingNode)
         self.addSubnode(self.textNode)
         self.addSubnode(self.contentNode)
         
+        // Upstream never added the tracking node and set the pause flag inverted, so the countdown ran on and off screen.
         updateInHierarchy = { [weak self] value in
             guard let strongSelf = self else {
                 return
             }
+            if strongSelf.inHierarchyValue == value {
+                return
+            }
             strongSelf.inHierarchyValue = value
-            strongSelf.animator?.isPaused = value
+            if value {
+                // Shows the time left now and arms what comes next.
+                strongSelf.updateValues()
+            } else {
+                strongSelf.animator?.isPaused = true
+                strongSelf.nextChangeTimer?.invalidate()
+                strongSelf.nextChangeTimer = nil
+            }
         }
     }
     
     deinit {
         self.animator?.invalidate()
+        self.nextChangeTimer?.invalidate()
     }
     
     public func update(strings: PresentationStrings, regularColor: UIColor, proximityColor: UIColor, timeout: Int32, deadlineTimestamp: Int32?) {
@@ -109,11 +125,15 @@ public final class PollBubbleTimerNode: ASDisplayNode {
         }
         
         let fractionalTimeout: Double
+        // Unlimited by the timeout, for the schedule.
+        let remaining: Double
         
         if let deadlineTimestamp = params.deadlineTimestamp {
             let fractionalTimestamp = CFAbsoluteTimeGetCurrent() + NSTimeIntervalSince1970
-            fractionalTimeout = min(Double(params.timeout), max(0.0, Double(deadlineTimestamp) + 1.0 - fractionalTimestamp))
+            remaining = Double(deadlineTimestamp) + 1.0 - fractionalTimestamp
+            fractionalTimeout = min(Double(params.timeout), max(0.0, remaining))
         } else {
+            remaining = Double(params.timeout)
             fractionalTimeout = Double(params.timeout)
         }
         
@@ -249,16 +269,40 @@ public final class PollBubbleTimerNode: ASDisplayNode {
             reachedTimeout()
         }
         
-        if fractionalTimeout <= .ulpOfOne {
+        // Without a deadline nothing counts down: the text and clock stay as drawn.
+        let next: PollBubbleTimerSchedule.Next = params.deadlineTimestamp == nil ? (fractionalTimeout <= .ulpOfOne ? .finished : .after(.infinity)) : PollBubbleTimerSchedule.next(remaining: remaining, timeout: params.timeout)
+        switch next {
+        case .finished:
             self.animator?.invalidate()
             self.animator = nil
-        } else {
+            self.nextChangeTimer?.invalidate()
+            self.nextChangeTimer = nil
+        case .everyFrame:
+            self.nextChangeTimer?.invalidate()
+            self.nextChangeTimer = nil
             if self.animator == nil {
                 let animator = ConstantDisplayLinkAnimator(update: { [weak self] in
                     self?.updateValues()
                 })
                 self.animator = animator
-                animator.isPaused = self.inHierarchyValue
+            }
+            self.animator?.isPaused = !self.inHierarchyValue
+        case let .after(delay):
+            self.animator?.invalidate()
+            self.animator = nil
+            self.nextChangeTimer?.invalidate()
+            self.nextChangeTimer = nil
+            if self.inHierarchyValue, delay.isFinite {
+                // Visible text: no tolerance, and in the common modes so it also fires while the chat scrolls.
+                let timer = Foundation.Timer(timeInterval: delay, repeats: false, block: { [weak self] _ in
+                    guard let self else {
+                        return
+                    }
+                    self.nextChangeTimer = nil
+                    self.updateValues()
+                })
+                self.nextChangeTimer = timer
+                RunLoop.main.add(timer, forMode: .common)
             }
         }
     }

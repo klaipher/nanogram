@@ -52,7 +52,31 @@ final class AnimationRendererPool {
 protocol AnimationRenderer: ASDisplayNode {
     var currentFrameImage: UIImage? { get }
     
-    func render(queue: Queue, width: Int, height: Int, bytesPerRow: Int, data: Data, type: AnimationRendererFrameType, mulAlpha: Bool, completion: @escaping () -> Void, averageColor: ((UIColor) -> Void)?)
+    /// `hopBatch`: the sticker clock's tick in progress (`AnimatedStickerFrameDriver`); work the renderer does on `queue`
+    /// goes there, so the frames of all stickers of the tick share one hop to the queue and one back. Nil: on its own.
+    func render(queue: Queue, width: Int, height: Int, bytesPerRow: Int, data: Data, type: AnimationRendererFrameType, mulAlpha: Bool, completion: @escaping () -> Void, averageColor: ((UIColor) -> Void)?, hopBatch: AnimationRenderHopBatch?)
     
     func setOverlayColor(_ color: UIColor?, replace: Bool, animated: Bool)
+}
+
+extension AnimationRenderer {
+    func render(queue: Queue, width: Int, height: Int, bytesPerRow: Int, data: Data, type: AnimationRendererFrameType, mulAlpha: Bool, completion: @escaping () -> Void, averageColor: ((UIColor) -> Void)?) {
+        self.render(queue: queue, width: width, height: height, bytesPerRow: bytesPerRow, data: data, type: type, mulAlpha: mulAlpha, completion: completion, averageColor: averageColor, hopBatch: nil)
+    }
+}
+
+extension AnimationRenderHopBatch {
+    /// Runs `work` on `queue` and what it returns on the main thread: in `batch` when there is one, else on its own.
+    static func dispatch(_ batch: AnimationRenderHopBatch?, queue: Queue, _ work: @escaping () -> () -> Void) {
+        if let batch {
+            batch.add(queue: queue, work)
+        } else {
+            queue.async {
+                let completion = work()
+                Queue.mainQueue().async {
+                    completion()
+                }
+            }
+        }
+    }
 }

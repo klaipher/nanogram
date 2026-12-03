@@ -213,7 +213,10 @@ public final class ChatTextInputActionButtonsNode: ASDisplayNode, ChatSendMessag
     }
 
     private var slowmodeProgressTimestamp: (duration: Int32, timestamp: Int32)?
-    private var slowmodeProgressTimer: Foundation.Timer?
+    // The period the ring's animation was made for; nil without one.
+    private var slowmodeProgressAnimatedTimestamp: (duration: Int32, timestamp: Int32)?
+    // Media time stops while the device sleeps and the deadline is wall-clock: the animation is made again on return.
+    private var slowmodeForegroundObserver: NSObjectProtocol?
     private var slowmodeProgressLayer: SimpleShapeLayer?
     
     public init(context: AccountContext, presentationInterfaceState: ChatPresentationInterfaceState, presentationContext: ChatPresentationContext?, presentController: @escaping (ViewController) -> Void) {
@@ -312,7 +315,9 @@ public final class ChatTextInputActionButtonsNode: ASDisplayNode, ChatSendMessag
     }
     
     deinit {
-        self.slowmodeProgressTimer?.invalidate()
+        if let slowmodeForegroundObserver = self.slowmodeForegroundObserver {
+            NotificationCenter.default.removeObserver(slowmodeForegroundObserver)
+        }
     }
     
     override public func didLoad() {
@@ -565,23 +570,21 @@ public final class ChatTextInputActionButtonsNode: ASDisplayNode, ChatSendMessag
             }
             slowmodeProgressTransition.updateFrame(layer: slowmodeProgressLayer, frame: sendButtonBackgroundFrame)
             
-            if self.slowmodeProgressTimer == nil {
-                self.slowmodeProgressTimer = Foundation.Timer.scheduledTimer(withTimeInterval: 1.0 / 60.0, repeats: true, block: { [weak self] _ in
-                    guard let self else {
-                        return
-                    }
-                    self.updateSlowmodeProgress()
+            if self.slowmodeForegroundObserver == nil {
+                self.slowmodeForegroundObserver = NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main, using: { [weak self] _ in
+                    self?.updateSlowmodeProgress(force: true)
                 })
             }
-            self.updateSlowmodeProgress()
+            self.updateSlowmodeProgress(force: false)
         } else {
             if let slowmodeProgressLayer = self.slowmodeProgressLayer {
                 self.slowmodeProgressLayer = nil
                 slowmodeProgressLayer.removeFromSuperlayer()
             }
-            if let slowmodeProgressTimer = self.slowmodeProgressTimer {
-                self.slowmodeProgressTimer = nil
-                slowmodeProgressTimer.invalidate()
+            self.slowmodeProgressAnimatedTimestamp = nil
+            if let slowmodeForegroundObserver = self.slowmodeForegroundObserver {
+                self.slowmodeForegroundObserver = nil
+                NotificationCenter.default.removeObserver(slowmodeForegroundObserver)
             }
         }
         
@@ -724,16 +727,29 @@ public final class ChatTextInputActionButtonsNode: ASDisplayNode, ChatSendMessag
         return innerSize
     }
     
-    private func updateSlowmodeProgress() {
+    /// The ring empties to the deadline in one linear animation (`SlowmodeRingProgress`), made again only for another
+    /// period, a new layer, or on return to the foreground (`force`). It was a 60 Hz timer for as long as slow mode lasted
+    /// (owner decision 2026-12-02); the ring shows the same values at every moment.
+    private func updateSlowmodeProgress(force: Bool) {
         guard let slowmodeProgressLayer = self.slowmodeProgressLayer, let slowmodeProgressTimestamp = self.slowmodeProgressTimestamp else {
             return
         }
+        let animationKey = "slowmodeProgress"
+        if !force, let animated = self.slowmodeProgressAnimatedTimestamp, animated == slowmodeProgressTimestamp, slowmodeProgressLayer.animation(forKey: animationKey) != nil {
+            return
+        }
+        self.slowmodeProgressAnimatedTimestamp = slowmodeProgressTimestamp
         
-        let timestamp = Date().timeIntervalSince1970
-        let timeout = max(0.0, Double(slowmodeProgressTimestamp.timestamp) - timestamp)
-        let fraction = timeout / max(0.1, Double(slowmodeProgressTimestamp.duration))
-        
-        slowmodeProgressLayer.strokeEnd = CGFloat(fraction)
+        let progress = SlowmodeRingProgress(now: Date().timeIntervalSince1970, deadline: slowmodeProgressTimestamp.timestamp, duration: slowmodeProgressTimestamp.duration)
+        slowmodeProgressLayer.removeAnimation(forKey: animationKey)
+        if let animation = progress.makeAnimation() {
+            // Starts at the moment the fraction was read, not at the commit that follows.
+            animation.beginTime = slowmodeProgressLayer.convertTime(CACurrentMediaTime(), from: nil)
+            slowmodeProgressLayer.strokeEnd = CGFloat(progress.modelStrokeEnd)
+            slowmodeProgressLayer.add(animation, forKey: animationKey)
+        } else {
+            slowmodeProgressLayer.strokeEnd = CGFloat(progress.fraction)
+        }
     }
     
     public func updateAccessibility() {

@@ -490,17 +490,19 @@ public final class ChatMessageInteractiveMediaNode: ASDisplayNode, GalleryItemTr
     private let videoNodeReadyDisposable = MetaDisposable()
     private let playerStatusDisposable = MetaDisposable()
     
+    // One-shot: rebuilds the status when the position text's whole second turns (`updatePlayerUpdateTimer`).
     private var playerUpdateTimer: SwiftSignalKit.Timer?
+    private var playerUpdateTimerDeadline: Double?
+    // The last `playbackVisibility` `updateVisibility` saw: a change rebuilds the status or stops the timer.
+    private var isPlaybackVisible = false
     // Whole-second player position the status was last built with.
     private var statusPlayerPosition: Double?
+    // The last status shows the player's position (a video's remaining time; not a GIF's title or a size).
+    private var statusShowsPlayerPosition = false
     private var playerStatus: MediaPlayerStatus? {
         didSet {
             if self.playerStatus != oldValue {
-                if let playerStatus = playerStatus, case .playing = playerStatus.status {
-                    self.ensureHasTimer()
-                } else {
-                    self.stopTimer()
-                }
+                // Rebuilds the status, then arms or stops the timer.
                 self.updateStatus(animated: false)
             }
         }
@@ -516,9 +518,13 @@ public final class ChatMessageInteractiveMediaNode: ASDisplayNode, GalleryItemTr
     }
     
     private var internallyVisible = true
-    private func updateVisibility() {
+    // What lets the video play (`canAttachContent`).
+    private var playbackVisibility: Bool {
         let isPreview = self.themeAndStrings?.3 ?? false
-        let visibility = self.visibility && self.internallyVisible && !isPreview
+        return self.visibility && self.internallyVisible && !isPreview
+    }
+    private func updateVisibility() {
+        let visibility = self.playbackVisibility
         
         if let videoNode = self.videoNode {
             if visibility {
@@ -534,6 +540,15 @@ public final class ChatMessageInteractiveMediaNode: ASDisplayNode, GalleryItemTr
         }
         self.animatedStickerNode?.visibility = visibility
         self.visibilityPromise.set(visibility)
+        if self.isPlaybackVisible != visibility {
+            self.isPlaybackVisible = visibility
+            if visibility, self.statusShowsPlayerPosition {
+                // Back on screen: the text may have moved meanwhile; the rebuild arms the timer.
+                self.updateStatus(animated: false)
+            } else {
+                self.updatePlayerUpdateTimer()
+            }
+        }
     }
     
     public var activateLocalContent: (InteractiveMediaNodeActivateContent) -> Void = { _ in }
@@ -660,6 +675,7 @@ public final class ChatMessageInteractiveMediaNode: ASDisplayNode, GalleryItemTr
         self.fetchDisposable.dispose()
         self.coverFetchDisposable.dispose()
         self.secretTimer?.invalidate()
+        self.playerUpdateTimer?.invalidate()
         self.hlsInlinePlaybackRangeDisposable?.dispose()
     }
     
@@ -2632,21 +2648,37 @@ public final class ChatMessageInteractiveMediaNode: ASDisplayNode, GalleryItemTr
         }
     }
     
-    private func ensureHasTimer() {
-        if self.playerUpdateTimer == nil {
-            let timer = SwiftSignalKit.Timer(timeout: 0.5, repeat: true, completion: { [weak self] in
-                guard let self else {
-                    return
-                }
-                // Between player status changes only the position text moves with time.
-                if self.secretTimer == nil, self.extrapolatedPlayerPosition() == self.statusPlayerPosition {
-                    return
-                }
-                self.updateStatus(animated: false)
-            }, queue: Queue.mainQueue())
-            self.playerUpdateTimer = timer
-            timer.start()
+    /// Between player status changes only the position text moves with time, once per whole second: one timer for the
+    /// next turn of the second while the item plays, on screen, with a status that shows the position. It was a 0.5 s
+    /// repeating timer per playing item (GIFs too), on and off screen (owner decision 2026-12-02). A secret media's
+    /// countdown timer rebuilds the status more often itself.
+    private func updatePlayerUpdateTimer() {
+        guard let playerStatus = self.playerStatus, case .playing = playerStatus.status, !playerStatus.generationTimestamp.isZero, self.statusShowsPlayerPosition, self.secretTimer == nil, self.playbackVisibility else {
+            self.stopTimer()
+            return
         }
+        let now = CACurrentMediaTime()
+        let delay = PlayerPositionTextSchedule.delayUntilChange(timestamp: playerStatus.timestamp, generationTimestamp: playerStatus.generationTimestamp, now: now)
+        // A rebuild for something else (a layout, a fetch status) keeps a timer armed for the same turn.
+        if self.playerUpdateTimer != nil, let deadline = self.playerUpdateTimerDeadline, abs(deadline - (now + delay)) < 0.002 {
+            return
+        }
+        self.stopTimer()
+        self.playerUpdateTimerDeadline = now + delay
+        let timer = SwiftSignalKit.Timer(timeout: delay, repeat: false, completion: { [weak self] in
+            guard let self else {
+                return
+            }
+            self.playerUpdateTimer = nil
+            self.playerUpdateTimerDeadline = nil
+            if self.extrapolatedPlayerPosition() == self.statusPlayerPosition {
+                self.updatePlayerUpdateTimer()
+                return
+            }
+            self.updateStatus(animated: false)
+        }, queue: Queue.mainQueue(), leeway: .precise)
+        self.playerUpdateTimer = timer
+        timer.start()
     }
 
     // Same extrapolation as `playerPosition` in updateStatus, truncated like its Int32 conversion.
@@ -2664,6 +2696,7 @@ public final class ChatMessageInteractiveMediaNode: ASDisplayNode, GalleryItemTr
     private func stopTimer() {
         self.playerUpdateTimer?.invalidate()
         self.playerUpdateTimer = nil
+        self.playerUpdateTimerDeadline = nil
     }
     
     /// The dark glass under the control (live, tinted black 0.3), inside the control's own view so that it follows its
@@ -2701,6 +2734,11 @@ public final class ChatMessageInteractiveMediaNode: ASDisplayNode, GalleryItemTr
     
     private func updateStatus(animated: Bool) {
         self.statusPlayerPosition = self.extrapolatedPlayerPosition()
+        var showsPlayerPosition = false
+        defer {
+            self.statusShowsPlayerPosition = showsPlayerPosition
+            self.updatePlayerUpdateTimer()
+        }
 
         guard let (theme, strings, decimalSeparator, isPreview) = self.themeAndStrings, let sizeCalculation = self.sizeCalculation, let message = self.message?._asMessage(), let attributes = self.attributes, var automaticPlayback = self.automaticPlayback, let wideLayout = self.wideLayout else {
             return
@@ -2878,6 +2916,13 @@ public final class ChatMessageInteractiveMediaNode: ASDisplayNode, GalleryItemTr
             } else if case .Fetching = fetchStatus, !message.flags.contains(.Unsent) {
                 active = true
             }
+            // The remaining time with the player's position; marks the status as one that moves with it.
+            func positionDurationString(_ duration: Int32) -> String {
+                if playerPosition != nil {
+                    showsPlayerPosition = true
+                }
+                return stringForDuration(duration, position: playerPosition)
+            }
             
             if let file = self.media?._asMedia() as? TelegramMediaFile, file.isAnimated {
                 muted = false
@@ -2959,7 +3004,7 @@ public final class ChatMessageInteractiveMediaNode: ASDisplayNode, GalleryItemTr
                                     sizeString = "\(dataSizeString(Int(Float(size) * progress), forceDecimal: true, formatting: formatting)) / \(dataSizeString(size, forceDecimal: true, formatting: formatting))"
                                 }
                                 if let duration = file.duration, !message.flags.contains(.Unsent) {
-                                    let durationString = file.isAnimated ? gifTitle : stringForDuration(playerDuration > 0 ? playerDuration : Int32(duration), position: playerPosition)
+                                    let durationString = file.isAnimated ? gifTitle : positionDurationString(playerDuration > 0 ? playerDuration : Int32(duration))
                                     if isMediaStreamable(message: EngineMessage(message), media: file) {
                                         badgeContent = .mediaDownload(backgroundColor: messageTheme.mediaDateAndStatusFillColor, foregroundColor: messageTheme.mediaDateAndStatusTextColor, duration: durationString, size: active ? sizeString : nil, muted: muted, active: active)
                                         mediaDownloadState = .fetching(progress: automaticPlayback ? nil : adjustedProgress)
@@ -2994,11 +3039,11 @@ public final class ChatMessageInteractiveMediaNode: ASDisplayNode, GalleryItemTr
                                 let sizeString = "\(dataSizeString(Int64(Float(fileSize) * progress), forceDecimal: true, formatting: formatting)) / \(dataSizeString(fileSize, forceDecimal: true, formatting: formatting))"
                                 
                                 if message.flags.contains(.Unsent), let duration = file.duration {
-                                    let durationString = stringForDuration(playerDuration > 0 ? playerDuration : Int32(duration), position: playerPosition)
+                                    let durationString = positionDurationString(playerDuration > 0 ? playerDuration : Int32(duration))
                                     badgeContent = .mediaDownload(backgroundColor: messageTheme.mediaDateAndStatusFillColor, foregroundColor: messageTheme.mediaDateAndStatusTextColor, duration: durationString, size: nil, muted: false, active: false)
                                 }
                                 else if automaticPlayback && !message.flags.contains(.Unsent), let duration = file.duration {
-                                    let durationString = stringForDuration(playerDuration > 0 ? playerDuration : Int32(duration), position: playerPosition)
+                                    let durationString = positionDurationString(playerDuration > 0 ? playerDuration : Int32(duration))
                                     badgeContent = .mediaDownload(backgroundColor: messageTheme.mediaDateAndStatusFillColor, foregroundColor: messageTheme.mediaDateAndStatusTextColor, duration: durationString, size: active ? sizeString : nil, muted: muted, active: active)
                                     
                                     mediaDownloadState = .fetching(progress: automaticPlayback ? nil : adjustedProgress)
@@ -3016,7 +3061,7 @@ public final class ChatMessageInteractiveMediaNode: ASDisplayNode, GalleryItemTr
                                 }
                             } else {
                                 if let duration = file.duration, !file.isAnimated {
-                                    let durationString = stringForDuration(playerDuration > 0 ? playerDuration : Int32(duration), position: playerPosition)
+                                    let durationString = positionDurationString(playerDuration > 0 ? playerDuration : Int32(duration))
                                     
                                     if automaticPlayback, let fileSize = file.size, fileSize > 0 && fileSize != .max {
                                         let sizeString = "\(dataSizeString(Int64(Float(fileSize) * progress), forceDecimal: true, formatting: formatting)) / \(dataSizeString(fileSize, forceDecimal: true, formatting: formatting))"
@@ -3054,7 +3099,7 @@ public final class ChatMessageInteractiveMediaNode: ASDisplayNode, GalleryItemTr
                         }
                     }
                     if let file = media as? TelegramMediaFile, let duration = file.duration, !file.isVideoSticker {
-                        let durationString = file.isAnimated ? gifTitle : stringForDuration(playerDuration > 0 ? playerDuration : Int32(duration), position: playerPosition)
+                        let durationString = file.isAnimated ? gifTitle : positionDurationString(playerDuration > 0 ? playerDuration : Int32(duration))
                         badgeContent = .mediaDownload(backgroundColor: messageTheme.mediaDateAndStatusFillColor, foregroundColor: messageTheme.mediaDateAndStatusTextColor, duration: durationString, size: nil, muted: muted, active: false)
                     }
                 case .Remote, .Paused:
@@ -3064,7 +3109,7 @@ public final class ChatMessageInteractiveMediaNode: ASDisplayNode, GalleryItemTr
                         state = .download(messageTheme.mediaOverlayControlColors.foregroundColor)
                         if let file = media as? TelegramMediaFile, !file.isVideoSticker {
                             do {
-                                let durationString = file.isAnimated ? gifTitle : stringForDuration(playerDuration > 0 ? playerDuration : (file.duration.flatMap { Int32(floor($0)) } ?? 0), position: playerPosition)
+                                let durationString = file.isAnimated ? gifTitle : positionDurationString(playerDuration > 0 ? playerDuration : (file.duration.flatMap { Int32(floor($0)) } ?? 0))
                                 if wideLayout {
                                     if isMediaStreamable(message: EngineMessage(message), media: file), let fileSize = file.size, fileSize > 0 && fileSize != .max {
                                         state = automaticPlayback ? .none : .play(messageTheme.mediaOverlayControlColors.foregroundColor)
