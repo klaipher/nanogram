@@ -4,48 +4,46 @@ import Foundation
 ///
 /// - Recognition starts at once, on the starting route (`SpeechRouting.startingRoute`), and the whole capture is kept.
 /// - Speech is found by energy (`SpeechTrim`); every time below is seconds of that speech.
-/// - With an identifier (Auto-Detect), tinylid hears the latest `languageWindow` of the speech (all of it for the first
-///   30 s; the owner, 2026-12-03: a language the person turns to later is found) at each of `verdictPoints`, and after
-///   each pause (`pauseSeconds` with no kept frame) that follows new speech, unless it would hear just what the last
-///   verdict heard. One verdict at a time; points passed meanwhile collapse into the next.
-///   - A sure language (`SpeechVerdict.judge`; `other` as the top class stands for `otherFallback`) on another route:
-///     the recognizer is replaced, the new one gets the whole capture in pieces of at most `replayPiece`, and its text
-///     replaces the old as it grows. Past the window (the verdict heard only the latest `languageWindow` of the
-///     speech) with nothing confirmed, that rewrites the whole recording on 30 s of it, so the switch takes
-///     `SpeechVerdict.switchBar` (SO-86); under it the verdict changes nothing. Past the window with a language
-///     confirmed, the speech before the window was judged already: its words stay (`keptHead`:
-///     the finalized ones that end before the window), the new recognizer gets the capture from between the last of
-///     them and the next word, and its text follows them (`joined`). The review of 33bd33e30: the whole capture then
-///     rewrote minutes of text in the new language. Before such a switch tinylid hears the window's pieces alone, the
-///     latest first (`findTurn`, `turnPieces`), and the first it is sure is another language places the cut after it,
-///     so the speech in the window before the turn keeps its words too (the review of f33f47f3e, finding 2). A switch
-///     back to the language the last switch left, with no piece of another language in its window, undoes that
-///     switch while no verdict that heard none of its window has confirmed its language (`Undo`; finding 1): the
-///     returning route hears from that switch's cut.
-///   - A sure language on the same route is confirmed. Either way it is reported (`languageConfirmed`) for next time,
-///     unless it was `other`'s fallback: that one confirms the route for this dictation only, and sets no switch bar
-///     of its own (leaving it takes the last real confirmation's).
+/// - With an identifier (Auto-Detect), tinylid hears each piece of the speech once (`LanguageTrack`, SO-87 ... SO-91;
+///   the owner, 2026-12-03: "the best-practice way"): a piece closes at a pause (`pauseSeconds` with no kept frame) once
+///   it holds `minimumPiece`, and at `maximumPiece`; at `verdictPoints` the open piece is heard as it is so far (the
+///   first decisions, at 1 and 2 s, as before; it isn't kept). One identification at a time; points passed meanwhile
+///   collapse into the next.
+///   - The track's best path (a hidden Markov model over the pieces of the latest `languageWindow` of speech, tinylid's
+///     probabilities as evidence, a switch penalty, the starting language favoured) names the latest piece's language
+///     and where its run of pieces starts. When that language has a route other than the current one, the recognizer is
+///     replaced and the new one hears the capture from there: the finalized words that end before it stay (`keptHead`),
+///     its text follows them (`joined`), and from the dictation's start it hears the whole capture. When the route's own
+///     language runs back over text another route wrote (a switch later evidence doesn't hold up: the undo; a turn
+///     placed late), that text is written again in it. Text older than the window is never rewritten.
+///   - A language the track leads with by `LanguageTrack.Configuration.confirmMargin` is confirmed and reported
+///     (`languageConfirmed`) for next time, unless only `other` named it: `other` as tinylid's top class stands for
+///     `otherFallback` (the remembered language on a remembered start) until a real language is confirmed, and confirms
+///     the route for this dictation only.
 /// - `finish()`: the recognizer finishes. If no language was ever confirmed in the speech itself (none, or only
 ///   `other`'s guess), one more verdict on the speech (its latest `languageWindow`): a real language at `finalSureBar`
-///   or more (after at least a second of speech) `routeFor`, reported only when it is sure at the live bar for that
-///   much speech and its route writes it (the pass wrote, or none was needed); else `routeAmong`; else, with `other` on top at that bar, no
+///   or more (after at least a second of speech) `routeFor`, reported only when its route writes it (the pass wrote,
+///   or none was needed); else `routeAmong`; else, with `other` on top at that bar, no
 ///   `other` confirmation yet and no real language at the floor, the fallback's route. A route that differs is one
 ///   full-context pass over the capture (`transcribeFile`), whose text is the result. Past the window with nothing
 ///   confirmed that pass rewrites the whole recording too: only a real language at `SpeechVerdict.switchBar` moves
-///   the route then, never `routeAmong` or the fallback (SO-86).
+///   the route then, never `routeAmong` or the fallback (SO-86). With a language confirmed, the open piece (at least
+///   `minimumPiece`) is heard as the last piece; a route the track then names is one pass over the capture from its
+///   run's start.
 /// - A recognizer that always answers (tinyasr) is waited for however long its backlog takes; any other one is given up
 ///   on after `noAnswerTimeout` without progress, counted from `finish()` and from each update after it.
 /// - A stand-in (`makeStandIn`, the user's decisions of 2026-11-18): while the route's pack downloads (its maker said
-///   so) and the language is known (no identifier and a route of one language, or one tinylid was sure of), Apple's
-///   on-device recognizer writes it: it gets the whole capture, then the live audio, and its text is the dictation's.
+///   so) and the language is known (no identifier and a route of one language, or one the track confirmed or switched
+///   to), Apple's on-device recognizer writes it: it gets the whole capture, then the live audio, and its text is the
+///   dictation's.
 ///   The pack's recognizer takes over when it is ready, hearing the whole capture again as a switch does; when the
 ///   stand-in has written, unseen (the user's call: the stand-in is transparent): the stand-in writes on and the pack's
 ///   text is held until it has caught up (`hasCaughtUp`: as many words, or a pause it has heard into) or is final, then
 ///   replaces the stand-in's in one piece (`transcriptUpdated`'s `replacesText`). A stop before the pack, or during the
 ///   catch-up with the pack's recognizer more than `stopCatchUpAllowance` behind, ends on the stand-in's text, with no
 ///   wait for it, unless the stand-in has written nothing by the time the pack lands; a pack that fails leaves the
-///   stand-in writing to the end. Before a sure verdict, or with no stand-in (the maker refuses, or the language is
-///   ruled out), the pack is waited for. `standInState` tells the session when to hide the download line.
+///   stand-in writing to the end. Before the language is known, or with no stand-in (the maker refuses, or the language
+///   is ruled out), the pack is waited for. `standInState` tells the session when to hide the download line.
 ///
 /// Confined to `queue`: every method is called on it and every callback is delivered on it.
 public final class DictationCoordinator {
@@ -60,14 +58,21 @@ public final class DictationCoordinator {
         /// The language tinylid was last sure of in the person's speech (a label; the guide's §7.1): it starts the
         /// dictation when a pack writes it (`SpeechRouting.startingRoute(remembered:)`). No candidate.
         public var remembered: String?
-        public var verdictPoints: [Double] = [1.0, 2.0, 5.0, 10.0]
+        /// Seconds of speech at which the open piece is heard as it is so far (not kept): the first decisions.
+        public var verdictPoints: [Double] = [1.0, 2.0]
+        /// A pause this long (no kept frame) closes the open piece once it holds `minimumPiece`.
         public var pauseSeconds: Double = 1.0
+        /// The least speech a piece is heard with (a shorter stretch joins the next).
+        public var minimumPiece: Double = 1.0
+        /// The open piece closes at this much speech even without a pause, so a turn inside a long stretch is placed to
+        /// within it (SO-89). 3 s: tinylid told ru from uk on 96% of 3 s FLEURS pieces (2 s: 94%; en from ru on 100%).
+        public var maximumPiece: Double = 3.0
         /// Seconds of speech tinylid hears at most (it reads only the first 30 s of what it is given): the latest that
-        /// much of the dictation's speech.
+        /// much of the dictation's speech, at the stop with nothing confirmed; and how far back the track may revise
+        /// (`LanguageTrack.Configuration.horizon`).
         public var languageWindow: Double = 30.0
-        /// The least speech tinylid hears alone when a late switch looks for its turn (`turnPieces`): 2 s, where
-        /// tinylid v12 told en from ru on 99%+ of FLEURS clips (ru from uk on 86%).
-        public var turnPiece: Double = 2.0
+        /// The track's penalties, priors and margins (`LanguageTrack`); its horizon is `languageWindow`.
+        public var track = LanguageTrack.Configuration()
         /// The stop's verdict: sure at this, after at least `finalMinimumSpeech` seconds.
         public var finalSureBar: Double = 0.60
         public var finalMinimumSpeech: Double = 1.0
@@ -118,9 +123,9 @@ public final class DictationCoordinator {
     public var transcriptUpdated: ((_ transcript: DictationTranscript, _ replacesText: Bool) -> Void)?
     /// The route was replaced (a switch, or the stop's file pass).
     public var routeChanged: ((SpeechRoute) -> Void)?
-    /// tinylid was sure of this language, and a route writes it: the next dictation starts in it. Never for `other`'s
-    /// fallback (the guide remembers only "the last language tinylid was sure of in the user's own speech"); at the stop
-    /// only at the live bar, once its route has written it.
+    /// The track confirmed this language (or the stop's verdict was sure of it and its route writes it): the next
+    /// dictation starts in it. Never for `other`'s fallback (the guide remembers only "the last language tinylid was sure
+    /// of in the user's own speech"); at the stop only once its route has written it.
     public var languageConfirmed: ((String) -> Void)?
     /// The first recognizer is ready and has the recording.
     public var recognizerStarted: (() -> Void)?
@@ -146,17 +151,18 @@ public final class DictationCoordinator {
     public var isStandingIn: Bool {
         return self.standInState == .writing
     }
-    /// The language tinylid was last sure of, `other`'s fallback included (`isConfirmedFromOther`).
+    /// The language the track confirmed for the speech now (`LanguageTrack.Decision.isConfirmed`), `other`'s fallback
+    /// included (`isConfirmedFromOther`); nil after a switch to another language until that one is confirmed.
     public private(set) var confirmedLanguage: String?
-    /// `confirmedLanguage` came from `other` on top: the route is confirmed, but it wasn't reported, and the switch bar is
-    /// the last real confirmation's (`lastRealConfirmed`), none when there was none.
+    /// `confirmedLanguage` came from `other` on top: the route is confirmed, but it wasn't reported.
     private var isConfirmedFromOther = false
-    /// The language tinylid was last sure of in the speech itself (never `other`'s fallback): while an `other`
-    /// confirmation stands, leaving it still takes `SpeechVerdict.switchBar` (the review of fix pass 3, M1).
+    /// The language tinylid was last sure of in the speech itself (never `other`'s fallback): from then on `other`
+    /// stands for nothing (SO-87: it names none of the person's languages, so it is no evidence for the keyboard's over
+    /// a language heard), and the stop runs no last verdict over all the speech.
     private var lastRealConfirmed: String?
     /// The dictation started in the remembered language (`Configuration.remembered`).
     private var startedFromRemembered = false
-    /// Still on the remembered start, tinylid sure of nothing yet: only a sure verdict moves it (the user, 2026-11-25:
+    /// Still on the remembered start, tinylid sure of nothing yet: only evidence moves it (the user, 2026-11-25:
     /// "use that as the first language until tinylid is sure"). `other` stands for it meanwhile, and the stop's unsure
     /// verdict keeps it.
     private var isOnRememberedStart: Bool {
@@ -167,7 +173,7 @@ public final class DictationCoordinator {
     private var otherFallback: String? {
         return self.isOnRememberedStart ? self.configuration.remembered : self.configuration.otherFallback
     }
-    /// A verdict is in flight, or a late switch's walk (`findTurn`) (tests pace on it).
+    /// tinylid is hearing a piece (or the stop's verdict) (tests pace on it).
     public private(set) var isIdentifying = false
 
     /// The language the speech is taken to be in: the confirmed one, else the route's first.
@@ -186,52 +192,32 @@ public final class DictationCoordinator {
     private var trim = SpeechTrim()
     private var didStart = false
     private var nextPoint = 0
-    /// The speech seconds when the last verdict ran (or a pause found nothing new to hear): a pause verdict needs
-    /// speech after it.
-    private var lastVerdictSpeech: Double = 0.0
-    /// The capture's ranges the last verdict heard. A pause whose window would be the same (the trim's threshold fell
-    /// and earlier quiet sound now counts, so the speech seconds grew with nothing new at the end) runs no verdict: no
-    /// tinylid pass on what it has already judged (30 s is ~100 ms of tinylid on the host M4 with Accelerate).
-    private var lastVerdictRanges: [Range<Int>] = []
+    /// The pieces tinylid has heard and the best path over them (with an identifier).
+    private var track: LanguageTrack?
+    /// The capture sample the open piece starts at: the speech before it was heard in pieces already, each once.
+    private var pieceFrom = 0
 
-    /// The words kept at a switch past the window (`keptHead(of:before:)`), and the capture's sample the route's
-    /// recognizers (the pack's and a stand-in's) hear from: their text follows those words (`joined`). Nil: they hear the
-    /// whole capture and their text is the dictation's.
+    /// The words kept at a switch whose cut isn't the start (`keptHead(of:before:)`), and the capture's sample the
+    /// route's recognizers (the pack's and a stand-in's) hear from: their text follows those words (`joined`). Nil: they
+    /// hear the whole capture and their text is the dictation's.
     private struct KeptHead: Equatable {
         var transcript: DictationTranscript
         var from: Int
     }
     private var keptHead: KeptHead?
 
-    /// The last switch, while a switch back can undo it (`placeLateSwitch`): the confirmed language it left, the words
-    /// it kept (nil: its route heard the whole capture) and where its verdict's window ended. Dropped once a verdict
-    /// whose window starts there or later (it heard none of the switch's) confirms the switch's language: that speech
-    /// was then judged on its own, as the speech before any window was.
-    private struct Undo {
-        var left: String
-        var keptHead: KeptHead?
-        var windowEnd: Int
+    /// The language the text shown is in over the capture: each part from its sample to the next part's (the kept words'
+    /// routes, then the route's own from `hearsFrom`). What a decision rewrites is where it isn't the track's language.
+    private struct TextPart: Equatable {
+        var from: Int
+        var language: String
     }
-    private var undo: Undo?
-    /// `undo` before the last switch: a switch whose recognizer can't be made puts it back.
-    private var undoBeforeSwitch: Undo?
-
-    /// A switch past the window while tinylid hears its window's pieces alone, the latest first (`findTurn`).
-    private struct TurnSearch {
-        var verdict: SpeechVerdict
-        var next: SpeechRoute
-        var window: Double
-        var windowEnd: Int
-        /// Still to hear, the latest first (`turnPieces`).
-        var pieces: [[Range<Int>]]
-        /// The start of the earliest piece heard that tinylid wasn't sure is another language; the window's end before
-        /// any.
-        var turn: Int
-        var heard = 0
-        /// The piece that ended the walk was this language, sure.
-        var stoppedBy: SpeechVerdict?
-        var start: CFAbsoluteTime
-    }
+    private var textParts: [TextPart] = []
+    /// The track switched the route to its language (not confirmed yet, perhaps): the language is known enough for a
+    /// stand-in.
+    private var isRouteFromTrack = false
+    /// Languages the track confirmed that no route here writes, reported once.
+    private var reportedUnwritable: Set<String> = []
 
     /// Where the route's recognizers hear the capture from.
     private var hearsFrom: Int {
@@ -247,7 +233,8 @@ public final class DictationCoordinator {
     /// words it kept (none for a route that heard the whole capture).
     private var workingRoute: SpeechRoute?
     private var workingKeptHead: KeptHead?
-    private var confirmedBeforeSwitch: (language: String?, fromOther: Bool, lastReal: String?) = (nil, false, nil)
+    private var workingTextParts: [TextPart] = []
+    private var confirmedBeforeSwitch: (language: String?, fromOther: Bool, lastReal: String?, fromTrack: Bool) = (nil, false, nil, false)
     /// Routes whose recognizer couldn't be made: not switched to again in this dictation.
     private var failedRoutes: [SpeechRoute] = []
     /// Bumped for every recognizer made: callbacks and completions of older ones are ignored.
@@ -342,6 +329,12 @@ public final class DictationCoordinator {
             self.log?("candidates \(self.configuration.candidates), remembered \(self.configuration.remembered ?? "-")\(self.startedFromRemembered ? " (the start)" : ""), auto-detect \(self.identifier != nil)\(self.identifier != nil ? ", other → \(self.otherFallback ?? "nothing")" : "")")
             self.log?("starting route \(DictationCoordinator.describe(route))")
             self.route = route
+            self.textParts = [TextPart(from: 0, language: route.firstLanguage)]
+            if self.identifier != nil {
+                var track = self.configuration.track
+                track.horizon = self.configuration.languageWindow
+                self.track = LanguageTrack(start: route.firstLanguage, configuration: track)
+            }
             self.startRecognizer(route)
         }
         self.capture += samples
@@ -378,17 +371,38 @@ public final class DictationCoordinator {
         self.log?("cancelled")
     }
 
-    // MARK: - Verdicts
+    // MARK: - Pieces and the track
 
     private enum VerdictKind {
+        /// At a verdict point: the open piece as heard so far, not kept.
         case point
+        /// The open piece, closed at a pause.
         case pause
-        /// At the stop, with no language confirmed.
-        case final
+        /// The open piece, closed at `maximumPiece` without a pause.
+        case piece
+        /// At the stop, with a language confirmed: the open piece as the last one.
+        case last
+    }
+
+    /// The open piece: the kept speech from `pieceFrom` on, as ranges of the capture.
+    private func openPieceRanges() -> [Range<Int>] {
+        return self.trim.keptRanges().compactMap { range in
+            let lower = max(range.lowerBound, self.pieceFrom)
+            return lower < range.upperBound ? lower ..< range.upperBound : nil
+        }
+    }
+
+    private static func sampleCount(_ ranges: [Range<Int>]) -> Int {
+        return ranges.reduce(0) { $0 + $1.count }
     }
 
     private func scheduleVerdict() {
         guard self.identifier != nil, !self.isDone, !self.isFinishing, !self.isIdentifying else {
+            return
+        }
+        let open = self.openPieceRanges()
+        let openSeconds = Double(DictationCoordinator.sampleCount(open)) / Double(DictationAudioStore.sampleRate)
+        guard openSeconds > 0.0 else {
             return
         }
         let speech = self.trim.speechSeconds
@@ -397,47 +411,41 @@ public final class DictationCoordinator {
             while self.nextPoint < points.count, speech >= points[self.nextPoint] {
                 self.nextPoint += 1
             }
-            self.runVerdict(.point)
-            return
-        }
-        if speech >= (points.first ?? 0.0), speech - self.lastVerdictSpeech > 0.1, let silence = self.trim.silenceAfterSpeechSeconds, silence >= self.configuration.pauseSeconds {
-            if self.verdictRanges() == self.lastVerdictRanges {
-                // Nothing new at the end: the latest window is what the last verdict heard.
-                self.lastVerdictSpeech = speech
+            if openSeconds >= self.configuration.minimumPiece {
+                self.runPiece(.point, ranges: open)
                 return
             }
-            self.log?("pause after \(String(format: "%.1f", speech)) s of speech")
-            self.runVerdict(.pause)
         }
-    }
-
-    /// What a verdict hears: the latest `languageWindow` of the speech, as ranges of the capture.
-    private func verdictRanges() -> [Range<Int>] {
-        return self.trim.latestKeptRanges(limitSamples: Int(self.configuration.languageWindow * Double(DictationAudioStore.sampleRate)))
-    }
-
-    private func runVerdict(_ kind: VerdictKind) {
-        guard let identifier = self.identifier else {
+        guard openSeconds >= self.configuration.minimumPiece else {
             return
         }
-        let rate = Double(DictationAudioStore.sampleRate)
-        let ranges = self.verdictRanges()
+        if let silence = self.trim.silenceAfterSpeechSeconds, silence >= self.configuration.pauseSeconds {
+            self.log?("pause after \(String(format: "%.1f", speech)) s of speech")
+            self.runPiece(.pause, ranges: open)
+        } else if openSeconds >= self.configuration.maximumPiece {
+            self.runPiece(.piece, ranges: open)
+        }
+    }
+
+    /// tinylid hears `ranges` (the open piece) alone. A piece that closes (not `.point`) moves `pieceFrom` past it, so
+    /// no speech is heard in two pieces.
+    private func runPiece(_ kind: VerdictKind, ranges: [Range<Int>]) {
+        guard let identifier = self.identifier, let first = ranges.first, let last = ranges.last else {
+            self.pieceSettled(kind)
+            return
+        }
         var samples: [Float] = []
         for range in ranges where range.upperBound <= self.capture.count {
             samples += self.capture[range]
         }
         guard !samples.isEmpty else {
-            if kind == .final {
-                self.complete()
-            }
+            self.pieceSettled(kind)
             return
         }
-        let window = Double(samples.count) / rate
-        // Past the window: the speech before this sample was not heard (it was judged by earlier verdicts).
-        let firstSpeech = self.trim.keptRanges().first?.lowerBound ?? 0
-        let lateStart = ranges.first.flatMap { $0.lowerBound > firstSpeech ? $0.lowerBound : nil }
-        self.lastVerdictSpeech = self.trim.speechSeconds
-        self.lastVerdictRanges = ranges
+        if kind != .point {
+            self.pieceFrom = last.upperBound
+        }
+        let seconds = Double(samples.count) / Double(DictationAudioStore.sampleRate)
         self.isIdentifying = true
         let start = CFAbsoluteTimeGetCurrent()
         let queue = self.queue
@@ -450,190 +458,175 @@ public final class DictationCoordinator {
                 guard !self.isDone else {
                     return
                 }
-                self.handleVerdict(kind, scores: scores, window: window, ranges: ranges, lateStart: lateStart, milliseconds: DictationModelStore.milliseconds(since: start))
+                self.handlePiece(kind, scores: scores, start: first.lowerBound, end: last.upperBound, seconds: seconds, milliseconds: DictationModelStore.milliseconds(since: start))
             }
         }
     }
 
-    /// `ranges`: what the verdict heard, as ranges of the capture. `lateStart`: the capture's sample the verdict's window
-    /// started at when it heard only the latest `languageWindow` of the speech (past the window), else nil.
-    private func handleVerdict(_ kind: VerdictKind, scores rawScores: [String: Double]?, window: Double, ranges: [Range<Int>], lateStart: Int?, milliseconds: Int) {
-        let scores = rawScores ?? [:]
-        // `other` on top stands for the fallback (the user's words: "when the language detected is 'other'"). A
-        // confirmation it made sets no switch bar of its own (fix pass 3's ruling): the bar is the last real
-        // confirmation's (the review of fix pass 3, M1).
-        let barConfirmation = self.isConfirmedFromOther ? self.lastRealConfirmed : self.confirmedLanguage
-        let verdict = SpeechVerdict.judge(scores, speechSeconds: window, confirmed: barConfirmation, otherFallback: self.otherFallback)
-        let top = scores.sorted(by: { $0.value > $1.value || ($0.value == $1.value && $0.key < $1.key) }).prefix(3).map { "\($0.key) \(String(format: "%.2f", $0.value))" }.joined(separator: ", ")
-        let otherNote = verdict.flatMap { $0.isOther ? " → \($0.language)" : nil } ?? ""
-        self.log?("check \(String(format: "%.1f", window)) s of speech (\(kind)): \(rawScores == nil ? "no model" : top)\(otherNote)\(verdict?.isSure == true ? ", sure" : ""), \(milliseconds) ms")
+    private static func describeScores(_ scores: [String: Double]) -> String {
+        return scores.sorted(by: { $0.value > $1.value || ($0.value == $1.value && $0.key < $1.key) }).prefix(3).map { "\($0.key) \(String(format: "%.2f", $0.value))" }.joined(separator: ", ")
+    }
 
-        if kind == .final {
-            var next: SpeechRoute?
-            // A real language found sure enough to be remembered: reported once its route is settled (below).
-            var found: String?
-            let isLongEnough = window >= self.configuration.finalMinimumSpeech
-            // Past the window with nothing confirmed, the pass rewrites the whole recording on a verdict that heard only
-            // the latest `languageWindow`: as live (SO-86), only a real language at the switch bar moves it, and neither
-            // `routeAmong` nor `other`'s fallback, which take less, runs (the review of 2d276d7a1).
-            let isLateWithNothingConfirmed = lateStart != nil && self.confirmedLanguage == nil
-            let sureBar = isLateWithNothingConfirmed ? max(self.configuration.finalSureBar, SpeechVerdict.switchBar) : self.configuration.finalSureBar
-            if let verdict, !verdict.isOther, !SpeechVerdict.catchAll.contains(verdict.language), verdict.probability >= sureBar, isLongEnough {
-                // A real language sure over all the speech at the stop's bar: its route, remembered once its route writes
-                // it (the pass wrote, or no pass). The user, 2026-11-25: a dictation flipped to Russian at the stop wasn't
-                // remembered (it had to be sure at the live bar too, 0.75 for a short one), and the next started in
-                // English again; the pass writing stays the condition (the review of Force SpeechAnalyzer, ruling (c)).
-                next = self.routing.route(for: verdict.language, current: self.route, isSure: true)
-                if next != nil {
-                    found = verdict.language
-                }
-            } else if self.isOnRememberedStart {
-                // Tinylid wasn't sure over all the speech: a remembered start stays (the user, 2026-11-25).
-                next = nil
-            } else if isLateWithNothingConfirmed {
-                let heard = verdict.map { " (\($0.language) \(String(format: "%.2f", $0.probability)))" } ?? ""
-                self.log?("past the window with nothing confirmed, the stop's verdict\(heard) is under the switch bar (\(String(format: "%.2f", SpeechVerdict.switchBar))): the stop rewrites nothing")
-                next = nil
-            } else if let among = self.routing.routeAmong(scores, current: self.route, keepingCurrent: self.confirmedLanguage != nil) {
-                // The current language is kept within the margin only when confirmed (here only `other`'s can be): an
-                // unconfirmed starting language is no better than the verdict (the review of the one-language change).
-                // The scores as tinylid gave them: `routeAmong` leaves `other` out (a catch-all, no language's share).
-                // With `other` on top it comes first (the review of fix pass 3, I1; the user: "routeAmong first is
-                // fine"): `other` means tinylid can't name the language, and a pack language at the floor means it
-                // can. Never reported: tinylid wasn't sure.
-                next = among
-            } else if let verdict, verdict.isOther, !self.isConfirmedFromOther, verdict.probability >= self.configuration.finalSureBar, isLongEnough, !self.routing.writesAtFloor(scores) {
-                // Nothing real at the floor: `other` stands for the fallback (unreported, as during the recording). After
-                // an `other` confirmation the dictation is on the fallback's route already: the stop moves only to a real
-                // language. A real language at the floor whose model `routeAmong` may not take (not on the device, no
-                // candidate) keeps the live text instead: the fallback runs only when no real language reaches the floor
-                // (the user's "routeAmong first"; the review of b71bb46562, where the fallback's Russian pass ran over a
-                // Portuguese phrase). A ruling (the re-review of 21de266078): also with the fallback's own language at the
-                // floor, as `other` 0.66, pt 0.20 (no model), ru 0.10 is the same shape as Russian heard as `other` 0.62,
-                // es 0.25, ru 0.12; the second's English live text stays.
-                next = self.routing.route(for: verdict.language, current: self.route, isSure: true)
-            }
-            if let next, let current = self.route, next.differs(from: current) {
-                self.runFilePass(next, found: found)
-            } else {
-                if let found {
-                    // The route writes it already.
-                    self.confirm(found, fromOther: false)
-                }
-                self.complete()
-            }
+    /// A piece heard: the track takes it (a point's only for this decision) and its best path is followed.
+    private func handlePiece(_ kind: VerdictKind, scores rawScores: [String: Double]?, start: Int, end: Int, seconds: Double, milliseconds: Int) {
+        let scores = rawScores ?? [:]
+        // `other` on top, sure at the piece's bar (`SpeechVerdict.bar`), stands for the fallback (the user's words: "when
+        // the language detected is 'other'"; the bars they ruled with) until a real language is confirmed; after, it
+        // names none of the person's languages, so it counts for none (SO-87). Unsure, it counts for none either: a
+        // Portuguese phrase heard as `other` 0.68 isn't Russian evidence (the review of b71bb46562).
+        var piece = LanguageTrack.Piece(start: start, end: end, seconds: seconds, scores: scores)
+        if piece.topClass == "other", self.lastRealConfirmed == nil, let fallback = self.otherFallback, !fallback.isEmpty, let bar = SpeechVerdict.bar(speechSeconds: seconds), (scores["other"] ?? 0.0) >= bar {
+            piece.otherStandsFor = fallback
+        }
+        let otherNote = piece.otherStandsFor.map { " → \($0)" } ?? ""
+        self.log?("check \(String(format: "%.1f", seconds)) s of speech (\(kind)): \(rawScores == nil ? "no model" : DictationCoordinator.describeScores(scores))\(otherNote), \(milliseconds) ms")
+        guard var track = self.track, !scores.isEmpty else {
+            self.pieceSettled(kind)
             return
         }
-
-        if let verdict, verdict.isSure, let next = self.routing.route(for: verdict.language, current: self.route, isSure: true), !self.failedRoutes.contains(next) {
-            if self.route.map({ next.differs(from: $0) }) ?? false {
-                if lateStart != nil, self.confirmedLanguage != nil, let windowEnd = ranges.last?.upperBound {
-                    // Past the window, after a confirmation: the speech before the window was judged in the language
-                    // being left, and its words stay. Where the language turned inside the window is looked for first
-                    // (the review of f33f47f3e, finding 2); the switch is made there.
-                    let minimum = Int(self.configuration.turnPiece * Double(DictationAudioStore.sampleRate))
-                    self.findTurn(TurnSearch(verdict: verdict, next: next, window: window, windowEnd: windowEnd, pieces: DictationCoordinator.turnPieces(self.walkRanges(ranges, verdict: verdict), minimum: minimum), turn: windowEnd, start: CFAbsoluteTimeGetCurrent()))
-                    return
-                }
-                if lateStart != nil, self.confirmedLanguage == nil, verdict.probability < SpeechVerdict.switchBar {
-                    // Past the window with nothing confirmed, the switch below replays and rewrites the whole recording
-                    // on a verdict that heard only the latest 30 s, whose bar (0.50) is the lowest: it takes the switch
-                    // bar, as leaving a confirmed language does (SO-86, recommended by the review, pending the owner).
-                    // Under it the verdict is as unsure: no switch and no confirmation (the route writes another
-                    // language); the stop's verdict takes the same bar (the `.final` branch above).
-                    self.log?("\(verdict.language) \(String(format: "%.2f", verdict.probability)) past the window is under the switch bar (\(String(format: "%.2f", SpeechVerdict.switchBar))) with nothing confirmed: no switch")
-                    self.verdictSettled()
-                    return
-                }
-                // Inside the window, or with nothing confirmed (the start was a guess) and the switch bar reached past
-                // it, the language heard is the whole speech's: the new route hears it all. Words kept at an earlier
-                // switch stay kept.
-                self.switchRoute(to: next, head: self.confirmedLanguage == nil ? nil : self.keptHead, windowEnd: ranges.last?.upperBound ?? self.capture.count, window: window, note: "")
-            } else if let undo = self.undo, let windowStart = ranges.first?.lowerBound, windowStart >= undo.windowEnd {
-                self.log?("\(verdict.language) confirmed on speech the last switch's verdict didn't hear: that switch stays")
-                self.undo = nil
-            }
-            self.settleSure(verdict)
+        if kind != .point {
+            let parts = self.textParts
+            track.add(piece, textLanguage: { sample in
+                parts.last(where: { $0.from <= sample })?.language
+            })
+            self.track = track
         }
-        self.verdictSettled()
+        let provisional: LanguageTrack.Piece? = kind == .point ? piece : nil
+        let current = self.route
+        let routing = self.routing
+        let including = self.configuration.candidates + self.textParts.map(\.language) + (current.map { [$0.firstLanguage] } ?? [])
+        let languages = track.languages(including: including, provisional: provisional, isRoutable: { language in
+            routing.route(for: language, current: current, isSure: true) != nil
+        })
+        guard let decision = track.decide(languages: languages, preferring: current?.firstLanguage, preferredWasChosen: self.isRouteFromTrack, provisional: provisional) else {
+            self.pieceSettled(kind)
+            return
+        }
+        self.log?("track: \(decision.language) from \(DictationCoordinator.seconds(decision.from)) s, lead \(String(format: "%.1f", decision.lead))\(decision.isConfirmed ? ", sure" : "")\(decision.isNamed ? "" : ", other's")\(decision.isDecisive ? "" : ", under the margin")")
+        self.follow(decision, latest: piece, kind: kind)
     }
 
-    /// After a sure verdict, its switch made (or none needed): its language is the dictation's.
-    private func settleSure(_ verdict: SpeechVerdict) {
-        self.confirm(verdict.language, fromOther: verdict.isOther)
-        // The language is known now: the route's pack may be downloading (a switch's says so once it is asked for).
-        self.considerStandIn()
-    }
-
-    /// A verdict (and a late switch's walk) is done: the stop goes on, else the next verdict may run.
-    private func verdictSettled() {
-        if self.isFinishing {
+    /// A piece is done: the stop goes on (after the last piece it ends), else the next piece may be heard.
+    private func pieceSettled(_ kind: VerdictKind) {
+        if kind == .last {
+            self.complete()
+        } else if self.isFinishing {
             self.continueFinishing()
         } else {
             self.scheduleVerdict()
         }
     }
 
-    /// The route is replaced: the new one hears the capture from `head`'s cut (all of it without one) and its text
-    /// follows `head`'s words. `windowEnd`: where the switch's verdict window ended (`Undo`).
-    private func switchRoute(to next: SpeechRoute, head: KeptHead?, windowEnd: Int, window: Double, note: String) {
-        guard let current = self.route else {
+    /// The text from the decision's run start on is made its language: where the text shown isn't in it yet
+    /// (`rewriteStart`), the route that writes it hears the capture from there (a switch; or the same route again when
+    /// its language runs back over another route's text: a switch undone, a turn placed late), the finalized words
+    /// before it staying. At the stop that is one pass over the capture from there. A confirmed decision then confirms
+    /// its language.
+    private func follow(_ decision: LanguageTrack.Decision, latest: LanguageTrack.Piece, kind: VerdictKind) {
+        let language = decision.language
+        let atStop = kind == .last
+        var pass: (route: SpeechRoute, head: KeptHead?)?
+        if decision.isDecisive, let current = self.route, let next = self.routing.route(for: language, current: current, isSure: true), !self.failedRoutes.contains(next), let cut = self.rewriteStart(for: language, from: decision.from) {
+            let differs = next.differs(from: current)
+            let head = self.head(before: cut)
+            // The same route again only when it would hear from earlier than it does.
+            if differs || (head?.from ?? 0) < self.hearsFrom {
+                if atStop {
+                    pass = (next, head)
+                } else {
+                    let note = differs ? "" : ", \(language) from \(DictationCoordinator.seconds(cut)) s again"
+                    self.switchRoute(to: next, head: head, note: note)
+                    self.isRouteFromTrack = true
+                    if self.confirmedLanguage != language {
+                        // A confirmation is of the speech its route wrote: this run's language is confirmed on its own.
+                        self.confirmedLanguage = nil
+                        self.isConfirmedFromOther = false
+                    }
+                }
+            }
+        }
+        if let pass {
+            // As the stop's verdict: confirmed (and reported) once the pass writes it.
+            self.runFilePass(pass.route, found: decision.isConfirmed && decision.isNamed ? language : nil, head: pass.head)
             return
         }
-        self.confirmedBeforeSwitch = (self.confirmedLanguage, self.isConfirmedFromOther, self.lastRealConfirmed)
-        self.undoBeforeSwitch = self.undo
-        // Leaving a confirmed language, the switch may be undone by a switch back to it (`placeLateSwitch`).
-        self.undo = self.confirmedLanguage.map { Undo(left: $0, keptHead: head, windowEnd: windowEnd) }
-        self.keptHead = head
-        let kept = head.map { ", the text before \(DictationCoordinator.seconds($0.from)) s kept (\(DictationCoordinator.wordCount($0.transcript.text)) words)" } ?? ""
-        self.log?("switch \(DictationCoordinator.describe(current)) → \(DictationCoordinator.describe(next)) at \(String(format: "%.1f", window)) s\(note)\(kept)")
-        self.route = next
-        self.routeChanged?(next)
-        self.startRecognizer(next)
+        let isWritable = self.routing.route(for: language, current: self.route, isSure: true).map { !self.failedRoutes.contains($0) } ?? false
+        if decision.isConfirmed, !isWritable {
+            // tinylid is sure of a language no route here can write (its pack couldn't be had): reported, as it is the
+            // speech's, but the dictation's language stays the route's.
+            if decision.isNamed, !self.reportedUnwritable.contains(language) {
+                self.reportedUnwritable.insert(language)
+                self.lastRealConfirmed = language
+                self.log?("confirmed \(language), which no route here writes")
+                self.languageConfirmed?(language)
+            }
+        } else if decision.isConfirmed {
+            self.confirm(language, fromOther: !decision.isNamed)
+        } else if let stood = latest.otherStandsFor, stood == language, self.route?.firstLanguage == language {
+            // A sure `other` confirms its fallback for this dictation, unreported, as it always has (the user,
+            // 2026-11-18): the route is the fallback's now, which the stop's unsure verdict keeps.
+            self.confirm(language, fromOther: true)
+        }
+        // The language is known now: the route's pack may be downloading (a switch's says so once it is asked for).
+        self.considerStandIn()
+        self.pieceSettled(kind)
     }
 
-    /// What a late switch's walk hears (`findTurn`): the verdict's window, and, when the switch is back to the language
-    /// the last switch left (`undo`, which `placeLateSwitch` may run), the kept speech from that switch's cut to the
-    /// window too. The undo rewrites from that cut, so the walk hears all it would rewrite: a window that started after
-    /// the cut undid a real turn whose speech it never heard (SO-91, the review of 506cde634, finding 1). About 3 ms of
-    /// tinylid per second of speech.
-    private func walkRanges(_ ranges: [Range<Int>], verdict: SpeechVerdict) -> [Range<Int>] {
-        guard let undo = self.undo, undo.left == verdict.language, let first = ranges.first else {
-            return ranges
+    /// The first capture sample at or after `from` where the text shown isn't in `language`; nil when it is all the way.
+    private func rewriteStart(for language: String, from: Int) -> Int? {
+        for (index, part) in self.textParts.enumerated() {
+            let end = index + 1 < self.textParts.count ? self.textParts[index + 1].from : Int.max
+            if end <= from {
+                continue
+            }
+            if part.language != language {
+                return max(part.from, from)
+            }
         }
-        let cut = undo.keptHead?.from ?? 0
-        guard cut < first.lowerBound else {
-            return ranges
-        }
-        var before = self.trim.keptRanges().compactMap { range -> Range<Int>? in
-            let lower = max(range.lowerBound, cut)
-            let upper = min(range.upperBound, first.lowerBound)
-            return lower < upper ? lower ..< upper : nil
-        }
-        var window = ranges
-        if let last = before.last, last.upperBound == first.lowerBound {
-            // The stretch the window's start cut in two is one again: `turnPieces` never splits a stretch.
-            before.removeLast()
-            window[0] = last.lowerBound ..< first.upperBound
-        }
-        return before + window
+        return nil
     }
 
-    /// A late switch's walk: tinylid hears the window's pieces alone, the latest first, until one is another language
-    /// (sure at the piece's bar and at least `SpeechVerdict.switchBar`, as leaving a confirmed language takes; `other`
-    /// names none) or none is left. One piece at a time, as a verdict (`isIdentifying`): no verdict runs meanwhile, and
-    /// the stop waits for it. ~9 ms of tinylid per 5 s piece with Accelerate on the host M4: a 30 s window is ~100 ms.
-    private func findTurn(_ search: TurnSearch) {
-        guard let identifier = self.identifier, let piece = search.pieces.first else {
-            self.placeLateSwitch(search)
+    /// The words a rewrite from `cut` keeps: the finalized ones that end by it (`keptHead(of:before:)`); with none timed
+    /// (none finalized yet, or Apple's text without times), the words kept at an earlier switch stay kept, as before
+    /// (the route then hears from where they end, even after the cut: text is never rewritten for want of times); nil
+    /// from the dictation's start, or with no words kept at all (the whole capture is heard again).
+    private func head(before cut: Int) -> KeptHead? {
+        guard cut > 0 else {
+            return nil
+        }
+        if let kept = DictationCoordinator.keptHead(of: self.transcript, before: cut) {
+            return KeptHead(transcript: kept.transcript, from: kept.from)
+        }
+        return self.keptHead
+    }
+
+    /// What the stop's verdict hears: the latest `languageWindow` of the speech, as ranges of the capture.
+    private func verdictRanges() -> [Range<Int>] {
+        return self.trim.latestKeptRanges(limitSamples: Int(self.configuration.languageWindow * Double(DictationAudioStore.sampleRate)))
+    }
+
+    /// The stop's verdict, with no language confirmed in the speech itself: tinylid hears the latest `languageWindow`.
+    private func runFinalVerdict() {
+        guard let identifier = self.identifier else {
+            self.complete()
             return
         }
+        let rate = Double(DictationAudioStore.sampleRate)
+        let ranges = self.verdictRanges()
         var samples: [Float] = []
-        for range in piece where range.upperBound <= self.capture.count {
+        for range in ranges where range.upperBound <= self.capture.count {
             samples += self.capture[range]
         }
-        let seconds = Double(samples.count) / Double(DictationAudioStore.sampleRate)
+        guard !samples.isEmpty else {
+            self.complete()
+            return
+        }
+        let window = Double(samples.count) / rate
+        // Past the window: the speech before this sample was not heard (the pieces judged it).
+        let firstSpeech = self.trim.keptRanges().first?.lowerBound ?? 0
+        let lateStart = ranges.first.flatMap { $0.lowerBound > firstSpeech ? $0.lowerBound : nil }
         self.isIdentifying = true
+        let start = CFAbsoluteTimeGetCurrent()
         let queue = self.queue
         identifier.identify(samples, exact: false) { [weak self] scores in
             queue.async {
@@ -644,70 +637,105 @@ public final class DictationCoordinator {
                 guard !self.isDone else {
                     return
                 }
-                var walked = search
-                walked.pieces.removeFirst()
-                walked.heard += 1
-                if let scores, let verdict = SpeechVerdict.judge(scores, speechSeconds: seconds, confirmed: search.verdict.language), verdict.isSure, verdict.language != search.verdict.language {
-                    walked.stoppedBy = verdict
-                    self.placeLateSwitch(walked)
-                    return
-                }
-                walked.turn = piece.first?.lowerBound ?? walked.turn
-                self.findTurn(walked)
+                self.handleFinalVerdict(scores: scores, window: window, lateStart: lateStart, milliseconds: DictationModelStore.milliseconds(since: start))
             }
         }
     }
 
-    /// The walk is done: the switch is made at the turn found. The words before it stay (`keptHead(of:before:)`: the
-    /// finalized ones that end by the turn), and the new route hears the rest. With no piece of another language in what
-    /// the walk heard (the window, back to that switch's cut: `walkRanges`), a switch back to the language the last
-    /// switch left, while `undo` holds, undoes that switch: nothing
-    /// says the language being left was ever spoken, so its words are not kept, and the returning route hears from
-    /// that switch's cut, its kept words kept again (the review of f33f47f3e, finding 1: a false switch's words before
-    /// the window stayed for good).
-    private func placeLateSwitch(_ search: TurnSearch) {
-        let verdict = search.verdict
-        let found = search.stoppedBy.map { "\(search.heard) heard alone, the last \($0.language) \(String(format: "%.2f", $0.probability))" } ?? "\(search.heard) heard alone, none of another language"
-        self.log?("the turn: \(found), \(DictationModelStore.milliseconds(since: search.start)) ms")
-        guard let current = self.route, search.next.differs(from: current) else {
-            // A failed make took the route back to this one meanwhile: the verdict confirms it.
-            self.settleSure(verdict)
-            self.verdictSettled()
-            return
+    /// `lateStart`: the capture's sample the verdict's window started at when it heard only the latest
+    /// `languageWindow` of the speech (past the window), else nil.
+    private func handleFinalVerdict(scores rawScores: [String: Double]?, window: Double, lateStart: Int?, milliseconds: Int) {
+        let scores = rawScores ?? [:]
+        // `other` on top stands for the fallback (the user's words: "when the language detected is 'other'").
+        let barConfirmation = self.isConfirmedFromOther ? self.lastRealConfirmed : self.confirmedLanguage
+        let verdict = SpeechVerdict.judge(scores, speechSeconds: window, confirmed: barConfirmation, otherFallback: self.otherFallback)
+        let otherNote = verdict.flatMap { $0.isOther ? " → \($0.language)" : nil } ?? ""
+        self.log?("check \(String(format: "%.1f", window)) s of speech (final): \(rawScores == nil ? "no model" : DictationCoordinator.describeScores(scores))\(otherNote)\(verdict?.isSure == true ? ", sure" : ""), \(milliseconds) ms")
+        var next: SpeechRoute?
+        // A real language found sure enough to be remembered: reported once its route is settled (below).
+        var found: String?
+        let isLongEnough = window >= self.configuration.finalMinimumSpeech
+        // Past the window with nothing confirmed, the pass rewrites the whole recording on a verdict that heard only
+        // the latest `languageWindow`: as live (SO-86), only a real language at the switch bar moves it, and neither
+        // `routeAmong` nor `other`'s fallback, which take less, runs (the review of 2d276d7a1).
+        let isLateWithNothingConfirmed = lateStart != nil && self.confirmedLanguage == nil
+        let sureBar = isLateWithNothingConfirmed ? max(self.configuration.finalSureBar, SpeechVerdict.switchBar) : self.configuration.finalSureBar
+        if let verdict, !verdict.isOther, !SpeechVerdict.catchAll.contains(verdict.language), verdict.probability >= sureBar, isLongEnough {
+            // A real language sure over all the speech at the stop's bar: its route, remembered once its route writes
+            // it (the pass wrote, or no pass). The user, 2026-11-25: a dictation flipped to Russian at the stop wasn't
+            // remembered (it had to be sure at the live bar too, 0.75 for a short one), and the next started in
+            // English again; the pass writing stays the condition (the review of Force SpeechAnalyzer, ruling (c)).
+            next = self.routing.route(for: verdict.language, current: self.route, isSure: true)
+            if next != nil {
+                found = verdict.language
+            }
+        } else if self.isOnRememberedStart {
+            // Tinylid wasn't sure over all the speech: a remembered start stays (the user, 2026-11-25).
+            next = nil
+        } else if isLateWithNothingConfirmed {
+            let heard = verdict.map { " (\($0.language) \(String(format: "%.2f", $0.probability)))" } ?? ""
+            self.log?("past the window with nothing confirmed, the stop's verdict\(heard) is under the switch bar (\(String(format: "%.2f", SpeechVerdict.switchBar))): the stop rewrites nothing")
+            next = nil
+        } else if let among = self.routing.routeAmong(scores, current: self.route, keepingCurrent: self.confirmedLanguage != nil || self.isRouteFromTrack) {
+            // The current language is kept within the margin only when confirmed (here only `other`'s can be) or
+            // switched to on the track's evidence: an unconfirmed starting language is no better than the verdict (the
+            // review of the one-language change).
+            // The scores as tinylid gave them: `routeAmong` leaves `other` out (a catch-all, no language's share).
+            // With `other` on top it comes first (the review of fix pass 3, I1; the user: "routeAmong first is
+            // fine"): `other` means tinylid can't name the language, and a pack language at the floor means it
+            // can. Never reported: tinylid wasn't sure.
+            next = among
+        } else if let verdict, verdict.isOther, !self.isConfirmedFromOther, verdict.probability >= self.configuration.finalSureBar, isLongEnough, !self.routing.writesAtFloor(scores) {
+            // Nothing real at the floor: `other` stands for the fallback (unreported, as during the recording). After
+            // an `other` confirmation the dictation is on the fallback's route already: the stop moves only to a real
+            // language. A real language at the floor whose model `routeAmong` may not take (not on the device, no
+            // candidate) keeps the live text instead: the fallback runs only when no real language reaches the floor
+            // (the user's "routeAmong first"; the review of b71bb46562, where the fallback's Russian pass ran over a
+            // Portuguese phrase). A ruling (the re-review of 21de266078): also with the fallback's own language at the
+            // floor, as `other` 0.66, pt 0.20 (no model), ru 0.10 is the same shape as Russian heard as `other` 0.62,
+            // es 0.25, ru 0.12; the second's English live text stays.
+            next = self.routing.route(for: verdict.language, current: self.route, isSure: true)
         }
-        guard !self.failedRoutes.contains(search.next) else {
-            self.verdictSettled()
-            return
+        if let next, let current = self.route, next.differs(from: current) {
+            self.runFilePass(next, found: found, head: self.keptHead)
+        } else {
+            if let found {
+                // The route writes it already.
+                self.confirm(found, fromOther: false)
+            }
+            self.complete()
         }
-        if search.heard == 1, let latest = search.stoppedBy, latest.language == self.confirmedLanguage {
-            // The latest speech alone is the confirmed language, the one being left: a switch would give the new route
-            // none of the speech its verdict judged to be its language, and the live speech the walk just found to be
-            // the old one. The verdict is settled as unsure: no switch, nothing confirmed or reported (SO-91, the review
-            // of 506cde634, finding 2).
-            self.log?("the latest piece alone is \(latest.language) (\(String(format: "%.2f", latest.probability))), the confirmed language: no switch to \(verdict.language), nothing confirmed")
-            self.verdictSettled()
-            return
-        }
-        var head = self.keptHead
-        var note = ""
-        if search.stoppedBy == nil, let undo = self.undo, undo.left == verdict.language {
-            head = undo.keptHead
-            note = ", the switch from \(undo.left) undone (no piece of the window is \(self.confirmedLanguage ?? "-"), nor did a verdict on its own confirm it)"
-        } else if let kept = DictationCoordinator.keptHead(of: self.transcript, before: search.turn) {
-            head = KeptHead(transcript: kept.transcript, from: kept.from)
-        }
-        // Else no timed word ends before the turn: words kept at an earlier switch stay kept (a stand-in's text has no
-        // times).
-        self.switchRoute(to: search.next, head: head, windowEnd: search.windowEnd, window: search.window, note: note)
-        self.settleSure(verdict)
-        self.verdictSettled()
+        return
     }
 
-    /// A sure verdict's language is the dictation's. `fromOther`: it was `other` on top, standing for the fallback: it
-    /// confirms the route for this dictation (a stand-in may write it), but it isn't reported, it sets no switch bar of
-    /// its own (leaving it takes the last real confirmation's bar), and when it is the only confirmation the stop still
-    /// runs its last verdict. A real verdict of the same language later makes it a real confirmation (and reports it);
-    /// `other` standing for a language already confirmed for real leaves that confirmation as it was.
+    /// The route is replaced: the new one hears the capture from `head`'s cut (all of it without one) and its text
+    /// follows `head`'s words. The same route again restarts its recognizer from the cut.
+    private func switchRoute(to next: SpeechRoute, head: KeptHead?, note: String) {
+        guard let current = self.route else {
+            return
+        }
+        self.confirmedBeforeSwitch = (self.confirmedLanguage, self.isConfirmedFromOther, self.lastRealConfirmed, self.isRouteFromTrack)
+        self.keptHead = head
+        self.setTextParts(from: self.hearsFrom, language: next.firstLanguage)
+        let kept = head.map { ", the text before \(DictationCoordinator.seconds($0.from)) s kept (\(DictationCoordinator.wordCount($0.transcript.text)) words)" } ?? ""
+        self.log?("switch \(DictationCoordinator.describe(current)) → \(DictationCoordinator.describe(next)) at \(String(format: "%.1f", self.trim.speechSeconds)) s\(note)\(kept)")
+        self.route = next
+        self.routeChanged?(next)
+        self.startRecognizer(next)
+    }
+
+    /// From capture sample `from` on, the text shown is (to be) written in `language`.
+    private func setTextParts(from: Int, language: String) {
+        self.textParts = self.textParts.filter { $0.from < from }
+        if self.textParts.last?.language != language {
+            self.textParts.append(TextPart(from: from, language: language))
+        }
+    }
+
+    /// The track's confirmed language is the dictation's. `fromOther`: only `other` on top named it, standing for the
+    /// fallback: it confirms the route for this dictation (a stand-in may write it), but it isn't reported, and when it
+    /// is the only confirmation the stop still runs its last verdict. A real confirmation of the same language later
+    /// reports it; `other` standing for a language already confirmed for real leaves that confirmation as it was.
     private func confirm(_ language: String, fromOther: Bool) {
         if !fromOther {
             self.lastRealConfirmed = language
@@ -727,6 +755,7 @@ public final class DictationCoordinator {
             self.languageConfirmed?(language)
         }
     }
+
 
     // MARK: - Recognizer
 
@@ -869,6 +898,7 @@ public final class DictationCoordinator {
             self.routeChanged?(working)
             let before = self.confirmedBeforeSwitch
             self.lastRealConfirmed = before.lastReal
+            self.isRouteFromTrack = before.fromTrack
             if self.confirmedLanguage != before.language || self.isConfirmedFromOther != before.fromOther {
                 self.confirmedLanguage = before.language
                 self.isConfirmedFromOther = before.fromOther
@@ -877,10 +907,10 @@ public final class DictationCoordinator {
                     self.languageConfirmed?(language)
                 }
             }
-            // With the words that route kept (none when it heard the whole capture), and the switch that made it still
-            // undoable as it was.
+            // With the words that route kept (none when it heard the whole capture), and their languages. The track goes
+            // on naming the failed route's language, which isn't switched to again.
             self.keptHead = self.workingKeptHead
-            self.undo = self.undoBeforeSwitch
+            self.textParts = self.workingTextParts
             self.startRecognizer(working)
         } else {
             self.fail(failure)
@@ -896,6 +926,7 @@ public final class DictationCoordinator {
             self.catchUp = CatchUp(pending: recognizer, consumed: self.hearsFrom, held: nil)
             self.workingRoute = self.route
             self.workingKeptHead = self.keptHead
+            self.workingTextParts = self.textParts
             self.replayCapture(into: recognizer)
             self.log?("the pack is in: recognizer \(recognizer.language) started in \(DictationModelStore.milliseconds(since: self.recognizerStart)) ms, given \(DictationCoordinator.seconds(self.capture.count - self.hearsFrom)) s, and catches up while the stand-in writes on")
             return
@@ -910,6 +941,7 @@ public final class DictationCoordinator {
         self.isRecognizerFinished = false
         self.workingRoute = self.route
         self.workingKeptHead = self.keptHead
+        self.workingTextParts = self.textParts
         self.replayCapture(into: recognizer)
         self.log?("recognizer \(recognizer.language) started in \(DictationModelStore.milliseconds(since: self.recognizerStart)) ms, given \(DictationCoordinator.seconds(self.capture.count - self.hearsFrom)) s")
         self.reportStarted()
@@ -1009,8 +1041,8 @@ public final class DictationCoordinator {
         return text.split(whereSeparator: { $0.isWhitespace || $0.isNewline }).count
     }
 
-    /// What a switch past the window keeps of the text shown (`transcript`, times in the capture's): its finalized words
-    /// that end by `windowStart` (the capture's sample the verdict's window started at), each with what follows it up
+    /// What a rewrite from `windowStart` (the cut, a capture sample) keeps of the text shown (`transcript`, times in the
+    /// capture's): its finalized words that end by it, each with what follows it up
     /// to the next word (punctuation), and the sample the route that follows hears from: halfway from the last of them
     /// to the next word (the silence between), the end of the last when there is no next one, never after
     /// `windowStart`. Nil when no timed word ends by then (none written yet, or Apple's text without times).
@@ -1045,34 +1077,7 @@ public final class DictationCoordinator {
         return (DictationTranscript(finalized: text.substring(to: end), volatile: "", segments: segments), from)
     }
 
-    /// The pieces a late switch's walk hears alone (`findTurn`): the window's kept ranges (its stretches of speech
-    /// between pauses) from the latest back, each joined with the ones before it until it holds at least `minimum`
-    /// samples; an earliest one with less joins the piece after it. The latest piece first. A stretch is never split:
-    /// a turn without a pause inside it is placed at one end of it.
-    public static func turnPieces(_ ranges: [Range<Int>], minimum: Int) -> [[Range<Int>]] {
-        var pieces: [[Range<Int>]] = []
-        var piece: [Range<Int>] = []
-        var count = 0
-        for range in ranges.reversed() {
-            piece.insert(range, at: 0)
-            count += range.count
-            if count >= minimum {
-                pieces.append(piece)
-                piece = []
-                count = 0
-            }
-        }
-        if !piece.isEmpty {
-            if let earliest = pieces.popLast() {
-                pieces.append(piece + earliest)
-            } else {
-                pieces.append(piece)
-            }
-        }
-        return pieces
-    }
-
-    /// The words kept at a switch past the window (`head`), then what the route that follows wrote (`tail`, over the
+    /// The words kept at a switch (`head`), then what the route that follows wrote (`tail`, over the
     /// capture from its sample `tailFrom`, its times counted from there): one transcript in the capture's times, a space
     /// between the two, the tail's unsure part still the end. A tail with words but no times (Apple's may give none)
     /// leaves the whole without times, as `DictationWordTimes` does: nothing is then cut by time rather than the wrong
@@ -1162,13 +1167,13 @@ public final class DictationCoordinator {
     // MARK: - Stand-in
 
     /// Asks for a stand-in when the route's recognizer waits for its pack and the language is known: no identifier (a
-    /// fixed or picked language) and a route of that one language, or the language tinylid was sure of. A stand-in in
-    /// another language (one confirmed on the same route since) starts over in this one.
+    /// fixed or picked language) and a route of that one language, or the language the track confirmed or switched the
+    /// route to. A stand-in in another language (one confirmed on the same route since) starts over in this one.
     private func considerStandIn() {
         guard let makeStandIn = self.makeStandIn, !self.isDone, self.isMakingRecognizer, self.isWaitingForDownload, !self.isFilePassRunning else {
             return
         }
-        guard self.identifier == nil || self.confirmedLanguage != nil, let language = self.language, !language.isEmpty else {
+        guard self.identifier == nil || self.confirmedLanguage != nil || self.isRouteFromTrack, let language = self.language, !language.isEmpty else {
             return
         }
         // (A route with several languages, Auto-Detect off with several enabled, had no stand-in: which one was not
@@ -1450,29 +1455,39 @@ public final class DictationCoordinator {
         self.armNoAnswerTimer()
     }
 
-    /// The stop's last verdict runs when tinylid was never sure of a language in the speech itself: nothing confirmed,
-    /// or only `other`'s guess (item 0 of the flag pass, the coordinator's call: a short phrase heard as `other` at 2 s
-    /// still gets the verdict on all its speech). A real confirmation, even one an `other` guess replaced since, skips it.
+    /// The stop's last verdict over all the speech runs when tinylid was never sure of a language in the speech itself:
+    /// nothing confirmed, or only `other`'s guess (item 0 of the flag pass, the coordinator's call: a short phrase heard
+    /// as `other` at 2 s still gets the verdict on all its speech). A real confirmation, even one an `other` guess or a
+    /// switch replaced since, skips it: the open piece is heard as the last piece instead (at least `minimumPiece`).
     private var needsFinalVerdict: Bool {
-        return self.confirmedLanguage == nil || (self.isConfirmedFromOther && self.lastRealConfirmed == nil)
+        return self.lastRealConfirmed == nil
     }
 
     private func recognizerCompleted() {
         self.noAnswerTimer?.cancel()
         self.noAnswerTimer = nil
-        if self.identifier != nil, self.needsFinalVerdict, !self.didFinalVerdict, self.trim.speechSeconds > 0.0 {
+        if self.identifier != nil, !self.didFinalVerdict, self.trim.speechSeconds > 0.0 {
             self.didFinalVerdict = true
-            self.runVerdict(.final)
-            return
+            if self.needsFinalVerdict {
+                self.runFinalVerdict()
+                return
+            }
+            let open = self.openPieceRanges()
+            if Double(DictationCoordinator.sampleCount(open)) / Double(DictationAudioStore.sampleRate) >= self.configuration.minimumPiece {
+                self.runPiece(.last, ranges: open)
+                return
+            }
         }
         self.complete()
     }
 
-    /// `found`: the real language the stop's verdict was sure of at the live bar, confirmed (and reported) only if the pass
-    /// writes; one that writes nothing leaves the dictation's language as it was. Words kept at a switch past the window
-    /// stay: the pass hears what the route heard (from `hearsFrom`).
-    private func runFilePass(_ route: SpeechRoute, found: String?) {
-        let samples = self.hearsFrom > 0 ? Array(self.capture[min(self.hearsFrom, self.capture.count)...]) : self.capture
+    /// `found`: the real language the stop was sure of, confirmed (and reported) only if the pass writes; one that writes
+    /// nothing leaves the dictation's text and language as they were. `head`: the words the pass's text follows, its
+    /// cut where the pass hears the capture from (the route's `keptHead` for the stop's verdict; the last piece's run
+    /// start for the track's).
+    private func runFilePass(_ route: SpeechRoute, found: String?, head: KeptHead?) {
+        let from = min(head?.from ?? 0, self.capture.count)
+        let samples = from > 0 ? Array(self.capture[from...]) : self.capture
         self.log?("the last check names \(DictationCoordinator.describe(route)): one pass over \(DictationCoordinator.seconds(samples.count)) s")
         self.isFilePassRunning = true
         let start = CFAbsoluteTimeGetCurrent()
@@ -1488,9 +1503,11 @@ public final class DictationCoordinator {
                 if let transcript, !transcript.text.isEmpty {
                     self.log?("the pass wrote \(transcript.text.count) characters in \(DictationModelStore.milliseconds(since: start)) ms")
                     self.route = route
-                    if self.isConfirmedFromOther {
-                        // `other`'s guess is gone with its route (the review of fix pass 3 (b)): the language is the
-                        // pass's (`language` reads the route's first).
+                    self.keptHead = head
+                    self.setTextParts(from: self.hearsFrom, language: route.firstLanguage)
+                    if self.confirmedLanguage != route.firstLanguage {
+                        // A confirmation (`other`'s guess, or one the last piece left) is gone with its route (the
+                        // review of fix pass 3 (b)): the language is the pass's (`language` reads the route's first).
                         self.confirmedLanguage = nil
                         self.isConfirmedFromOther = false
                     }

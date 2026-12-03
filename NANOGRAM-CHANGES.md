@@ -488,34 +488,36 @@ Merge d1da73746 of `release-13.5` (91a390571), follow-ups up to 8b64e8b2f; detai
   upstream's Opus -> AAC .m4a (`convertOpusToAAC`) -> `MessageAudioDecoder`, which stays the fallback for anything that
   isn't one Ogg Opus stream and for video messages; the log's level is vDSP's, off the main queue. A granule position
   past the audio (a crafted file, up to `Int64.max`) trims nothing and can't overflow (`OggOpusPCMDecoderAtRate`). (2)
-  `SpeechTrim` keeps its frame energies sorted (same answers, no full sort per query). (3) `DictationCoordinator`'s
-  verdicts hear the LATEST `languageWindow` (30 s) of the speech (`SpeechTrim.latestKeptRanges`), so a language the
-  person turns to after 30 s is found and switched to (the owner, 2026-12-03); upstream hands tinylid the first 30 s at
-  every pause, the same audio again past 30 s. A pause whose window is exactly what the last verdict heard runs none
-  (`lastVerdictRanges`; the trim can count earlier quiet sound as speech in a long pause). The stop's verdict hears the
-  latest 30 s too. A switch past the window after a confirmed language keeps the text before the window (the finalized
-  words that end by its first sample, `keptHead(of:before:)`): the new route, its stand-in, a hand-over's pack and the
-  stop's pass hear the capture from just before the window and their text follows those words (`joined`). Inside the
-  window, or with nothing confirmed, the whole capture is heard as upstream does (past the window with nothing
-  confirmed only on a verdict at the switch bar, 0.80, the stop's pass included, never `routeAmong` or the fallback
-  there: SO-86, owner decision 2026-12-03: yes). Before a late switch tinylid hears
-  the window's pieces alone, the latest first (`turnPieces`, `findTurn`: pause-separated stretches of at least 2 s),
-  and the first it is sure (0.80) is another language places the cut after it, so the speech in the window before the
-  turn keeps its words too. A late switch back to the language the last switch left, with no piece of another
-  language in its window and the kept speech back to that switch's cut (`walkRanges`, SO-91), undoes that switch (`Undo`: its kept words kept again, the returning route hears from its
-  cut) until a verdict that heard none of that switch's window confirms its language. (4) In Low Power Mode or at thermal state serious/critical a dictation's tinyasr stream gets
+  `SpeechTrim` keeps its frame energies sorted (same answers, no full sort per query). (3) A dictation's language follows the language track
+  (`LanguageTrack`, 2026-12-03, the owner on SO-91: "the best-practice way"; it replaced 2026-12-02/03's latest-30 s
+  verdicts, late-switch walk and undo): tinylid hears each piece of speech once (closed at a 1 s pause or at 3 s; the
+  open piece at 1 and 2 s), and a hidden Markov model over the pieces of the latest 30 s (tinylid's log-probabilities
+  as evidence, 2.5 nats a change of language, the starting language 2 nats ahead, a close language's share mixed into
+  short pieces, a 0.5-nat margin before a route the track chose changes) names the latest piece's language and where its
+  run starts; the route follows it and the text from that run's start is written in it, the finalized words before it
+  kept (`keptHead(of:before:)`, `joined`; the new route, its stand-in, a hand-over's pack and the stop's pass hear from
+  there). One piece rarely switches; a switch later evidence doesn't hold up is undone when the language before it
+  returns; a real second language stays; nothing older than 30 s of speech is rewritten; confirmed (remembered) at a
+  4-nat lead; `other` stands for the fallback only when sure at the bars and until a real language is confirmed. With
+  a language confirmed the stop hears the open piece as the last one; with none, the stop's verdict on the latest 30 s
+  is as before (the switch bar past the window, SO-86). Upstream hands tinylid the first 30 s at 1, 2, 5, 10 s and at
+  every pause, judges by bars, replays the whole capture at every switch, and never hears a language turned to after
+  30 s. (4) In Low Power Mode or at thermal state serious/critical a dictation's tinyasr stream gets
   `TinyASRClock.paced` (twice the wall clock's rate: half as many re-decodes of the open sentence;
   `DictationDeviceCapability.streamClock`, passed by `ChatInputDictationSession` to `TinyASRRecognizer.make(clock:)`).
   (5) `ChatInputDictationModels` releases the loaded models when the app goes to the background unless in use, and at
   once when a use ends there (upstream: a 60 s main-queue timer, which doesn't fire while suspended).
 - Why: the owner (2026-12-02): speech recognition fast and light on battery, CPU and memory; (3) the owner,
-  2026-12-03: detect a language switch after 30 s. Numbers (host M4): 58 s voice message 206 -> 30 ms CPU and +20.5 ->
-  +3.9 MB peak; 300 s dictation's trim 1412 -> 96 ms; a 30 s tinylid check ~100 ms with Accelerate (450 ms on the
-  NEON kernel), one per pause past 30 s; live stream 256 ms CPU per second of audio, paced 177-208; loaded models 34 +
-  55.5 MB.
+  2026-12-03: detect a language switch after 30 s, then "do it the best-practice way, so it works as well as
+  possible". Numbers (host M4): 58 s voice message 206 -> 30 ms CPU and +20.5 -> +3.9 MB peak; 300 s dictation's trim
+  1412 -> 96 ms; tinylid ~2 ms a second of speech with Accelerate (450 ms a 30 s check on the NEON kernel), the speech
+  heard about once (62 s of audio a minute against 158 with the latest-30 s verdicts); on held-out FLEURS dictations
+  the track writes 1.8% of the speech in the wrong language (13.0% before), misses 4 of 120 turns (75) and follows a
+  later turn in 4.7 s of speech (23.3), as many false switches (engine CLAUDE.md, "The language track: the offline
+  replay"); live stream 256 ms CPU per second of audio, paced 177-208; loaded models 34 + 55.5 MB.
 - Where: `submodules/OpusBinding/Sources/OggOpusPCMDecoder.m` and its header, `ChatMessageLocalTranscription/Sources/VoiceMessageAudio.swift`,
-  `LocalMessageTranscription.swift` (1); `ChatInputDictationEngine/Sources/SpeechTrim.swift` (2, 3); `DictationCoordinator.swift`
-  (3); `TinyASR.swift` (`TinyASRClock`), `TinyASRRecognizer.swift`, `DictationDeviceCapability.swift`,
+  `LocalMessageTranscription.swift` (1); `ChatInputDictationEngine/Sources/SpeechTrim.swift` (2, 3); `DictationCoordinator.swift`,
+  `LanguageTrack.swift` (3; its offline replay `tools/dev/dictation-lid-eval`); `TinyASR.swift` (`TinyASRClock`), `TinyASRRecognizer.swift`, `DictationDeviceCapability.swift`,
   `ChatInputDictation/Sources/ChatInputDictationSession.swift` (4); `ChatInputDictationModels.swift` (5). Commits: branch
   `perf/speech-pipeline` 7a7c4da27 (1), 7052d6df6 (2), 21ecf2d4e (the full-window rule, superseded by 33bd33e30),
   661a33ba4 (4), 3c4bc8612 (5), records 94e1c4a5a; branch `perf/speech` 33bd33e30 (the latest 30 s), 4f6a2431f (the

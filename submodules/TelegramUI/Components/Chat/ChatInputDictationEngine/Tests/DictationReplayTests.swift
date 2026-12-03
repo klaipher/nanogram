@@ -263,12 +263,12 @@ final class DictationReplayTests: XCTestCase {
     }
 
     /// The review of 33bd33e30 (finding 1), on the real models: Russian, confirmed in its first seconds, for about 37 s
-    /// of speech, then about 28 s of English. A pause verdict on the latest 30 s is sure of English and switches; the
-    /// Russian text before that window stays, and the English route hears only the rest. Before, the English route
-    /// heard the whole capture and its text replaced the Russian with an English rendering of it. The review of
-    /// f33f47f3e (finding 2): the window's own Russian (the 4th clip's last ~6 s) stays too, since the switch's walk
-    /// finds the turn (its piece of the 4th clip is sure Russian alone); cut at the window's start, the 4th clip came out
-    /// as "Сегодня в Москве холодно идёт дождь, поэтому We are stand with the Maypachitao Knigo. ...".
+    /// of speech, then about 28 s of English. The English pieces switch the dictation (the language track, 2026-12-03:
+    /// at 40.1 s of speech, 3 s into the English; the latest-30 s verdicts switched at 61 s); the Russian text before the
+    /// turn stays (103 words before 40.88 s), and the English route hears only the rest. Before 33bd33e30's review the
+    /// English route heard the whole capture and its text replaced the Russian with an English rendering of it; cut at
+    /// the window's start (the review of f33f47f3e, finding 2), the 4th clip came out as "Сегодня в Москве холодно идёт
+    /// дождь, поэтому We are stand with the Maypachitao Knigo. ...".
     func testALateTurnToEnglishKeepsTheRussianBeforeIt() throws {
         let pause = DictationReplayTests.silence(1.5)
         let russianClip = TestResources.clip("ru-long.wav")
@@ -289,7 +289,7 @@ final class DictationReplayTests: XCTestCase {
         XCTAssertEqual(outcome.confirmed.last, "en", "\(outcome.logs)")
         XCTAssertEqual(outcome.routes.last, .pack(TestResources.pack("en-ru-uk"), languages: ["en"]), "\(outcome.logs)")
         XCTAssertTrue(outcome.logs.contains(where: { $0.hasPrefix("switch ") && $0.contains("kept") }), "\(outcome.logs)")
-        XCTAssertTrue(outcome.logs.contains(where: { $0.hasPrefix("the turn: ") && $0.contains("the last ru") }), "\(outcome.logs)")
+        XCTAssertTrue(outcome.logs.contains(where: { $0.hasPrefix("track: en from ") }), "\(outcome.logs)")
         assertWordSegments(transcript, duration: Double(audio.count) / 16000.0)
         let text = transcript.text as NSString
         let switchSecond = Double(englishStart) / 16000.0
@@ -302,6 +302,65 @@ final class DictationReplayTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(lastRussian.count, 15, "\(lastRussian)")
         XCTAssertGreaterThanOrEqual(DictationReplayTests.share(lastRussian.joined(separator: " "), DictationReplayTests.isCyrillic), 0.9, "\(lastRussian)")
         XCTAssertGreaterThanOrEqual(DictationReplayTests.share(english, DictationReplayTests.isLatin), 0.9, english)
+    }
+
+    /// SO-88 and SO-84 on the real models: an English sentence inside Russian is kept (until 2026-12-03 neither verdict
+    /// on the latest 30 s was sure of it, so it was written by the Russian recognizer), and Russian after it comes back
+    /// from its own start. Four times ru-long, en.wav and en-short, then ru-long twice: the English pieces switch the
+    /// dictation and stay on the track's path when Russian returns (they cover the two changes they cost).
+    func testAnEnglishSentenceInsideRussianIsKept() throws {
+        let pause = DictationReplayTests.silence(1.5)
+        let russianClip = TestResources.clip("ru-long.wav")
+        var audio: [Float] = []
+        for _ in 0 ..< 4 {
+            audio += russianClip + pause
+        }
+        let englishStart = audio.count
+        audio += TestResources.clip("en.wav") + pause + TestResources.clip("en-short.wav") + pause
+        let englishEnd = audio.count
+        for _ in 0 ..< 2 {
+            audio += russianClip + pause
+        }
+        let outcome = self.dictate(audio, candidates: ["en", "ru"], caughtUpAt: [englishStart, englishEnd])
+        XCTAssertNil(outcome.failure)
+        let transcript = try XCTUnwrap(outcome.transcript)
+        print("TEXT ru→en→ru: \(transcript.text) \(outcome.confirmed)")
+        XCTAssertEqual(outcome.routes.map(\.firstLanguage), ["ru", "en", "ru"], "\(outcome.logs)")
+        let text = transcript.text as NSString
+        let start = Double(englishStart) / 16000.0
+        let end = Double(englishEnd) / 16000.0
+        let english = transcript.segments.filter { $0.start >= start + 1.0 && $0.end <= end - 1.5 }.map { text.substring(with: $0.range) }.joined(separator: " ")
+        let russianAfter = transcript.segments.filter { $0.start >= end - 0.2 }.map { text.substring(with: $0.range) }.joined(separator: " ")
+        XCTAssertGreaterThanOrEqual(DictationReplayTests.share(english, DictationReplayTests.isLatin), 0.9, english)
+        XCTAssertGreaterThanOrEqual(english.split(separator: " ").count, 10, english)
+        XCTAssertGreaterThanOrEqual(DictationReplayTests.share(russianAfter, DictationReplayTests.isCyrillic), 0.9, russianAfter)
+        XCTAssertGreaterThanOrEqual(russianAfter.components(separatedBy: "Москв").count - 1, 2, russianAfter)
+    }
+
+    /// SO-89 on the real models: Ukrainian after Russian, for someone with both keyboards (both in tinylid's list): its
+    /// pieces switch the dictation, and the Russian before them stays. Four times ru.wav, then uk.wav twice; before, no
+    /// verdict on the whole speech (60% Russian) was sure of Ukrainian.
+    func testAUkrainianTurnAfterRussianIsFound() throws {
+        let pause = DictationReplayTests.silence(1.2)
+        var audio: [Float] = []
+        for _ in 0 ..< 4 {
+            audio += TestResources.clip("ru.wav") + pause
+        }
+        let turn = audio.count
+        for _ in 0 ..< 2 {
+            audio += TestResources.clip("uk.wav") + pause
+        }
+        let outcome = self.dictate(audio, candidates: ["ru", "uk", "en"], restrictedTo: ["en", "ru", "uk"], caughtUpAt: [turn])
+        XCTAssertNil(outcome.failure)
+        let transcript = try XCTUnwrap(outcome.transcript)
+        print("TEXT ru→uk: \(transcript.text) \(outcome.confirmed)")
+        XCTAssertEqual(outcome.routes.last, .pack(TestResources.pack("en-ru-uk"), languages: ["uk"]), "\(outcome.logs)")
+        let text = transcript.text as NSString
+        let second = Double(turn) / 16000.0
+        let russian = transcript.segments.filter { $0.end <= second }.map { text.substring(with: $0.range) }.joined(separator: " ")
+        let ukrainian = transcript.segments.filter { $0.start >= second + 7.0 }.map { text.substring(with: $0.range) }.joined(separator: " ")
+        XCTAssertGreaterThanOrEqual(russian.components(separatedBy: "Москв").count - 1, 3, russian)
+        XCTAssertTrue(ukrainian.contains("Києві") || ukrainian.contains("і"), ukrainian)
     }
 
     /// Portuguese for someone whose languages are English and Russian: tinylid is sure of it, so its pack is
