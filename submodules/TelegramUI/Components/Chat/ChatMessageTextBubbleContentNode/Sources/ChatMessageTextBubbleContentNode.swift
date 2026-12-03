@@ -1136,7 +1136,7 @@ public class ChatMessageTextBubbleContentNode: ChatMessageBubbleContentNode {
                     }
                     // Everything that arrived is shown: nothing moves until the next chunk, which resumes the link
                     // (it ticked at 60 Hz for nothing between chunks; owner decision 2026-12-02).
-                    if controller.isWaitingForText {
+                    if controller.isWaitingForText, self.textRevealController === controller {
                         self.textRevealLink?.isPaused = true
                     }
                 }
