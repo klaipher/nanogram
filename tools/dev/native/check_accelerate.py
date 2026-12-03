@@ -114,19 +114,84 @@ def submodule_repo(root: Path, path: str) -> Path | None:
 
 # --- the fork's sources ---------------------------------------------------------------------------------------------
 
-def rust_code(text: str) -> str:
-    """The text without comments (line, doc and block), so commented-out code does not count."""
-    text = re.sub(r"/\*.*?\*/", " ", text, flags=re.S)
-    return "\n".join(line.split("//", 1)[0] for line in text.splitlines())
+RAW_STRING = re.compile(r'(?:b|c)?r(#*)"')
+CHAR_LITERAL = re.compile(r"'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F_]{1,6}\}|.)|[^\\'\n])'")
+
+
+def rust_code(text: str, strings: bool = True) -> str:
+    """The text without comments, read left to right as rustc reads it: line and doc comments, block comments (they
+    nest), and string, raw string and char literals, inside which `//` or `/*` is text. Commented-out code does not
+    count. With strings=False a literal's contents go too (`"..."` becomes `""`), so a path or a call written inside a
+    message does not count as code either. A lifetime (`'a`) is not a char literal."""
+    out: list[str] = []
+    i, n = 0, len(text)
+    while i < n:
+        if text.startswith("//", i):
+            end = text.find("\n", i)
+            i = n if end < 0 else end
+            continue
+        if text.startswith("/*", i):
+            depth, i = 1, i + 2
+            while i < n and depth:
+                if text.startswith("/*", i):
+                    depth, i = depth + 1, i + 2
+                elif text.startswith("*/", i):
+                    depth, i = depth - 1, i + 2
+                else:
+                    i += 1
+            out.append(" ")
+            continue
+        raw = RAW_STRING.match(text, i) if i == 0 or not (text[i - 1].isalnum() or text[i - 1] == "_") else None
+        if raw:
+            close = '"' + raw.group(1)
+            end = text.find(close, raw.end())
+            end = n if end < 0 else end + len(close)
+            out.append(text[i:end] if strings else text[i:raw.end()] + close)
+            i = end
+            continue
+        if text[i] == '"':
+            end = i + 1
+            while end < n and text[end] != '"':
+                end += 2 if text[end] == "\\" else 1
+            end = min(end + 1, n)
+            out.append(text[i:end] if strings else '""')
+            i = end
+            continue
+        char = CHAR_LITERAL.match(text, i) if text[i] == "'" else None
+        if char:
+            out.append(char.group(0) if strings else "''")
+            i = char.end()
+            continue
+        out.append(text[i])
+        i += 1
+    return "".join(out)
 
 
 MODULE_DECL = re.compile(r"(?P<attrs>(?:#\[[^\]]*\]\s*)*)(?:pub(?:\s*\([^)]*\))?\s+)?mod\s+accelerate\s*;")
 CFG_ATTR = re.compile(r"#\[\s*cfg\s*\((?P<pred>[^\]]*)\)\s*\]")
-FEATURE_PRED = re.compile(r'\bfeature\s*=\s*"accelerate"')
-NEGATION = re.compile(r"\bnot\s*\(")
+# A cfg predicate's parts: the feature test, a string, the opening of a group (`all(`, `any(`, `not(`), its close.
+PRED_TOKEN = re.compile(r'(?P<feature>\bfeature\s*=\s*"accelerate")|"(?:\\.|[^"\\])*"|\b(?P<group>\w+)\s*\(|\)')
 ROUTE = re.compile(r"\baccelerate::")
 SGEMM_DECL = re.compile(r"\bextern\s*(?:\"C\"\s*)?\{[^}]*\bfn\s+cblas_sgemm\s*\(", re.S)
 SGEMM_USE = re.compile(r"\bcblas_sgemm\s*\(")
+
+
+def feature_tests(pred: str) -> tuple[bool, bool]:
+    """(the predicate tests `feature = "accelerate"` outside every not(...), it tests it inside one). A not() around
+    another part (`all(feature = "accelerate", not(target_os = "watchos"))`) leaves the gate on."""
+    plain = negated = False
+    groups: list[str] = []
+    for token in PRED_TOKEN.finditer(pred):
+        if token.group("feature"):
+            if "not" in groups:
+                negated = True
+            else:
+                plain = True
+        elif token.group("group"):
+            groups.append(token.group("group"))
+        elif token.group(0) == ")" and groups:
+            groups.pop()
+    return plain, negated
 
 
 def kernels_problems(text: str) -> list[str]:
@@ -134,13 +199,13 @@ def kernels_problems(text: str) -> list[str]:
     problems = []
     gated = False
     for match in MODULE_DECL.finditer(code):
-        preds = [m.group("pred") for m in CFG_ATTR.finditer(match.group("attrs"))]
-        if any(FEATURE_PRED.search(p) for p in preds) and not any(NEGATION.search(p) for p in preds):
+        tests = [feature_tests(m.group("pred")) for m in CFG_ATTR.finditer(match.group("attrs"))]
+        if any(plain for plain, _ in tests) and not any(negated for _, negated in tests):
             gated = True
     if not gated:
         problems.append(f'{KERNELS} has no `mod accelerate;` behind #[cfg(... feature = "accelerate" ...)]: '
                         f"the feature compiles nothing")
-    if not ROUTE.search(code):
+    if not ROUTE.search(rust_code(text, strings=False)):
         problems.append(f"{KERNELS} never routes to the accelerate module (no `accelerate::` path): "
                         f"the feature changes nothing")
     return problems
@@ -149,10 +214,10 @@ def kernels_problems(text: str) -> list[str]:
 def accelerate_problems(text: str | None) -> list[str]:
     if text is None:
         return [f"{ACCELERATE} is missing: the accelerate cfg has no cblas_sgemm kernel to compile"]
-    code = rust_code(text)
     problems = []
-    if not SGEMM_DECL.search(code):
+    if not SGEMM_DECL.search(rust_code(text)):
         problems.append(f"{ACCELERATE} does not declare `fn cblas_sgemm` in an extern block")
+    code = rust_code(text, strings=False)
     calls = [m for m in SGEMM_USE.finditer(code) if not re.search(r"\bfn\s+$", code[max(0, m.start() - 16):m.start()])]
     if not calls:
         problems.append(f"{ACCELERATE} never calls cblas_sgemm")

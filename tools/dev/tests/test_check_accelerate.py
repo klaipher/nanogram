@@ -145,6 +145,52 @@ class KernelsTests(unittest.TestCase):
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("accelerate::", problems[0])
 
+    def test_a_negation_of_another_predicate_keeps_the_gate(self):
+        text = TINYASR_KERNELS.replace('#[cfg(all(feature = "accelerate", target_vendor = "apple"))]\nmod accelerate;',
+                                       '#[cfg(all(feature = "accelerate", not(target_os = "watchos")))]\nmod accelerate;')
+        self.assertEqual(accel.kernels_problems(text), [])
+
+    def test_the_feature_negated_inside_a_group_fails(self):
+        text = TINYASR_KERNELS.replace('#[cfg(all(feature = "accelerate", target_vendor = "apple"))]\nmod accelerate;',
+                                       '#[cfg(all(target_vendor = "apple", not(feature = "accelerate")))]\nmod accelerate;')
+        self.assertTrue(any("mod accelerate" in p for p in accel.kernels_problems(text)))
+
+
+class CommentAndStringTests(unittest.TestCase):
+    """Comments are stripped left to right, as rustc reads them: markers inside strings and inside the other kind of
+    comment are text, block comments nest, and a path or call written inside a string literal is not code."""
+
+    GATE = '#[cfg(feature = "accelerate")]\nmod accelerate;\n'
+
+    def test_a_block_opener_inside_a_line_comment_keeps_the_code(self):
+        text = "// a stray /* in a line comment\n" + self.GATE + "fn f() { accelerate::g(); }\n/* a later block */\n"
+        self.assertEqual(accel.kernels_problems(text), [])
+
+    def test_a_line_comment_marker_inside_a_string_keeps_the_code(self):
+        text = self.GATE + 'fn f() { let url = "http://example.com"; accelerate::g(url); }\n'
+        self.assertEqual(accel.kernels_problems(text), [])
+
+    def test_nested_block_comments_hide_everything_inside(self):
+        text = "/* outer /* inner */\n" + self.GATE + "fn f() { accelerate::g(); }\n*/\n"
+        self.assertEqual(len(accel.kernels_problems(text)), 2)
+
+    def test_a_route_inside_a_string_does_not_count(self):
+        text = self.GATE + 'fn f() { panic!("accelerate::g failed"); }\n'
+        problems = accel.kernels_problems(text)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("accelerate::", problems[0])
+
+    def test_char_literals_lifetimes_and_raw_strings_are_read_as_rust(self):
+        text = (self.GATE + "fn f<'a>(x: &'a str) -> char { let q = '\"'; let e = '\\''; "
+                'let r = r#"a "quoted" // thing"#; let b = b"/*"; accelerate::g(x); q }\n')
+        self.assertEqual(accel.kernels_problems(text), [])
+
+    def test_a_cblas_sgemm_call_only_in_a_string_does_not_count(self):
+        text = ACCELERATE_RS.replace("        cblas_sgemm(101", '        log("cblas_sgemm(101) failed"); other(101')
+        problems = accel.accelerate_problems(text)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("never calls", problems[0])
+
 
 class AccelerateFileTests(unittest.TestCase):
     def test_declared_and_called_passes(self):
