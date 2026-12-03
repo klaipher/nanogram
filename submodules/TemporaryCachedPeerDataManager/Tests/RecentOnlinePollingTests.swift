@@ -170,9 +170,11 @@ final class RecentOnlinePollingTests: XCTestCase {
         observed.disposable.dispose()
     }
 
-    /// The topic's chat title (CL-50) and the side list beside it (CL-61) ask for the forum's count only while shown: a
-    /// closed side list asks nothing, the title asks from its making and stops when the topic leaves the screen.
-    func testATopicTitleAndAClosedSideListAskOnlyWhileShown() {
+    /// A screen made to be shown (as a topic's chat title is, CL-50) and one made ahead of showing (the topic's closed side
+    /// list, CL-61) ask for the count only while shown: the one made ahead asks nothing until it appears, the other asks from
+    /// its making and stops when it leaves the screen. The rules only: no test covers the title's wiring
+    /// (`ChatControllerContentData`'s reply-thread count, `onlineCountIsShown`, `ChatControllerImpl.updateIsOnScreen`).
+    func testAScreenMadeToBeShownAndOneMadeAheadAskOnlyWhileShown() {
         var subscriptions = 0
         var active = 0
         let poll = Signal<Int32?, NoError> { subscriber in
@@ -185,21 +187,21 @@ final class RecentOnlinePollingTests: XCTestCase {
         }
         let sideList = RecentOnlineScreenVisibility(madeAheadOfShowing: true)
         let sideListCount = RecentOnlinePolling.whileShown(poll, isShown: sideList.isOnScreen(inForeground: .single(true))).start()
-        XCTAssertEqual(subscriptions, 0, "a closed side list asks nothing")
+        XCTAssertEqual(subscriptions, 0, "a screen made ahead asks nothing")
 
         let topic = RecentOnlineScreenVisibility(madeAheadOfShowing: false)
         var titleValues: [Int32?] = []
         let titleCount = RecentOnlinePolling.whileShown(poll, isShown: topic.isOnScreen(inForeground: .single(true))).start(next: { value in
             titleValues.append(value)
         })
-        XCTAssertEqual(subscriptions, 1, "the title asks from its making")
+        XCTAssertEqual(subscriptions, 1, "a screen made to be shown asks from its making")
         XCTAssertEqual(titleValues, [nil, 30])
 
         sideList.appeared()
         XCTAssertEqual(active, 2)
         sideList.disappeared()
         topic.disappeared()
-        XCTAssertEqual(active, 0, "the topic covered: nothing asks")
+        XCTAssertEqual(active, 0, "both off the screen: nothing asks")
         XCTAssertEqual(titleValues, [nil, 30], "the count shown stays")
 
         topic.appeared()
