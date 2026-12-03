@@ -194,10 +194,16 @@ public struct LinkedChatsSummaryUpdate<Update, Value> {
     public let isFirst: Bool
 }
 
-/// The state of one `linkedChatsSummaryPairing` subscription. Every event arrives on the Postbox queue (the list views', the
-/// summary view's and the transaction's values are all sent there); a recursive lock keeps the state and the order of the
-/// outputs whatever the thread.
+/// The state of one `linkedChatsSummaryPairing` subscription. In the app every event arrives on the Postbox queue (the
+/// list views', the summary view's and the read's values are all sent there); the lock keeps the state whatever the
+/// thread, and `perform` sends the outputs outside it, in the order they were decided.
 private final class LinkedChatsSummaryPairingState<Update, Value: Equatable> {
+    enum Output {
+        case next(LinkedChatsSummaryUpdate<Update, Value>)
+        case completion
+    }
+
+    /// Recursive: a view or a read that sends while it is started (inside `perform`) comes back in.
     let lock = NSRecursiveLock()
     var isDisposed = false
     /// Bumped by every update: a read requested for an older one is dropped.
@@ -209,6 +215,76 @@ private final class LinkedChatsSummaryPairingState<Update, Value: Equatable> {
     var lastValue: Value?
     var liveDisposable: Disposable?
     var readDisposable: Disposable?
+    /// How many `perform` calls the lock's owner is inside.
+    var depth = 0
+    /// Decided, not sent yet, oldest first.
+    var outputs: [Output] = []
+    /// The views and reads an update replaced, disposed once the lock is released.
+    var replaced: [Disposable] = []
+    /// A `perform` is sending `outputs`; the others leave theirs to it.
+    var isSending = false
+
+    /// Runs `f` under the lock. The outermost call then, with the lock released, disposes what `f` replaced and sends the
+    /// outputs queued so far. While one call is sending, outputs that another thread or a reentering downstream queues
+    /// are sent by that call, after the one it is sending: the order they were decided in, one at a time. Nothing is sent
+    /// or disposed under the lock, so a downstream may wait for a thread that disposes this subscription or sends to it.
+    func perform(_ subscriber: Subscriber<LinkedChatsSummaryUpdate<Update, Value>, NoError>, _ f: () -> Void) {
+        self.lock.lock()
+        self.depth += 1
+        f()
+        self.depth -= 1
+        if self.depth != 0 {
+            self.lock.unlock()
+            return
+        }
+        let replaced = self.replaced
+        self.replaced = []
+        let sends = !self.isSending && !self.outputs.isEmpty
+        if sends {
+            self.isSending = true
+        }
+        self.lock.unlock()
+
+        for disposable in replaced {
+            disposable.dispose()
+        }
+        if !sends {
+            return
+        }
+        while true {
+            self.lock.lock()
+            if self.isDisposed || self.outputs.isEmpty {
+                self.outputs.removeAll()
+                self.isSending = false
+                self.lock.unlock()
+                return
+            }
+            let output = self.outputs.removeFirst()
+            self.lock.unlock()
+            switch output {
+            case let .next(value):
+                subscriber.putNext(value)
+            case .completion:
+                subscriber.putCompletion()
+            }
+        }
+    }
+
+    /// Under the lock: the read is dropped (disposed once the lock is released).
+    func replaceRead() {
+        if let readDisposable = self.readDisposable {
+            self.replaced.append(readDisposable)
+            self.readDisposable = nil
+        }
+    }
+
+    /// Under the lock: the kept view is dropped (disposed once the lock is released).
+    func replaceLive() {
+        if let liveDisposable = self.liveDisposable {
+            self.replaced.append(liveDisposable)
+            self.liveDisposable = nil
+        }
+    }
 }
 
 /// The peers an update names, in the summary view's key: each once, sorted (the summary does not depend on their order, so
@@ -218,6 +294,11 @@ private func linkedChatsSummaryKeyPeerIds(_ peerIds: [PeerId]) -> [PeerId] {
 }
 
 /// `Postbox.linkedChatsSummaries(pairedWith:peerIds:value:)` with the view and the read injectable (tests count them).
+///
+/// A view or read replaced by a newer update is disposed only after the lock is released, so a value of it can still come
+/// in until then (from another thread, or one that was already on its way): the kept view's is dropped by the peers it
+/// was made for, the read's by its generation. `live` and `read` are started under the lock; Postbox's dispatch theirs
+/// to the Postbox queue, and one that sends while it starts is taken in through the recursive lock.
 func linkedChatsSummaryPairing<Update, Value: Equatable>(
     updates: Signal<Update, NoError>,
     peerIds: @escaping (Update) -> [PeerId],
@@ -229,82 +310,76 @@ func linkedChatsSummaryPairing<Update, Value: Equatable>(
         let state = LinkedChatsSummaryPairingState<Update, Value>()
 
         let updatesDisposable = updates.start(next: { update in
-            state.lock.lock()
-            defer {
-                state.lock.unlock()
-            }
-            if state.isDisposed {
-                return
-            }
-            state.generation += 1
-            state.currentUpdate = update
             let keyPeerIds = linkedChatsSummaryKeyPeerIds(peerIds(update))
-            if keyPeerIds.isEmpty {
-                // As `mapToSignal` to `.single`: at once, and nothing of an earlier update's summary stays.
-                state.liveDisposable?.dispose()
-                state.liveDisposable = nil
-                state.readDisposable?.dispose()
-                state.readDisposable = nil
-                state.currentPeerIds = nil
-                state.isWaitingForRead = false
-                state.lastValue = nil
-                subscriber.putNext(LinkedChatsSummaryUpdate(update: update, value: nil, isFirst: true))
-                return
-            }
+            state.perform(subscriber) {
+                if state.isDisposed {
+                    return
+                }
+                state.generation += 1
+                state.currentUpdate = update
+                state.replaceRead()
+                if keyPeerIds.isEmpty {
+                    // As `mapToSignal` to `.single`: at once, and nothing of an earlier update's summary stays.
+                    state.replaceLive()
+                    state.currentPeerIds = nil
+                    state.isWaitingForRead = false
+                    state.lastValue = nil
+                    state.outputs.append(.next(LinkedChatsSummaryUpdate(update: update, value: nil, isFirst: true)))
+                    return
+                }
 
-            if state.currentPeerIds != keyPeerIds {
-                state.liveDisposable?.dispose()
-                state.currentPeerIds = keyPeerIds
-                state.liveDisposable = live(keyPeerIds).start(next: { view in
-                    state.lock.lock()
-                    defer {
-                        state.lock.unlock()
+                // Before the view and the read start: a value the view sends as it starts waits for the read like any other.
+                state.isWaitingForRead = true
+                let generation = state.generation
+
+                if state.currentPeerIds != keyPeerIds {
+                    state.replaceLive()
+                    state.currentPeerIds = keyPeerIds
+                    state.liveDisposable = live(keyPeerIds).start(next: { view in
+                        state.perform(subscriber) {
+                            // A replaced view's value, a read's result not out yet, or a value equal to the one shown:
+                            // nothing to send.
+                            if state.isDisposed || state.isWaitingForRead || state.currentPeerIds != keyPeerIds {
+                                return
+                            }
+                            guard let currentUpdate = state.currentUpdate else {
+                                return
+                            }
+                            let mapped = value(view)
+                            if mapped == state.lastValue {
+                                return
+                            }
+                            state.lastValue = mapped
+                            state.outputs.append(.next(LinkedChatsSummaryUpdate(update: currentUpdate, value: mapped, isFirst: false)))
+                        }
+                    })
+                }
+
+                // The value shown with this update is read in a transaction of its own, which runs after the one that sent
+                // the update: it sees that transaction's writes (the summary view is replayed only after the chat list
+                // views), and its start notices another process's writes first, as the views made for every update did.
+                state.readDisposable = read(keyPeerIds).start(next: { view in
+                    state.perform(subscriber) {
+                        // A read for an update a newer one replaced, or one already shown.
+                        if state.isDisposed || state.generation != generation || !state.isWaitingForRead {
+                            return
+                        }
+                        guard let currentUpdate = state.currentUpdate else {
+                            return
+                        }
+                        let mapped = value(view)
+                        state.isWaitingForRead = false
+                        state.lastValue = mapped
+                        state.outputs.append(.next(LinkedChatsSummaryUpdate(update: currentUpdate, value: mapped, isFirst: true)))
                     }
-                    // A later view's value, a read's result not out yet, or a value equal to the one shown: nothing to send.
-                    if state.isDisposed || state.isWaitingForRead || state.currentPeerIds != keyPeerIds {
-                        return
-                    }
-                    guard let currentUpdate = state.currentUpdate else {
-                        return
-                    }
-                    let mapped = value(view)
-                    if mapped == state.lastValue {
-                        return
-                    }
-                    state.lastValue = mapped
-                    subscriber.putNext(LinkedChatsSummaryUpdate(update: currentUpdate, value: mapped, isFirst: false))
                 })
             }
-
-            // The value shown with this update is read in a transaction of its own, which runs after the one that sent the
-            // update: it sees that transaction's writes (the summary view is replayed only after the chat list views), and
-            // its start notices another process's writes first, as the views made for every update did.
-            state.readDisposable?.dispose()
-            state.isWaitingForRead = true
-            let generation = state.generation
-            state.readDisposable = read(keyPeerIds).start(next: { view in
-                state.lock.lock()
-                defer {
-                    state.lock.unlock()
-                }
-                if state.isDisposed || state.generation != generation || !state.isWaitingForRead {
-                    return
-                }
-                guard let currentUpdate = state.currentUpdate else {
-                    return
-                }
-                let mapped = value(view)
-                state.isWaitingForRead = false
-                state.lastValue = mapped
-                subscriber.putNext(LinkedChatsSummaryUpdate(update: currentUpdate, value: mapped, isFirst: true))
-            })
         }, completed: {
             // As `mapToSignal`: the output completes with the list only when no summary is followed.
-            state.lock.lock()
-            let completes = !state.isDisposed && state.currentPeerIds == nil
-            state.lock.unlock()
-            if completes {
-                subscriber.putCompletion()
+            state.perform(subscriber) {
+                if !state.isDisposed && state.currentPeerIds == nil {
+                    state.outputs.append(.completion)
+                }
             }
         })
 
@@ -315,6 +390,7 @@ func linkedChatsSummaryPairing<Update, Value: Equatable>(
             let readDisposable = state.readDisposable
             state.liveDisposable = nil
             state.readDisposable = nil
+            state.outputs.removeAll()
             state.lock.unlock()
             updatesDisposable.dispose()
             liveDisposable?.dispose()
