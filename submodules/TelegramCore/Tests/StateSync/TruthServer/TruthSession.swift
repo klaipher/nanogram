@@ -4693,8 +4693,10 @@ final class TruthSessionDriver {
             let services = DisposableSet()
             if !self.world.topicLists.isEmpty {
                 // As `managedServiceViews` runs them: the topic lists' holes, and the retries of thread infos a push, a
-                // fill or a page could not get.
-                services.add(managedForumTopicListHoles(network: self.network, postbox: self.fixture.postbox, accountPeerId: StateSyncFixture.accountPeerId, stateManager: stateManager).start())
+                // fill or a page could not get. A page's transient failure (the injected 500s) is asked again on the old
+                // 200 ms curve, not the app's 5 s doubling (owner decision 2026-12-02): three injected in a row would
+                // outlast `fillTimeout`, and the sessions check convergence; `ForumTopicListRetryTests` checks the backoff.
+                services.add(managedForumTopicListHoles(network: self.network, postbox: self.fixture.postbox, accountPeerId: StateSyncFixture.accountPeerId, stateManager: stateManager, retryDelay: { failures in readStateRetryDelay(failures: failures) }).start())
                 if !stateManager.usesLeanSyncCore {
                     // On the core path the reference follow-ups' machine fetches them (M7b, A8).
                     services.add(managedForumThreadInfoRetries(accountPeerId: StateSyncFixture.accountPeerId, postbox: self.fixture.postbox, network: self.network).start())

@@ -16,15 +16,17 @@ enum PeerChannelMemberContextKey: Equatable, Hashable {
     case banned(String?)
 }
 
+/// A chat's online count, shared by everything that shows it. It is asked every `RecentOnlinePolling.interval` while it
+/// has subscribers and not at all without them (owner decision 2026-12-02; it went on for the 60 s the context outlives
+/// its last subscriber). A subscriber that comes back asks at once if the last answer is an interval old.
 private final class PeerChannelMembersOnlineContext {
-    let subscribers = Bag<(Int32) -> Void>()
-    let disposable: Disposable
+    let subscribers = Bag<(Int32?) -> Void>()
+    let disposable = MetaDisposable()
     var value: Int32?
+    /// When the last answer arrived (`CFAbsoluteTimeGetCurrent`), nil before the first.
+    var lastAnswerTime: Double?
+    var isPolling = false
     var emptyTimer: SwiftSignalKit.Timer?
-    
-    init(disposable: Disposable) {
-        self.disposable = disposable
-    }
 }
 
 private final class ProfileDataPreloadContext {
@@ -77,32 +79,14 @@ private final class PeerChannelMemberCategoriesContextsManagerImpl {
         }
     }
     
-    func recentOnline(account: Account, accountPeerId: PeerId, peerId: PeerId, updated: @escaping (Int32) -> Void) -> Disposable {
+    /// `updated` gets the count, nil while it is unknown (no answer yet).
+    func recentOnline(account: Account, accountPeerId: PeerId, peerId: PeerId, updated: @escaping (Int32?) -> Void) -> Disposable {
         let context: PeerChannelMembersOnlineContext
         if let current = self.onlineContexts[peerId] {
             context = current
         } else {
-            let disposable = MetaDisposable()
-            context = PeerChannelMembersOnlineContext(disposable: disposable)
+            context = PeerChannelMembersOnlineContext()
             self.onlineContexts[peerId] = context
-            
-            let signal = (
-                TelegramEngine(account: account).peers.chatOnlineMembers(peerId: peerId)
-                |> then(
-                    .complete()
-                    |> delay(30.0, queue: .mainQueue())
-                )
-            ) |> restart
-            
-            disposable.set(signal.start(next: { [weak context] value in
-                guard let context = context else {
-                    return
-                }
-                context.value = value
-                for f in context.subscribers.copyItems() {
-                    f(value)
-                }
-            }))
         }
         
         if let emptyTimer = context.emptyTimer {
@@ -113,7 +97,25 @@ private final class PeerChannelMemberCategoriesContextsManagerImpl {
         let index = context.subscribers.add({ next in
             updated(next)
         })
-        updated(context.value ?? 0)
+        updated(context.value)
+        
+        if !context.isPolling {
+            // The first subscriber, or one coming back: asked at once unless the last answer is less than an interval old.
+            context.isPolling = true
+            let initialDelay = RecentOnlinePolling.delayBeforeNextRequest(lastRequestTime: context.lastAnswerTime, now: CFAbsoluteTimeGetCurrent())
+            let signal = RecentOnlinePolling.poll(TelegramEngine(account: account).peers.chatOnlineMembers(peerId: peerId), initialDelay: initialDelay, interval: RecentOnlinePolling.interval, queue: .mainQueue())
+            |> deliverOnMainQueue
+            context.disposable.set(signal.start(next: { [weak context] value in
+                guard let context = context else {
+                    return
+                }
+                context.value = value
+                context.lastAnswerTime = CFAbsoluteTimeGetCurrent()
+                for f in context.subscribers.copyItems() {
+                    f(value)
+                }
+            }))
+        }
         
         return ActionDisposable { [weak self, weak context] in
             Queue.mainQueue().async {
@@ -123,6 +125,10 @@ private final class PeerChannelMemberCategoriesContextsManagerImpl {
                 if let current = strongSelf.onlineContexts[peerId], let context = context, current === context {
                     current.subscribers.remove(index)
                     if current.subscribers.isEmpty {
+                        // Nothing shows the count: no request until something does again. The count and its time stay
+                        // for the context's last 60 s.
+                        current.isPolling = false
+                        current.disposable.set(nil)
                         if current.emptyTimer == nil {
                             let timer = SwiftSignalKit.Timer(timeout: 60.0, repeat: false, completion: { [weak context] in
                                 if let current = strongSelf.onlineContexts[peerId], let context = context, current === context {
@@ -600,10 +606,26 @@ public final class PeerChannelMemberCategoriesContextsManager {
         }
     }
     
+    /// The chat's online count, asked every 30 s while subscribed (0 while unknown).
     public func recentOnline(account: Account, accountPeerId: PeerId, peerId: PeerId) -> Signal<Int32, NoError> {
+        return self.recentOnlineIfKnown(account: account, accountPeerId: accountPeerId, peerId: peerId)
+        |> map { value -> Int32 in
+            return value ?? 0
+        }
+    }
+    
+    /// The chat's online count, asked only while `isShown` is true (`RecentOnlinePolling.whileShown`): nil first and while
+    /// unknown; hidden, nothing is asked for this subscriber and the last count stays. A forum list's header (owner
+    /// decision 2026-12-02). The poll is the chat's, one for all subscribers: while another one is subscribed (a topic's
+    /// chat title, which uses the signature without `isShown`) it goes on.
+    public func recentOnline(account: Account, accountPeerId: PeerId, peerId: PeerId, isShown: Signal<Bool, NoError>) -> Signal<Int32?, NoError> {
+        return RecentOnlinePolling.whileShown(self.recentOnlineIfKnown(account: account, accountPeerId: accountPeerId, peerId: peerId), isShown: isShown)
+    }
+    
+    private func recentOnlineIfKnown(account: Account, accountPeerId: PeerId, peerId: PeerId) -> Signal<Int32?, NoError> {
         return Signal { [weak self] subscriber in
             guard let strongSelf = self else {
-                subscriber.putNext(0)
+                subscriber.putNext(nil)
                 subscriber.putCompletion()
                 return EmptyDisposable
             }

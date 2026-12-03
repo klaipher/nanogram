@@ -158,6 +158,18 @@ private func chatListV2AnimationFacts(entries: [ChatListNodeEntry], isLoading: B
 /// per entry, built by ChatListUI's own mapper (`chatListNodeItems`), so the rows are the old screen's. Delivered on the
 /// main queue in order.
 final class ChatListV2PageData {
+    /// Rows on each side of a moved window's point (`ChatListV2Window.navigationCount`): the windows are read with it
+    /// and the page's requests lead a flight by it (`chatListV2WindowRequest`).
+    static let navigationCount: Int = {
+        #if DEBUG
+        // `TG_CHATLIST_WINDOW_COUNT`: smaller moved windows, so one flight crosses several of their ends (scroll trace probe).
+        if let count = ProcessInfo.processInfo.environment["TG_CHATLIST_WINDOW_COUNT"].flatMap(Int.init) {
+            return count
+        }
+        #endif
+        return ChatListV2Window.navigationCount
+    }()
+
     private let context: AccountContext
     private let location: ChatListControllerLocation
     /// The page's folder (nil: All Chats); its definition can change (`updateFilter`).
@@ -210,14 +222,7 @@ final class ChatListV2PageData {
         let views = self.locationRequest.get()
         |> mapToSignal { request -> Signal<(ChatListNodeViewUpdate, Request, Int), NoError> in
             let subscription = viewSubscriptions.modify { $0 + 1 }
-            var navigationCount = ChatListV2Window.navigationCount
-            #if DEBUG
-            // `TG_CHATLIST_WINDOW_COUNT`: smaller moved windows, so one flight crosses several of their ends (scroll trace probe).
-            if let count = ProcessInfo.processInfo.environment["TG_CHATLIST_WINDOW_COUNT"].flatMap(Int.init) {
-                navigationCount = count
-            }
-            #endif
-            let view = chatListViewForLocation(chatListLocation: location, location: request.location, account: account, shouldLoadCanMessagePeer: false, unreadOnly: request.unreadOnly, navigationCount: navigationCount)
+            let view = chatListViewForLocation(chatListLocation: location, location: request.location, account: account, shouldLoadCanMessagePeer: false, unreadOnly: request.unreadOnly, navigationCount: ChatListV2PageData.navigationCount)
             |> map { update -> (ChatListNodeViewUpdate, Request, Int) in
                 return (update, request, subscription)
             }

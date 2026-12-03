@@ -56,6 +56,20 @@ public final class ChatListV2Screen: ViewControllerComponentContainer, ChatListC
     var hasAppeared: Bool {
         return self.didAppearOnce
     }
+    /// The screen is shown: from its making (it is made to be shown) until `viewDidDisappear`, and again from
+    /// `viewDidAppear`.
+    private let isShownValue = ValuePromise<Bool>(true, ignoreRepeated: true)
+    /// The screen is shown with the app in the foreground: what a forum list's online count is asked under (owner decision
+    /// 2026-12-02; it was asked every 30 s for as long as the screen existed, covered or in the background). The inline
+    /// forum's header reads the root screen's. A topic of the forum keeps the same poll going through its own chat title
+    /// (`ChatControllerContentData`, upstream's, ungated), which the topic's prewarmed side list (shown while closed) shares.
+    var isOnScreen: Signal<Bool, NoError> {
+        return combineLatest(self.isShownValue.get(), self.context.sharedContext.applicationBindings.applicationInForeground)
+        |> map { isShown, inForeground -> Bool in
+            return isShown && inForeground
+        }
+        |> distinctUntilChanged
+    }
     private var displayNodeShim: ChatListV2DisplayNodeShim?
     private(set) var headerModel: ChatListV2HeaderModel?
     let sharedOpenStoryProgressDisposable = MetaDisposable()
@@ -394,6 +408,7 @@ public final class ChatListV2Screen: ViewControllerComponentContainer, ChatListC
         // every open of the side list (CLC:2246-2248).
         self.updateSideListTopicIcons()
         self.didAppearOnce = true
+        self.isShownValue.set(true)
         self.componentView?.setIsShown(true)
         self.setupHistoryPreloadIfNeeded()
         self.runAppearancePrompts()
@@ -408,6 +423,7 @@ public final class ChatListV2Screen: ViewControllerComponentContainer, ChatListC
 
     override public func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
+        self.isShownValue.set(false)
         self.componentView?.setIsShown(false)
     }
 

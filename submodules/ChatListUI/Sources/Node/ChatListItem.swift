@@ -282,17 +282,21 @@ private final class ChatListItemTagListComponent: Component {
     let tags: [ChatListItemContent.Tag]
     let theme: PresentationTheme
     let sizeFactor: CGFloat
+    /// `ChatListNodeInteraction.customEmojiLoopCount`: the loops a custom emoji in a tag plays (nil: while seen).
+    let emojiLoopCount: Int?
     
     init(
         context: AccountContext,
         tags: [ChatListItemContent.Tag],
         theme: PresentationTheme,
-        sizeFactor: CGFloat
+        sizeFactor: CGFloat,
+        emojiLoopCount: Int?
     ) {
         self.context = context
         self.tags = tags
         self.theme = theme
         self.sizeFactor = sizeFactor
+        self.emojiLoopCount = emojiLoopCount
     }
     
     static func ==(lhs: ChatListItemTagListComponent, rhs: ChatListItemTagListComponent) -> Bool {
@@ -306,6 +310,9 @@ private final class ChatListItemTagListComponent: Component {
             return false
         }
         if lhs.sizeFactor != rhs.sizeFactor {
+            return false
+        }
+        if lhs.emojiLoopCount != rhs.emojiLoopCount {
             return false
         }
         return true
@@ -329,7 +336,7 @@ private final class ChatListItemTagListComponent: Component {
             preconditionFailure()
         }
         
-        func update(context: AccountContext, title: ChatFolderTitle, backgroundColor: UIColor, foregroundColor: UIColor, sizeFactor: CGFloat) -> CGSize {
+        func update(context: AccountContext, title: ChatFolderTitle, backgroundColor: UIColor, foregroundColor: UIColor, sizeFactor: CGFloat, emojiLoopCount: Int?) -> CGSize {
             self.currentTitle = title
             
             let titleValue = ChatFolderTitle(text: title.text.isEmpty ? " " : title.text, entities: title.entities, enableAnimations: title.enableAnimations)
@@ -342,7 +349,8 @@ private final class ChatListItemTagListComponent: Component {
                     placeholderColor: foregroundColor.withMultipliedAlpha(0.1),
                     text: .plain(titleValue.attributedString(font: Font.semibold(floor(11.0 * sizeFactor)), textColor: foregroundColor)),
                     manualVisibilityControl: true,
-                    resetAnimationsOnVisibilityChange: true
+                    resetAnimationsOnVisibilityChange: true,
+                    emojiLoopCount: emojiLoopCount
                 )),
                 environment: {},
                 containerSize: CGSize(width: 100.0, height: 100.0)
@@ -437,7 +445,7 @@ private final class ChatListItemTagListComponent: Component {
                     self.addSubview(itemView)
                 }
                 
-                let itemSize = itemView.update(context: component.context, title: itemTitle, backgroundColor: itemBackgroundColor, foregroundColor: itemForegroundColor, sizeFactor: component.sizeFactor)
+                let itemSize = itemView.update(context: component.context, title: itemTitle, backgroundColor: itemBackgroundColor, foregroundColor: itemForegroundColor, sizeFactor: component.sizeFactor, emojiLoopCount: component.emojiLoopCount)
                 let itemFrame = CGRect(origin: CGPoint(x: nextX, y: 0.0), size: itemSize)
                 itemView.frame = itemFrame
                 itemView.updateVisibility(self.isVisible)
@@ -5264,7 +5272,8 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                         attemptSynchronous: synchronousLoads,
                         // `tintsText`: a template custom emoji's colour (the text's, `TextNode.embeddedItemColorKey`) through
                         // the tint transition, as the text's own tint.
-                        colorTransition: item.tintsText ? tintTransition : .immediate
+                        colorTransition: item.tintsText ? tintTransition : .immediate,
+                        emojiLoopCount: item.interaction.customEmojiLoopCount
                     ))
                     let textTwin = textTwinApply?(nil)
                     strongSelf.textTint.apply(node: strongSelf.textNode.textNode, twin: textTwin, twinTextNode: textTwin?.textNode, enabled: item.tintsText, tint: tintedText.tint, size: textLayout.size, transition: tintTransition)
@@ -5737,7 +5746,8 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                                 context: item.context,
                                 tags: itemTags,
                                 theme: item.presentationData.theme,
-                                sizeFactor: sizeFactor
+                                sizeFactor: sizeFactor,
+                                emojiLoopCount: item.interaction.customEmojiLoopCount
                             )),
                             environment: {},
                             containerSize: itemTagListFrame.size

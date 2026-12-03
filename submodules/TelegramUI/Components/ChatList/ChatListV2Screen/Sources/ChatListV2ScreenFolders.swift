@@ -298,7 +298,9 @@ extension ChatListV2Screen {
             },
             selectedTab: selectedTab,
             isEditing: isEditing,
-            liftWhileSwitching: !isTablet
+            liftWhileSwitching: !isTablet,
+            // Custom emoji in folder titles play two loops, then stop (`ChatListV2CustomEmoji`).
+            titleEmojiLoopCount: ChatListV2CustomEmoji.loopCount
         ))
         if self.isUnreadOnly {
             panels.insert(HeaderPanelContainerComponent.Panel(

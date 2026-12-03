@@ -3,7 +3,8 @@ import SwiftSignalKit
 import MtProtoKit
 
 /// The wait before a read-state request that failed is asked again, after its `failures`-th failure in a row: 200 ms per
-/// failure, at most 5 s (the account machine's `retryDelay`, as `forumTopicListRetryDelay`).
+/// failure, at most 5 s (the account machine's `retryDelay`; the topic lists' `forumTopicListRetryDelay` was the same until
+/// 2026-12-02).
 func readStateRetryDelay(failures: Int) -> Double {
     return min(5.0, 0.2 * Double(failures))
 }

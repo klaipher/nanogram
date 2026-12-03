@@ -1,6 +1,7 @@
 import Foundation
 import SwiftSignalKit
 import Postbox
+import MtProtoKit
 internal import TelegramApi
 
 public final class EngineMessageHistoryThread {
@@ -739,7 +740,11 @@ struct LoadMessageHistoryThreadsResult {
 }
 
 enum LoadMessageHistoryThreadsError {
+    /// No server answer to read: the peer is not stored, is not a forum, or has no input peer.
     case generic
+    /// The server's answer to the page's request (`messages.getForumTopics`, `messages.getSavedDialogs`), which the topic
+    /// lists' fill reads to stop asking after a permanent one (`forumTopicListErrorIsPermanent`).
+    case server(MTRpcError)
 }
 
 public func _internal_fillSavedMessageHistory(accountPeerId: PeerId, postbox: Postbox, network: Network) -> Signal<Never, NoError> {
@@ -897,7 +902,7 @@ func _internal_requestMessageHistoryThreads(accountPeerId: PeerId, postbox: Post
                     // (M5c's L-1).
                     return .single(.savedDialogs(.init(dialogs: [], messages: [], chats: [], users: [])))
                 } else {
-                    return .fail(.generic)
+                    return .fail(.server(error))
                 }
             }
             |> mapToSignal { result -> Signal<LoadMessageHistoryThreadsResult, LoadMessageHistoryThreadsError> in
@@ -1260,8 +1265,8 @@ func _internal_requestMessageHistoryThreads(accountPeerId: PeerId, postbox: Post
                 let offset = offsetIndex.map { ForumTopicsPage.Offset(date: $0.timestamp, messageId: $0.messageId, topicId: Int32(clamping: $0.threadId)) }
                 let request = forumTopicsPageRequest(peer: inputPeer, query: query, iconEmojiId: iconEmojiId, isClosed: nil, offset: offset, limit: Int32(limit))
                 let signal: Signal<LoadMessageHistoryThreadsResult, LoadMessageHistoryThreadsError> = network.request(request)
-                |> mapError { _ -> LoadMessageHistoryThreadsError in
-                    return .generic
+                |> mapError { error -> LoadMessageHistoryThreadsError in
+                    return .server(error)
                 }
                 |> mapToSignal { result -> Signal<LoadMessageHistoryThreadsResult, LoadMessageHistoryThreadsError> in
                     let payload = result.payload

@@ -1,4 +1,4 @@
-load("@build_bazel_rules_swift//swift:swift.bzl", "swift_library")
+load("@build_bazel_rules_swift//swift:swift.bzl", "swift_library", "swift_test")
 
 swift_library(
     name = "TemporaryCachedPeerDataManager",
@@ -17,5 +17,21 @@ swift_library(
     ],
     visibility = [
         "//visibility:public",
+    ],
+)
+
+# Host (macOS) test of the online count's polling rules, which need only Foundation and SwiftSignalKit.
+# Run with `./build-input/bazel-9.3.2-darwin-arm64 test //submodules/TemporaryCachedPeerDataManager:TemporaryCachedPeerDataManagerHostTests`.
+swift_test(
+    name = "TemporaryCachedPeerDataManagerHostTests",
+    srcs = [
+        "Sources/RecentOnlinePolling.swift",
+        "Tests/RecentOnlinePollingTests.swift",
+    ],
+    copts = [
+        "-warnings-as-errors",
+    ],
+    deps = [
+        "//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit",
     ],
 )

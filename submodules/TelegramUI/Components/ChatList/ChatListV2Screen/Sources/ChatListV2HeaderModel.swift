@@ -208,6 +208,7 @@ final class ChatListV2HeaderModel {
                 self.ready.set(.single(true))
             }
         case let .forum(peerId):
+            let isOnScreen = screen.isOnScreen
             let peerView = Promise<EngineRawPeerView>()
             peerView.set(context.account.viewTracker.peerView(peerId))
 
@@ -231,7 +232,9 @@ final class ChatListV2HeaderModel {
             |> mapToSignal { isLarge -> Signal<(total: Int32?, recent: Int32?), NoError> in
                 if let isLarge = isLarge {
                     if isLarge {
-                        return context.peerChannelMemberCategoriesContextsManager.recentOnline(account: context.account, accountPeerId: context.account.peerId, peerId: peerId)
+                        // `messages.getOnlines` every 30 s only while this list is on screen, at once on its return when
+                        // the last answer is 30 s old (owner decision 2026-12-02); hidden, the count shown stays.
+                        return context.peerChannelMemberCategoriesContextsManager.recentOnline(account: context.account, accountPeerId: context.account.peerId, peerId: peerId, isShown: isOnScreen)
                         |> map { value -> (total: Int32?, recent: Int32?) in
                             return (nil, value)
                         }
