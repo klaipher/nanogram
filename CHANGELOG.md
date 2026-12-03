@@ -28,7 +28,9 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
   launch/resume counters under `countersByBuild.<build>` (plain `counters` still read, shown as "build not recorded";
   the key is left out when empty), rendered per day and build in the new `energy/first-frame.txt`
   (`LaunchHistogram.reportText`; on the owner's ledger it reproduces 12-03 134.1 ms, 24% within 100 ms, 9 over 250 ms).
-  Docs: `docs/subsystems/background-diagnostic.md` (the energy part of Send Report, for the analysts),
+  Docs: `docs/subsystems/background-diagnostic.md` (the energy part of Send Report, for the analysts; 0c98c0e4c:
+  `disk-writes.json`'s shape for scripts, which find no launch/resume counters in `days[d].counters` on the days a new
+  build wrote and must read `countersByBuild`),
   `docs/subsystems/media-io.md`, `docs/README.md`. Tests (written first): `EnergyNumbersTests` (15 new: wall vs awake,
   awake never above wall, the split and its transitions, untracked time, an activity noted before start, the owner's
   launch rendered, memory line, launch lines placement, totals addition with old windows, an old ledger decoding, the
