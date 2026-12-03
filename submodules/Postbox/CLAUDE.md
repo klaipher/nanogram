@@ -322,7 +322,10 @@ operation.
   generation or peers (`LinkedChatsSummaryPairingStateTests`). The key's linked chats are among `openViewReferences`' chats, as
   the top chat message view's were. A change to what one of those three views reads or follows must be made here too
   (`LinkedChatsSummaryViewTests` compares with them; `LinkedChatsSummaryPairingTests` compares the pairing with
-  `mapToSignal` to new views on scripted and random sessions, another process included).
+  `mapToSignal` to new views on scripted and random sessions, another process included). A test that needs two
+  transactions queued with nothing run between them holds the Postbox queue (a `justDispatch` waiting on a semaphore)
+  until both are started: `Postbox.transaction` reaches the queue in two hops, so the first can otherwise run, and
+  queue what it triggers, before the second is queued (`testTwoUpdatesQueuedBackToBackTheSecondBringingACommunity`).
 - **A live chat list view is not always what a view made from scratch shows** (found 2026-12-02, not fixed): entries
   keep `isContact` after a contact list replace; the archive row keeps an archived chat's peer after a rename; a pin
   change and a message to a chat in one transaction trip `insert(entry:)`'s "Inserting an existing index" assertion.

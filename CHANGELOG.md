@@ -54,12 +54,18 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
   linked chat's peer record or an older message in a linked chat (the view sends an equal value) adds no output. The
   pairing no longer sends its outputs or disposes the views and reads an update replaced while it holds its recursive
   lock (it still starts them under it; a Postbox dispatches those to its queue):
-  `LinkedChatsSummaryPairingState.perform` queues the outputs decided under the lock, and the outermost call sends them
-  after releasing it, in that order and one at a time (another thread's or a reentering downstream's go out after the
-  one being sent), then disposes what was replaced (a late value of a replaced view or read is dropped by the view's
-  peers or the read's generation, both tested). The read is marked pending before the view and the read start, so a view
-  that sends as it starts waits for the read. Through a Postbox none of this went wrong before (everything is dispatched
-  to the Postbox queue), but a downstream waiting for a thread that disposed the subscription or sent to it deadlocked.
+  `LinkedChatsSummaryPairingState.perform` queues the outputs decided under the lock, and the outermost call, after
+  releasing it, disposes what was replaced and then sends them in that order, one at a time (another thread's or a
+  reentering downstream's go out after the one being sent; a late value of a replaced view or read is dropped by the
+  view's peers or the read's generation, both tested). The read is marked pending before the view and the read start, so
+  a view that sends as it starts waits for the read. Through a Postbox none of this went wrong before (everything is
+  dispatched to the Postbox queue), but a downstream waiting for a thread that disposed the subscription or sent to it
+  deadlocked. Second review (77c9f95cd test): `testTwoUpdatesQueuedBackToBackTheSecondBringingACommunity` was flaky (4
+  of 150 runs failed on an idle host, 18 of 60 under load, every run with 5 ms between the two transactions):
+  `Postbox.transaction` reaches the queue in two hops, so the queue could run the first transaction and queue its read
+  before the second transaction was queued. The test now holds the Postbox queue while it queues both: 0 of 150 runs
+  fail idle and 0 of 60 under load, it passes with the 5 ms delay, and it still fails without the replaced read's
+  dispose and the generation check.
   Tests: Postbox `LinkedChatsSummaryViewTests` (6), `LinkedChatsSummaryPairingTests` (12, the pairing against
   `mapToSignal` to new views on scripted and random sessions with another process) and
   `LinkedChatsSummaryPairingStateTests` (9), run with `swift test`: 27 pass (the state tests also 40 times in a row);
