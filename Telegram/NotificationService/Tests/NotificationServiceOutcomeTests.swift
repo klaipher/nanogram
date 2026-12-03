@@ -49,6 +49,20 @@ final class NotificationServiceOutcomeTests: XCTestCase {
         )
     }
 
+    /// The extension's short log no longer writes the database opens that marked where a request began (they are
+    /// counted, owner's report 2026-12-03), so each request starts with a line of its own. A report pairs the two by
+    /// the episode: a start with no outcome is a request killed or crashed before it ended.
+    func testTheStartLinePairsWithTheOutcomeLine() {
+        let start = NotificationServiceOutcome.startLine(episode: "a1b2c3")
+        XCTAssertEqual(start, "NotificationService a1b2c3 started")
+        let outcome = NotificationServiceOutcome.line(episode: "a1b2c3", ending: .completed, delivered: .silent, isCall: false, duration: 0.02)
+        let episodePrefix = "NotificationService a1b2c3 "
+        XCTAssertTrue(start.hasPrefix(episodePrefix))
+        XCTAssertTrue(outcome.hasPrefix(episodePrefix))
+        // Short: one per push, in a 1 MB file.
+        XCTAssertLessThanOrEqual(NotificationServiceOutcome.startLine(episode: String(UInt32.max, radix: 16)).utf8.count, 40)
+    }
+
     func testABadClockDoesNotTrap() {
         let line = NotificationServiceOutcome.line(episode: "ff", ending: .completed, delivered: .alert, isCall: false, duration: -Double.infinity)
         XCTAssertTrue(line.hasPrefix("NotificationService ff outcome: alert after "))

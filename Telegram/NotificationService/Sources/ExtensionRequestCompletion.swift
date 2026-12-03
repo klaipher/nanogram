@@ -107,12 +107,15 @@ final class ExpiringProcessActivity {
     private let flushLogs: () -> Void
 
     /// `flushLogs` runs when the activity ends (`end()` or release), before the process may be suspended, so the
-    /// lines logged up to then (the pause and delivery of the request) are written.
+    /// lines logged up to then (the pause and delivery of the request) are written. It also runs when the system
+    /// expires the activity: the process is suspended right after, and the request's last lines (its outcome, its
+    /// pause, the short log's count of what it left out) would otherwise wait for a flush that may never come.
     init(reason: String, flushLogs: @escaping () -> Void = {}, perform: Perform? = nil) {
         self.flushLogs = flushLogs
         let semaphore = self.semaphore
         let block: (Bool) -> Void = { expired in
             if expired {
+                flushLogs()
                 // Stop the waiting call, if any.
                 semaphore.signal()
             } else {

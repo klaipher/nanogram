@@ -278,6 +278,44 @@ final class ExtensionRequestCompletionTests: XCTestCase {
         lock.unlock()
     }
 
+    /// The system expires the activity when it suspends the process anyway (a stuck pause, a call's ring watch past
+    /// its time): the request's last lines and the short log's count of what it left out are written first.
+    func testLogsAreFlushedWhenTheActivityExpires() {
+        let lock = NSLock()
+        var events: [String] = []
+        let record: (String) -> Void = { event in
+            lock.lock()
+            events.append(event)
+            lock.unlock()
+        }
+        let started = self.expectation(description: "started")
+        let returned = self.expectation(description: "returned")
+        var expire: (() -> Void)?
+        let activity = ExpiringProcessActivity(reason: "test", flushLogs: { record("flush") }, perform: { block in
+            expire = {
+                block(true)
+                record("expired")
+            }
+            DispatchQueue.global().async {
+                started.fulfill()
+                block(false)
+                record("activity returned")
+                returned.fulfill()
+            }
+        })
+        self.wait(for: [started], timeout: 5.0)
+        record("last log line")
+        expire?()
+        self.wait(for: [returned], timeout: 5.0)
+        lock.lock()
+        XCTAssertEqual(events.first, "last log line")
+        XCTAssertEqual(events.firstIndex(of: "flush"), 1)
+        XCTAssertTrue(events.contains("expired"))
+        XCTAssertTrue(events.contains("activity returned"))
+        lock.unlock()
+        activity.end()
+    }
+
     func testLogsAreFlushedWhenAnActivityIsReleasedWithoutEnd() {
         var flushes = 0
         var activity: ExpiringProcessActivity? = ExpiringProcessActivity(reason: "test", flushLogs: { flushes += 1 }, perform: { _ in })

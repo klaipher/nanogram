@@ -17,16 +17,27 @@ import Foundation
 ///   channels' comment threads made it 46% of a file's bytes (4850 lines, TestFlight 202612021030).
 /// - The MTProto Rust engine's `pause` and `resume` of a session other than the main one (media, worker, transfer, CDN
 ///   sessions follow transfers: 6.5% of that file). The main session's follow the app's foreground and stay.
+/// - Only where `leavesOutDatabaseOpens` is on (the Notification Service): the routine lines of a database open that
+///   went as it should (`isRoutineDatabaseOpenLine`). The extension opens three databases for every push, and those
+///   lines were 48 of the 51 short-log lines (3.4 of 3.7 KB) a push wrote, so a 1 MB file held about two days (owner's
+///   report 2026-12-03). What an open logs when something is off (an error, a retry, a missing owner lock, a slow
+///   open, no current account) is not on that list and stays, as do the access-challenge line and the pause
+///   (`setCanBeginTransactions`). The app keeps them all: it opens once per launch, and the steps show where a launch
+///   stalled.
 ///
-/// What is left out is counted, and `takeSummary(now:)` gives one line with the counts every `summaryInterval`. That
-/// call comes with the next MTProto or Postbox line, so the logger also writes the counts so far with `force` when it
-/// flushes (`Logger.flushPendingLogs`: before a suspension, on memory warnings and on termination); after a crash or
-/// a kill with no flush the counts of the last interval are missing. `now` comes from `ShortLogFilter.now()`, a clock
+/// What is left out is counted, and `takeSummary(now:)` gives one line with the counts every `summaryInterval`, naming
+/// only the kinds that were left out. The logger asks for it before it admits each MTProto or Postbox line, so it
+/// also writes the counts so far with `force` when it flushes (`Logger.flushPendingLogs`: before a suspension, on
+/// memory warnings and on termination; `flushPendingLogsAndWait` when an extension's request ends); after a crash or a
+/// kill with no flush the counts of the last interval are missing. `now` comes from `ShortLogFilter.now()`, a clock
 /// that keeps running while the device sleeps and does not follow wall-clock changes. Safe to use from any thread.
 final class ShortLogFilter: @unchecked Sendable {
     static let shared = ShortLogFilter()
 
     static let transactionThresholdMilliseconds: Double = 50.0
+    /// An open timing line (`Postbox load took`, `(Postbox initialization took`, `AccountManager initialization took`)
+    /// from this long on stays where database opens are left out.
+    static let databaseOpenThresholdMilliseconds: Double = 50.0
     static let summaryInterval: Double = 300.0
     /// Postbox removes a hole from every tag space in one loop, so its lines follow one another at once.
     static let holeRepeatWindow: Double = 1.0
@@ -39,6 +50,7 @@ final class ShortLogFilter: @unchecked Sendable {
         var cleanupSizeReports: Int = 0
         var threadHoleInits: Int = 0
         var workerSessionPauses: Int = 0
+        var databaseOpenLines: Int = 0
 
         var isEmpty: Bool {
             return self == Counts()
@@ -57,8 +69,43 @@ final class ShortLogFilter: @unchecked Sendable {
     private static let rustEnginePrefix = "[MTProtoRust#"
     private static let rustMainSessionMarker = " main] "
 
+    /// The lines of a database open that went as it should, word for word. SqliteValueBox logs one per step of
+    /// `openDatabase` (`probeEncryption` three of them); Postbox two around its load.
+    private static let databaseOpenLines: Set<String> = [
+        "Did set up cipher",
+        "probeEncryption prepare...",
+        "probeEncryption prepare done",
+        "probeEncryption step done",
+        "Did set up encryption",
+        "Did set up pragmas",
+        "Did set up checkpoint_fullfsync",
+        "Did begin transaction",
+        "Did load tables",
+        "Did commit final",
+        "openPostbox, initialize SqliteValueBox",
+        "openPostbox, putCompletion",
+    ]
+    /// The lines of a database open that went as it should and carry a value: paths, the file sizes (the app's own
+    /// opens keep logging them), the schema version and the current account when there is one.
+    private static let databaseOpenPrefixes: [String] = [
+        "Instance Postbox.SqliteValueBox opening sqlite at ",
+        "Did open DB at ",
+        "DB size at ",
+        "openPostbox, basePath: ",
+        "openPostbox, current userVersion: Optional(",
+        "MediaBox path: ",
+        "AccountManager: currentAccountId = Optional(",
+    ]
+    /// How long an open took: left out under `databaseOpenThresholdMilliseconds`.
+    private static let databaseOpenTimingPrefixes: [String] = [
+        "Postbox load took ",
+        "(Postbox initialization took ",
+        "AccountManager initialization took ",
+    ]
+
     private let lock = NSLock()
     private var countsValue = Counts()
+    private var leavesOutDatabaseOpensValue = false
     private var lastSummaryAt: Double?
     private var lastHoleKey: String?
     private var lastHoleAt: Double = 0.0
@@ -70,6 +117,23 @@ final class ShortLogFilter: @unchecked Sendable {
     /// time change neither holds the summary back nor misstates its interval.
     static func now() -> Double {
         return Double(clock_gettime_nsec_np(CLOCK_MONOTONIC)) / 1_000_000_000.0
+    }
+
+    /// Whether the routine lines of database opens stay out of the short log (counted). Off by default; the
+    /// Notification Service turns it on (`Logger.setSharedLogger(_:shortLogLeavesOutDatabaseOpens:)`).
+    var leavesOutDatabaseOpens: Bool {
+        get {
+            self.lock.lock()
+            defer {
+                self.lock.unlock()
+            }
+            return self.leavesOutDatabaseOpensValue
+        }
+        set {
+            self.lock.lock()
+            self.leavesOutDatabaseOpensValue = newValue
+            self.lock.unlock()
+        }
     }
 
     /// What has been left out since the last summary.
@@ -123,6 +187,7 @@ final class ShortLogFilter: @unchecked Sendable {
         var isFastTransaction = false
         var isCleanupSize = false
         var isThreadHoleInit = false
+        var isDatabaseOpen = false
         if line.hasPrefix(ShortLogFilter.transactionPrefix) {
             if let milliseconds = ShortLogFilter.transactionMilliseconds(line), milliseconds < ShortLogFilter.transactionThresholdMilliseconds {
                 admit = false
@@ -134,6 +199,9 @@ final class ShortLogFilter: @unchecked Sendable {
         } else if line.hasPrefix(ShortLogFilter.threadHoleInitPrefix) {
             admit = false
             isThreadHoleInit = true
+        } else if self.leavesOutDatabaseOpens && ShortLogFilter.isRoutineDatabaseOpenLine(line) {
+            admit = false
+            isDatabaseOpen = true
         }
 
         self.lock.lock()
@@ -148,8 +216,28 @@ final class ShortLogFilter: @unchecked Sendable {
         if isThreadHoleInit {
             self.countsValue.threadHoleInits += 1
         }
+        if isDatabaseOpen {
+            self.countsValue.databaseOpenLines += 1
+        }
         self.lock.unlock()
         return admit
+    }
+
+    /// Whether a Postbox line is a routine line of a database open that went as it should: a step or a value of
+    /// SqliteValueBox's, Postbox's or AccountManager's open, or an open timing under
+    /// `databaseOpenThresholdMilliseconds`. Every other line, failures included, is not; a line whose wording changes
+    /// stops matching and is kept.
+    static func isRoutineDatabaseOpenLine(_ line: String) -> Bool {
+        if ShortLogFilter.databaseOpenLines.contains(line) {
+            return true
+        }
+        if ShortLogFilter.databaseOpenPrefixes.contains(where: { line.hasPrefix($0) }) {
+            return true
+        }
+        guard let timingPrefix = ShortLogFilter.databaseOpenTimingPrefixes.first(where: { line.hasPrefix($0) }), let milliseconds = ShortLogFilter.milliseconds(in: line, after: timingPrefix) else {
+            return false
+        }
+        return milliseconds < ShortLogFilter.databaseOpenThresholdMilliseconds
     }
 
     /// Whether an MTProto Rust engine short-log line goes to the short log: not a session's `pause` or `resume` unless
@@ -201,16 +289,34 @@ final class ShortLogFilter: @unchecked Sendable {
         return ShortLogFilter.summaryLine(counts: counts, elapsed: elapsed)
     }
 
+    /// Only the kinds that were left out, in a fixed order: the Notification Service writes this line at the end of
+    /// every push, where the seven zero counts made it three times as long.
     private static func summaryLine(counts: Counts, elapsed: Double) -> String {
-        return "Short log left out in the last \(String(format: "%.0f", elapsed)) s: msgsAck \(counts.msgsAck), ping \(counts.ping), transactions under \(String(format: "%.0f", ShortLogFilter.transactionThresholdMilliseconds)) ms \(counts.fastTransactions), extra hole spaces \(counts.holeSpaces), cleanup size reports \(counts.cleanupSizeReports), thread hole inits \(counts.threadHoleInits), worker session pauses \(counts.workerSessionPauses)"
+        let kinds: [(String, Int)] = [
+            ("msgsAck", counts.msgsAck),
+            ("ping", counts.ping),
+            ("transactions under \(String(format: "%.0f", ShortLogFilter.transactionThresholdMilliseconds)) ms", counts.fastTransactions),
+            ("extra hole spaces", counts.holeSpaces),
+            ("cleanup size reports", counts.cleanupSizeReports),
+            ("thread hole inits", counts.threadHoleInits),
+            ("worker session pauses", counts.workerSessionPauses),
+            ("database open lines", counts.databaseOpenLines),
+        ]
+        let listed = kinds.filter { $0.1 != 0 }.map { "\($0.0) \($0.1)" }.joined(separator: ", ")
+        return "Short log left out in the last \(String(format: "%.0f", elapsed)) s: \(listed)"
     }
 
     /// The duration in a `Postbox transaction took <ms> ms, from: ...` line, or nil when it is not one.
     static func transactionMilliseconds(_ line: String) -> Double? {
-        guard line.hasPrefix(ShortLogFilter.transactionPrefix) else {
+        return ShortLogFilter.milliseconds(in: line, after: ShortLogFilter.transactionPrefix)
+    }
+
+    /// The number between `prefix` (at the start of `line`) and the first " ms" after it, or nil.
+    static func milliseconds(in line: String, after prefix: String) -> Double? {
+        guard line.hasPrefix(prefix) else {
             return nil
         }
-        let rest = line.dropFirst(ShortLogFilter.transactionPrefix.count)
+        let rest = line.dropFirst(prefix.count)
         guard let end = rest.range(of: " ms") else {
             return nil
         }
