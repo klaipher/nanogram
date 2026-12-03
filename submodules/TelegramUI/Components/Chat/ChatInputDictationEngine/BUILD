@@ -31,8 +31,12 @@ swift_test(
     name = "ChatInputDictationEngineTests",
     # Alone: the replay tests play clips in real time through tinyasr and tinylid (a switch, a stand-in's hand-over),
     # so they need the CPU. Beside three iOS test targets on a busy Mac, en→ru wrote no Russian and a hand-over ran past
-    # the 300 s limit; alone the suite passes in ~110 s.
+    # the 300 s limit; alone the suite passed in ~110 s. Since the language track (SO-91) the turn tests feed tinyasr in
+    # lockstep (each chunk waits until tinyasr has taken everything before it, so what a switch keeps does not depend
+    # on the host's speed): alone the suite takes ~160 s, and on a Mac busy with other work its replay tests alone took
+    # ~250 s and the suite ran past 300 s, so it gets the long limit (900 s).
     tags = ["exclusive"],
+    timeout = "long",
     srcs = glob([
         "Tests/**/*.swift",
     ]),
