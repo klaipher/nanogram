@@ -481,10 +481,11 @@ final class DictationCoordinatorTests: XCTestCase {
     }
 
     /// The stop's verdict (no language confirmed) hears the latest 30 s as well: 34 s of English with no pause, 4 s of
-    /// Russian, and the stop at once; the Russian decides the stop's file pass.
+    /// Russian, and the stop at once; the Russian decides the stop's file pass. Past the window with nothing confirmed
+    /// the pass rewrites the whole recording, so it takes the switch bar (SO-86): Russian at 0.85.
     func testTheStopsVerdictHearsTheLatestSpeech() {
         let identifier = FakeIdentifier(byLevels: { levels in
-            levels.contains(30) ? ["ru": 0.7, "en": 0.3] : DictationCoordinatorTests.unsure
+            levels.contains(30) ? ["ru": 0.85, "en": 0.15] : DictationCoordinatorTests.unsure
         })
         let coordinator = self.makeCoordinator(candidates: ["en", "ru"], identifier: identifier)
         self.feed(coordinator, DictationCoordinatorTests.speech(34.0) + DictationCoordinatorTests.speech(4.0, amplitude: 0.3))
@@ -662,7 +663,7 @@ final class DictationCoordinatorTests: XCTestCase {
         XCTAssertEqual(self.queue.sync { self.published.last }, DictationCoordinatorTests.word("привет", 1.0, 1.5))
     }
 
-    /// SO-86 (the owner, 2026-12-03): a late switch with nothing confirmed takes `SpeechVerdict.switchBar` (0.80) too,
+    /// SO-86 (recommended by the review, pending the owner): a late switch with nothing confirmed takes `SpeechVerdict.switchBar` (0.80) too,
     /// as one leaving a confirmed language does. It replays and rewrites the whole recording on a verdict that heard
     /// only the latest 30 s, so that window's own bar (0.50) is not enough. Russian at 0.79 on the latest 30 s with
     /// nothing confirmed before (over 0.50, under 0.80): no switch, no confirmation, the English text as it was.
@@ -685,6 +686,33 @@ final class DictationCoordinatorTests: XCTestCase {
         XCTAssertEqual(self.queue.sync { self.published.last }, DictationCoordinatorTests.lateEnglishWords)
         XCTAssertFalse(self.queue.sync { self.logs.contains(where: { $0.hasPrefix("switch ") }) }, "\(self.logs)")
         XCTAssertTrue(self.queue.sync { self.logs.contains(where: { $0.contains("under the switch bar") }) }, "\(self.logs)")
+    }
+
+    /// SO-86 at the stop: the stop's verdict hears the same latest 30 s, and its pass would rewrite the whole recording
+    /// (nothing confirmed, so nothing kept). Russian at 0.79 there (over the stop's bar, 0.60, under the switch bar) runs
+    /// no pass, and neither `routeAmong` nor `other`'s fallback stands in for it: the English text is the result.
+    func testAStopAfterALateVerdictUnderTheSwitchBarRewritesNothing() {
+        let identifier = FakeIdentifier(byLevels: { levels in
+            levels.contains(30) ? ["ru": 0.79, "en": 0.21] : DictationCoordinatorTests.unsure
+        })
+        let coordinator = self.makeCoordinator(candidates: ["en", "ru"], identifier: identifier)
+        self.feed(coordinator, DictationCoordinatorTests.lateEnglish())
+        let englishRecognizer = self.made[0]
+        self.queue.sync {
+            englishRecognizer.callbacks.update(DictationCoordinatorTests.lateEnglishWords)
+        }
+        self.feed(coordinator, DictationCoordinatorTests.lateTurn())
+        self.queue.sync {
+            coordinator.finish()
+        }
+        self.waitUntil { !self.finished.isEmpty }
+        // The stop's verdict ran, on the latest 30 s (its log line below).
+        XCTAssertEqual(identifier.levels.last, [20, 30])
+        XCTAssertTrue(self.fileRoutes.isEmpty, "\(self.fileRoutes.map(\.0))")
+        XCTAssertEqual(self.routes, [])
+        XCTAssertEqual(self.confirmed, [])
+        XCTAssertEqual(self.finished, ["live en"])
+        XCTAssertTrue(self.queue.sync { self.logs.contains(where: { $0.contains("the stop rewrites nothing") }) }, "\(self.logs)")
     }
 
     /// A late switch takes the evidence any switch takes: leaving a confirmed language needs `SpeechVerdict.switchBar`
