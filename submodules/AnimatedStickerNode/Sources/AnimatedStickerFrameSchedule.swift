@@ -53,10 +53,10 @@ struct AnimatedStickerFrameSchedule {
 
     /// The rates the old timer could not have run at are left alone: none (0 never fired) and absurd ones.
     private static func validRate(_ framesPerSecond: Int) -> UInt64? {
-        guard framesPerSecond > 0, framesPerSecond <= 1000 else {
+        guard let rate = UInt64(exactly: framesPerSecond), rate > 0, rate <= 1000 else {
             return nil
         }
-        return UInt64(framesPerSecond)
+        return rate
     }
 
     /// A sticker starts playing at `now`: its first frame comes one interval after the grid point nearest to `now`.

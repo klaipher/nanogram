@@ -29,16 +29,20 @@ final class PlayerPositionTextScheduleTests: XCTestCase {
         var now = 1000.0
         let timestamp = 0.37
         let generation = 1000.0
-        var previous = Int32(timestamp)
+        // Truncated toward zero, as the status's Int32 conversion does.
+        func second(_ position: Double) -> Double {
+            return position.rounded(.towardZero)
+        }
+        var previous = second(timestamp)
         for _ in 0 ..< 30 {
             let delay = PlayerPositionTextSchedule.delayUntilChange(timestamp: timestamp, generationTimestamp: generation, now: now)
             XCTAssertGreaterThan(delay, 0.0)
             XCTAssertLessThanOrEqual(delay, 1.0 + PlayerPositionTextSchedule.margin)
             // Just before the wake the second has not changed yet.
-            XCTAssertEqual(Int32(timestamp + (now + delay - 2.0 * PlayerPositionTextSchedule.margin - generation)), previous)
+            XCTAssertEqual(second(timestamp + (now + delay - 2.0 * PlayerPositionTextSchedule.margin - generation)), previous)
             now += delay
-            let shown = Int32(timestamp + (now - generation))
-            XCTAssertEqual(shown, previous + 1)
+            let shown = second(timestamp + (now - generation))
+            XCTAssertEqual(shown, previous + 1.0)
             previous = shown
         }
     }

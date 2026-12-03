@@ -13,9 +13,10 @@ final class SlowmodeRingProgressTests: XCTestCase {
     }
 
     func testTheAnimationDrawsWhatTheTimerDrewAtEveryMoment() {
-        for (duration, deadlineOffset) in [(Int32(30), 30.0), (Int32(60), 12.4), (Int32(3600), 2000.0), (Int32(10), 25.0)] {
+        for (duration, deadlineOffset) in [(Int32(30), Int32(30)), (Int32(60), Int32(13)), (Int32(3600), Int32(2000)), (Int32(10), Int32(25))] {
+            // A quarter of a second into the deadline's second.
             let now = 1_800_000_000.25
-            let deadline = Int32(now + deadlineOffset)
+            let deadline: Int32 = 1_800_000_000 + deadlineOffset
             let progress = SlowmodeRingProgress(now: now, deadline: deadline, duration: duration)
             guard let animation = progress.makeAnimation() else {
                 return XCTFail("a ring with time left animates")

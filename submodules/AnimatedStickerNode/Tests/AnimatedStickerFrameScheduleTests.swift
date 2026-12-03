@@ -46,7 +46,7 @@ final class AnimatedStickerFrameScheduleTests: XCTestCase {
         let start: UInt64 = 50 * self.second
         // Ten stickers started at different moments within a second.
         for i in 0 ..< 10 {
-            schedule.add(id: i, framesPerSecond: 30, repeats: true, now: start + UInt64(i) * 87_654_321)
+            schedule.add(id: i, framesPerSecond: 30, repeats: true, now: start + UInt64(clamping: i) * 87_654_321)
         }
         let (wakes, fires) = self.run(&schedule, until: start + 11 * self.second)
         XCTAssertEqual(Double(wakes.count), 11.0 * 30.0, accuracy: 2.0, "one wake per frame time for all of them, not ten")
@@ -129,7 +129,7 @@ final class AnimatedStickerFrameScheduleTests: XCTestCase {
 
     func testFarUptimesDoNotOverflow() {
         var schedule = AnimatedStickerFrameSchedule()
-        let now = UInt64(20 * 365 * 24 * 3600) * self.second
+        let now: UInt64 = 20 * 365 * 24 * 3600 * self.second
         schedule.add(id: 1, framesPerSecond: 60, repeats: true, now: now)
         let (_, fires) = self.run(&schedule, until: now + self.second)
         XCTAssertEqual(Double(fires[1]?.count ?? 0), 60.0, accuracy: 1.0)
