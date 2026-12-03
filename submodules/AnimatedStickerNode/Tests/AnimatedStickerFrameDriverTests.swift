@@ -96,6 +96,10 @@ final class AnimatedStickerFrameDriverTests: XCTestCase {
             Thread.sleep(forTimeInterval: 0.011)
         }
         self.spin(1.0)
+        // Stop the stickers, then let a tick already running on the queue finish (it takes a frame before it decodes the
+        // next one), so the counters are read between ticks.
+        playbacks.forEach { $0.invalidate() }
+        queue.sync {}
         let snapshot = log.snapshot
         for id in 0 ..< 8 {
             XCTAssertEqual(Double(snapshot.frames[id] ?? 0), 30.0, accuracy: 6.0, "sticker \(id) keeps its 30 fps")
@@ -106,7 +110,6 @@ final class AnimatedStickerFrameDriverTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(snapshot.batches, 20)
         XCTAssertEqual(snapshot.unbatched, 0)
         XCTAssertEqual(snapshot.offMain, 0, "frames reach their renderers on the main thread")
-        playbacks.forEach { $0.invalidate() }
     }
 
     func testAStoppedStickerGetsNoMoreFrames() {
