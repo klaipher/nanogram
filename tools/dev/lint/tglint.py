@@ -698,6 +698,20 @@ def scrub_git_hook_environment(environ=os.environ):
         del environ[name]
 
 
+def accelerate_check_command(refs):
+    """tools/dev/native/check_accelerate.py over every pushed commit (each once; deletes have none): the pins of
+    tinyasr and tinylid must still carry the fork's `accelerate` kernel, and their BUILD files must still enable it.
+    None when there is nothing to check."""
+    revs = []
+    for _, local_sha, _, _ in refs:
+        if local_sha != ZERO_SHA and local_sha not in revs:
+            revs.append(local_sha)
+    script = os.path.join(ROOT, 'tools', 'dev', 'native', 'check_accelerate.py')
+    if not revs or not os.path.exists(script):
+        return None
+    return [sys.executable, script, '--root', ROOT, '--quiet'] + [arg for rev in revs for arg in ('--rev', rev)]
+
+
 def cmd_pre_push(args):
     if os.environ.get('TG_PRE_PUSH') == '0':
         return 0
@@ -711,6 +725,10 @@ def cmd_pre_push(args):
     shared_script = os.path.join(ROOT, 'tools', 'dev', 'native', 'check_shared.py')
     if os.path.exists(shared_script) and subprocess.run([sys.executable, shared_script, '--side', 'ios', '--quiet'], cwd=ROOT).returncode != 0:
         print('tglint: shared library pins differ from shared/shared-libraries.json; push stopped (see the lines above)', file=sys.stderr)
+        return 1
+    accelerate = accelerate_check_command(refs)
+    if accelerate and subprocess.run(accelerate, cwd=ROOT).returncode != 0:
+        print('tglint: the accelerate feature of tinyasr or tinylid would drop out; push stopped (see the lines above)', file=sys.stderr)
         return 1
     all_paths = []
     blocking = 0

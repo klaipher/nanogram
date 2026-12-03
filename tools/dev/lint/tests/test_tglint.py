@@ -262,6 +262,39 @@ class PushRangeTests(RepoTestCase):
         self.assertEqual(tglint.parse_push_refs(text), [('refs/heads/main', 'a' * 40, 'refs/heads/main', tglint.ZERO_SHA)])
 
 
+class AccelerateCheckTests(unittest.TestCase):
+    SCRIPT = os.path.join(tglint.ROOT, 'tools', 'dev', 'native', 'check_accelerate.py')
+
+    def test_reads_each_pushed_commit_once_and_skips_deletes(self):
+        refs = [('refs/heads/a', 'a' * 40, 'refs/heads/a', tglint.ZERO_SHA),
+                ('refs/tags/t', 'a' * 40, 'refs/tags/t', tglint.ZERO_SHA),
+                ('(delete)', tglint.ZERO_SHA, 'refs/heads/b', 'b' * 40),
+                ('refs/heads/c', 'c' * 40, 'refs/heads/c', 'b' * 40)]
+        self.assertEqual(tglint.accelerate_check_command(refs),
+                         [sys.executable, self.SCRIPT, '--root', tglint.ROOT, '--quiet', '--rev', 'a' * 40, '--rev', 'c' * 40])
+
+    def test_a_push_that_only_deletes_checks_nothing(self):
+        self.assertIsNone(tglint.accelerate_check_command([('(delete)', tglint.ZERO_SHA, 'refs/heads/b', 'b' * 40)]))
+
+    def test_a_failing_check_stops_the_push(self):
+        calls = []
+
+        def fake_run(command, *args, **kwargs):
+            calls.append(command)
+            failed = any(str(part).endswith('check_accelerate.py') for part in command)
+            return subprocess.CompletedProcess(command, 1 if failed else 0)
+
+        pushed = 'refs/heads/main {} refs/heads/main {}\n'.format('a' * 40, tglint.ZERO_SHA)
+        with mock.patch.object(tglint.subprocess, 'run', side_effect=fake_run), \
+                mock.patch.object(tglint, 'scrub_git_hook_environment'), \
+                mock.patch.object(sys, 'stdin', io.StringIO(pushed)), \
+                mock.patch.dict(os.environ, {'TG_PRE_PUSH': '1'}), \
+                mock.patch('sys.stderr', io.StringIO()) as stderr:
+            self.assertEqual(tglint.cmd_pre_push(mock.Mock(remote='origin')), 1)
+        self.assertIn(['--rev', 'a' * 40], [c[-2:] for c in calls])
+        self.assertIn('accelerate', stderr.getvalue())
+
+
 class UpstreamImportRangeTests(RepoTestCase):
     """A pushed upstream release merge: only the lines that differ from the imported snapshot are ours to lint."""
 
