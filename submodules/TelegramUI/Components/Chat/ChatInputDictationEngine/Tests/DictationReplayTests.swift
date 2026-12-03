@@ -265,13 +265,18 @@ final class DictationReplayTests: XCTestCase {
     /// The review of 33bd33e30 (finding 1), on the real models: Russian, confirmed in its first seconds, for about 37 s
     /// of speech, then about 28 s of English. A pause verdict on the latest 30 s is sure of English and switches; the
     /// Russian text before that window stays, and the English route hears only the rest. Before, the English route
-    /// heard the whole capture and its text replaced the Russian with an English rendering of it.
+    /// heard the whole capture and its text replaced the Russian with an English rendering of it. The review of
+    /// f33f47f3e (finding 2): the window's own Russian (the 4th clip's last ~6 s) stays too, since the switch's walk
+    /// finds the turn (its piece of the 4th clip is sure Russian alone); cut at the window's start, the 4th clip came out
+    /// as "Сегодня в Москве холодно идёт дождь, поэтому We are stand with the Maypachitao Knigo. ...".
     func testALateTurnToEnglishKeepsTheRussianBeforeIt() throws {
         let pause = DictationReplayTests.silence(1.5)
+        let russianClip = TestResources.clip("ru-long.wav")
         var audio: [Float] = []
         for _ in 0 ..< 4 {
-            audio += TestResources.clip("ru-long.wav") + pause
+            audio += russianClip + pause
         }
+        let lastRussianStart = audio.count - russianClip.count - pause.count
         let englishStart = audio.count
         for _ in 0 ..< 3 {
             audio += TestResources.clip("en.wav") + pause + TestResources.clip("en-short.wav") + pause
@@ -284,13 +289,18 @@ final class DictationReplayTests: XCTestCase {
         XCTAssertEqual(outcome.confirmed.last, "en", "\(outcome.logs)")
         XCTAssertEqual(outcome.routes.last, .pack(TestResources.pack("en-ru-uk"), languages: ["en"]), "\(outcome.logs)")
         XCTAssertTrue(outcome.logs.contains(where: { $0.hasPrefix("switch ") && $0.contains("kept") }), "\(outcome.logs)")
+        XCTAssertTrue(outcome.logs.contains(where: { $0.hasPrefix("the turn: ") && $0.contains("the last ru") }), "\(outcome.logs)")
         assertWordSegments(transcript, duration: Double(audio.count) / 16000.0)
         let text = transcript.text as NSString
         let switchSecond = Double(englishStart) / 16000.0
-        let russian = transcript.segments.filter { $0.end <= switchSecond - 5.0 }.map { text.substring(with: $0.range) }.joined(separator: " ")
+        let russian = transcript.segments.filter { $0.end <= switchSecond }.map { text.substring(with: $0.range) }.joined(separator: " ")
+        // The 4th clip's words, the window's own Russian among them.
+        let lastRussian = transcript.segments.filter { $0.start >= Double(lastRussianStart) / 16000.0 && $0.end <= switchSecond }.map { text.substring(with: $0.range) }
         let english = transcript.segments.filter { $0.start >= switchSecond + 1.0 }.map { text.substring(with: $0.range) }.joined(separator: " ")
         XCTAssertGreaterThanOrEqual(DictationReplayTests.share(russian, DictationReplayTests.isCyrillic), 0.9, russian)
-        XCTAssertGreaterThanOrEqual(russian.components(separatedBy: "Москв").count - 1, 3, russian)
+        XCTAssertGreaterThanOrEqual(russian.components(separatedBy: "Москв").count - 1, 4, russian)
+        XCTAssertGreaterThanOrEqual(lastRussian.count, 15, "\(lastRussian)")
+        XCTAssertGreaterThanOrEqual(DictationReplayTests.share(lastRussian.joined(separator: " "), DictationReplayTests.isCyrillic), 0.9, "\(lastRussian)")
         XCTAssertGreaterThanOrEqual(DictationReplayTests.share(english, DictationReplayTests.isLatin), 0.9, english)
     }
 

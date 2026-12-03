@@ -193,7 +193,7 @@ overturned. The app side is `ChatInputDictation` (`ChatInputDictationSession`, `
     same pack switches** (ru heard on en-ru-uk [en]): the recognizer is replaced and the whole capture replayed in it,
     at the stop a file pass. A recording that changes language within its first 30 s of speech comes out in the last
     language confirmed (the en→ru clip's English opening, replayed in Russian, still came out in Latin letters); past
-    them a switch keeps the text before its verdict's window (Dictation, step 3).
+    them a switch keeps the text before the turn it finds in its verdict's window (Dictation, step 3).
 
 ## Dictation (`DictationCoordinator`, guide §7.1)
 
@@ -244,22 +244,52 @@ overturned. The app side is `ChatInputDictation` (`ChatInputDictationSession`, `
    stop's file pass hear the capture from halfway between the last kept word and the next (never after the window's
    start), and their text follows the kept words, its times moved to the capture's (`DictationCoordinator.joined`; a
    tail without times, Apple's, leaves the whole untimed; the hand-over compares the two recognizers' own texts,
-   `shownHeardText`). The replay is then the window and what followed it, not the recording. What a late switch still
-   rewrites is the window's own text, up to 30 s of speech before the pause: the part of it spoken before the turn,
-   and whatever a false switch heard (30 s of TV heard as `other` over a confirmed Russian rewrite those 30 s in the
-   fallback, not the minutes before). The whole capture is still heard inside the window, with nothing confirmed (the
-   start was a guess, so its text is no better than the new language's), and when no timed word ends before the
-   window (Apple's text without times; words kept at an earlier switch stay kept then). A failed switch goes back to
-   the working route with the words that route kept (none when it heard the whole capture). A late switch takes the
-   evidence any switch takes: leaving a confirmed language needs 0.80 (`SpeechVerdict.switchBar`) over the window,
-   whose 30 s of speech have the lowest bar (0.50) already, so no late switch is easier than one at 10 s. Tests:
+   `shownHeardText`). The replay is then the window and what followed it, not the recording.
+   **The turn inside the window** (the review of f33f47f3e, finding 2): before the switch, tinylid hears the window's
+   pieces alone, the latest first (`DictationCoordinator.turnPieces`: the window's pause-separated stretches, each
+   joined with the ones before it up to at least `turnPiece`, 2 s; a stretch is never split). The first piece it is
+   sure is another language (at the piece's bar and at least 0.80, as leaving a confirmed language takes; `other`
+   names none) ends the walk, and the cut is where the piece after it starts (`findTurn`, `placeLateSwitch`); with none,
+   the window's start. Cut at the window's start, the first language spoken inside the window (up to 30 s of it) was
+   rewritten in the new one. Cost: one tinylid pass per piece heard, stopping at the turn (on the real models, 6 pieces
+   in 53 ms on the M4); one walk at a time, as a verdict (`isIdentifying`), so no verdict runs meanwhile and the stop
+   waits for it. A false switch (30 s of TV heard as `other` over a confirmed Russian) now rewrites only the pieces
+   after the last one tinylid is sure is Russian alone. The turn is placed to a piece: a stretch with no pause in it
+   that holds the turn is kept or rewritten whole, and a piece of the new language heard alone as the old one ends the
+   walk early, leaving the speech before it as written (ru/uk is where that happens: tinylid v12 heard 23 of 300 FLEURS
+   2 s Russian clips as Ukrainian at 0.75 or more, against 1 of 600 for en/ru; the walk needs 0.80).
+   **A false switch undone** (the review of f33f47f3e, finding 1): keeping the text before the window, a switch back
+   after a false late switch kept the false route's words before the new window for good (up to 30 s of them; the
+   whole-capture replay used to repair them). Every switch from a confirmed language leaves an undo (`Undo`: the
+   language left, the words it kept, where its window ended). A late switch back to that language whose walk finds no
+   piece of another language in its window undoes the switch: the words it kept are kept again, and the returning
+   route hears from its cut, so everything the false route wrote is written again. The undo goes when a verdict whose
+   window starts at or after the switch's window end (it heard none of it) confirms the switch's language: that speech
+   was then judged on its own, as any speech before a window. Not "any confirmation since": the next pause hears
+   nearly the switch's own 30 s again and would confirm a false switch as readily as the switch itself. A real
+   ru→en→ru keeps its English: its switch back's window holds English pieces, and a long English stretch has a
+   verdict that heard only English. A failed switch puts the undo back as it was. Trade-off: a real switch whose
+   language is never confirmed on its own and has left the switch back's window entirely (no pause verdict reaching
+   0.80 for 30 s of speech after it) is rewritten in the returning language.
+   The whole capture is still heard inside the window, with nothing confirmed (the start was a guess, so its text is no
+   better than the new language's), and when no timed word ends before the turn (Apple's text without times; words
+   kept at an earlier switch stay kept then). A failed switch goes back to the working route with the words that route
+   kept (none when it heard the whole capture). A late switch takes the evidence any switch takes: leaving a confirmed
+   language needs 0.80 (`SpeechVerdict.switchBar`) over the window, whose 30 s of speech have the lowest bar (0.50)
+   already, so no late switch is easier than one at 10 s; a walk whose latest piece is the old language, sure, still
+   switches (the route changes for what follows) but rewrites nothing before the window's end. Tests:
    `testALateSwitchKeepsTheTextBeforeItsWindow`, `testALateVerdictUnderTheSwitchBarChangesNothing`,
    `testALateSwitchWithNothingConfirmedReplaysTheWholeCapture`,
    `testASwitchInsideTheWindowReplaysTheWholeCaptureAfterAConfirmation`, `testAFailedLateSwitchGoesBackWithTheWholeCapture`,
    `testALateSwitchsStandInAndItsPackHearFromTheCut`, `testTheKeptHeadIsTheFinalizedWordsBeforeTheWindow`,
-   `testAJoinedTranscriptPutsTheTailInTheCapturesTimes`; on the real models
+   `testAJoinedTranscriptPutsTheTailInTheCapturesTimes`, `testALateSwitchFindsTheTurnInsideItsWindow`,
+   `testAPieceUnderTheSwitchBarDoesntEndTheWalk`, `testASwitchBackUndoesAFalseLateSwitch`,
+   `testASwitchBackAfterARealTurnKeepsIt`, `testAConfirmationOnItsOwnEndsTheUndo`, `testAFailedSwitchKeepsTheUndo`,
+   `testTurnPiecesJoinStretchesFromTheLatestBack`; on the real models
    `DictationReplayTests.testALateTurnToEnglishKeepsTheRussianBeforeIt` (4 x ru-long then 3 x en + en-short: the switch
-   at 61 s of speech keeps 85 Russian words before 34.9 s; the Russian in the window comes out as an English rendering).
+   at 61 s of speech; its walk hears 6 pieces and stops on the 4th clip's last, ru 0.85, and keeps 104 Russian words
+   before 41.88 s, the English starting at 42.77 s; cut at the window's start, 85 words before 34.9 s were kept and the
+   4th clip's end came out as an English rendering).
    Open for the owner: stricter late switches (two late verdicts in a row, or no switch from a real confirmed language
    to `other`'s fallback past the window) were not added.
 4. Stop: the recognizer finishes; with no language confirmed in the speech itself (none, or only `other`'s guess), one
@@ -875,7 +905,8 @@ In the frames, the English recognizer's gibberish for the Russian speech drops a
   `replacesText` forwarding (M7).
 - **Measured on a phone** (the iPhone Duo, 2026-11-21, a debug build, tinyasr `054bd19`: version 3 re-decodes a stream more often, unmeasured): tinyasr at beam 4 writes a 30 s file at a
   real-time factor of 0.018 on one thread, 0.011 on two capped (Rules, "Threads"). **Not yet:** tinylid's ms per
-  verdict; the replay time of a switch late in a long dictation (the whole capture is re-read); the benchmark's third
+  verdict; the replay time of a switch back that undoes a false one long before (the capture is re-read from its cut);
+  the benchmark's third
   round (the phone locked mid-run).
 - **No FLEURS numbers for the guide's rules on iOS** (the energy trim and the bars); Android's are the guide's.
 - **Deferred minors:** speech permission denied with mixed candidates; a switch target that fails before its first

@@ -390,8 +390,12 @@ Merge d1da73746 of `release-13.5` (91a390571), follow-ups up to 8b64e8b2f; detai
   latest 30 s too. A switch past the window after a confirmed language keeps the text before the window (the finalized
   words that end by its first sample, `keptHead(of:before:)`): the new route, its stand-in, a hand-over's pack and the
   stop's pass hear the capture from just before the window and their text follows those words (`joined`). Inside the
-  window, or with nothing confirmed, the whole capture is heard as upstream does. Only the window's own text (up to
-  30 s of speech) is rewritten in the new language. (4) In Low Power Mode or at thermal state serious/critical a dictation's tinyasr stream gets
+  window, or with nothing confirmed, the whole capture is heard as upstream does. Before a late switch tinylid hears
+  the window's pieces alone, the latest first (`turnPieces`, `findTurn`: pause-separated stretches of at least 2 s),
+  and the first it is sure (0.80) is another language places the cut after it, so the speech in the window before the
+  turn keeps its words too. A late switch back to the language the last switch left, with no piece of another
+  language in its window, undoes that switch (`Undo`: its kept words kept again, the returning route hears from its
+  cut) until a verdict that heard none of that switch's window confirms its language. (4) In Low Power Mode or at thermal state serious/critical a dictation's tinyasr stream gets
   `TinyASRClock.paced` (twice the wall clock's rate: half as many re-decodes of the open sentence;
   `DictationDeviceCapability.streamClock`, passed by `ChatInputDictationSession` to `TinyASRRecognizer.make(clock:)`).
   (5) `ChatInputDictationModels` releases the loaded models when the app goes to the background unless in use, and at
@@ -406,13 +410,15 @@ Merge d1da73746 of `release-13.5` (91a390571), follow-ups up to 8b64e8b2f; detai
 - Sync: keep `VoiceMessageAudio.decodeOggOpus` first for `file.isVoice` in `LocalMessageTranscription.work` (search
   "Telegram's voice messages are Ogg Opus"); `SpeechTrim.sortedEnergies` and `latestKeptRanges`; `verdictRanges` and
   `lastVerdictRanges` in `DictationCoordinator` (`scheduleVerdict`, `runVerdict`), and the late switch's `keptHead`,
-  `hearsFrom`, `joined` (`handleVerdict`, `replayCapture`, `publish`, `runFilePass`); `TinyASRClock.paced`/`function` and
+  `hearsFrom`, `joined`, `findTurn`, `placeLateSwitch`, `Undo` (`handleVerdict`, `switchRoute`, `makeFailed`,
+  `replayCapture`, `publish`, `runFilePass`); `TinyASRClock.paced`/`function` and
   the `clock:` argument of `TinyASRRecognizer.make`; `appDidEnterBackground`/`appWillEnterForeground`/
   `releaseLoadedModels` in `ChatInputDictationModels`. Tests: `OggOpusPCMDecoderTests` (incl.
   `testAGranuleFarPastTheEndTrimsNothing`), `SpeechTrimTests.testEveryAnswerAfterEachAppendIsTheWholeRecordingsSoFar`
   and `testTheLatestKeptAudioIsTakenFromTheEnd`, `DictationCoordinatorTests.testAPauseVerdictPastTheWindowHearsTheLatestSpeech`,
   `testEachPausePastTheWindowHearsTheLatestThirtySeconds`, `testNoVerdictHearsWhatTheLastOneHeard`,
-  `testTheStopsVerdictHearsTheLatestSpeech`, `testALateSwitchKeepsTheTextBeforeItsWindow` (and the other late-switch
+  `testTheStopsVerdictHearsTheLatestSpeech`, `testALateSwitchKeepsTheTextBeforeItsWindow`,
+  `testALateSwitchFindsTheTurnInsideItsWindow`, `testASwitchBackUndoesAFalseLateSwitch` (and the other late-switch
   tests the engine's `CLAUDE.md` lists, Dictation step 3), `DictationReplayTests.testALateTurnToEnglishKeepsTheRussianBeforeIt`,
   `TinyASRClockTests`, `ChatInputDictationModelsTests
   .testEnteringTheBackgroundReleasesWhatNothingUses`. Details and the hardware assessment: the engine's `CLAUDE.md`.
