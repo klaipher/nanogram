@@ -72,5 +72,15 @@ M4 / A18 class): at tinylid's shapes 14-17x the NEON panel kernel single-threade
 
 ## Bumping the submodule
 
-Re-run the engine's host tests (see `third-party/tinyasr/CLAUDE.md`) and the candidate measurement in the engine's
-`CLAUDE.md`, and update the commit above.
+The pin is the fork's `nanogram` branch (`.gitmodules` url and branch, `shared/shared-libraries.json` `kind: fork`), not
+upstream's: moving it to an upstream commit would drop the Accelerate commit and fail `check_shared.py` (the pin must be
+on `origin/nanogram`).
+
+- **Moving the fork** (as `third-party/tinyasr/CLAUDE.md` "Moving the fork"): a newer upstream pin (a Telegram-iOS sync;
+  `tools/dev/upstream-sync` reports whether it is in `nanogram`) is merged INTO `nanogram`, never rebased onto: the
+  branch only fast-forwards, so every commit an app pinned stays reachable. Keep upstream's tree plus the Accelerate
+  change (`3e258cf`), add the fork's records, push the branch, then move the manifest (`shared/shared-libraries.json`)
+  and this pin the same day; re-run `cargo test --release --lib` with and without `--features accelerate` and the `nm`
+  check under "Accelerate" above.
+- Then re-run the engine's host tests (see `third-party/tinyasr/CLAUDE.md`) and the candidate measurement in the
+  engine's `CLAUDE.md`, and update the commit above.

@@ -272,14 +272,18 @@ overturned. The app side is `ChatInputDictation` (`ChatInputDictationSession`, `
    language is never confirmed on its own and has left the switch back's window entirely (no pause verdict reaching
    0.80 for 30 s of speech after it) is rewritten in the returning language.
    The whole capture is still heard inside the window, with nothing confirmed (the start was a guess, so its text is no
-   better than the new language's), and when no timed word ends before the turn (Apple's text without times; words
+   better than the new language's; past the window such a switch needs 0.80, `SpeechVerdict.switchBar`, as it rewrites
+   the whole recording on 30 s of it, and so does the stop's verdict there, whose pass would rewrite it too: only a
+   real language at 0.80 moves it, never `routeAmong` or `other`'s fallback; SO-86, pending the owner; tests
+   `testALateSwitchWithNothingConfirmedNeedsTheSwitchBar`, `testAStopAfterALateVerdictUnderTheSwitchBarRewritesNothing`),
+   and when no timed word ends before the turn (Apple's text without times; words
    kept at an earlier switch stay kept then). A failed switch goes back to the working route with the words that route
    kept (none when it heard the whole capture). A late switch takes the evidence any switch takes: leaving a confirmed
    language needs 0.80 (`SpeechVerdict.switchBar`) over the window, whose 30 s of speech have the lowest bar (0.50)
    already, so no late switch is easier than one at 10 s; a walk whose latest piece is the old language, sure, still
    switches (the route changes for what follows) but rewrites nothing before the window's end. Tests:
    `testALateSwitchKeepsTheTextBeforeItsWindow`, `testALateVerdictUnderTheSwitchBarChangesNothing`,
-   `testALateSwitchWithNothingConfirmedReplaysTheWholeCapture`,
+   `testALateSwitchWithNothingConfirmedReplaysTheWholeCapture`, `testALateSwitchWithNothingConfirmedNeedsTheSwitchBar`,
    `testASwitchInsideTheWindowReplaysTheWholeCaptureAfterAConfirmation`, `testAFailedLateSwitchGoesBackWithTheWholeCapture`,
    `testALateSwitchsStandInAndItsPackHearFromTheCut`, `testTheKeptHeadIsTheFinalizedWordsBeforeTheWindow`,
    `testAJoinedTranscriptPutsTheTailInTheCapturesTimes`, `testALateSwitchFindsTheTurnInsideItsWindow`,
