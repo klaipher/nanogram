@@ -85,6 +85,14 @@ marked (check) were not re-verified against the code; correct them on the next c
 - Where: `submodules/MtProtoKit`, `submodules/MTProtoRustEngine/Sources/MTProtoRustEngineMapping/RustEngineMapping.swift`,
   `submodules/TelegramCore/Sources/Network/`, docs/subsystems/mtproto-rust-engine.md, docs/subsystems/network-telemetry-and-web-proxy.md.
 - Upstream: no for the items above. Sync: tests `RustEngineMappingTests` and the MtProtoKit tests for the session window, availability poll and timer leeway.
+- Rust engine idle wake-ups (2026-12-03, klaipher/mtproto-engine, branch `nanogram/wakeups` until it is on `nanogram`):
+  the engine's reactor threads wake only for work that is due. Usage reports ride on turns a thread is awake for
+  anyway; a thread without an open connection sleeps until its nearest deadline or a command (Telegram's engine
+  looks every 60 s); the probe samples the kernel send queue every 0.25 s only for a backlog of 16 KB or more
+  (Telegram's: until every pong); idle sessions sharing a thread send a ping or acks that are due soon together.
+  What, how and sync notes: the engine's `NANOGRAM-CHANGES.md` ("Idle wake-ups") and `docs/protocol-coverage.md` §18;
+  numbers: CHANGELOG.md. Upstream: no. Sync: in the engine `cargo test --workspace`, `mtproto-bench run --suite
+  nanogram-idle` and `--suite nanogram-idle-links` against the previous pin.
 
 ### Composer and rich text
 - What: the rich-text editor (`RichTextEditor`), the InputDec engine, InstantPage V2 and message widgets are Telegram's (all in
