@@ -66,6 +66,17 @@ func updatedFeedReadState(current: FeedReadState?, maxPosition: EngineFeedPositi
     return FeedReadState(maxPosition: advanced)
 }
 
+/// The read mark the stored Added window opens with: the later of the window's own (`CachedAddedFeed.readMaxPosition`,
+/// written with its pages) and the read state's (`FeedReadState`, written by every read commit and by other sessions).
+/// Nanogram: a read commit writes only the small read state, not the whole window again, so the window's own mark can
+/// lag behind it.
+func addedFeedSnapshotReadMark(cached: EngineFeedPosition?, readState: EngineFeedPosition?) -> EngineFeedPosition? {
+    guard let readState else {
+        return cached
+    }
+    return advancedFeedReadPosition(current: cached, candidate: readState) ?? cached
+}
+
 func applyFeedReadState(transaction: Transaction, filterId: Int32, maxPosition: EngineFeedPosition) {
     let entryId = feedReadStateEntryId(filterId: filterId)
     let current = transaction.retrieveItemCacheEntry(id: entryId)?.get(FeedReadState.self)

@@ -341,6 +341,11 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
             }
             self.updateAddedList(transition: .immediate)
         }
+        // Nanogram: the read mark moved (or the newest known post, or a load of newer or older posts began or ended)
+        // and no row changed: only the pill reads it.
+        self.added.stateUpdated = { [weak self] in
+            self?.updatePill(transition: .immediate)
+        }
         // Rows going in or out ride `NewsSpring.rows` and play their own appears, so the list adds no fade of its own.
         self.forYouFeedback.updated = { [weak self] rowsChanged in
             self?.updateForYouList(transition: rowsChanged ? NewsFeedListView.feedbackRowsTransition : .immediate, animatesInsertions: !rowsChanged)
@@ -1400,6 +1405,10 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
             list = self.addedList
             shownAds = self.added.shownAds
         default:
+            return
+        }
+        // Nanogram: no ad placed, nothing to look for. This runs on every scroll frame, and most feeds have no ads.
+        if shownAds.isEmpty {
             return
         }
         for identity in list.halfVisibleItemIdentities {

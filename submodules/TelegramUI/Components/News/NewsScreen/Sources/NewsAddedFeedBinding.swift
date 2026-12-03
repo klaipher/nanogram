@@ -72,6 +72,23 @@ final class NewsAddedFeedBinding {
 
     /// `windowReplaced` is true when the window was replaced wholesale and the list must be repositioned.
     var updated: ((_ windowReplaced: Bool) -> Void)?
+    /// Nanogram: a state push that changes nothing the rows are made of (the read mark, the newest known post, the
+    /// loading of newer or older posts): only what reads those (the pill) needs a look. Upstream rebuilt every row and ran
+    /// a list pass for each, and a read mark moves inside the scroll frame for every post read.
+    var stateUpdated: (() -> Void)?
+
+    /// What a state push gives the rows (`makeRows`): a push that changes none of it, outside a pull, a jump or a
+    /// reload, leaves the rows as they are.
+    private struct RowsInput: Equatable {
+        var didLoadSnapshot: Bool
+        var entries: [EngineFeedEntry]
+        var isLoadingInitial: Bool
+        var hasError: Bool
+        var windowGeneration: Int
+        /// Rises with every answer of the messages view.
+        var messagesVersion: Int
+    }
+    private var lastRowsInput: RowsInput?
 
     init(context: AccountContext) {
         // Held until News is first shown (`releaseRequests()`): loading News sends nothing.
@@ -83,11 +100,19 @@ final class NewsAddedFeedBinding {
         |> map { state -> [EngineMessage.Id] in
             return state.entries.flatMap(\.messageIds)
         }
-        self.stateDisposable = (combineLatest(state, newsFeedMessages(engine: engine, ids: ids))
-        |> deliverOnMainQueue).start(next: { [weak self] state, loaded in
+        let messagesVersion = Atomic<Int>(value: 0)
+        let messages = newsFeedMessages(engine: engine, ids: ids)
+        |> map { loaded -> (NewsFeedMessages, Int) in
+            return (loaded, messagesVersion.modify { $0 + 1 })
+        }
+        self.stateDisposable = (combineLatest(state, messages)
+        |> deliverOnMainQueue).start(next: { [weak self] state, versionedMessages in
             guard let self else {
                 return
             }
+            let (loaded, loadedVersion) = versionedMessages
+            let wasPulling = self.pullRefresh != nil
+            let wasReloading = self.isReloading
             self.state = state
             self.messages = loaded.messages
             self.isWindowResolved = newsWindowIsResolved(entries: state.entries, loadedIds: loaded.ids)
@@ -114,7 +139,14 @@ final class NewsAddedFeedBinding {
             if self.isReloading && !state.isLoadingInitial && (windowReplaced || state.hasError) {
                 self.isReloading = false
             }
-            self.updated?(windowReplaced)
+            let rowsInput = RowsInput(didLoadSnapshot: state.didLoadSnapshot, entries: state.entries, isLoadingInitial: state.isLoadingInitial, hasError: state.hasError, windowGeneration: state.windowGeneration, messagesVersion: loadedVersion)
+            let rowsChanged = rowsInput != self.lastRowsInput || windowReplaced || wasPulling || self.pullRefresh != nil || self.jump != nil || wasReloading || self.isReloading
+            self.lastRowsInput = rowsInput
+            if rowsChanged {
+                self.updated?(windowReplaced)
+            } else {
+                self.stateUpdated?()
+            }
         })
         // Added's passes keep the visible content (live posts), so an ad arriving in a slot on screen moves nothing
         // above it.

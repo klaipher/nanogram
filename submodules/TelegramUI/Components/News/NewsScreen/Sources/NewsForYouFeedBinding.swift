@@ -11,7 +11,14 @@ import NewsFeedComponents
 final class NewsForYouFeedBinding {
     private let context: AccountContext
     let feed: ForYouFeedContext
-    private(set) var state: ForYouFeedContext.State?
+    private(set) var state: ForYouFeedContext.State? {
+        didSet {
+            self.recommendationIndex = nil
+        }
+    }
+    /// Nanogram: `recommendation(for:)`'s answers for the current state, built on its first call after a state push. The
+    /// read metrics ask it for every half-visible row on every scroll frame; upstream scanned the whole feed each time.
+    private var recommendationIndex: [EngineMessage.Id: EngineFeedRecommendation]?
     private var messages: [EngineMessage.Id: EngineMessage] = [:]
     private var interests: EngineInterestCategories?
     /// For you's sponsored posts (`feed.getSponsoredMessages` with `for_you`), placed among the posts.
@@ -226,12 +233,12 @@ final class NewsForYouFeedBinding {
         guard let state = self.state else {
             return nil
         }
-        for item in state.items {
-            if case let .post(entry) = item, let recommendation = entry.recommendations?.first(where: { $0.messageId == messageId }) {
-                return recommendation
-            }
+        if let recommendationIndex = self.recommendationIndex {
+            return recommendationIndex[messageId]
         }
-        return nil
+        let index = newsForYouRecommendationIndex(state.items)
+        self.recommendationIndex = index
+        return index[messageId]
     }
 
     /// The feed's posts in order, with their channels, for the "Post hidden" flow.

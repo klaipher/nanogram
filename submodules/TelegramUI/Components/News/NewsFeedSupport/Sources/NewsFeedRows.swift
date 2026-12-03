@@ -33,6 +33,22 @@ public func newsForYouMessageIds(_ items: [EngineForYouItem]) -> [EngineMessage.
     return ids
 }
 
+/// Nanogram: every recommendation For you's posts came with, by message, the first one in list order for a message that
+/// has several (as a scan from the top finds it). Built once per state instead of a scan of the whole feed for every
+/// half-visible row on every scroll frame (the read metrics' lookup).
+public func newsForYouRecommendationIndex(_ items: [EngineForYouItem]) -> [EngineMessage.Id: EngineFeedRecommendation] {
+    var index: [EngineMessage.Id: EngineFeedRecommendation] = [:]
+    for item in items {
+        guard case let .post(entry) = item, let recommendations = entry.recommendations else {
+            continue
+        }
+        for recommendation in recommendations where index[recommendation.messageId] == nil {
+            index[recommendation.messageId] = recommendation
+        }
+    }
+    return index
+}
+
 /// `newsWindowIsResolved` for For you. A new batch first arrives with the previous items' messages, and rendering
 /// that drops its posts but not its interests block, which then showed alone until the posts pushed it away.
 public func newsForYouIsResolved(items: [EngineForYouItem], loadedIds: [EngineMessage.Id]) -> Bool {

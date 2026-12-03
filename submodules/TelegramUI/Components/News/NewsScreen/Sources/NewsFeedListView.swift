@@ -415,6 +415,18 @@ final class NewsFeedListView: UIView {
         }
     }
 
+    /// Nanogram: the page not shown is hidden, not taken out of the window, so its rows are told
+    /// (`NewsFeedPageVisibility`): their bubbles' media stop playing and their time labels stop ticking there.
+    override var isHidden: Bool {
+        didSet {
+            if self.isHidden != oldValue {
+                for view in self.coreList.loadedItemViews {
+                    self.postRow(view)?.pageVisibilityChanged()
+                }
+            }
+        }
+    }
+
     /// The separator above a row is the bottom separator of the row before it; it fades with that row's swipe (the
     /// chat list finds the row above among `ListView` siblings, which CoreList rows are not).
     func updateSwipeSeparators() {
@@ -808,5 +820,11 @@ private final class NewsTouchInputRecognizer: UIGestureRecognizer {
         super.touchesBegan(touches, with: event)
         self.touched?()
         self.state = .failed
+    }
+}
+
+extension NewsFeedListView: NewsFeedPageVisibility {
+    var isNewsPageHidden: Bool {
+        return self.isHidden
     }
 }
