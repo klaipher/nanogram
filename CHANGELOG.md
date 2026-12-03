@@ -15,11 +15,15 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
   same commit, `third-party/tinyasr/BUILD` and `third-party/tinylid/BUILD` (parsed with `ast`) must list `"accelerate"` in
   the crate's `crate_features` and `"Accelerate"` in `TinyASR` / `TinyLID`'s `sdk_frameworks`. A submodule that is not
   initialised, or whose store lacks the pinned commit, is skipped with the fetch command; BUILD is still checked
-  (8f313ac12). `tglint.py pre-push` runs it next to `check_shared.py`, once per pushed commit, and stops the push on a
-  failure (1c0ee2b94). Checked on real commits: 91a390571 (upstream pins `58acbfd` / `dc720ee`, before the forks) fails
-  with 10 problems, 7931981bc and HEAD pass. Tests (run, pass): `tools/dev/tests/test_check_accelerate.py` (34, with
-  temporary git repositories; d9a05ceed), `AccelerateCheckTests` in `tools/dev/lint/tests` (3). Not covered: the built
-  archive itself; the `nm -u libnanogram_rust.a` check for `_cblas_sgemm` still belongs in the owner's build pipeline.
+  (8f313ac12). An upstream import (`tg sync-upstream`'s snapshot, trailer `Upstream-Commit:`, pushed on `upstream`) is
+  upstream's tree and is skipped with a note; the merge into ours is checked (0f8d3e562). `tglint.py pre-push` runs it next to
+  `check_shared.py`, once per pushed commit, and stops the push on a failure (1c0ee2b94). Checked on real commits:
+  5ad05ac38 (BUILD already enabling the feature, pins still upstream's `58acbfd` / `dc720ee`: the no-op case) fails
+  with 6 problems, the import 91a390571 is skipped, 7931981bc and HEAD pass; a dry run of `tglint.py pre-push` with
+  5ad05ac38 as the pushed ref stops. Tests (run, pass): `tools/dev/tests/test_check_accelerate.py` (35, with temporary
+  git repositories; d9a05ceed, 0f8d3e562), `AccelerateCheckTests` in `tools/dev/lint/tests` (3). Not covered:
+  the built archive itself; the `nm -u libnanogram_rust.a` check for `_cblas_sgemm` still belongs in the owner's build
+  pipeline.
 
 ## 13.5 (202612031543) — 2026-12-03 — 7d60c02d5 (TestFlight; since 202612022013 / a4694ba23)
 

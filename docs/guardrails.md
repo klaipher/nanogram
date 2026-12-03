@@ -62,7 +62,8 @@ reads tinyasr's and tinylid's pins from that commit and requires the fork's Acce
 (`src/kernels.rs` declares `mod accelerate;` behind the feature's cfg and calls into it; `src/kernels/accelerate.rs`
 calls `cblas_sgemm`) and both `BUILD` files to keep `crate_features` `accelerate` and `sdk_frameworks` `Accelerate`. A
 fork merge that takes upstream's kernels would otherwise build green without Accelerate. A submodule that is not
-initialised or lacks the pinned commit is skipped with the fetch command; BUILD is still checked.
+initialised or lacks the pinned commit is skipped with the fetch command; BUILD is still checked. An upstream import
+commit (trailer `Upstream-Commit:`, the `upstream` branch) is upstream's tree and is skipped; the merge into ours is not.
 
 For each pushed ref the hook:
 
