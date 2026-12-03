@@ -378,10 +378,11 @@ public class ChatMessageReplyInfoNode: ASDisplayNode {
                     }
                 }
                 
-                let (textStringValue, isMediaValue, isTextValue) = descriptionStringForMessage(contentSettings: arguments.context.currentContentSettings.with { $0 }, message: EngineMessage(message), strings: arguments.strings, nameDisplayOrder: arguments.presentationData.nameDisplayOrder, dateTimeFormat: arguments.presentationData.dateTimeFormat, accountPeerId: arguments.context.account.peerId)
-                textString = textStringValue
-                isMedia = isMediaValue
-                isText = isTextValue
+                let description = lazyDescriptionStringForMessage(contentSettings: arguments.context.currentContentSettings.with { $0 }, message: EngineMessage(message), strings: arguments.strings, nameDisplayOrder: arguments.presentationData.nameDisplayOrder, dateTimeFormat: arguments.presentationData.dateTimeFormat, accountPeerId: arguments.context.account.peerId)
+                // A text message is shown from the message (or its quote) below; the folded whole text is never read.
+                textString = description.isText ? NSAttributedString() : description.text()
+                isMedia = description.isMedia
+                isText = description.isText
             } else if let replyForward = arguments.replyForward {
                 if let replyAuthorId = replyForward.peerId, let replyAuthor = arguments.parentMessage.peers[replyAuthorId] {
                     let rawTitleString = EnginePeer(replyAuthor).displayTitle(strings: arguments.strings, displayOrder: arguments.presentationData.nameDisplayOrder)

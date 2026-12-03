@@ -49,7 +49,11 @@ public class ChatTitleActivityIndicatorNode: ASDisplayNode {
         super.init()
         
         self.isLayerBacked = true
-        self.displaysAsynchronously = true
+        // Drawn on the main thread in the frame's own commit. The indicator redraws on every frame of its endless POP
+        // animation (60 Hz while someone types); drawn asynchronously, each frame also took a background draw and a
+        // second main-queue turn to install it (two main-thread wake-ups per frame). The draw is a few small ellipses or
+        // bars, the same code either way.
+        self.displaysAsynchronously = false
         self.isOpaque = false
     }
     

@@ -43,6 +43,7 @@ swift_library(
     ]),
     deps = [
         ":ReactionButtonListComponent",
+        "//submodules/Display:Display",
         "//submodules/TelegramCore:TelegramCore",
         "//submodules/TelegramUI/Components/EmojiTextAttachmentView:EmojiTextAttachmentView",
         "//submodules/TelegramUI/Components/MultiAnimationRenderer:MultiAnimationRenderer",

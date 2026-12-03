@@ -699,7 +699,9 @@ public class ChatMessageTextBubbleContentNode: ChatMessageBubbleContentNode {
                     displayContentsUnderSpoilers: displayContentsUnderSpoilers.value,
                     customTruncationToken: customTruncationToken,
                     expandedBlocks: expandedBlockIds,
-                    computeCharacterRects: true
+                    // Per-character rects (a few arrays and a glyph-bounds query per glyph run, on every line) are read
+                    // only by the reveal of a streaming draft; every other message skips them.
+                    computeCharacterRects: draftIsLive || hadLiveDraft || currentMaxGlyphCount != nil
                 ))
                 
                 var maxGlyphCount = currentMaxGlyphCount

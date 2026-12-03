@@ -291,6 +291,39 @@ private func synchronizeConsumeMessageContents(transaction: Transaction, postbox
     }
 }
 
+/// The message with its reactions and poll votes marked seen, or nil when it has none unseen.
+///
+/// The server's acknowledgement of a read reaction or poll vote rewrote the message every time, though reading it in the
+/// chat has usually marked it seen already (`updateMarkReactionsAndVotesSeenForMessageIds`): a write transaction, a
+/// remove and insert in every open history view and a new stable version that lays the row out again, for the same
+/// content. Postbox does not drop an identical update, so the caller skips it.
+func reactionsAndPollVotesSeenMessage(_ currentMessage: Message) -> StoreMessage? {
+    let hasUnseenReactions = currentMessage.attributes.contains(where: { ($0 as? ReactionsMessageAttribute)?.hasUnseen == true })
+    let hasUnseenPollVotes = currentMessage.media.contains(where: { ($0 as? TelegramMediaPoll)?.results.hasUnseenVotes == true })
+    if !hasUnseenReactions && !hasUnseenPollVotes {
+        return nil
+    }
+    var storeForwardInfo: StoreMessageForwardInfo?
+    if let forwardInfo = currentMessage.forwardInfo {
+        storeForwardInfo = StoreMessageForwardInfo(authorId: forwardInfo.author?.id, sourceId: forwardInfo.source?.id, sourceMessageId: forwardInfo.sourceMessageId, date: forwardInfo.date, authorSignature: forwardInfo.authorSignature, psaType: forwardInfo.psaType, flags: forwardInfo.flags)
+    }
+    var attributes = currentMessage.attributes
+    loop: for j in 0 ..< attributes.count {
+        if let attribute = attributes[j] as? ReactionsMessageAttribute, attribute.hasUnseen {
+            attributes[j] = attribute.withAllSeen()
+            break loop
+        }
+    }
+    var media = currentMessage.media
+    for j in 0 ..< media.count {
+        if let poll = media[j] as? TelegramMediaPoll {
+            media[j] = poll.withoutUnreadResults()
+        }
+    }
+    let updatedTags = currentMessage.tags
+    return StoreMessage(id: currentMessage.id, customStableId: nil, globallyUniqueId: currentMessage.globallyUniqueId, groupingKey: currentMessage.groupingKey, threadId: currentMessage.threadId, timestamp: currentMessage.timestamp, flags: StoreMessageFlags(currentMessage.flags), tags: updatedTags, globalTags: currentMessage.globalTags, localTags: currentMessage.localTags, forwardInfo: storeForwardInfo, authorId: currentMessage.author?.id, text: currentMessage.text, attributes: attributes, media: media)
+}
+
 private func synchronizeReadMessageReactionsOrPollVotes(transaction: Transaction, postbox: Postbox, network: Network, stateManager: AccountStateManager, id: MessageId) -> Signal<Void, NoError> {
     if id.peerId.namespace == Namespaces.Peer.CloudUser || id.peerId.namespace == Namespaces.Peer.CloudGroup {
         return requestRetryingTransientErrors(network.request(Api.functions.messages.readMessageContents(id: [id.id])), logTag: "ConsumePersonalMessagesActions", describe: { "messages.readMessageContents" })
@@ -310,26 +343,11 @@ private func synchronizeReadMessageReactionsOrPollVotes(transaction: Transaction
                 acknowledgeMessageCounterRead(transaction: transaction, id: id)
                 transaction.setPendingMessageAction(type: .readReactionOrPollVote, id: id, action: nil)
                 transaction.updateMessage(id, update: { currentMessage in
-                    var storeForwardInfo: StoreMessageForwardInfo?
-                    if let forwardInfo = currentMessage.forwardInfo {
-                        storeForwardInfo = StoreMessageForwardInfo(authorId: forwardInfo.author?.id, sourceId: forwardInfo.source?.id, sourceMessageId: forwardInfo.sourceMessageId, date: forwardInfo.date, authorSignature: forwardInfo.authorSignature, psaType: forwardInfo.psaType, flags: forwardInfo.flags)
+                    if let updated = reactionsAndPollVotesSeenMessage(currentMessage) {
+                        return .update(updated)
+                    } else {
+                        return .skip
                     }
-                    var attributes = currentMessage.attributes
-                    loop: for j in 0 ..< attributes.count {
-                        if let attribute = attributes[j] as? ReactionsMessageAttribute, attribute.hasUnseen {
-                            attributes[j] = attribute.withAllSeen()
-                            break loop
-                        }
-                    }
-                    var media = currentMessage.media
-                    loop: for j in 0 ..< media.count {
-                        if let poll = media[j] as? TelegramMediaPoll {
-                            media[j] = poll.withoutUnreadResults()
-                        }
-                    }
-                    
-                    let updatedTags = currentMessage.tags
-                    return .update(StoreMessage(id: currentMessage.id, customStableId: nil, globallyUniqueId: currentMessage.globallyUniqueId, groupingKey: currentMessage.groupingKey, threadId: currentMessage.threadId, timestamp: currentMessage.timestamp, flags: StoreMessageFlags(currentMessage.flags), tags: updatedTags, globalTags: currentMessage.globalTags, localTags: currentMessage.localTags, forwardInfo: storeForwardInfo, authorId: currentMessage.author?.id, text: currentMessage.text, attributes: attributes, media: media))
                 })
             }
         }
@@ -344,25 +362,11 @@ private func synchronizeReadMessageReactionsOrPollVotes(transaction: Transaction
                     acknowledgeMessageCounterRead(transaction: transaction, id: id)
                     transaction.setPendingMessageAction(type: .readReactionOrPollVote, id: id, action: nil)
                     transaction.updateMessage(id, update: { currentMessage in
-                        var storeForwardInfo: StoreMessageForwardInfo?
-                        if let forwardInfo = currentMessage.forwardInfo {
-                            storeForwardInfo = StoreMessageForwardInfo(authorId: forwardInfo.author?.id, sourceId: forwardInfo.source?.id, sourceMessageId: forwardInfo.sourceMessageId, date: forwardInfo.date, authorSignature: forwardInfo.authorSignature, psaType: forwardInfo.psaType, flags: forwardInfo.flags)
+                        if let updated = reactionsAndPollVotesSeenMessage(currentMessage) {
+                            return .update(updated)
+                        } else {
+                            return .skip
                         }
-                        var attributes = currentMessage.attributes
-                        loop: for j in 0 ..< attributes.count {
-                            if let attribute = attributes[j] as? ReactionsMessageAttribute, attribute.hasUnseen {
-                                attributes[j] = attribute.withAllSeen()
-                                break loop
-                            }
-                        }
-                        var media = currentMessage.media
-                        loop: for j in 0 ..< media.count {
-                            if let poll = media[j] as? TelegramMediaPoll {
-                                media[j] = poll.withoutUnreadResults()
-                            }
-                        }
-                        let updatedTags = currentMessage.tags
-                        return .update(StoreMessage(id: currentMessage.id, customStableId: nil, globallyUniqueId: currentMessage.globallyUniqueId, groupingKey: currentMessage.groupingKey, threadId: currentMessage.threadId, timestamp: currentMessage.timestamp, flags: StoreMessageFlags(currentMessage.flags), tags: updatedTags, globalTags: currentMessage.globalTags, localTags: currentMessage.localTags, forwardInfo: storeForwardInfo, authorId: currentMessage.author?.id, text: currentMessage.text, attributes: attributes, media: media))
                     })
                 }
             }

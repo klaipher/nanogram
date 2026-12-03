@@ -49,6 +49,7 @@ swift_library(
         ":AccountContext",
         "//submodules/TelegramCore:TelegramCore",
         "//submodules/InAppPurchaseManager:InAppPurchaseManager",
+        "//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit",
     ],
 )
 

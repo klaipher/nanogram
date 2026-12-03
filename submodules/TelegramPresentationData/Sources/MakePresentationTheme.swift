@@ -184,6 +184,12 @@ public struct ChatLookThemeResources {
 /// The theme with bubble mode off, built once from the mode's own theme choice and recoloured for the plain page. Both
 /// presentation-data entry points call it, so the first frame and every later update show the same theme.
 public func makeBubblelessPresentationTheme(mediaBox: MediaBox, themeSettings: PresentationThemeSettings, autoNightModeTriggered: Bool) -> PresentationTheme {
+    return makeBubblelessPresentationThemeReportingFallback(mediaBox: mediaBox, themeSettings: themeSettings, autoNightModeTriggered: autoNightModeTriggered).theme
+}
+
+/// `makeBubblelessPresentationTheme`, and whether the theme it was to be made from could not be made (a cloud or local
+/// theme whose file is not on disk), so the default one was used.
+func makeBubblelessPresentationThemeReportingFallback(mediaBox: MediaBox, themeSettings: PresentationThemeSettings, autoNightModeTriggered: Bool) -> (theme: PresentationTheme, isFallback: Bool) {
     let reference: PresentationThemeReference
     var preferredBaseTheme: TelegramBaseTheme?
     if autoNightModeTriggered {
@@ -225,6 +231,6 @@ public func makeBubblelessPresentationTheme(mediaBox: MediaBox, themeSettings: P
     
     // The recolouring replaces every service colour the plain page shows, so no service colour is derived from a
     // wallpaper here.
-    let theme = makePresentationTheme(mediaBox: mediaBox, themeReference: reference, baseTheme: preferredBaseTheme, accentColor: colors?.colorFor(baseTheme: preferredBaseTheme ?? .day), bubbleColors: bubbleColors, wallpaper: wallpaper, baseColor: colors?.baseColor, serviceBackgroundColor: nil) ?? defaultPresentationTheme
-    return bubblelessPresentationTheme(theme)
+    let builtTheme = makePresentationTheme(mediaBox: mediaBox, themeReference: reference, baseTheme: preferredBaseTheme, accentColor: colors?.colorFor(baseTheme: preferredBaseTheme ?? .day), bubbleColors: bubbleColors, wallpaper: wallpaper, baseColor: colors?.baseColor, serviceBackgroundColor: nil)
+    return (bubblelessPresentationTheme(builtTheme ?? defaultPresentationTheme), builtTheme == nil)
 }

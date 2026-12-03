@@ -2066,7 +2066,17 @@ public final class AccountViewTracker {
         if let postbox = self.account?.postbox, let peerId = chatLocation.peerId, let threadId = chatLocation.threadId {
             let viewKey: PostboxViewKey = .messageHistoryThreadInfo(peerId: peerId, threadId: threadId)
             let fixedReadStates = Atomic<MessageHistoryViewReadState?>(value: nil)
+            let lastBaseView = Atomic<MessageHistoryView?>(value: nil)
             signal = combineLatest(signal, postbox.combinedView(keys: [viewKey]))
+            |> filter { view, _ -> Bool in
+                // The thread info view changes in the same transactions as the history (a new message, a read): each
+                // was a second emission with the same history, a second full rebuild of the chat. The history view of
+                // a thread already follows its thread's read state, the fixed read state is taken once, and the
+                // transient one is read only for peer chats, so an emission that repeats the history is dropped.
+                // Postbox delivers history views before combined views, so the thread info attached to a passed
+                // emission can be one update behind: do not start reading `transientReadStates` for threads.
+                return isNewHistoryViewEmission(view.0, last: lastBaseView)
+            }
             |> map { view, additionalViews -> (MessageHistoryView, ViewUpdateType, InitialMessageHistoryData?) in
                 var view = view
                 if let threadInfo = additionalViews.views[viewKey] as? MessageHistoryThreadInfoView, let data = threadInfo.info?.data.get(MessageHistoryThreadData.self) {
@@ -2860,4 +2870,10 @@ private func extractCachedDataIsSpam(_ cachedData: CachedPeerData) -> AnyHashabl
         return ExtractedChatListItemCachedData(isPremiumRequiredToMessage: false, isSpam: true)
     }
     return nil
+}
+
+/// True for a history view other than the last one passed (and records it): the history side of a combined signal moved.
+func isNewHistoryViewEmission<T: AnyObject>(_ view: T, last: Atomic<T?>) -> Bool {
+    let previous = last.swap(view)
+    return previous !== view
 }

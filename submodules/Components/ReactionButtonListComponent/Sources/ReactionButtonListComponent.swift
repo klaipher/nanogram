@@ -838,8 +838,7 @@ public final class ReactionButtonAsyncNode: ContextControllerSourceView {
                 for i in 0 ..< spec.stringComponents.count {
                     let component = spec.stringComponents[i]
                     
-                    let string = NSAttributedString(string: component, font: Font.medium(11.0), textColor: .black)
-                    let boundingRect = string.boundingRect(with: CGSize(width: 100.0, height: 100.0), options: .usesLineFragmentOrigin, context: nil)
+                    let boundingRect = ReactionCounterComponentBounds.shared.bounds(of: component, font: Font.medium(11.0))
                     
                     resultComponents.append(Component(string: component, bounds: boundingRect))
                     
@@ -1892,5 +1891,61 @@ private final class StarsReactionCounterView: UIView {
             
             transition.setFrame(view: labelView, frame: labelFrame)
         }
+    }
+}
+
+/// The bounds of a reaction counter's components (one character each: digits, "K", "M", the separator; a tag's title is
+/// one component), measured with TextKit (`boundingRect(..., .usesLineFragmentOrigin)`, tens of microseconds each).
+/// Every reaction button that is laid out afresh measured its compact count and its full count character by character,
+/// about ten measures per button on every row with reactions scrolled in. Short components are kept, keyed by the font
+/// (whose name follows the Bold Text setting); longer ones (titles) are measured as before.
+final class ReactionCounterComponentBounds {
+    static let shared = ReactionCounterComponentBounds()
+
+    private struct Key: Hashable {
+        let string: String
+        let fontName: String
+        let pointSize: CGFloat
+    }
+
+    // Single characters of a handful of fonts; the cap only guards against a surprise.
+    static let maxCachedLength = 2
+    static let maxEntries = 512
+
+    private let lock = NSLock()
+    private var entries: [Key: CGRect] = [:]
+
+    var countForTesting: Int {
+        self.lock.lock()
+        defer {
+            self.lock.unlock()
+        }
+        return self.entries.count
+    }
+
+    func bounds(of string: String, font: UIFont) -> CGRect {
+        if string.count > ReactionCounterComponentBounds.maxCachedLength {
+            return ReactionCounterComponentBounds.measure(string, font: font)
+        }
+        let key = Key(string: string, fontName: font.fontName, pointSize: font.pointSize)
+        self.lock.lock()
+        let cached = self.entries[key]
+        self.lock.unlock()
+        if let cached {
+            return cached
+        }
+        let bounds = ReactionCounterComponentBounds.measure(string, font: font)
+        self.lock.lock()
+        if self.entries.count >= ReactionCounterComponentBounds.maxEntries {
+            self.entries.removeAll()
+        }
+        self.entries[key] = bounds
+        self.lock.unlock()
+        return bounds
+    }
+
+    static func measure(_ string: String, font: UIFont) -> CGRect {
+        let attributedString = NSAttributedString(string: string, font: font, textColor: .black)
+        return attributedString.boundingRect(with: CGSize(width: 100.0, height: 100.0), options: .usesLineFragmentOrigin, context: nil)
     }
 }

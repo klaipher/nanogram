@@ -614,6 +614,10 @@ final class ItemAnimationContext {
     private var disposable: Disposable?
     private var displayLink: ConstantDisplayLinkAnimator?
     private var item: Atomic<AnimationCacheItem>?
+    // The item has at most one frame (a static custom emoji, `cacheStillSticker`): once that frame is shown there is
+    // nothing to play. Kept playing, one such emoji on screen held the shared tick at 30 Hz and decoded the same frame
+    // again every second (its duration), with a main-thread hand-off each time.
+    private var itemIsStill: Bool = false
     private var itemPlaceholderAndFrameIndex: (UIImage, Int)?
 
     private var currentFrame: Frame? {
@@ -654,6 +658,7 @@ final class ItemAnimationContext {
                 }
                 if let item = result.item {
                     strongSelf.item = Atomic(value: item)
+                    strongSelf.itemIsStill = item.numFrames <= 1
                 }
                 if let (placeholder, index) = strongSelf.itemPlaceholderAndFrameIndex {
                     strongSelf.itemPlaceholderAndFrameIndex = nil
@@ -812,6 +817,9 @@ final class ItemAnimationContext {
         if !shouldBeAnimating {
             isPlaying = false
         }
+        if self.itemIsStill, self.currentFrame != nil {
+            isPlaying = false
+        }
 
         self.isPlaying = isPlaying
     }
@@ -914,6 +922,13 @@ final class ItemAnimationContext {
                                     blurredRepresentationTarget.contents = currentFrame.frame.blurredRepresentation(color: target.blurredRepresentationBackgroundColor)?.cgImage
                                 }
                             }
+                        }
+                        if strongSelf.itemIsStill {
+                            // The next tick would have cleared the placeholder; a still item gets no next tick.
+                            for target in strongSelf.targets.copyItems() {
+                                target.value?.updateDisplayPlaceholder(displayPlaceholder: false)
+                            }
+                            strongSelf.updateIsPlaying()
                         }
                     }
                 }
