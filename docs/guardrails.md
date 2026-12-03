@@ -12,6 +12,7 @@ the server really sends, and a check that flags 32-bit timestamp arithmetic in n
 | --- | --- | --- |
 | SwiftLint on changed lines only | `tools/dev/lint/swiftlint.yml`, `tools/dev/lint/tglint.py` | `python3 tools/dev/lint/tglint.py lint` |
 | Opt-in git pre-push hook: lint the pushed lines, then run the tests of the touched modules | `tools/dev/lint/pre-push` | `python3 tools/dev/lint/tglint.py install-hook` |
+| tinyasr's and tinylid's pins keep the fork's `accelerate` kernel (`cblas_sgemm`) and BUILD still enables it | `tools/dev/native/check_accelerate.py` (pre-push) | `python3 tools/dev/native/check_accelerate.py [--rev REV]` |
 | ASan + UBSan host test for the sparse DCT coefficient decoder (`SparseCoefficients.c`) | `//submodules/TelegramUI/Components/AnimationCache/ImageDCT:SparseCoefficientsSanitizerTests` | `tools/dev/tg test <label>` |
 | A test that fails if a build file turns off Swift's runtime traps (`-Ounchecked`, `-remove-runtime-asserts`, ...) | `tools/dev/lint/tests/test_tglint.py` | `python3 -m unittest discover -s tools/dev/lint/tests` |
 | The regression test for the crash | `PeerPresenceStatusManagerTests.testExtremeTimestampsDoNotOverflow` | `tools/dev/tg test //submodules/PeerPresenceStatusManager:PeerPresenceStatusManagerTests` |
@@ -53,6 +54,21 @@ commits it found 15 blocking findings, almost all of them force unwraps.
 (`git rev-parse --git-path hooks`, shared by all worktrees). That hook runs the
 `tools/dev/lint/pre-push` of whichever checkout is pushing. The installer does not replace a hook it
 did not write. `install-hook --uninstall` removes it.
+
+Before the per-ref steps the hook runs the repository-wide checks, and any failure stops the push:
+`tools/dev/parity/parity.py push` (Mac parity), `tools/dev/native/check_shared.py --side ios` (shared library pins
+against `shared/shared-libraries.json`), and `tools/dev/native/check_accelerate.py` on the tip of each pushed ref whose
+push changes `third-party/tinyasr/` or `third-party/tinylid/` (a BUILD file or a pin; a ref the remote already has, or
+a push that leaves both alone, cannot drop the feature and is not checked). The last reads tinyasr's and tinylid's pins
+from that commit and requires the fork's Accelerate code at each pin (`src/kernels.rs` declares `mod accelerate;`
+behind the feature's cfg and calls into it; `src/kernels/accelerate.rs` calls `cblas_sgemm`) and both `BUILD` files to
+keep `crate_features` `accelerate` and `sdk_frameworks` `Accelerate`. A fork merge that takes upstream's kernels would
+otherwise build green without Accelerate. A submodule that is not initialised or lacks the pinned commit is skipped with
+the fetch command; BUILD is still checked. Submodule stores are per worktree (a linked worktree keeps its own under
+`.git/worktrees/<name>/modules`), so the fork side is checked only from a checkout that initialised tinyasr and tinylid
+(any that built). An upstream import commit (an `Upstream-Commit` trailer, one parent: the `upstream` branch) is
+upstream's tree and is skipped; the merge into ours is not. A commit from before the crates (no BUILD, no pin, none in
+its history) is skipped as "predates it"; one whose history had them fails.
 
 For each pushed ref the hook:
 

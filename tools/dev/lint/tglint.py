@@ -698,6 +698,29 @@ def scrub_git_hook_environment(environ=os.environ):
         del environ[name]
 
 
+# What check_accelerate.py reads from the superproject (its TARGETS): each crate's BUILD file and its pin. Only a push
+# that changes something here can drop the `accelerate` feature.
+ACCELERATE_PATHS = ('third-party/tinyasr/', 'third-party/tinylid/')
+
+
+def accelerate_check_command(ranges):
+    """tools/dev/native/check_accelerate.py over the tip of each pushed ref whose range changes tinyasr or tinylid
+    (`ranges`: (base, tip) per pushed ref with new commits, from push_base). Each tip is checked once. A ref the remote
+    already has, or a push that leaves both crates alone, is not checked: it cannot drop the feature, and an archived
+    branch or tag from before the crates came in (13.5) has none to check. None when there is nothing to check."""
+    revs = []
+    for base, tip in ranges:
+        if tip in revs:
+            continue
+        changed = git('diff', '--name-only', '--no-renames', base, tip, check=False).splitlines()
+        if any(path.startswith(ACCELERATE_PATHS) for path in changed):
+            revs.append(tip)
+    script = os.path.join(ROOT, 'tools', 'dev', 'native', 'check_accelerate.py')
+    if not revs or not os.path.exists(script):
+        return None
+    return [sys.executable, script, '--root', ROOT, '--quiet'] + [arg for rev in revs for arg in ('--rev', rev)]
+
+
 def cmd_pre_push(args):
     if os.environ.get('TG_PRE_PUSH') == '0':
         return 0
@@ -712,13 +735,17 @@ def cmd_pre_push(args):
     if os.path.exists(shared_script) and subprocess.run([sys.executable, shared_script, '--side', 'ios', '--quiet'], cwd=ROOT).returncode != 0:
         print('tglint: shared library pins differ from shared/shared-libraries.json; push stopped (see the lines above)', file=sys.stderr)
         return 1
+    # (ref, tip, base) of each pushed ref that is not a delete; base None: the remote already has every commit.
+    pushes = [(local_ref, local_sha, push_base(args.remote, local_sha, remote_sha))
+              for local_ref, local_sha, _, remote_sha in refs if local_sha != ZERO_SHA]
+    accelerate = accelerate_check_command([(base, tip) for _, tip, base in pushes if base is not None])
+    if accelerate and subprocess.run(accelerate, cwd=ROOT).returncode != 0:
+        print('tglint: the accelerate feature of tinyasr or tinylid would drop out; push stopped (see the lines above)', file=sys.stderr)
+        return 1
     all_paths = []
     blocking = 0
     range_paths = []
-    for local_ref, local_sha, remote_ref, remote_sha in refs:
-        if local_sha == ZERO_SHA:
-            continue  # deleting a ref
-        base = push_base(args.remote, local_sha, remote_sha)
+    for local_ref, local_sha, base in pushes:
         if base is None:
             print('tglint: {}: nothing new to check'.format(local_ref))
             continue

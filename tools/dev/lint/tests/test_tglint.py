@@ -3,6 +3,7 @@
 The SwiftLint tests are skipped when the pinned SwiftLint is not installed (tglint.py install).
 """
 
+import importlib.util
 import io
 import os
 import shutil
@@ -260,6 +261,99 @@ class PushRangeTests(RepoTestCase):
     def test_parse_refs(self):
         text = 'refs/heads/main {} refs/heads/main {}\n'.format('a' * 40, tglint.ZERO_SHA)
         self.assertEqual(tglint.parse_push_refs(text), [('refs/heads/main', 'a' * 40, 'refs/heads/main', tglint.ZERO_SHA)])
+
+
+class AccelerateCheckTests(RepoTestCase):
+    """The hook runs check_accelerate.py on the tip of a pushed ref only when the push changes tinyasr or tinylid (a
+    BUILD file or a pin). A ref the remote already has, or a push that leaves both alone, cannot drop the feature; an
+    archived pre-13.5 branch or tag never had the crates at all. Here the check is faked to fail, so a run shows."""
+
+    def setUp(self):
+        super().setUp()
+        write(self.repo, 'README', '1')
+        write(self.repo, 'tools/dev/native/check_accelerate.py', '# the hook runs a fake in these tests\n')
+        self.old = commit_all(self.repo, 'before the speech crates')
+        write(self.repo, 'third-party/tinyasr/BUILD', 'rust_library(name = "tinyasr_crate")\n')
+        self.first = commit_all(self.repo, 'speech crates')
+        self.remote = tempfile.mkdtemp(prefix='tglint-remote-')
+        self.addCleanup(shutil.rmtree, self.remote, True)
+        run(['git', 'init', '-q', '--bare', self.remote], self.repo)
+        run(['git', 'remote', 'add', 'origin', self.remote], self.repo)
+        run(['git', 'push', '-q', 'origin', 'main'], self.repo)
+        self.script = os.path.join(self.repo, 'tools', 'dev', 'native', 'check_accelerate.py')
+
+    def pre_push(self, *refs):
+        """(exit status, the --rev lists check_accelerate.py ran with, stderr) of the hook for these pushed refs."""
+        checked = []
+        real_run = subprocess.run
+
+        def fake_run(command, *args, **kwargs):
+            if command[0] != sys.executable:
+                return real_run(command, *args, **kwargs)
+            if command[1] != self.script:
+                return subprocess.CompletedProcess(command, 0)
+            checked.append([command[i + 1] for i, part in enumerate(command) if part == '--rev'])
+            return subprocess.CompletedProcess(command, 1)
+
+        pushed = ''.join('{} {} {} {}\n'.format(*ref) for ref in refs)
+        with mock.patch.object(tglint.subprocess, 'run', side_effect=fake_run), \
+                mock.patch.object(tglint, 'scrub_git_hook_environment'), \
+                mock.patch.object(sys, 'stdin', io.StringIO(pushed)), \
+                mock.patch.dict(os.environ, {'TG_PRE_PUSH': '1', 'TG_PRE_PUSH_TESTS': '0'}), \
+                mock.patch('sys.stdout', io.StringIO()), \
+                mock.patch('sys.stderr', io.StringIO()) as stderr:
+            os.environ.pop('TG_CHANGELOG_STRICT', None)
+            code = tglint.cmd_pre_push(mock.Mock(remote='origin'))
+        return code, checked, stderr.getvalue()
+
+    def test_a_tag_on_a_commit_the_remote_has_is_not_checked(self):
+        """An archive/* tag of a pre-13.5 branch: nothing new, and no crates to lose."""
+        code, checked, _ = self.pre_push(('refs/tags/archive/old', self.old, 'refs/tags/archive/old', tglint.ZERO_SHA))
+        self.assertEqual((code, checked), (0, []))
+
+    def test_a_push_that_leaves_the_crates_alone_is_not_checked(self):
+        run(['git', 'switch', '-q', '-c', 'feature', self.old], self.repo)
+        write(self.repo, 'README', '2')
+        head = commit_all(self.repo)
+        code, checked, _ = self.pre_push(('refs/heads/feature', head, 'refs/heads/feature', tglint.ZERO_SHA))
+        self.assertEqual((code, checked), (0, []))
+
+    def test_a_build_change_is_checked_and_a_failure_stops_the_push(self):
+        write(self.repo, 'third-party/tinyasr/BUILD', 'rust_library(name = "tinyasr_crate", crate_features = [])\n')
+        head = commit_all(self.repo)
+        code, checked, stderr = self.pre_push(('refs/heads/main', head, 'refs/heads/main', self.first))
+        self.assertEqual((code, checked), (1, [[head]]))
+        self.assertIn('accelerate', stderr)
+
+    def test_a_pin_change_is_checked(self):
+        run(['git', 'switch', '-q', '-c', 'bump'], self.repo)
+        run(['git', 'update-index', '--add', '--cacheinfo', '160000,{},third-party/tinylid/tinylid'.format('b' * 40)],
+            self.repo)
+        run(['git', 'commit', '-q', '-m', 'tinylid: move the pin'], self.repo)  # not add -A: the pin has no checkout
+        head = tglint.git('rev-parse', 'HEAD').strip()
+        code, checked, _ = self.pre_push(('refs/heads/bump', head, 'refs/heads/bump', tglint.ZERO_SHA))
+        self.assertEqual((code, checked), (1, [[head]]))
+
+    def test_each_tip_is_checked_once_and_deletes_are_left_out(self):
+        write(self.repo, 'third-party/tinyasr/BUILD', 'rust_library(name = "tinyasr_crate", crate_features = [])\n')
+        head = commit_all(self.repo)
+        code, checked, _ = self.pre_push(('refs/heads/main', head, 'refs/heads/main', self.first),
+                                         ('refs/tags/t', head, 'refs/tags/t', tglint.ZERO_SHA),
+                                         ('(delete)', tglint.ZERO_SHA, 'refs/heads/gone', self.old))
+        self.assertEqual((code, checked), (1, [[head]]))
+
+    def test_a_push_that_only_deletes_checks_nothing(self):
+        code, checked, _ = self.pre_push(('(delete)', tglint.ZERO_SHA, 'refs/heads/gone', self.old))
+        self.assertEqual((code, checked), (0, []))
+
+    def test_the_hook_watches_every_path_the_check_reads(self):
+        spec = importlib.util.spec_from_file_location(
+            'check_accelerate', os.path.join(HERE, '..', '..', 'native', 'check_accelerate.py'))
+        check_accelerate = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(check_accelerate)
+        for target in check_accelerate.TARGETS:
+            for path in (target.build, target.submodule):
+                self.assertTrue(path.startswith(tglint.ACCELERATE_PATHS), path)
 
 
 class UpstreamImportRangeTests(RepoTestCase):

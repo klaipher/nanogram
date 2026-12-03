@@ -23,7 +23,9 @@ transcription use it, instead of Apple's recognizers, for every language a serve
   pinned stays reachable (`check_shared.py` checks the pin is on `origin/nanogram`). After the rewrite upstream's
   history is unrelated to ours: `git merge --allow-unrelated-histories <upstream commit>`, keeping upstream's tree plus
   the Accelerate change (it applies cleanly onto `bcf0eb1`). Then the manifest and the pin move the same day; re-run the
-  crate tests with and without the feature and the `nm` checks below.
+  crate tests with and without the feature and the `nm` checks below. `tools/dev/native/check_accelerate.py` (run by
+  the pre-push hook) fails a pin whose `src/kernels.rs` lost the `accelerate` module or its call, or whose
+  `src/kernels/accelerate.rs` no longer calls `cblas_sgemm`, and a BUILD without the feature or the framework.
 - **`58acbfd` (version 6, the 2026-11-24 bump, the guide of 2026-11-24):**
   - TZF4–6 files: a per-language decoder vector (a dialect or script code shapes the output), models without English
     (`fr-de`), each language's writing rules (Chinese timed per character, its own sentence ends `。？！`). TZF1–3 still
