@@ -27,7 +27,8 @@
   without an open connection sleeps until its nearest deadline or a command (one with a connection still looks at
   least every 60 s, since kevent's timeout stops while the device sleeps and the engine's clock does not); usage reports,
   and a ping or acks due within the last quarter of their wait, ride on turns the thread is awake for anyway; the
-  probe samples the kernel send queue on a timer only while 16 KB or more may drain a little at a time. Measure a
+  probe samples the kernel send queue on a timer only while 16 KB or more may drain a little at a time, or once a pong
+  is late (a drain is dated when a sample sees it, so a slow link still gets a probe timeout after it). Measure a
   change with `bench/nanogram-perf.sh --parts idle` and `mtproto-bench run --suite nanogram-idle-links` (per-thread
   poll() returns from the `bench-stats` counters), never against old numbers.
 - **Open item: MtProtoKit's reachability poll on iOS.** `MTNetworkAvailability` (also the Rust runtime's reachability

@@ -5,23 +5,32 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 ## Unreleased
 
 - **Rust MTProto engine: idle wake-ups** (branch perf/rust-wakeups; engine klaipher/mtproto-engine `nanogram/wakeups`
-  6e75f66 = fc25d081 + 98e2521, 3d17648, 53c73c6, 3c6f736, f1b5e2d, 3193330, 9e060e4; shared core: macOS gets it with
-  the next engine pin). Why: the owner (2026-12-02), "measure everything, enable every optimisation"; the baseline showed
-  wake-ups that did nothing the app needs. How (engine `docs/protocol-coverage.md` §18): usage reports ride on turns a
-  thread is awake for anyway (was a timer wake-up 2 s after every pong and small answer); a reactor thread without an
-  open connection sleeps until its nearest deadline or a command (was every 60 s; an idle PFS worker's key rotation is
-  hours away); the L08 probe samples the kernel send queue every 0.25 s only for a backlog of 16 KB or more (was until
-  every pong: 1-2 wake-ups a ping on a 300-600 ms link); an idle session sends a ping or acks due within the last
-  quarter of their wait on a turn the thread is awake for, so sessions sharing a thread wake it together (pings only
-  ever earlier, never after an idle disconnect). Numbers (App Store code generation, 5 rounds, 9e060e4 against fc25d081,
-  per minute of a 300 s quiet window, median): process wake-ups offline 5.6 -> 3.2, online 33.2 -> 31.4 (the rest is the
-  2 s ping, the ping-cadence track's), connected workers 40.4 -> 33.8; online on 3g 65.6 -> 31.0, on satellite 93.0 ->
-  31.2, connected workers on satellite 106.4 -> 33.4; steady calls every 5 s: 235 -> 143 wake-ups a run. Packets and
-  pings unchanged; busy-path instructions within the A/A noise. Tests: cargo test --workspace (6 new tests, 1 changed
-  expectation). Open (not changed, needs the owner and a device): MtProtoKit's `MTNetworkAvailability` polls every 5 s
-  on iOS (12 wake-ups a minute, the Rust runtime's reachability source), see docs/performance/timers-and-wakeups.md;
-  the test server marks pongs content-related, so each offline ping costs an ack packet 30 s later there, and whether
-  production does needs a live probe.
+  51c51fd = fc25d081 + 98e2521, 3d17648, 53c73c6, 3c6f736, f1b5e2d, 3193330, 9e060e4, 23fce2e and docs; shared core:
+  macOS gets it with the next engine pin). Why: the owner (2026-12-02), "measure everything, enable every optimisation";
+  the baseline showed wake-ups that did nothing the app needs. How (engine `docs/protocol-coverage.md` §18): usage
+  reports ride on turns a thread is awake for anyway (was a timer wake-up 2 s after every pong and small answer); a
+  reactor thread without an open connection sleeps until its nearest deadline or a command (was every 60 s; an idle PFS
+  worker's key rotation is hours away); while a ping waits, the L08 probe samples the kernel send queue every 0.25 s
+  from the start only for a backlog of 16 KB or more, and for a smaller one only once the pong is late by the measured
+  round trips, dating a drain when a sample sees it (was from every ping until its pong: 1-3 wake-ups a ping on a 0.3-1
+  s link); an idle session sends a ping or acks due within the last quarter of their wait on a turn the thread is awake
+  for, so sessions sharing a thread wake it together (pings only ever earlier, never after an idle disconnect). Numbers
+  (App Store code generation, 5 rounds, 9e060e4 against fc25d081, per minute of a 300 s quiet window, median): process
+  wake-ups offline 5.6 -> 3.2, online 33.2 -> 31.4 (the rest is the 2 s ping, the ping-cadence track's), connected
+  workers 40.4 -> 33.8; online on 3g 65.6 -> 31.0, on satellite 93.0 -> 31.2, connected workers on satellite 106.4 ->
+  33.4; steady calls every 5 s: 235 -> 143 wake-ups a run. Packets and pings unchanged; busy-path instructions within
+  the A/A noise. Review fix (23fce2e): the first W03 dated a drain seen late at the previous sample + 0.25 s, so the
+  probe cut live slow links before their send queue had been empty for a probe timeout (session link model, latest pong
+  kept with a 0.6 s round trip: 1.90 s before, 1.40 s with it; 12 KB leaving in ACK steps cut at 1.25 s with 6 KB still
+  queued); now 2.05 s and no cut until a probe timeout after the drain, no wake-up before a pong on time, a silent far
+  end cut at most about half a round trip later than before; nanogram-idle-links wake-ups unchanged by the fix (online
+  on 3g 32.2 against 31.8 a minute, before W03 66.2; on satellite 32.2 against 32.2, before 96.0). Tests: cargo test
+  --workspace, 1073 passed, 2 ignored, 1 failed: `http_named_addresses` (its setup could not fill a loopback accept
+  queue on this host; passes 2 of 3 reruns, no engine code involved); 8 new tests, 1 changed expectation. Open (not
+  changed, needs the owner and a device): MtProtoKit's `MTNetworkAvailability` polls every 5 s on iOS (12 wake-ups a
+  minute, the Rust runtime's reachability source), see docs/performance/timers-and-wakeups.md; the test server marks
+  pongs content-related, so each offline ping costs an ack packet 30 s later there, and whether production does needs a
+  live probe.
 
 ## 13.5 (202612022013) — 2026-12-02 — a4694ba23 (TestFlight; since 202612021030 / 9f85847ba)
 
