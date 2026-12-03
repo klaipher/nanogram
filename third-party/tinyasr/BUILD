@@ -9,12 +9,12 @@ load("@rules_rust//rust:defs.bzl", "rust_library")
 # would otherwise compile at -Copt-level=0 and fall far behind real time. 3 is the fastest level measured (CLAUDE.md
 # "Build flags", 2026-12-02): 2 is 8-12% slower, s 2.5x slower for 100 KB less code.
 #
-# NO -Clto, deliberately (the crate's own Cargo profile asks for thin LTO, which is for cargo builds). Every
-# rust_static_library in the app embeds the same std object members, and ld64 pulls an archive member only to resolve
-# a still-undefined symbol, so the app links ONE std shared by all the Rust archives. LTO would internalize std into
-# this archive's objects and duplicate it: with -Clto=fat an iOS link of this archive beside tinylid's fails on
-# duplicate `_rust_eh_personality` and `std::panicking::EMPTY_PANIC` (probe, 2026-12-02). Thin LTO links but gains
-# nothing measurable. rules_rust also passes -Cembed-bitcode=no, which rustc refuses beside -Clto.
+# No -Clto in these flags (the crate's own Cargo profile asks for thin LTO, which is for cargo builds). This crate is a
+# rust_library; the only LTO is the release build's rules_rust `lto=fat` over the ONE app-wide archive that holds it,
+# //third-party/nanogram-rust:nanogram_rust_archive, with the other Rust libraries and a single std. Separate
+# fat-LTO archives each internalize their own std (an iOS link of tinyasr's beside tinylid's failed on duplicate
+# `_rust_eh_personality` and `std::panicking::EMPTY_PANIC`, probe 2026-12-02); third-party/nanogram-rust/BUILD has
+# the measurements. rules_rust also passes -Cembed-bitcode=no, which rustc refuses beside -Clto.
 #
 # No -Ctarget-cpu beyond .bazelrc's apple-a12: apple-a13 (dotprod enabled statically) measured within noise, since the
 # integer kernels are picked at runtime and written as inline asm; and A12 iPads still run iOS 26.

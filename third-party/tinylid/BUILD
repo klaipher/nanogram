@@ -6,7 +6,8 @@ load("@rules_rust//rust:defs.bzl", "rust_library")
 # the composer's dictation (submodules/TelegramUI/Components/Chat/ChatInputDictationEngine). See CLAUDE.md.
 #
 # The flags follow third-party/tinyasr/BUILD, which explains them: pinned -Copt-level=3 (rules_rust would otherwise
-# follow the debug compilation mode), NO -Clto (all Rust archives share one std), -Cpanic=abort, and the `std` feature
+# follow the debug compilation mode), no -Clto (the release build LTO-s the one app-wide archive,
+# //third-party/nanogram-rust:nanogram_rust_archive, which holds the single std), -Cpanic=abort, and the `std` feature
 # so the crate doesn't compile its own allocator and panic runtime. Measured for tinylid too (CLAUDE.md "Build
 # flags"): target-cpu, LTO and opt-level 2 change nothing, opt-level s is 4x slower.
 #
