@@ -795,6 +795,8 @@ final class ChatListV2PageInteractionHost {
         })
         nodeInteraction.isInlineMode = isInlineMode
         nodeInteraction.isSideListMode = isSideList
+        // The page's CoreList reports its rows' visibility (`ListViewItemCoreListItem`; none on a neighbour page).
+        nodeInteraction.reportsRowVisibility = true
         nodeInteraction.openSideListAllThreads = { [weak self] in
             self?.sideListAllThreadsSelected?()
         }

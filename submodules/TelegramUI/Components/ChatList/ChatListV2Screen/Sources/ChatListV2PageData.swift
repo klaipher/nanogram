@@ -203,9 +203,13 @@ final class ChatListV2PageData {
 
         let accountPeerId = context.account.peerId
         let account = context.account
-        // Each view with the request it answers (and so the folder definition it was read with).
+        // Each view with the request it answers (and so the folder definition it was read with), and the subscription it
+        // came from: a new one's first view always reaches the page (`ChatListV2RepeatFilter`), even for a request equal to
+        // an earlier one, as it ends that request's wait.
+        let viewSubscriptions = Atomic<Int>(value: 0)
         let views = self.locationRequest.get()
-        |> mapToSignal { request -> Signal<(ChatListNodeViewUpdate, Request), NoError> in
+        |> mapToSignal { request -> Signal<(ChatListNodeViewUpdate, Request, Int), NoError> in
+            let subscription = viewSubscriptions.modify { $0 + 1 }
             var navigationCount = ChatListV2Window.navigationCount
             #if DEBUG
             // `TG_CHATLIST_WINDOW_COUNT`: smaller moved windows, so one flight crosses several of their ends (scroll trace probe).
@@ -214,8 +218,8 @@ final class ChatListV2PageData {
             }
             #endif
             let view = chatListViewForLocation(chatListLocation: location, location: request.location, account: account, shouldLoadCanMessagePeer: false, unreadOnly: request.unreadOnly, navigationCount: navigationCount)
-            |> map { update -> (ChatListNodeViewUpdate, Request) in
-                return (update, request)
+            |> map { update -> (ChatListNodeViewUpdate, Request, Int) in
+                return (update, request, subscription)
             }
             #if DEBUG
             // `TG_CHATLIST_WINDOW_DELAY_MS`: a moved window arrives that much later, as a slow device's would (scroll
@@ -352,6 +356,9 @@ final class ChatListV2PageData {
 
         let animationHistory = ChatListV2AnimationHistory()
         let rowRefresh = ChatListV2RowRefresh<ChatListV2RowRefreshInputs>()
+        let repeatFilter = ChatListV2RepeatFilter<Int, CoreListItem, ChatListV2PageUpdateExtras>(rowsEqual: { lhs, rhs in
+            return lhs.isEqual(to: rhs)
+        })
         let removingItemId = interactionHost.removingItemId
         self.disposable = (combineLatest(queue: self.queue, views, hideArchivedFolderByDefault, interactionHost.statePromise.get(), self.sideInsets.get(), chatListFilters, accountIsPremium, extras)
         |> map { [weak interactionHost] viewAndRequest, hideArchivedFolderByDefault, state, sideInsets, chatListFilters, isPremium, extras -> (ChatListV2PageUpdate, Request)? in
@@ -359,7 +366,7 @@ final class ChatListV2PageData {
             guard let interaction = interactionHost?.interaction else {
                 return nil
             }
-            let (update, request) = viewAndRequest
+            let (update, request, viewSubscription) = viewAndRequest
             let viewFilter = request.location.filter
             let filterData = viewFilter.flatMap { filter -> ChatListItemFilterData? in
                 if case let .filter(_, _, _, data) = filter {
@@ -430,7 +437,17 @@ final class ChatListV2PageData {
                 topFillColor = state.presentationData.theme.chatList.pinnedItemBackgroundColor
             }
 
+            // Nothing on screen changes (typing in a chat outside the window, a read mark the window does not show, a page
+            // state no row reads): dropped here, not diffed on the main thread.
+            let pageExtras = ChatListV2PageUpdateExtras(hasLater: update.list.hasLater, hasEarlier: update.list.hasEarlier, emptyState: emptyState, topFillColor: topFillColor, preloadItems: preloadItems, chatIndices: chatIndices)
+            if repeatFilter.isRepeat(request: viewSubscription, rows: items, extras: pageExtras) {
+                return nil
+            }
+
             return (ChatListV2PageUpdate(items: items, entries: displayEntries, preloadItems: preloadItems, chatIndices: chatIndices, hasLater: update.list.hasLater, hasEarlier: update.list.hasEarlier, emptyState: emptyState, isAnimated: isAnimated, topFillColor: topFillColor), request)
+        }
+        |> filter { updateAndRequest -> Bool in
+            return updateAndRequest != nil
         }
         |> deliverOnMainQueue).startStrict(next: { [weak self] updateAndRequest in
             guard let self, let (update, request) = updateAndRequest else {
@@ -780,6 +797,17 @@ private struct ChatListV2RowContent: Equatable {
 private struct ChatListV2RowRefreshInputs: Equatable {
     let chatListFilters: [ChatListFilter]?
     let isPremium: Bool
+}
+
+/// What a page applies besides its rows, for `ChatListV2RepeatFilter`: an update equal in these and in every row changes
+/// nothing on screen.
+private struct ChatListV2PageUpdateExtras: Equatable {
+    let hasLater: Bool
+    let hasEarlier: Bool
+    let emptyState: ChatListNodeEmptyState
+    let topFillColor: UIColor?
+    let preloadItems: [ChatHistoryPreloadItem]
+    let chatIndices: [EngineChatList.Item.Index?]
 }
 
 /// The rows' left and right insets.

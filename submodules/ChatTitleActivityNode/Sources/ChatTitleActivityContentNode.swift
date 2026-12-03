@@ -28,6 +28,21 @@ public class ChatTitleActivityIndicatorNode: ASDisplayNode {
         }
     }
     
+    /// While set, the indicator stays still even in a window: for a host that knows it is not seen (a chat list row
+    /// loaded above or below the screen, or on a folder page beside it), where the repeating animation redrew it at
+    /// up to 60 Hz on the main thread. Default off.
+    public var isAnimationSuspended: Bool = false {
+        didSet {
+            if self.isAnimationSuspended != oldValue {
+                if self.isAnimationSuspended {
+                    self.stopAnimation()
+                } else if self.isInHierarchy {
+                    self.startAnimation()
+                }
+            }
+        }
+    }
+    
     public init(color: UIColor) {
         self.color = color
         
@@ -70,7 +85,9 @@ public class ChatTitleActivityIndicatorNode: ASDisplayNode {
     
     override public func didEnterHierarchy() {
         super.didEnterHierarchy()
-        self.startAnimation()
+        if !self.isAnimationSuspended {
+            self.startAnimation()
+        }
     }
     
     override public func didExitHierarchy() {
@@ -93,6 +110,17 @@ public class ChatTitleActivityContentNode: ASDisplayNode {
         self.addSubnode(self.textNode)
         
         self.textNode.attributedText = text
+    }
+    
+    /// Suspends the indicator's animation (`ChatTitleActivityIndicatorNode.isAnimationSuspended`).
+    public var isAnimationSuspended: Bool = false {
+        didSet {
+            if self.isAnimationSuspended != oldValue {
+                for case let indicatorNode as ChatTitleActivityIndicatorNode in self.subnodes ?? [] {
+                    indicatorNode.isAnimationSuspended = self.isAnimationSuspended
+                }
+            }
+        }
     }
     
     func makeCopy() -> ASDisplayNode {

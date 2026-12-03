@@ -209,8 +209,10 @@ extension ChatListV2Screen {
             }
             
             let _ = self.context.engine.privacy.updateGlobalPrivacySettings().startStandalone()
+            // One answer each: the notice is a live view, and left open it stayed registered for good and ran this again
+            // (another push of the archive) when the tip below was recorded as shown.
             let _ = (combineLatest(
-                ApplicationSpecificNotice.displayChatListArchiveTooltip(accountManager: self.context.sharedContext.accountManager),
+                ApplicationSpecificNotice.displayChatListArchiveTooltip(accountManager: self.context.sharedContext.accountManager) |> take(1),
                 self.context.engine.data.get(
                     TelegramEngine.EngineData.Item.Configuration.GlobalPrivacy()
                 ),

@@ -1419,8 +1419,10 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
             }
             
             let _ = self.context.engine.privacy.updateGlobalPrivacySettings().startStandalone()
+            // One answer each: the notice is a live view, and left open it stayed registered for good and ran this again
+            // (another push of the archive) when the tip below was recorded as shown.
             let _ = (combineLatest(
-                ApplicationSpecificNotice.displayChatListArchiveTooltip(accountManager: self.context.sharedContext.accountManager),
+                ApplicationSpecificNotice.displayChatListArchiveTooltip(accountManager: self.context.sharedContext.accountManager) |> take(1),
                 self.context.engine.data.get(
                     TelegramEngine.EngineData.Item.Configuration.GlobalPrivacy()
                 ),
@@ -2187,12 +2189,16 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
         }
         
         if case .chatList(groupId: .root) = self.location, let orderedStorySubscriptions = self.orderedStorySubscriptions, !orderedStorySubscriptions.items.isEmpty {
+            // One read of the notice, closed once it answers: the notice is a live account-manager view, and each header
+            // or stories update opened another that stayed open. Once it says the tip was shown, it is not read again.
             let _ = (ApplicationSpecificNotice.displayChatListStoriesTooltip(accountManager: self.context.sharedContext.accountManager)
+            |> take(1)
             |> deliverOnMainQueue).startStandalone(next: { [weak self] didDisplay in
                 guard let self else {
                     return
                 }
                 if didDisplay {
+                    self.displayedStoriesTooltip = true
                     return
                 }
                 

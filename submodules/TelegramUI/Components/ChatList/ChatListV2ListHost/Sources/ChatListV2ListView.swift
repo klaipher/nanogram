@@ -233,6 +233,17 @@ public final class ChatListV2ListView: UIView {
     /// Whether a list shorter than the screen still scrolls far enough to fold the search field (`update`); the chat side
     /// list's does not
     /// (`ChatListContainerItemNode`: `keepMinimalScrollHeightWithTopInset = nil`). Set before the first update.
+    /// Whether the rows count as visible (CoreList's `reportsVisibleRows`): off for a folder page laid out beside the
+    /// current one, so its rows' emoji, avatar videos and other animations do not run where no one sees them.
+    public var rowsVisible: Bool {
+        get {
+            return self.coreList.reportsVisibleRows
+        }
+        set {
+            self.coreList.reportsVisibleRows = newValue
+        }
+    }
+
     public var keepsMinimalScrollHeight: Bool = true
 
     /// The stories pull's inset: the content keeps its place on screen (the user's own drag changed it).
@@ -370,8 +381,13 @@ public final class ChatListV2ListView: UIView {
     /// takes that layout's transition, as it did from the pass. Without it the header lost the animation of a forum
     /// opening or closing inline: the forum's own first report, immediate, came first.
     public func reportLayout(transition: CoreListTransition) {
+        self.isReportingWithoutPass = true
         self.reportPass(transition: transition)
+        self.isReportingWithoutPass = false
     }
+
+    /// True during `reportLayout`'s offset report: a report that moved no row (`chatListV2PinnedTintPassDuration`).
+    public private(set) var isReportingWithoutPass = false
 
     private func reportPass(transition: CoreListTransition) {
         self.updateTopFill(copiesSlide: true)

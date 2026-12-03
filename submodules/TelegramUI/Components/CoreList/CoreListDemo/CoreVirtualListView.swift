@@ -819,6 +819,16 @@ public final class CoreVirtualListView: UIView {
             notifyVisibleRects()
         }
     }
+    /// Whether the loaded rows are told the part of themselves in the viewport (`CoreListItemView.visibleRectUpdated`).
+    /// Off, every row is told it is not visible: for a host that keeps a list laid out where no one sees it (chat list
+    /// v2's folder pages beside the current one), so the rows' animations and players stop. On again, the rows in the
+    /// viewport are told at once. Default on.
+    public var reportsVisibleRows: Bool = true {
+        didSet {
+            guard reportsVisibleRows != oldValue, !isApplyingChanges else { return }
+            notifyVisibleRects()
+        }
+    }
     let engine: ScrollEngine
     let container = UIView()
     /// Attachment views. A SIBLING of `container` inside `contentHost`, with its frame kept identical
@@ -3782,7 +3792,8 @@ public final class CoreVirtualListView: UIView {
     /// Reports each loaded row the part of itself inside the viewport. Uses the same projection
     /// `rebalanceActiveWindow` uses, against the FULL viewport rect — insets stay visible space.
     private func notifyVisibleRects() {
-        let viewportRect = CGRect(origin: .zero, size: logicalSize).inset(by: visibleRectInsets)
+        // Null when the rows are not to count as visible: every intersection is null.
+        let viewportRect = reportsVisibleRows ? CGRect(origin: .zero, size: logicalSize).inset(by: visibleRectInsets) : CGRect.null
         let contentBaseY = containerOriginY - activeWindow.minY
         let scrollY = engine.offset
 

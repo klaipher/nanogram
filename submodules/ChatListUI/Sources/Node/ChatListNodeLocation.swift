@@ -109,6 +109,49 @@ private func chatListNodeViewUpdateWithCommunitySummaries(account: Account, upda
     }
 }
 
+/// The coloured folders whose tags the rows of one mapping can show, each with its predicate. Built on the first row that
+/// needs them and shared by the rest: a predicate is two peer sets of the folder's chats, and building them per row and
+/// folder cost rows x folders x folder size on every update of every page (chat list v2 maps all of a page's rows on each
+/// update). One instance per mapping call, on that call's queue.
+final class ChatListItemTagFolders {
+    struct Folder {
+        let id: Int32
+        let title: ChatFolderTitle
+        let colorId: Int32
+        let predicate: ChatListFilterPredicate
+    }
+
+    private let chatListFilters: [ChatListFilter]?
+    private let accountPeerId: EnginePeer.Id
+    private var builtFolders: [Folder]?
+    /// How many times the predicates were built (tests).
+    private(set) var buildCount = 0
+
+    init(chatListFilters: [ChatListFilter]?, accountPeerId: EnginePeer.Id) {
+        self.chatListFilters = chatListFilters
+        self.accountPeerId = accountPeerId
+    }
+
+    var isEmpty: Bool {
+        return self.chatListFilters?.isEmpty ?? true
+    }
+
+    var folders: [Folder] {
+        if let builtFolders = self.builtFolders {
+            return builtFolders
+        }
+        var result: [Folder] = []
+        for case let .filter(id, title, _, data) in self.chatListFilters ?? [] {
+            if let color = data.color {
+                result.append(Folder(id: id, title: title, colorId: color.rawValue, predicate: chatListFilterPredicate(filter: data, accountPeerId: self.accountPeerId)))
+            }
+        }
+        self.buildCount += 1
+        self.builtFolders = result
+        return result
+    }
+}
+
 public func chatListFilterPredicate(filter: ChatListFilterData, accountPeerId: EnginePeer.Id) -> ChatListFilterPredicate {
     var includePeers = Set(filter.includePeers.peers)
     var excludePeers = Set(filter.excludePeers)

@@ -654,6 +654,16 @@ final class ChatListV2ScreenComponent: Component {
         }
 
         private func layoutPages(size: CGSize, insets: UIEdgeInsets, transition: ComponentTransition) {
+            // The neighbours' rows count as visible only while a swipe shows them; one that stops being current keeps
+            // them through the transition that slides it out.
+            let neighboursShown = self.isPagerDragging || !self.pagerFraction.isZero
+            var hideDelay: Double = 0.0
+            if case let .curve(duration, _) = transition.animation {
+                hideDelay = duration
+            }
+            for (_, page) in self.pages {
+                page.setRowsVisible(page === self.page || neighboursShown, delay: hideDelay)
+            }
             for (id, page) in self.pages {
                 transition.setFrame(view: page, frame: self.pageFrame(id: id, size: size))
                 // VoiceOver reads the current page only (`ChatListContainerNode.applyItemNodeAsCurrent`, CLCN:189-192).
@@ -1503,11 +1513,20 @@ final class ChatListV2ScreenComponent: Component {
         /// swipe, a blend of the current page's and the neighbour's being revealed.
         /// A list's offset report: one writer of the tint per frame (`chatListV2PinnedTintAction`). A drag's frame and a
         /// rest set it at once; an animated pass's report starts the per-frame link, as the rows reach the header only as
-        /// its animation runs (a scroll to the top from far away), and the link's first tick sets it.
+        /// its animation runs (a scroll to the top from far away), and the link's first tick sets it. An animated report
+        /// that moved no row sets it with its own animation.
         private func listReportedForPinnedTint(_ transition: CoreListTransition, listView: ChatListV2ListView) {
-            switch chatListV2PinnedTintAction(passDuration: transition.isImmediate ? nil : transition.duration, isTracking: listView.isTracking, linkRunning: self.pinnedTintLink != nil) {
+            // A report without a pass moved no row: no link at full rate for its transition (`chatListV2PinnedTintPassDuration`),
+            // but the tint takes that transition. A folder switch's is the spring the pages and the tabs follow: set at once
+            // here, the tint jumped in the switch's first frame, and the switch's own animated sets after it found nothing
+            // left to animate.
+            let transitionDuration: Double? = transition.isImmediate ? nil : transition.duration
+            let passDuration = chatListV2PinnedTintPassDuration(transitionDuration: transitionDuration, rowsMoved: !listView.isReportingWithoutPass, inlineForumShown: self.inlinePage != nil || self.departingInlinePage != nil)
+            switch chatListV2PinnedTintAction(passDuration: passDuration, reportAnimated: transitionDuration != nil, isTracking: listView.isTracking, linkRunning: self.pinnedTintLink != nil) {
             case .setNow:
                 self.pinnedFractionMaybeChanged(transition: .immediate)
+            case .setAnimated:
+                self.pinnedFractionMaybeChanged(transition: ComponentTransition(transition))
             case let .trackPass(duration):
                 self.trackPinnedTint(for: duration)
             case .stopLinkAndSetNow:

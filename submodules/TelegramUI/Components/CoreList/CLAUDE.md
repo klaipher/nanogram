@@ -460,6 +460,8 @@ For TelegramUI's `CoreListChatHistoryBackend` and the News feeds:
   screen (a ghost member fading, a carry) keeps its last report until it leaves the list's view tree, then gets `nil`
   (`ListViewImpl` keeps a removed node's visibility through its removal animation; a widget in a deleted row must not
   go blank while it fades). Weak refs throughout. Default no-op; `CoreListNodeHostView` maps it to `ListViewItemNode.visibility`.
+  `reportsVisibleRows = false` reports every row `nil` (and again `true` reports the viewport at once): for a list laid
+  out where no one sees it (chat list v2's neighbour folder pages), whose rows' animations follow their visibility.
 
 📖 **Read before changing:** `Window`, `buildWindow`, `render`, `rebalanceActiveWindow`, `loadedEdgeRange`;
 `docs/plans/2026-03-21-virtual-list-rewrite-design.md`.

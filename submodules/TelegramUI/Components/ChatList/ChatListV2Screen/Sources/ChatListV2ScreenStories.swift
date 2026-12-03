@@ -110,9 +110,11 @@ extension ChatListV2Screen {
                 self.componentView?.storiesVanished()
             }
             self.storiesReady.set(true)
-            Queue.mainQueue().after(1.0, { [weak self] in
-                self?.maybeDisplayStoryTooltip()
-            })
+            if self.storyTooltipCheck.needsCheck {
+                Queue.mainQueue().after(1.0, { [weak self] in
+                    self?.maybeDisplayStoryTooltip()
+                })
+            }
         })
         self.storyProgressDisposable = (context.engine.messages.allStoriesUploadProgress()
         |> deliverOnMainQueue).startStrict(next: { [weak self] progress in
@@ -870,17 +872,26 @@ extension ChatListV2Screen {
             return
         }
         if case .chatList(groupId: .root) = self.location, let orderedStorySubscriptions = self.shared.storySubscriptions, !orderedStorySubscriptions.items.isEmpty {
+            // One read of the notice, closed once it answers (`take(1)`): the notice is a live view, and every header or
+            // stories update used to open another one that stayed open. Once it says the tip was shown, no more reads.
+            guard self.storyTooltipCheck.begin() else {
+                return
+            }
             let _ = (ApplicationSpecificNotice.displayChatListStoriesTooltip(accountManager: self.context.sharedContext.accountManager)
+            |> take(1)
             |> deliverOnMainQueue).startStandalone(next: { [weak self] didDisplay in
                 guard let self else {
                     return
                 }
+                self.storyTooltipCheck.finish(alreadyShown: didDisplay)
                 if didDisplay {
+                    self.displayedStoriesTooltip = true
                     return
                 }
                 if let navigationBarView = self.componentView?.headerHost?.headerView, !navigationBarView.storiesUnlocked, !self.displayedStoriesTooltip {
                     if let storyPeerListView = self.chatListHeaderView()?.storyPeerListView(), let (anchorView, anchorRect) = storyPeerListView.anchorForTooltip() {
                         self.displayedStoriesTooltip = true
+                        self.storyTooltipCheck.didShow()
 
                         let absoluteFrame = anchorView.convert(anchorRect, to: self.view)
 

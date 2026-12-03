@@ -160,6 +160,11 @@ public final class ChatListNodeInteraction {
     public var isSideListMode: Bool = false
     public var openSideListAllThreads: (() -> Void)?
     public var inlineNavigationLocation: ChatListHighlightedLocation?
+    /// The list tells its rows their visibility (`ListViewItemNode.visibility`: ListView, chat list v2's CoreList host), so
+    /// a row's typing dots run only while it is seen (`ChatListItemNode.updateInputActivitiesSuspension`). Off by default: a
+    /// row laid out outside a list (the Settings theme, accent colour and text size previews) is never told, and its dots
+    /// run as they did.
+    public var reportsRowVisibility: Bool = false
     
     let animationCache: AnimationCache
     let animationRenderer: MultiAnimationRenderer
@@ -469,7 +474,7 @@ private func chatListTopPeerItem(context: AccountContext, nodeInteraction: ChatL
 /// A chat's row in a picker drawn as the chat list's own row, with its last message, date and unread badge
 /// (`ChatListNodePeersFilter.displayChatListRows`, the forward picker). It takes the `enabled` state and the disabled-tap
 /// reason the picker's contact-style row would; it shows no stories, inline topic list, swipe actions or preview.
-private func chatListPeerSelectionRowItem(context: AccountContext, nodeInteraction: ChatListNodeInteraction, location: ChatListControllerLocation, isPremium: Bool, filterData: ChatListItemFilterData?, chatListFilters: [ChatListFilter]?, peerEntry: ChatListNodeEntry.PeerEntryData, header: ListViewItemHeader?, peerSelection: ChatListItem.PeerSelection) -> ChatListItem {
+private func chatListPeerSelectionRowItem(context: AccountContext, nodeInteraction: ChatListNodeInteraction, location: ChatListControllerLocation, isPremium: Bool, filterData: ChatListItemFilterData?, tagFolders: ChatListItemTagFolders, peerEntry: ChatListNodeEntry.PeerEntryData, header: ListViewItemHeader?, peerSelection: ChatListItem.PeerSelection) -> ChatListItem {
     let peer = peerEntry.peer
     let combinedReadState = peerEntry.readState
     return ChatListItem(
@@ -502,7 +507,7 @@ private func chatListPeerSelectionRowItem(context: AccountContext, nodeInteracti
             storyState: nil,
             requiresPremiumForMessaging: peerEntry.requiresPremiumForMessaging,
             displayAsTopicList: false,
-            tags: chatListItemTags(location: location, accountPeerId: context.account.peerId, isPremium: isPremium, peer: peer.chatMainPeer, isUnread: combinedReadState?.isUnread ?? false, isMuted: peerEntry.isRemovedFromTotalUnreadCount, isContact: peerEntry.isContact, hasUnseenMentions: peerEntry.hasUnseenMentions, chatListFilters: chatListFilters),
+            tags: chatListItemTags(location: location, accountPeerId: context.account.peerId, isPremium: isPremium, peer: peer.chatMainPeer, isUnread: combinedReadState?.isUnread ?? false, isMuted: peerEntry.isRemovedFromTotalUnreadCount, isContact: peerEntry.isContact, hasUnseenMentions: peerEntry.hasUnseenMentions, tagFolders: tagFolders),
             isSideListAllThreadsItem: false
         )),
         editing: peerEntry.editing,
@@ -537,6 +542,8 @@ private func chatListPeerSelectionDisabledReason(isForum: Bool, isCommunity: Boo
 }
 
 private func mappedInsertEntries(context: AccountContext, nodeInteraction: ChatListNodeInteraction, location: ChatListControllerLocation, isPremium: Bool, filterData: ChatListItemFilterData?, chatListFilters: [ChatListFilter]?, mode: ChatListNodeMode, isPeerEnabled: ((EnginePeer) -> Bool)?, entries: [ChatListNodeViewTransitionInsertEntry], presentationData: ChatListPresentationData) -> [ListViewInsertItem] {
+    // The folder tags' predicates, built once for all these rows.
+    let tagFolders = ChatListItemTagFolders(chatListFilters: chatListFilters, accountPeerId: context.account.peerId)
     return entries.map { entry -> ListViewInsertItem in
         switch entry.entry {
         case .HeaderEntry:
@@ -624,7 +631,7 @@ private func mappedInsertEntries(context: AccountContext, nodeInteraction: ChatL
                             },
                             requiresPremiumForMessaging: peerEntry.requiresPremiumForMessaging,
                             displayAsTopicList: peerEntry.displayAsTopicList,
-                            tags: chatListItemTags(location: location, accountPeerId: context.account.peerId, isPremium: isPremium, peer: peer.chatMainPeer, isUnread: combinedReadState?.isUnread ?? false, isMuted: isRemovedFromTotalUnreadCount, isContact: isContact, hasUnseenMentions: hasUnseenMentions, chatListFilters: chatListFilters),
+                            tags: chatListItemTags(location: location, accountPeerId: context.account.peerId, isPremium: isPremium, peer: peer.chatMainPeer, isUnread: combinedReadState?.isUnread ?? false, isMuted: isRemovedFromTotalUnreadCount, isContact: isContact, hasUnseenMentions: hasUnseenMentions, tagFolders: tagFolders),
                             isSideListAllThreadsItem: peerEntry.isSideListAllThreadsItem,
                             isSpam: peerEntry.isSpam
                         )),
@@ -795,7 +802,7 @@ private func mappedInsertEntries(context: AccountContext, nodeInteraction: ChatL
                 
                     if filter.contains(.displayChatListRows), case .chatList = location, threadInfo == nil {
                         let disabledReason = chatListPeerSelectionDisabledReason(isForum: isForum, isCommunity: isCommunity, isSelecting: isSelecting, editing: editing, requiresPremiumForMessaging: peerEntry.requiresPremiumForMessaging)
-                        return ListViewInsertItem(index: entry.index, previousIndex: entry.previousIndex, item: chatListPeerSelectionRowItem(context: context, nodeInteraction: nodeInteraction, location: location, isPremium: isPremium, filterData: filterData, chatListFilters: chatListFilters, peerEntry: peerEntry, header: header, peerSelection: ChatListItem.PeerSelection(isEnabled: enabled, disabledReason: disabledReason, isPinned: chatListPeerSelectionRowIsPinned(peerEntry))), directionHint: entry.directionHint)
+                        return ListViewInsertItem(index: entry.index, previousIndex: entry.previousIndex, item: chatListPeerSelectionRowItem(context: context, nodeInteraction: nodeInteraction, location: location, isPremium: isPremium, filterData: filterData, tagFolders: tagFolders, peerEntry: peerEntry, header: header, peerSelection: ChatListItem.PeerSelection(isEnabled: enabled, disabledReason: disabledReason, isPinned: chatListPeerSelectionRowIsPinned(peerEntry))), directionHint: entry.directionHint)
                     }
 
                     return ListViewInsertItem(index: entry.index, previousIndex: entry.previousIndex, item: ContactsPeerItem(
@@ -943,6 +950,8 @@ private func mappedInsertEntries(context: AccountContext, nodeInteraction: ChatL
 }
 
 private func mappedUpdateEntries(context: AccountContext, nodeInteraction: ChatListNodeInteraction, location: ChatListControllerLocation, isPremium: Bool, filterData: ChatListItemFilterData?, chatListFilters: [ChatListFilter]?, mode: ChatListNodeMode, isPeerEnabled: ((EnginePeer) -> Bool)?, entries: [ChatListNodeViewTransitionUpdateEntry], presentationData: ChatListPresentationData) -> [ListViewUpdateItem] {
+    // The folder tags' predicates, built once for all these rows.
+    let tagFolders = ChatListItemTagFolders(chatListFilters: chatListFilters, accountPeerId: context.account.peerId)
     return entries.map { entry -> ListViewUpdateItem in
         switch entry.entry {
             case let .PeerEntry(peerEntry):
@@ -1005,7 +1014,7 @@ private func mappedUpdateEntries(context: AccountContext, nodeInteraction: ChatL
                                 },
                                 requiresPremiumForMessaging: peerEntry.requiresPremiumForMessaging,
                                 displayAsTopicList: peerEntry.displayAsTopicList,
-                                tags: chatListItemTags(location: location, accountPeerId: context.account.peerId, isPremium: isPremium, peer: peer.chatMainPeer, isUnread: combinedReadState?.isUnread ?? false, isMuted: isRemovedFromTotalUnreadCount, isContact: isContact, hasUnseenMentions: hasUnseenMentions, chatListFilters: chatListFilters),
+                                tags: chatListItemTags(location: location, accountPeerId: context.account.peerId, isPremium: isPremium, peer: peer.chatMainPeer, isUnread: combinedReadState?.isUnread ?? false, isMuted: isRemovedFromTotalUnreadCount, isContact: isContact, hasUnseenMentions: hasUnseenMentions, tagFolders: tagFolders),
                                 isSideListAllThreadsItem: peerEntry.isSideListAllThreadsItem,
                                 isSpam: peerEntry.isSpam
                             )),
@@ -1126,7 +1135,7 @@ private func mappedUpdateEntries(context: AccountContext, nodeInteraction: ChatL
                     
                         if filter.contains(.displayChatListRows), case .chatList = location, threadInfo == nil {
                             let disabledReason = chatListPeerSelectionDisabledReason(isForum: isForum, isCommunity: isCommunity, isSelecting: isSelecting, editing: editing, requiresPremiumForMessaging: peerEntry.requiresPremiumForMessaging)
-                            return ListViewUpdateItem(index: entry.index, previousIndex: entry.previousIndex, item: chatListPeerSelectionRowItem(context: context, nodeInteraction: nodeInteraction, location: location, isPremium: isPremium, filterData: filterData, chatListFilters: chatListFilters, peerEntry: peerEntry, header: header, peerSelection: ChatListItem.PeerSelection(isEnabled: enabled, disabledReason: disabledReason, isPinned: chatListPeerSelectionRowIsPinned(peerEntry))), directionHint: entry.directionHint)
+                            return ListViewUpdateItem(index: entry.index, previousIndex: entry.previousIndex, item: chatListPeerSelectionRowItem(context: context, nodeInteraction: nodeInteraction, location: location, isPremium: isPremium, filterData: filterData, tagFolders: tagFolders, peerEntry: peerEntry, header: header, peerSelection: ChatListItem.PeerSelection(isEnabled: enabled, disabledReason: disabledReason, isPinned: chatListPeerSelectionRowIsPinned(peerEntry))), directionHint: entry.directionHint)
                         }
                     
                         return ListViewUpdateItem(index: entry.index, previousIndex: entry.previousIndex, item: ContactsPeerItem(
@@ -2210,6 +2219,8 @@ public final class ChatListNode: ListViewImpl {
         })
         nodeInteraction.isInlineMode = isInlineMode
         nodeInteraction.isSideListMode = isSideList
+        // The rows are in this ListView, which reports their visibility.
+        nodeInteraction.reportsRowVisibility = true
         nodeInteraction.openSideListAllThreads = { [weak self] in
             self?.sideListAllThreadsSelected?()
         }
@@ -4653,7 +4664,7 @@ func hideChatListContacts(context: AccountContext) {
     let _ = ApplicationSpecificNotice.setDisplayChatListContacts(accountManager: context.sharedContext.accountManager).startStandalone()
 }
 
-func chatListItemTags(location: ChatListControllerLocation, accountPeerId: EnginePeer.Id, isPremium: Bool, peer: EnginePeer?, isUnread: Bool, isMuted: Bool, isContact: Bool, hasUnseenMentions: Bool, chatListFilters: [ChatListFilter]?) -> [ChatListItemContent.Tag] {
+func chatListItemTags(location: ChatListControllerLocation, accountPeerId: EnginePeer.Id, isPremium: Bool, peer: EnginePeer?, isUnread: Bool, isMuted: Bool, isContact: Bool, hasUnseenMentions: Bool, tagFolders: ChatListItemTagFolders) -> [ChatListItemContent.Tag] {
     if !isPremium {
         return []
     }
@@ -4661,7 +4672,7 @@ func chatListItemTags(location: ChatListControllerLocation, accountPeerId: Engin
     } else {
         return []
     }
-    guard let chatListFilters, !chatListFilters.isEmpty else {
+    if tagFolders.isEmpty {
         return []
     }
     guard let peer else {
@@ -4669,16 +4680,13 @@ func chatListItemTags(location: ChatListControllerLocation, accountPeerId: Engin
     }
     
     var result: [ChatListItemContent.Tag] = []
-    for case let .filter(id, title, _, data) in chatListFilters {
-        if data.color != nil {
-            let predicate = chatListFilterPredicate(filter: data, accountPeerId: accountPeerId)
-            if predicate.pinnedPeerIds.contains(peer.id) || predicate.includes(peer: peer._asPeer(), groupId: .root, isRemovedFromTotalUnreadCount: isMuted, isUnread: isUnread, isContact: isContact, messageCounterResult: hasUnseenMentions) {
-                result.append(ChatListItemContent.Tag(
-                    id: id,
-                    title: title,
-                    colorId: data.color?.rawValue ?? PeerNameColor.blue.rawValue
-                ))
-            }
+    for folder in tagFolders.folders {
+        if folder.predicate.pinnedPeerIds.contains(peer.id) || folder.predicate.includes(peer: peer._asPeer(), groupId: .root, isRemovedFromTotalUnreadCount: isMuted, isUnread: isUnread, isContact: isContact, messageCounterResult: hasUnseenMentions) {
+            result.append(ChatListItemContent.Tag(
+                id: folder.id,
+                title: folder.title,
+                colorId: folder.colorId
+            ))
         }
     }
     return result
