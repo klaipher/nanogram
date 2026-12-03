@@ -1299,14 +1299,14 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
             }
             let toLang = translationLang.toLang
             let messages = self.currentHistoryMessages(Set(messageIds.map(\.messageId)))
-            let keys = self.translationRequests.begin(messages.values.compactMap { ChatTranslationRequestKey(message: $0, toLang: toLang) }, now: CACurrentMediaTime())
+            let keys = self.translationRequests.begin(messages.values.compactMap { ChatTranslationRequestKey(message: EngineMessage($0), toLang: toLang) }, now: CACurrentMediaTime())
             if keys.isEmpty {
                 return
             }
             let _ = (translateMessageIds(context: context, messageIds: keys.map(\.messageId), fromLang: translationLang.fromLang, toLang: toLang)
             |> map { _ -> Set<ChatTranslationRequestKey> in }
             |> then(ChatHistoryListNodeImpl.requestsThatHelped(context: context, keys: keys, messageId: { $0.messageId }, stillNeeded: { message, key in
-                return ChatTranslationRequestKey(message: message, toLang: key.toLang) != nil
+                return ChatTranslationRequestKey(message: EngineMessage(message), toLang: key.toLang) != nil
             }))
             |> deliverOnMainQueue).startStandalone(next: { [weak self] helped in
                 self?.translationRequests.finish(keys, helped: helped, now: CACurrentMediaTime())
@@ -1317,14 +1317,14 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
                 return
             }
             let messages = self.currentHistoryMessages(Set(messageIds.map(\.messageId)))
-            let keys = self.factCheckRequests.begin(messages.values.compactMap { ChatFactCheckRequestKey(message: $0) }, now: CACurrentMediaTime())
+            let keys = self.factCheckRequests.begin(messages.values.compactMap { ChatFactCheckRequestKey(message: EngineMessage($0)) }, now: CACurrentMediaTime())
             if keys.isEmpty {
                 return
             }
             let _ = (context.engine.messages.getMessagesFactCheck(messageIds: keys.map(\.messageId))
             |> map { _ -> Set<ChatFactCheckRequestKey> in }
             |> then(ChatHistoryListNodeImpl.requestsThatHelped(context: context, keys: keys, messageId: { $0.messageId }, stillNeeded: { message, _ in
-                return ChatFactCheckRequestKey(message: message) != nil
+                return ChatFactCheckRequestKey(message: EngineMessage(message)) != nil
             }))
             |> deliverOnMainQueue).startStandalone(next: { [weak self] helped in
                 self?.factCheckRequests.finish(keys, helped: helped, now: CACurrentMediaTime())

@@ -1,5 +1,4 @@
 import Foundation
-import Postbox
 import TelegramCore
 
 /// A chat's translation request for one message (`PerKeyRequestBackoff`, owner decision 2026-12-02): the message, the
@@ -9,7 +8,7 @@ import TelegramCore
 /// Other writes to the message (views, reactions, a fact-check) leave the key as it is, so the backoff still holds a
 /// translation that keeps failing.
 public struct ChatTranslationRequestKey: Hashable {
-    public let messageId: MessageId
+    public let messageId: EngineMessage.Id
     public let toLang: String
     /// The text and the date of the last edit (an edit of the entities alone changes the date). A hash, compared only
     /// within this process.
@@ -17,7 +16,7 @@ public struct ChatTranslationRequestKey: Hashable {
 
     /// nil when the message already has a translation into `toLang` (the test the chat's candidate scan makes): there is
     /// nothing to ask.
-    public init?(message: Message, toLang: String) {
+    public init?(message: EngineMessage, toLang: String) {
         if let translation = message.attributes.first(where: { $0 is TranslationMessageAttribute }) as? TranslationMessageAttribute, translation.toLang == toLang {
             return nil
         }
@@ -35,11 +34,11 @@ public struct ChatTranslationRequestKey: Hashable {
 /// hash of its pending fact-check. An edit brings a fact-check with a new hash, which must not wait for the attempts made
 /// while the old one stayed pending (review 2026-12-03). Not the message's version: the pending write itself bumps that.
 public struct ChatFactCheckRequestKey: Hashable {
-    public let messageId: MessageId
+    public let messageId: EngineMessage.Id
     public let hash: Int64
 
     /// nil unless the message's fact-check is pending: there is nothing to ask.
-    public init?(message: Message) {
+    public init?(message: EngineMessage) {
         for attribute in message.attributes {
             if let factCheck = attribute as? FactCheckMessageAttribute {
                 guard case .Pending = factCheck.content else {
