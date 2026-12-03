@@ -616,8 +616,9 @@ public final class PeerChannelMemberCategoriesContextsManager {
     
     /// The chat's online count, asked only while `isShown` is true (`RecentOnlinePolling.whileShown`): nil first and while
     /// unknown; hidden, nothing is asked for this subscriber and the last count stays. A forum list's header (owner
-    /// decision 2026-12-02). The poll is the chat's, one for all subscribers: while another one is subscribed (a topic's
-    /// chat title, which uses the signature without `isShown`) it goes on.
+    /// decision 2026-12-02) and a topic's chat title (CL-50), each under its screen's `RecentOnlineScreenVisibility`. The
+    /// poll is the chat's, one for all subscribers: while another one is subscribed (the chat's own title or profile,
+    /// which use the signature without `isShown`) it goes on.
     public func recentOnline(account: Account, accountPeerId: PeerId, peerId: PeerId, isShown: Signal<Bool, NoError>) -> Signal<Int32?, NoError> {
         return RecentOnlinePolling.whileShown(self.recentOnlineIfKnown(account: account, accountPeerId: accountPeerId, peerId: peerId), isShown: isShown)
     }

@@ -174,16 +174,19 @@ Code outside the screens reaches either one through `ChatListController` (Accoun
   keep looping (nil, the default). Anything new the chat list draws custom emoji in passes the count.
 - **A forum list's online count is asked only while the list is on screen** (owner decision 2026-12-02): the header's
   `messages.getOnlines` poll (forums of more than 50 members, every 30 s) runs under `ChatListV2Screen.isOnScreen` (shown,
-  from the screen's making until `viewDidDisappear` and again from `viewDidAppear`, with the app in the foreground; the
-  inline forum's header reads the root screen's) through `recentOnline(..., isShown:)`. Hidden, nothing is subscribed and
+  from the screen's making until `viewDidDisappear` and again from `viewDidAppear`, a side list only from its first
+  `viewDidAppear`, with the app in the foreground; `RecentOnlineScreenVisibility`; the inline forum's header reads the
+  root screen's) through `recentOnline(..., isShown:)`. Hidden, nothing is subscribed and
   the count shown stays; back on screen it is asked at once if the last answer is 30 s old, else when the 30 s end
   (`RecentOnlinePolling`, the manager's contexts stop asking as soon as nothing subscribes). It was asked every 30 s for
-  as long as the screen existed, covered or in the background. The old screen still polls while it exists. **Not under
-  a topic**: a topic's chat title subscribes the same forum's count (`ChatControllerContentData`, `recentOnline` without
-  `isShown`, upstream's, unchanged) and the manager runs one poll per chat while anything subscribes, so with a topic of
-  that forum open the poll goes on every 30 s (in the background too). The topic's side list (a `.forum` screen made
-  before its first open, `ChatControllerSideList.prewarmSideListPanel`) counts as shown while closed; it adds no
-  request only because it shares that poll. Whether the topic title's count is gated too is open (owner).
+  as long as the screen existed, covered or in the background. The old screen still polls while it exists. **Under a
+  topic** (owner decision CL-50): the topic's chat title subscribes the same forum's count, and the manager runs one
+  poll per chat while anything subscribes, so the title asks only while the topic is shown too
+  (`ChatControllerImpl.onlineCountVisibility`: from the chat's making until it leaves the screen, then while
+  `isOnScreen`, in the foreground; `ChatControllerContentData`). The topic's side list (a `.forum` screen made closed
+  before its first open, `ChatControllerSideList.prewarmSideListPanel`) is not shown until it is opened (CL-61); its
+  header's count comes when the open slide ends (`viewDidAppear`), from the poll the title keeps. A chat whose location
+  is the forum itself (`.peer`, view as messages) still asks while it exists, as upstream.
 - **One-time tips read their notice once** (`take(1)`; the stories tooltip through `ChatListV2TipCheck`): a notice is a
   live account-manager view, and the stories tooltip's read, made a second after every header and stories update, stayed
   open for good once the tip had been shown (one leaked view per typing change). The archive tooltip's read also re-ran
@@ -246,7 +249,9 @@ reaches the console only with `OS_ACTIVITY_DT_MODE`):
   screen and every page's list, 20-50 ms turns on the Duo; keyframe flights do not feel them, drags and stepped motion
   do. Since then pages skip passes that change nothing (`listedPass`), typing and other page state no longer reach the
   header (`ChatListV2HeaderPageState`) and updates that change no row stop before the main thread
-  (`ChatListV2RepeatFilter`); folder count changes still re-render the screen with an animated transition.
+  (`ChatListV2RepeatFilter`); folder count changes still re-render the screen, in one pass without animation since
+  2026-12-03 (owner decision CL-32, `chatListV2FoldersUpdateAnimation`: only a change of the folders themselves keeps
+  the 0.2 s animated pass).
   `ChatListV2Window.navigationCount` is Postbox's limit on each side of the anchor (`halfLimit`): 80 since 2026-12-02
   (owner decision), so a moved window holds up to 160 rows as on the old screen (it was 160, up to 320 rows). A flight
   planned more than half a window past the loaded rows re-requests the same window on every update until it slows

@@ -107,8 +107,12 @@ extension ChatListV2Screen {
                     apply()
                 }
             } else {
+                // Only the tabs' unread counts changed (a message or a read in a folder's chat): one pass at once, not
+                // the whole screen animated for 0.2 s (owner decision CL-32); a change of the folders themselves keeps
+                // the animation. The first folders apply at once.
+                let animation = chatListV2FoldersUpdateAnimation(previousShape: self.shared.folders?.shape, shape: folders.shape)
                 self.shared.updateFolders(folders, selected: selected)
-                self.shared.onFoldersUpdated?(wasInitialized ? ComponentTransition(animation: .curve(duration: 0.2, curve: .easeInOut)) : .immediate)
+                self.shared.onFoldersUpdated?(animation == .animated ? ComponentTransition(animation: .curve(duration: 0.2, curve: .easeInOut)) : .immediate)
             }
             if !wasInitialized {
                 self.foldersReady.set(self.shared.currentPageData.dataReady.get())

@@ -20,6 +20,7 @@ import SearchUI
 import TooltipUI
 import GlobalControlPanelsContext
 import ArchiveInfoScreen
+import TemporaryCachedPeerDataManager
 
 /// The chat list on ComponentFlow and CoreList (docs/superpowers/specs/2026-11-18-chat-list-v2-design.md). The factory
 /// (`SharedAccountContextImpl.makeChatListController`) returns it instead of `ChatListControllerImpl` when
@@ -56,19 +57,16 @@ public final class ChatListV2Screen: ViewControllerComponentContainer, ChatListC
     var hasAppeared: Bool {
         return self.didAppearOnce
     }
-    /// The screen is shown: from its making (it is made to be shown) until `viewDidDisappear`, and again from
-    /// `viewDidAppear`.
-    private let isShownValue = ValuePromise<Bool>(true, ignoreRepeated: true)
+    /// The screen is shown: a pushed screen from its making until `viewDidDisappear`, and again from `viewDidAppear`; a
+    /// side list (made closed, ahead of its first open, `prewarmSideListPanel`) only from its first `viewDidAppear`
+    /// (CL-61: it counted as shown while closed).
+    private let onlineCountVisibility: RecentOnlineScreenVisibility
     /// The screen is shown with the app in the foreground: what a forum list's online count is asked under (owner decision
     /// 2026-12-02; it was asked every 30 s for as long as the screen existed, covered or in the background). The inline
-    /// forum's header reads the root screen's. A topic of the forum keeps the same poll going through its own chat title
-    /// (`ChatControllerContentData`, upstream's, ungated), which the topic's prewarmed side list (shown while closed) shares.
+    /// forum's header reads the root screen's. A topic's chat title asks for the same forum's count only while the topic
+    /// is shown too (`ChatControllerImpl.onlineCountVisibility`, CL-50).
     var isOnScreen: Signal<Bool, NoError> {
-        return combineLatest(self.isShownValue.get(), self.context.sharedContext.applicationBindings.applicationInForeground)
-        |> map { isShown, inForeground -> Bool in
-            return isShown && inForeground
-        }
-        |> distinctUntilChanged
+        return self.onlineCountVisibility.isOnScreen(inForeground: self.context.sharedContext.applicationBindings.applicationInForeground)
     }
     private var displayNodeShim: ChatListV2DisplayNodeShim?
     private(set) var headerModel: ChatListV2HeaderModel?
@@ -201,6 +199,7 @@ public final class ChatListV2Screen: ViewControllerComponentContainer, ChatListC
         self.location = location
         self.previewing = previewing
         self.isSideList = isSideList
+        self.onlineCountVisibility = RecentOnlineScreenVisibility(madeAheadOfShowing: isSideList)
 
         let presentationData = context.sharedContext.currentPresentationData.with { $0 }
         let shared = ChatListV2ScreenShared(
@@ -408,7 +407,7 @@ public final class ChatListV2Screen: ViewControllerComponentContainer, ChatListC
         // every open of the side list (CLC:2246-2248).
         self.updateSideListTopicIcons()
         self.didAppearOnce = true
-        self.isShownValue.set(true)
+        self.onlineCountVisibility.appeared()
         self.componentView?.setIsShown(true)
         self.setupHistoryPreloadIfNeeded()
         self.runAppearancePrompts()
@@ -423,7 +422,7 @@ public final class ChatListV2Screen: ViewControllerComponentContainer, ChatListC
 
     override public func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
-        self.isShownValue.set(false)
+        self.onlineCountVisibility.disappeared()
         self.componentView?.setIsShown(false)
     }
 

@@ -230,7 +230,8 @@ extension ChatControllerImpl {
             customChatNavigationStack: [EnginePeer.Id]?,
             presentationData: PresentationData,
             historyNode: ChatHistoryListNodeImpl,
-            inviteRequestsContext: PeerInvitationImportersContext?
+            inviteRequestsContext: PeerInvitationImportersContext?,
+            onlineCountIsShown: Signal<Bool, NoError>
         ) {
             self.chatLocation = chatLocation
             self.presentationData = presentationData
@@ -1375,7 +1376,11 @@ extension ChatControllerImpl {
                     |> mapToSignal { isLarge -> Signal<(total: Int32?, recent: Int32?), NoError> in
                         if let isLarge = isLarge {
                             if isLarge {
-                                return context.peerChannelMemberCategoriesContextsManager.recentOnline(account: context.account, accountPeerId: context.account.peerId, peerId: peerId)
+                                // A topic's (or thread's) title asks for its forum's count only while the chat is shown,
+                                // with the app in the foreground (owner decision CL-50), at once on its return when the
+                                // last answer is 30 s old; hidden, the count shown stays. Upstream asks every 30 s for as
+                                // long as the chat exists.
+                                return context.peerChannelMemberCategoriesContextsManager.recentOnline(account: context.account, accountPeerId: context.account.peerId, peerId: peerId, isShown: onlineCountIsShown)
                                 |> map { value -> (total: Int32?, recent: Int32?) in
                                     return (nil, value)
                                 }

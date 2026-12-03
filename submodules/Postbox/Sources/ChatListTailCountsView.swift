@@ -23,13 +23,18 @@ final class MutableChatListTailCountsView: MutablePostboxView {
         let _ = self.reload(postbox: postbox)
     }
 
-    /// Counts as the view would show: its window is the group's `count` top rows less the hidden chats; when the group
-    /// has that many, the lowest is the view's `earlierIndex`, not an entry. `ChatListView` then leaves out a channel
-    /// whose associated peer is a user and keeps only the highest hole and what is above it.
+    /// Counts as the view would show: its window is the group's `count` top rows less the hidden chats (a hole stays, even
+    /// one whose index names a hidden chat); when the group has that many, the lowest is the view's `earlierIndex`, not an
+    /// entry. `ChatListView` then leaves out a channel whose associated peer is a user and keeps only the highest hole and
+    /// what is above it.
     private func reload(postbox: PostboxImpl) -> Bool {
         let predicate: ((ChatListIntermediateEntry) -> Bool)?
         if postbox.hasHiddenChatIds {
+            // As the view's `groupPredicate`: a hole always belongs, also one whose index names a hidden chat.
             predicate = { entry in
+                if case .hole = entry {
+                    return true
+                }
                 return !postbox.isChatHidden(peerId: entry.index.messageIndex.id.peerId)
             }
         } else {

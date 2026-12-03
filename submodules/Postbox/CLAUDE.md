@@ -285,7 +285,7 @@ operation.
   filter would show (`entries`: the view's entries, a hole it stops at included; `chats`: the chats among them, an
   `EngineChatList`'s `items`) with a read of at most `count` keys, redone only when the group's rows, the hidden chats
   or a counted chat's peer change. It must keep the view's rules: the window is the group's `count` top rows less the
-  hidden chats; with that many rows the lowest is the view's `earlierIndex`; `ChatListView.init` leaves out a channel
+  hidden chats (a hole stays, also one whose index names a hidden chat, as in `groupPredicate`); with that many rows the lowest is the view's `earlierIndex`; `ChatListView.init` leaves out a channel
   whose associated peer is a user and keeps only the highest hole and what is above it. A change to those rules in
   `ChatListViewState.sample` or `ChatListView.init` changes this view too (`ChatListFromScratchEquivalenceTests`
   compares it with a tail view made from scratch; TelegramCore's `ChatListTailCountsTests` with `EngineChatList`).
@@ -301,11 +301,12 @@ operation.
   one kept inner view also lags its outer view inside a transaction, since `updateViews` replays chat list views before
   unread counts and combined views. Keeping the collapsed communities' summary views across list updates was reverted
   for both reasons (2026-12-03, CHANGELOG.md).
-- **A live chat list view is not always what a view made from scratch shows** (found 2026-12-02, not fixed): a hidden
-  chat comes back into an unfiltered list on the next change of its row; entries keep `isContact` after a contact list
-  replace; a folder view with a hole in its window keeps a stale `earlierIndex` after a contacts change and does not
-  add a chat a rename makes match below the hole; the archive row keeps an archived chat's peer after a rename; a pin
-  change and a message to a chat in one transaction trip `add`'s "Inserting an existing index" assertion.
+- **A live chat list view is not always what a view made from scratch shows** (found 2026-12-02, not fixed): entries
+  keep `isContact` after a contact list replace; the archive row keeps an archived chat's peer after a rename; a pin
+  change and a message to a chat in one transaction trip `insert(entry:)`'s "Inserting an existing index" assertion.
+  Fixed since by 13a94b577 (see "Chat list views keep their windows exactly"): a hidden chat no longer comes back into
+  an unfiltered list on the next change of its row, and a folder view with a hole in its window is rebuilt on a
+  contacts change and adds a chat a rename makes match below the hole.
 
 ## What a transaction names in other chats (Nanogram)
 
