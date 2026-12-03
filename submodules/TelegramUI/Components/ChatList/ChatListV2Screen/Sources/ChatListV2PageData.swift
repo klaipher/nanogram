@@ -452,7 +452,7 @@ final class ChatListV2PageData {
 
             return (ChatListV2PageUpdate(items: items, entries: displayEntries, preloadItems: preloadItems, chatIndices: chatIndices, hasLater: update.list.hasLater, hasEarlier: update.list.hasEarlier, emptyState: emptyState, isAnimated: isAnimated, topFillColor: topFillColor), request)
         }
-        |> filter { updateAndRequest -> Bool in
+        |> SwiftSignalKit.filter { updateAndRequest -> Bool in
             return updateAndRequest != nil
         }
         |> deliverOnMainQueue).startStrict(next: { [weak self] updateAndRequest in

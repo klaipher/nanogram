@@ -188,7 +188,7 @@ final class FeedStoredPostsCleanupTests: XCTestCase {
         self.storeFeedPost(self.id(31, peerId: listed))
         self.fixture.seedChat(peerId: listed)
         let opened = DispatchSemaphore(value: 0)
-        let history = self.fixture.postbox.aroundMessageHistoryViewForLocation(.peer(peerId: self.channel, threadId: nil), ignoreMessagesInTimestampRange: nil, ignoreMessageIds: [], anchor: .upperBound, count: 10, fixedCombinedReadStates: nil, topTaggedMessageIdNamespaces: [], tag: nil, appendMessagesFromTheSameGroup: false, namespaces: .all, orderStatistics: []).start(next: { _ in
+        let history = self.fixture.postbox.aroundMessageHistoryViewForLocation(.peer(peerId: self.channel, threadId: nil), anchor: .upperBound, ignoreMessagesInTimestampRange: nil, ignoreMessageIds: [], count: 10, fixedCombinedReadStates: nil, topTaggedMessageIdNamespaces: [], tag: nil, appendMessagesFromTheSameGroup: false, namespaces: .all, orderStatistics: []).start(next: { _ in
             opened.signal()
         })
         XCTAssertEqual(opened.wait(timeout: .now() + 10.0), .success)
