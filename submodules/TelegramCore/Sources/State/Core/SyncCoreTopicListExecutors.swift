@@ -122,8 +122,10 @@ extension AccountStateManager.Impl {
             }
         }, error: { [weak host] _ in
             queue.async {
-                // The request reports no error code (`LoadMessageHistoryThreadsError.generic`): asked again after the
-                // backoff, as every topic-list failure is (L-3).
+                // Every failure is reported as transient and asked again after the backoff (L-3), the server's answer
+                // included: since f43c5a3d0 the request fails with `LoadMessageHistoryThreadsError.server(MTRpcError)`
+                // for one, which this executor does not read (the old sync path ends the fill on a permanent one,
+                // `forumTopicListErrorIsPermanent`); `.generic` when there is none.
                 host?.feedTopicList(.answered(token: token, answer: .failed(error: .transient)))
             }
         }))
