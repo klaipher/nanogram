@@ -4,6 +4,11 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- **Pins (2026-12-04)**: `shared` nanogram-deps 4cf002e -> 770f618 (the manifest moves mtproto-engine to 5a2d65fe and
+  webrtc to 648e2a55); `third-party/webrtc/webrtc` klaipher/webrtc `nanogram` 8d4a7d0f -> 648e2a55 (the Mac's CMake
+  build on M159; no file iOS builds changes); `third-party/mtproto-engine` 5a2d65fe (the engine entries below). The Mac
+  takes the same commits with its 13.5 sync, Android its webrtc pin, the same day.
+
 - **Owner decisions 2026-12-03 and the lost-work audit (records only)**. NEWS-52 (load News "Added" only when it is
   first shown): decided not to do; the first load stays as it is. RUST-ZL-09 (libz request compression measured slower on
   small requests): accepted as recommended, only the records carry the numbers (engine 08366b6). AUDIT-01: the four
