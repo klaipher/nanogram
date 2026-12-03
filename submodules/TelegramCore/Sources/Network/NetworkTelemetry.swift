@@ -230,9 +230,10 @@ public struct NetworkFailureRecord: Codable, Equatable {
     public var expectedBytes: Int32
     public var cellular: Bool?
     public var viaProxy: Bool
-    /// Whether the user was online, as while the app is in front: the main session then pings every
-    /// round trip and gives up on a silent connection after a few, where an offline one waits
-    /// minutes. Nil until the account set it.
+    /// Whether the user was online, as while the app is in front: on the Rust engine the idle main
+    /// session then pings every 15 s and gives up on a connection silent for 33 s, where an offline one
+    /// pings about once a minute and waits over two minutes. While an answer is awaited every session
+    /// pings at the round trip, online or not. Nil until the account set it.
     public var userOnline: Bool?
     /// The latest connection status changes before the failure, oldest first.
     public var connection: [NetworkTelemetryConnectionEvent]

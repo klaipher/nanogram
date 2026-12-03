@@ -67,12 +67,15 @@ class Download: NSObject {
     private var shouldKeepConnectionDisposable: Disposable?
 
     /// Nanogram-only: the session is never told the user is online (`NetworkEngineSession.setOnline`); upstream
-    /// forwards `Network.isUserOnline` to every transfer session. On the Rust engine an online session keeps
-    /// round-trip-paced liveness while idle (a ping about every 2 s, a ~7 s read timeout) until its 60 s idle
-    /// close, which kept the radio up after every download in the foreground. The engine gives a transfer session
-    /// that pace on its own whenever queries or resends are outstanding (`was_busy`, protocol-coverage L02), so a
-    /// transfer behaves the same; tdlib keeps its non-primary sessions offline while nothing is in flight
-    /// (`Session::connection_online_update`). MtProtoKit ignores the flag.
+    /// forwards `Network.isUserOnline` to every transfer session. On the official Rust engine (39ca2bc4) an online
+    /// session kept round-trip-paced liveness while idle (a ping about every 2 s, a ~7 s read timeout) until its
+    /// 60 s idle close, which kept the radio up after every download in the foreground. The klaipher fork's ping
+    /// cadence already keeps every idle session but the online main one on offline timing, so with today's pin the
+    /// flag would cost each idle worker only the round-trip ping that going online sends, once per foreground entry.
+    /// The divergence stays (owner, 2026-12-03): it saves those pings, and an engine pin without the fork's cadence
+    /// cannot bring the 2 s idle pings back. While queries or resends are outstanding the engine gives a transfer
+    /// session round-trip-paced liveness on its own (`was_busy`, protocol-coverage L02); tdlib keeps its non-primary
+    /// sessions offline while nothing is in flight (`Session::connection_online_update`). MtProtoKit ignores the flag.
     init(queue: Queue, engine: NetworkEngine, requestGate: NetworkRequestGate, datacenterId: Int, isMedia: Bool, isCdn: Bool, context: MTContext, masterDatacenterId: Int, usageInfo: MTNetworkUsageCalculationInfo?, shouldKeepConnection: Signal<Bool, NoError>, useRequestTimeoutTimers: Bool) {
         self.datacenterId = datacenterId
         self.isCdn = isCdn
