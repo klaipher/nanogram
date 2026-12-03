@@ -251,6 +251,38 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
   (owner's waiver): rebuild `NanogramRustFFI.xcframework`; aarch64-apple-darwin has the AES instructions statically, so
   the new path runs; the code compiles with the Mac's rustc 1.100.0 (checked). Device check: run `verify-ios-link.sh` on
   the linked binary (check 2 now also needs AES instructions in AES-CTR).
+- **Dictation: a turn at a sentence end never reaches back across another language's text** (the review of 41b701edf,
+  verdict fix-needed; SO-91). What and why: the sentence-end turn (`DictationCoordinator.sentenceCut`, below) was
+  floored only by the pieces still on the path, so with three languages weighed (en/ru/uk, this fork's common setup) it
+  could reach back over a short run of a third language the track kept: en "Hello there you.", one 1.1 s es piece (its
+  route writes "hola amigo"), then ru, and the ru turn went back to "you." (2.5 s) and wrote the es text again in
+  Russian ("Hello there you. привет"). Two languages can't (a run between two runs of another needs two pieces, 4 s or
+  more). How: `follow` floors the turn at one sample after the start of the text part the cut falls in (`textParts`) as
+  well: the sentence end must be a word the part's route wrote. One sample past the start, not the start (the review's
+  suggestion): when the old recognizer wrote nothing after "you.", the es route hears from you.'s end, and a floor at
+  the part's start still let the turn take all the es text. The replay mirrors it (`sim.TrackRule.sentence_cut`);
+  `final.py`'s output and the cross-check's export (1076 decisions) are byte-identical to before: no turn in the
+  replay's data crossed a part. The review's nits: (a) two mutants its tests didn't catch: the path floor dropped (now
+  `testATurnAtASentenceEndIsNeverBeforeThePiecesStillOnThePath`, past 30 s, red on it) and a sentence turn at every cut,
+  not only a run's start (`testAFalseSwitchIsUndoneWhenTheLanguageComesBack` now has "e6." within a piece of the false
+  switch's cut and asserts the undo restores exactly that cut: red on it at 41b701edf; with the part floor that mutant
+  is equivalent, a cut that isn't the run's start being a part's start); (b) the bullet below said "five or more
+  languages"; four are enough (a decision's lead is at most the penalty and the last piece's margin; a probe with four
+  confirms a language never on top at a lead of 4.03, three plateau at 3.84), and it says so now; (c) the replay's 1.8%
+  → 1.6% is the sentence-end turn's best case (every turn in its data is a FLEURS clip's end, so at a sentence end;
+  mid-sentence the old language's words after the last sentence end, up to a piece, are written again: the records and
+  `sentenceCut`'s doc say so); (d) a word kept as shown can keep tinyasr's display-only "..." and counts as a sentence
+  end (rare: the old recognizer wrote nothing for the new language's speech); documented in `head(before:)` and the
+  engine CLAUDE.md, kept as the user ruled for "..." (restoring the full stop is the owner's call). Commits: 5bc9e6c56
+  (engine, tests, engine CLAUDE.md), 4d506b062 (the replay), and these records. Tests, first:
+  `DictationCoordinatorTests.testATurnAtASentenceEndNeverReachesBackOverAnotherLanguagesText` and
+  `testATurnAtASentenceEndRightBeforeAnotherLanguagesTextKeepsIt` (red on 41b701edf: the ru route heard from 2.5 s and
+  "hola amigo" was gone; the second also red with the floor at the part's start), and the two named in (a). Not run
+  under Bazel or XCTest (the combined build runs them); on the host through the scratch probe:
+  `DictationCoordinatorTests` 114, `LanguageTrackTests` 12, `SpeechTrimTests` 6, `DictationReplayTests` 22 on the real
+  models, all pass (their switch logs, sentence turns and texts the same as at 41b701edf); `swiftc -typecheck
+  -warnings-as-errors` of the sources and the coordinator tests clean. Mac: no change (the engine is iOS's).
+
 - **Dictation's language track: the review's fixes** (the review of 5b2a585cd, verdict fix-needed; SO-91). What and
   why: (1) a switch keeps every word shown before its cut, finalized or not (`DictationCoordinator.head(before:)` now
   asks `keptHead(of:before:includingVolatile: true)`): the recognizer that wrote them is replaced at the cut, so they
@@ -261,14 +293,17 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
   "the English opening stays English" was untrue. On the replay with tinyasr's commits modelled, keeping finalized
   words only wrote 8.0% of the held-out speech in the wrong language, keeping the words shown 1.8% (origin/main 13.3%).
   (1b) The turn is taken at the last sentence end shown within a piece (3 s) before the run's start
-  (`DictationCoordinator.sentenceCut`, never before the pieces still on the path): the track places a turn to a
+  (`DictationCoordinator.sentenceCut`, never back across text another language wrote, nor before the pieces still on
+  the path; the first since the review of 41b701edf, the bullet above): the track places a turn to a
   piece, and keeping the words shown kept the English recognizer's "Sududy of masque" for the Russian's first second
   of that clip; now "... fine with you." stays, 14 words, and "Сегодня в Москве" follows. Replay: held out 1.8% →
-  1.6%, split 0 0.96% → 0.80% (3 s chosen there among 1.5, 3, 4.5). Snapping forward too (to a sentence end inside the
+  1.6%, split 0 0.96% → 0.80% (3 s chosen there among 1.5, 3, 4.5); the best case, as every turn in the replay's data
+  is at a sentence end (a FLEURS clip's end): mid-sentence the old language's words after the last sentence end, up to
+  a piece of them, are written again in the new language. Snapping forward too (to a sentence end inside the
   run's first piece, where the late ru→en clip's "саду." is) measured 1.1% but is not taken: a later decision would
   cut back unless the forward turn were found the same way every time. (2) A confirmation is reported (remembered)
   only when tinylid put the language on top of some piece of its run (`LanguageTrack.Decision.isNamed`; before, any
-  run not made of `other` stand-ins was named, so with five or more languages weighed a language never on top could
+  run not made of `other` stand-ins was named, so with four or more languages weighed a language never on top could
   be remembered); the replay counted it so already. (3) The trim is scanned once a buffer (`SpeechTrim.kept()`), not three times. (4) The replay
   (`tools/dev/dictation-lid-eval`) models tinyasr's commits, follows the coordinator's languages weighed, its stop
   and naming, and the cross-check compares every field of a decision (1076 of 1076 the same); with the old

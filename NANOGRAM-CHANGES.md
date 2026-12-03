@@ -511,8 +511,9 @@ Merge d1da73746 of `release-13.5` (91a390571), follow-ups up to 8b64e8b2f; detai
   as evidence, 2.5 nats a change of language, the starting language 2 nats ahead, a close language's share mixed into
   short pieces, a 0.5-nat margin before a route the track chose changes) names the latest piece's language and where its
   run starts; the route follows it and the text from that run's start (from the last sentence end shown within a piece
-  before it, `sentenceCut`) is written in it, the words shown before it kept, finalized or not, since the recognizer
-  that wrote them is replaced there (`keptHead(of:before:includingVolatile:)`,
+  before it, `sentenceCut`, never back across text another language wrote) is written in it, the words shown before
+  it kept, finalized or not, since the recognizer that wrote them is replaced there
+  (`keptHead(of:before:includingVolatile:)`,
   `joined`; the new route, its stand-in, a hand-over's pack and the stop's pass hear from there; tinyasr commits a
   sentence only at a pause it hears as the end or 1.5 s after it, so the sentence before a turn is often unsure). One
   piece switches only when it alone outweighs the penalty; a switch later evidence doesn't hold up is undone when the
@@ -548,7 +549,8 @@ Merge d1da73746 of `release-13.5` (91a390571), follow-ups up to 8b64e8b2f; detai
   843e62f50 (SO-86 at the stop: its pass past the window with nothing confirmed needs 0.80 too); branch
   `fix/dictation-language-switching` 5b2a585cd (the language track, replacing the walk and the undo), 774abd831 (its
   offline replay), and the review's fixes (the words shown kept at a switch, the turn at a sentence end, a confirmation
-  named by tinylid's top class, one trim scan a buffer, the replay's commit model; the CHANGELOG names the commits);
+  named by tinylid's top class, one trim scan a buffer, the replay's commit model; then the turn kept to the text part
+  the cut falls in; the CHANGELOG names the commits);
   round/perf-2026-12
   4cde75a60 (tests), 77ba5c78d (SO-91: the switch back's walk hears back to the undo's cut; a first-piece stop of the
   confirmed language doesn't switch).

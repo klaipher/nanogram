@@ -730,13 +730,18 @@ class TrackRule(Base):
 
     def sentence_cut(self, cut):
         """DictationCoordinator.sentenceCut: the track places a turn to a piece; a sentence end the text shows within
-        `snap` seconds before the run's start (not before the pieces on the path) is where the turn is taken (the
-        clips' ends are the sentence ends here, so the replay knows them better than tinyasr's punctuation does).
-        Measured, not taken: snapping forward too, to a sentence end inside the run's first piece, gave 1.1% held out
-        (1.2% only to one followed by a pause), but a later decision would cut back again unless the forward turn is
-        found the same way every time."""
+        `snap` seconds before the run's start (not before the pieces on the path, nor back across text another language
+        wrote: after the start of the text part the cut falls in, where a part begun at a sentence end starts) is where
+        the turn is taken (the clips' ends are the sentence ends here, so the replay knows them better than tinyasr's
+        punctuation does, and every turn in the data is at one: the gain is the best case; a turn mid-sentence loses
+        the old language's words after the last sentence end, up to a piece of them). Measured, not taken: snapping
+        forward too, to a sentence end inside the run's first piece, gave 1.1% held out (1.2% only to one followed by
+        a pause), but a later decision would cut back again unless the forward turn is found the same way every
+        time."""
         floor = self.live[0]["start"] if self.before is not None and self.live else 0
-        ends = [e["p"] for e in sentence_ends(self.sc) if max(floor, cut - self.snap * RATE) <= e["p"] <= cut]
+        part = max((s for s, _ in self.timeline if s <= cut), default=0)
+        ends = [e["p"] for e in sentence_ends(self.sc)
+                if max(floor, cut - self.snap * RATE) <= e["p"] <= cut and (part == 0 or e["p"] > part)]
         return max(ends) if ends else cut
 
     # -- DictationCoordinator.follow

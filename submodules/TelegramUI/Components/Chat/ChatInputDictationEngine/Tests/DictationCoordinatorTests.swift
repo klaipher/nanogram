@@ -710,6 +710,9 @@ final class DictationCoordinatorTests: XCTestCase {
     /// pieces heard as Russian amid English switch the dictation (r7 written over them), but once English is heard
     /// again they cost two changes of language (5 nats) for 4.4 nats of evidence, so the best path is English through
     /// them: the text from where the Russian starts is written again in English. No undo record: the same rule.
+    /// The undo restores exactly the false switch's cut (44 s), not a sentence end before it: "e6." (41.5 s) is within
+    /// a piece of it, but the undo's cut is where the Russian text starts, not a run's start the track placed to a
+    /// piece (the review of 41b701edf: no test caught a sentence turn taken at every cut).
     func testAFalseSwitchIsUndoneWhenTheLanguageComesBack() {
         let identifier = DictationCoordinatorTests.trackIdentifier()
         let coordinator = self.makeCoordinator(candidates: ["en", "ru"], identifier: identifier)
@@ -717,8 +720,13 @@ final class DictationCoordinatorTests: XCTestCase {
         let turn = DictationCoordinatorTests.lateTurn()
         let back = DictationCoordinatorTests.lateReturn()
         self.feed(coordinator, english)
+        // e0 ... e5, then "e6." (39 ... 41.5 s) and "f6" (42 ... 44 s) over the last 5 s of English.
+        var words = DictationCoordinatorTests.lateEnglishWords
+        words.finalized += ". f6"
+        words.segments[6].end = 41.5
+        words.segments.append(DictationTranscript.Segment(range: NSRange(location: 22, length: 2), start: 42.0, end: 44.0))
         self.queue.sync {
-            self.made[0].callbacks.update(DictationCoordinatorTests.lateEnglishWords)
+            self.made[0].callbacks.update(words)
         }
         self.feed(coordinator, turn)
         self.waitUntil { self.made.count == 2 }
@@ -727,19 +735,21 @@ final class DictationCoordinatorTests: XCTestCase {
             // Heard from 44 s: r7 over the turn (45.5 ... 50.5 s).
             russianRecognizer.callbacks.update(DictationCoordinatorTests.word("r7", 1.5, 6.5))
         }
-        XCTAssertEqual(self.queue.sync { self.transcripts.last }, "e0 e1 e2 e3 e4 e5 e6 r7")
+        XCTAssertEqual(self.queue.sync { self.transcripts.last }, "e0 e1 e2 e3 e4 e5 e6. f6 r7")
         self.feed(coordinator, back)
         self.waitUntil { self.made.count == 3 }
         XCTAssertEqual(self.routes, [.pack(self.enru, languages: ["ru"]), .pack(self.enru, languages: ["en"])])
         let again = self.made[2]
         XCTAssertEqual(self.queue.sync { again.totalAppended }, english.count + turn.count + back.count - DictationCoordinatorTests.lateCut)
+        XCTAssertEqual(self.logs.filter { $0.contains("the text before 44.00 s kept (8 words)") }.count, 2, "\(self.logs)")
+        XCTAssertFalse(self.logs.contains(where: { $0.hasPrefix("the turn at the sentence end") }), "\(self.logs)")
         // Until it writes, the false route's text stays.
-        XCTAssertEqual(self.queue.sync { self.transcripts.last }, "e0 e1 e2 e3 e4 e5 e6 r7")
+        XCTAssertEqual(self.queue.sync { self.transcripts.last }, "e0 e1 e2 e3 e4 e5 e6. f6 r7")
         self.queue.sync {
             coordinator.finish()
         }
         self.waitUntil { !self.finished.isEmpty }
-        XCTAssertEqual(self.finished, ["e0 e1 e2 e3 e4 e5 e6 live en"])
+        XCTAssertEqual(self.finished, ["e0 e1 e2 e3 e4 e5 e6. f6 live en"])
         XCTAssertEqual(self.confirmed, ["en"])
     }
 
@@ -895,6 +905,38 @@ final class DictationCoordinatorTests: XCTestCase {
         XCTAssertGreaterThan(heard, english.count + turn.count - DictationCoordinatorTests.lateCut)
         XCTAssertLessThan(heard, english.count + turn.count - Int(10.0 * 16000.0))
         XCTAssertTrue(self.logs.contains(where: { $0.hasPrefix("switch ") && $0.contains("kept") }), "\(self.logs)")
+    }
+
+    /// Nor does a turn at a sentence end reach back past the window (the review of 41b701edf: no test caught the floor
+    /// gone): the same Russian run from the first piece still on the path (12.78 s), with "e1." ending a sentence 2.8 s
+    /// before it and "f1" (10.5 ... 11.5 s) between. The turn stays at the run's start: f1 is kept, and the Russian
+    /// route hears from halfway to e2 (12.25 s).
+    func testATurnAtASentenceEndIsNeverBeforeThePiecesStillOnThePath() {
+        let identifier = DictationCoordinatorTests.trackIdentifier(english: ["ru": 0.52, "en": 0.48])
+        let coordinator = self.makeCoordinator(candidates: ["en", "ru"], identifier: identifier)
+        let english = DictationCoordinatorTests.lateEnglish()
+        let turn = DictationCoordinatorTests.lateTurn()
+        self.feed(coordinator, english)
+        var text = "e0 e1. f1"
+        var segments = [
+            DictationTranscript.Segment(range: NSRange(location: 0, length: 2), start: 0.0, end: 5.0),
+            DictationTranscript.Segment(range: NSRange(location: 3, length: 2), start: 6.5, end: 10.0),
+            DictationTranscript.Segment(range: NSRange(location: 7, length: 2), start: 10.5, end: 11.5)
+        ]
+        for index in 2 ..< 7 {
+            segments.append(DictationTranscript.Segment(range: NSRange(location: (text as NSString).length + 1, length: 2), start: 6.5 * Double(index), end: 6.5 * Double(index) + 5.0))
+            text += " e\(index)"
+        }
+        self.queue.sync {
+            self.made[0].callbacks.update(DictationTranscript(finalized: text, volatile: "", segments: segments))
+        }
+        self.feed(coordinator, turn)
+        self.waitUntil { self.made.count == 2 }
+        XCTAssertEqual(self.routes, [.pack(self.enru, languages: ["ru"])])
+        XCTAssertTrue(self.logs.contains(where: { $0.hasPrefix("track: ru from 12.78 s") }), "\(self.logs)")
+        XCTAssertFalse(self.logs.contains(where: { $0.hasPrefix("the turn at the sentence end") }), "\(self.logs)")
+        XCTAssertTrue(self.logs.contains(where: { $0.contains("the text before 12.25 s kept (3 words)") }), "\(self.logs)")
+        XCTAssertEqual(self.queue.sync { self.made[1].totalAppended }, english.count + turn.count - Int(12.25 * 16000.0))
     }
 
     /// A turn inside the first 30 s keeps the text before it too (until 2026-12-03 such a switch replayed the whole
@@ -1205,6 +1247,82 @@ final class DictationCoordinatorTests: XCTestCase {
             Segment(range: NSRange(location: 0, length: 5), start: 0.2, end: 2.5),
             Segment(range: NSRange(location: 6, length: 6), start: 4.0, end: 4.5)
         ]))
+    }
+
+    /// A turn at a sentence end never reaches back over text another language wrote (the review of 41b701edf): English
+    /// "Hello there you." (you. ends 2.4 s) and the English recognizer's " ola" for the Spanish that follows; one short
+    /// Spanish piece the track keeps on its path (es from 3 s: the switch takes the turn at "you.", 2.5 s); the Spanish
+    /// route's "hola amigo" (no sentence end, 2.6 ... 3.85 s); then Russian, from 5.07 s. "you." ends within a piece
+    /// before the Russian run, but before the Spanish text: the Russian route hears from amigo's end and "hola amigo"
+    /// stays. Before, the turn went back to 2.5 s and the Spanish run was written again in Russian. Two languages can't
+    /// do this (a run between two runs of another needs two pieces, 4 s or more); three weighed (en/ru/uk) can.
+    func testATurnAtASentenceEndNeverReachesBackOverAnotherLanguagesText() {
+        self.assertATurnKeepsAShortThirdLanguageRun(englishTail: true)
+    }
+
+    /// The same with nothing written after "you." when Spanish is found: the Spanish route hears from you.'s end (2.4 s),
+    /// so the sentence end is right where the Spanish text starts, and a turn there would write all of it again.
+    func testATurnAtASentenceEndRightBeforeAnotherLanguagesTextKeepsIt() {
+        self.assertATurnKeepsAShortThirdLanguageRun(englishTail: false)
+    }
+
+    private func assertATurnKeepsAShortThirdLanguageRun(englishTail: Bool, file: StaticString = #filePath, line: UInt = #line) {
+        let identifier = FakeIdentifier(byLevels: { levels in
+            if levels.contains(20) {
+                return ["en": 0.9, "ru": 0.05, "es": 0.05]
+            }
+            if levels.contains(50) {
+                return ["es": 0.98, "en": 0.01, "ru": 0.01]
+            }
+            if levels.contains(30) {
+                return ["ru": 0.9, "en": 0.05, "es": 0.05]
+            }
+            return DictationCoordinatorTests.unsure
+        })
+        let coordinator = self.makeCoordinator(candidates: ["en", "ru", "es"], identifier: identifier)
+        // English (level 20) runs into Spanish (level 50) with no pause: the first piece (3 s) is heard as English, the
+        // Spanish after it (1.1 s, to a pause) is a piece of its own.
+        let english = DictationCoordinatorTests.speech(2.5)
+        let spanish = DictationCoordinatorTests.speech(1.4, amplitude: 0.5)
+        let pause = DictationCoordinatorTests.silence(1.4)
+        self.feed(coordinator, english + Array(spanish.prefix(8000)))
+        var englishWords = DictationTranscript(finalized: "Hello there you.", volatile: "", segments: [
+            Segment(range: NSRange(location: 0, length: 5), start: 0.2, end: 0.8),
+            Segment(range: NSRange(location: 6, length: 5), start: 1.0, end: 1.6),
+            Segment(range: NSRange(location: 12, length: 3), start: 1.9, end: 2.4)
+        ])
+        if englishTail {
+            englishWords.volatile = " ola"
+            englishWords.segments.append(Segment(range: NSRange(location: 17, length: 3), start: 2.6, end: 2.9))
+        }
+        self.queue.sync {
+            self.made[0].callbacks.update(englishWords)
+        }
+        self.feed(coordinator, Array(spanish.dropFirst(8000)) + pause)
+        self.waitUntil { self.made.count == 2 }
+        let spanishFrom = englishTail ? 2.5 : 2.4
+        XCTAssertTrue(self.logs.contains(where: { $0.contains("the text before \(String(format: "%.2f", spanishFrom)) s kept (3 words)") }), "\(self.logs)", file: file, line: line)
+        let spanishRecognizer = self.made[1]
+        self.queue.sync {
+            spanishRecognizer.callbacks.update(DictationTranscript(finalized: "hola amigo", volatile: "", segments: [
+                Segment(range: NSRange(location: 0, length: 4), start: 2.6 - spanishFrom, end: 3.0 - spanishFrom),
+                Segment(range: NSRange(location: 5, length: 5), start: 3.1 - spanishFrom, end: 3.85 - spanishFrom)
+            ]))
+        }
+        XCTAssertEqual(self.queue.sync { self.transcripts.last }, "Hello there you. hola amigo", file: file, line: line)
+        let russian = DictationCoordinatorTests.speech(5.0, amplitude: 0.3) + DictationCoordinatorTests.silence(1.5)
+        self.feed(coordinator, russian)
+        self.waitUntil { self.made.count == 3 }
+        XCTAssertEqual(self.routes, [.pack(self.esitpt, languages: ["es"]), .pack(self.enru, languages: ["ru"])], file: file, line: line)
+        XCTAssertTrue(self.logs.contains(where: { $0.hasPrefix("track: ru from 5.07 s") }), "\(self.logs)", file: file, line: line)
+        XCTAssertTrue(self.logs.contains(where: { $0.contains("the text before 3.85 s kept (5 words)") }), "\(self.logs)", file: file, line: line)
+        let russianRecognizer = self.made[2]
+        let fed = english.count + spanish.count + pause.count + russian.count
+        XCTAssertEqual(self.queue.sync { russianRecognizer.totalAppended }, fed - Int((3.85 * 16000.0).rounded()), file: file, line: line)
+        self.queue.sync {
+            russianRecognizer.callbacks.update(DictationCoordinatorTests.word("привет", 1.0, 1.5))
+        }
+        XCTAssertEqual(self.queue.sync { self.transcripts.last }, "Hello there you. hola amigo привет", file: file, line: line)
     }
 
     /// A late switch's text (`DictationCoordinator.joined`): the words kept, a space, and what the route that follows
