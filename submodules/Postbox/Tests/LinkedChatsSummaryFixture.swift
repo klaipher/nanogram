@@ -101,6 +101,11 @@ final class LinkedChatsSummaryFixture {
         transaction.updatePeersInternal([FixturePeer(id: self.author(author), title: title)], update: { _, updated in updated })
     }
 
+    /// A new peer record for linked chat `i` (a rename): the summary does not show a chat's own title.
+    func renameLinked(_ transaction: Transaction, _ i: Int, title: String) {
+        transaction.updatePeersInternal([FixturePeer(id: self.linked(i), title: title)], update: { _, updated in updated })
+    }
+
     /// A topic's thread info with `count` unread messages (a forum's counter is its topics with unread messages).
     func setForumTopicUnread(_ transaction: Transaction, forum: PeerId, threadId: Int64, count: Int32) {
         transaction.setMessageHistoryThreadInfo(peerId: forum, threadId: threadId, info: StoredMessageHistoryThreadInfo(data: CodableEntry(data: Data()), summary: StoredMessageHistoryThreadInfo.Summary(totalUnreadCount: count, isMarkedUnread: false, mutedUntil: nil, maxOutgoingReadId: 0)))
@@ -299,8 +304,8 @@ final class LinkedChatsSummaryFixture {
         }
     }
 
-    /// The new composition: `Postbox.linkedChatsSummaries(pairedWith:peerIds:value:)`, with the kept views and the reads
-    /// counted when `counters` is given.
+    /// The new composition: `Postbox.linkedChatsSummaries(pairedWith:peerIds:value:)`, with the kept views, their values
+    /// and the reads counted when `counters` is given ("live", "liveValue", "read").
     func newPipeline(_ updates: Signal<ListUpdate, NoError>, counters: Counters? = nil) -> Signal<Output, NoError> {
         let postbox = self.postbox
         // As TelegramCore maps the view: every requested community has an entry.
@@ -313,6 +318,7 @@ final class LinkedChatsSummaryFixture {
                 counters.add("live")
                 let key: PostboxViewKey = .linkedChatsSummary(peerIds: peerIds)
                 return postbox.combinedView(keys: [key]) |> map { views -> LinkedChatsSummaryView in
+                    counters.add("liveValue")
                     return (views.views[key] as? LinkedChatsSummaryView) ?? LinkedChatsSummaryView(entries: [:], readStates: [:])
                 }
             }, read: { peerIds in

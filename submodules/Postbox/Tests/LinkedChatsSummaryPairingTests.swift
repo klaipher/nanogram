@@ -218,6 +218,41 @@ final class LinkedChatsSummaryPairingTests: XCTestCase {
         }
     }
 
+    /// The kept view reads everything again on a change that leaves the summaries as they are (a linked chat's own peer
+    /// record changes, an older message comes into a linked chat) and sends that value: equal to the one shown, it adds no
+    /// output, as the old composition's `distinctUntilChanged` sent none (an extra one would be a `.Generic` update of
+    /// the whole list for nothing).
+    func testTheKeptViewsUnchangedValueAddsNoOutput() {
+        self.world.seed(communityCount: 1, linkedCount: 2, rootCount: 2, links: [0: [0, 1]])
+        guard let world = self.world else {
+            XCTFail("no store")
+            return
+        }
+        world.fixture.transaction { transaction in
+            world.addMessage(transaction, peerId: world.linked(0), id: 5, timestamp: 1000, author: 0, text: "hi")
+            world.setUnread(transaction, peerId: world.linked(1), count: 2)
+        }
+        let session = self.start(communities: self.communities)
+        XCTAssertEqual(session.new.values.last?.summaries?[world.community(0)]?.topText, "hi")
+
+        let changes: [(String, (Transaction) -> Void)] = [
+            ("a linked chat's own peer record (its newest message has another author)", { world.renameLinked($0, 0, title: "linked 0, renamed") }),
+            ("an older message in a linked chat", { world.addMessage($0, peerId: world.linked(0), id: 2, timestamp: 900, text: "older") })
+        ]
+        for (name, change) in changes {
+            let oldCount = session.old.values.count
+            let newCount = session.new.values.count
+            let liveValues = session.newCounters.value("liveValue")
+            world.fixture.transaction(change)
+            world.settle()
+            // The kept view did send a value: what kept it out is that it equals the one shown.
+            XCTAssertGreaterThan(session.newCounters.value("liveValue"), liveValues, "\(name): the kept view sent nothing, the case tests nothing")
+            XCTAssertEqual(session.new.values.count, newCount, "\(name): \(self.newOutputs(session, since: newCount))")
+            XCTAssertEqual(session.old.values.count, oldCount, name)
+            self.assertSame(session, communities: self.communities, name)
+        }
+    }
+
     // MARK: - Another process
 
     /// The notification service writes a message in a linked chat; the share extension sends to a root chat. At the app's
@@ -300,6 +335,57 @@ final class LinkedChatsSummaryPairingTests: XCTestCase {
         self.assertSame(session, communities: self.communities, "none")
         XCTAssertNil(session.new.values.last?.summaries)
         XCTAssertEqual(session.new.values.last?.isFirst, true)
+    }
+
+    /// Two transactions queued back to back, nothing run in between: the first changes the list (A is still the only
+    /// community shown), the second brings B in. The first update's read (for A alone) is queued behind the second
+    /// transaction, so it comes after the update showing A and B: it is dropped, and that update's first output carries
+    /// both summaries. Through a Postbox the replaced read's subscription is disposed before it runs; the generation
+    /// check for a read that arrives anyway is `LinkedChatsSummaryPairingStateTests`'.
+    func testTwoUpdatesQueuedBackToBackTheSecondBringingACommunity() {
+        self.world.seed(communityCount: 2, linkedCount: 3, rootCount: 2, links: [0: [0], 1: [1, 2]])
+        guard let world = self.world else {
+            XCTFail("no store")
+            return
+        }
+        world.fixture.transaction { transaction in
+            world.addMessage(transaction, peerId: world.linked(0), id: 1, timestamp: 1000, text: "A's")
+            world.addMessage(transaction, peerId: world.linked(2), id: 1, timestamp: 1100, text: "B's")
+            world.setUnread(transaction, peerId: world.linked(1), count: 3)
+            transaction.updatePeerChatListInclusion(world.community(1), inclusion: .notIncluded)
+        }
+        let session = self.start(communities: self.communities)
+        XCTAssertEqual(session.new.values.last?.rows.contains(world.community(1)), false)
+        let newCount = session.new.values.count
+
+        let postbox = world.postbox
+        let done = DispatchSemaphore(value: 0)
+        let first = postbox.transaction { transaction in
+            world.addMessage(transaction, peerId: world.root(0), id: 2, timestamp: 2000)
+        }.start(completed: {
+            done.signal()
+        })
+        let second = postbox.transaction { transaction in
+            transaction.updatePeerChatListInclusion(world.community(1), inclusion: .ifHasMessagesOrOneOf(groupId: .root, pinningIndex: nil, minTimestamp: 700))
+        }.start(completed: {
+            done.signal()
+        })
+        for _ in 0 ..< 2 {
+            let _ = done.wait(timeout: .now() + 10.0)
+        }
+        world.settle()
+        first.dispose()
+        second.dispose()
+
+        self.assertSame(session, communities: self.communities, "after both")
+        let outputs = self.newOutputs(session, since: newCount)
+        let withB = outputs.first(where: { $0.rows.contains(world.community(1)) })
+        XCTAssertEqual(withB?.isFirst, true, "\(outputs)")
+        XCTAssertEqual(withB?.summaries?[world.community(0)]?.topText, "A's", "\(outputs)")
+        XCTAssertEqual(withB?.summaries?[world.community(1)]?.topText, "B's", "\(outputs)")
+        XCTAssertEqual(withB?.summaries?[world.community(1)]?.unreadCount, 3, "\(outputs)")
+        // The first update's read was replaced before it ran: one output, for the update showing both.
+        XCTAssertEqual(outputs.count, 1, "\(outputs)")
     }
 
     /// Updates sent in a burst: a read for an update a newer one replaced is dropped, and what is shown at the end is the
