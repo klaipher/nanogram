@@ -4,6 +4,8 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- **Forum topic lists: a list opened again retries once after a permanent answer, as D4 meant** (found by the pre-push run of `TopicListFixesTests.testAListOpenedAgainAsksOnceMoreAfterAPermanentAnswer`, which failed on its own: f43c5a3d0's tests were written, not run). Postbox `ViewTracker.removeCombinedView` did not recompute the tracked topic-list holes (only `addCombinedView` did, L-9), so a closed list's hole stayed tracked until the next transaction that changed something; a list opened again before then found its hole still tracked, nothing new reached `managedForumTopicListHoles`, and after a permanent answer the list was never asked again. A removed combined view that held a `.messageHistoryThreadIndex` or `.savedMessagesIndex` key now recomputes them at once. The test waits for the hole to leave the holes view instead of sleeping 0.3 s. Postbox is shared with the Mac (core pin; the owner's waiver of 2026-12-03 holds the Mac bump until its 13.5 sync).
+
 - **Owner decision 2026-12-03: the Mac takes this round's shared-core changes with its 13.5 sync** (records only). The
   rule that a shared-core fix lands on both apps the same day, and that the iOS, Mac and Android pins of a shared native
   library move the same day, is waived for round/perf-2026-12 until the Mac's 13.5 sync lands: a Mac core bump to the

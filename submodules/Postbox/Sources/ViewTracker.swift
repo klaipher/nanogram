@@ -341,9 +341,24 @@ final class ViewTracker {
     }
     
     func removeCombinedView(_ index: Bag<(CombinedMutableView, ValuePipe<CombinedView>)>.Index) {
+        let showedTopicList = self.combinedViews.get(index)?.0.views.keys.contains(where: { key in
+            switch key {
+            case .messageHistoryThreadIndex, .savedMessagesIndex:
+                return true
+            default:
+                return false
+            }
+        }) ?? false
         self.combinedViews.remove(index)
         if self.chatListTailCountsViews.removeValue(forKey: index) != nil {
             self.updateTrackedChatListHoles()
+        }
+        // A closed topic list's hole leaves the tracked holes at once, as an opened one's enters them (addCombinedView):
+        // it stayed until the next transaction that changed something, so a list opened again soon after found its hole
+        // still tracked, nothing new was shown, and after a permanent answer it was never asked once more (D4's "a later
+        // open may retry once", TopicListFixesTests).
+        if showedTopicList {
+            self.updateTrackedForumTopicListHoles()
         }
     }
 

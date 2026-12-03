@@ -106,14 +106,35 @@ final class TopicListFixesTests: StateSyncTestCase {
         func requests() -> Int {
             return self.server.requestNames.filter { $0 == getSavedDialogs }.count
         }
+        // The holes view as the managed holes see it (this watcher subscribes after them, so it hears each emission
+        // after they do).
+        let holeShown = Atomic<Bool>(value: false)
+        let holeLeft = Atomic<Bool>(value: false)
+        let holesWatch = self.fixture.postbox.forumTopicListHolesView().start(next: { view in
+            if view.entries.isEmpty {
+                if holeShown.with({ $0 }) {
+                    let _ = holeLeft.swap(true)
+                }
+            } else {
+                let _ = holeShown.swap(true)
+            }
+        })
+        defer {
+            holesWatch.dispose()
+        }
 
         let firstView = self.fixture.postbox.combinedView(keys: [.savedMessagesIndex(peerId: StateSyncFixture.accountPeerId)]).start()
         self.fixture.eventually(timeout: 5.0) {
             return requests() >= 1
         }
         firstView.dispose()
-        // The closed list's hole leaves the holes view before the list opens again.
-        Thread.sleep(forTimeInterval: 0.3)
+        // The closed list's hole leaves the holes view before the list opens again: waited for, not slept on (a fixed
+        // 0.3 s was too short with four simulators testing at once, and the list opened again found its hole still
+        // there, so nothing new was shown and nothing asked).
+        self.fixture.eventually(timeout: 5.0) {
+            return holeLeft.with { $0 }
+        }
+        Thread.sleep(forTimeInterval: 0.1)
 
         let secondView = self.fixture.postbox.combinedView(keys: [.savedMessagesIndex(peerId: StateSyncFixture.accountPeerId)]).start()
         defer {
