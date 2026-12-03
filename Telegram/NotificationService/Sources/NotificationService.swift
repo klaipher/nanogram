@@ -32,8 +32,10 @@ private func setupSharedLogger(rootPath: String, path: String) {
     if !installedSharedLogger {
         installedSharedLogger = true
         // Holds the lines logged before the stored "Log to File" setting is read (applyLoggingSettings), which
-        // writes or drops them.
-        Logger.setSharedLogger(Logger(rootPath: rootPath, basePath: path, holdsFileLinesUntilConfigured: true))
+        // writes or drops them. The short log counts the routine lines of the three database opens of every push
+        // instead of writing them (48 of the 51 lines a push wrote, owner's report 2026-12-03); the request's
+        // process activity flushes the logs when it ends or expires, which writes the counts.
+        Logger.setSharedLogger(Logger(rootPath: rootPath, basePath: path, holdsFileLinesUntilConfigured: true), shortLogLeavesOutDatabaseOpens: true)
     }
 }
 
@@ -1057,7 +1059,7 @@ private func startIncomingCallRingWatch(network: Network, accountId: Int64, call
     let expiredEarly = Atomic<Bool>(value: false)
     let activity = ExpiringProcessActivity(
         reason: "NotificationService call ring watch",
-        flushLogs: { Logger.shared.flushPendingLogsAndWait() },
+        flushLogs: { Logger.sharedIfInstalled?.flushPendingLogsAndWait() },
         perform: { block in
             ProcessInfo.processInfo.performExpiringActivity(withReason: "NotificationService call ring watch", using: { expired in
                 if expired {
@@ -1188,6 +1190,9 @@ private final class NotificationServiceHandler {
         setupSharedLogger(rootPath: logsPath, path: logsPath)
         
         Logger.shared.log("NotificationService \(episode)", "Started handling notification")
+        // The short log's start of the request, paired with its outcome line by the episode: with the database
+        // opens counted instead of written, it is what shows a request that never reached its outcome.
+        Logger.shared.shortLog("NotificationService", NotificationServiceOutcome.startLine(episode: episode))
 
         initializeAccountManagement()
 
@@ -3387,7 +3392,9 @@ final class NotificationService: UNNotificationServiceExtension {
         // Keeps the process running until the databases are paused; a request replaced before
         // it finished ends its activity when released.
         let requestCompletion = ExtensionRequestCompletion(beginActivity: {
-            let activity = ExpiringProcessActivity(reason: "NotificationService request", flushLogs: { Logger.shared.flushPendingLogsAndWait() })
+            // The activity begins before the request's handler installs the logger, and may expire or be released
+            // before it did: no logger, nothing to flush.
+            let activity = ExpiringProcessActivity(reason: "NotificationService request", flushLogs: { Logger.sharedIfInstalled?.flushPendingLogsAndWait() })
             return {
                 activity.end()
             }

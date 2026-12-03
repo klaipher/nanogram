@@ -801,7 +801,7 @@ Patches to upstream bugs and one fix of our own code, found by the server-switch
 ### Tester log report fixes (iOS and Mac where shared core, 2026-11-26)
 - What (differs from upstream):
   - MtProtoKit: `MTRequestMessageService.alwaysInitializeApi`; the backup-address getConfig is always wrapped in invokeWithLayer + initConnection (upstream sends it bare once the key remembers the environment, and the base-layer answer fails to parse).
-  - TelegramCore Logger: early file lines are held until the stored Log to File setting is applied (upstream writes from launch with logToFile = true); push tokens are logged as a short prefix only. Short log: `ShortLogFilter` keeps routine MTProto/Postbox lines (also thread hole index initialisations and the Rust engine's non-main session pause/resume) out of the critlog and counts them.
+  - TelegramCore Logger: early file lines are held until the stored Log to File setting is applied (upstream writes from launch with logToFile = true); push tokens are logged as a short prefix only. Short log: `ShortLogFilter` keeps routine MTProto/Postbox lines (also thread hole index initialisations and the Rust engine's non-main session pause/resume) out of the critlog and counts them; its summary line names only the kinds left out and is asked for before a line is admitted. In the Notification Service only (`Logger.setSharedLogger(_:shortLogLeavesOutDatabaseOpens: true)`, 2026-12-03) it also counts the routine lines of database opens that went as they should (48 of the 51 lines a push wrote); upstream writes them all.
   - TelegramCore: `updateLocallyDerivedData`/`storeLocallyDerivedData` skip unchanged data; the gallery stores the video position at most every 5 s (upstream 0.5 s).
   - TelegramCore: forced refreshes of a consistent cached sticker pack send its hash to `messages.getStickerSet` (upstream always 0).
   - TelegramCore: a `.sync` request queues one sync entry for recent stickers, faved stickers and saved GIFs (upstream queues two).
@@ -915,7 +915,8 @@ Entries below were in the code and CHANGELOG.md but not here; each was checked a
 ### Notification Service request completion and suggestions (iOS)
 - What: the extension holds a process activity and pauses its databases before handing content back (`ExtensionRequestCompletion`,
   against 0xdead10cc); it donates Siri and share-sheet suggestions only as the app would (`SendMessageSuggestions`); the app always
-  completes foreground presentation (`ForegroundNotificationPresentation`).
+  completes foreground presentation (`ForegroundNotificationPresentation`). Its short log gets a start line and an outcome line per
+  request (`NotificationServiceOutcome`), and the activity flushes the logs when it ends, is released or expires (2026-12-03).
 - Where: `Telegram/NotificationService/Sources/`, `AppDelegate.swift`. Upstream: no.
 
 ### Video decode and playback policies (iOS, Mac through the core where shared)

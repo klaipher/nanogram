@@ -49,6 +49,13 @@ enum NotificationServiceOutcome {
         return IncomingCallPushPresentation.isIncomingCall(userInfo: deliveredUserInfo)
     }
 
+    /// The short-log line that starts every request, before its databases are opened. A report pairs it with the
+    /// outcome line by the episode: a start with no outcome is a request whose process was killed or crashed first.
+    /// The database opens that used to mark a request's start are counted, not written, in the extension's short log.
+    static func startLine(episode: String) -> String {
+        return "NotificationService \(episode) started"
+    }
+
     static func line(episode: String, ending: Ending, delivered: Delivered, isCall: Bool, duration: Double) -> String {
         var line = "NotificationService \(episode) outcome: \(delivered.rawValue)"
         if isCall {

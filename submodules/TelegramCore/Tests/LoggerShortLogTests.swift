@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 import SwiftSignalKit
+import Postbox
 @testable import TelegramCore
 
 /// The short log (`critlog-*.txt`) is written in every build, whatever "Log to File" says: it is
@@ -105,6 +106,89 @@ final class LoggerShortLogTests: XCTestCase {
         let files = ((try? FileManager.default.contentsOfDirectory(atPath: self.basePath + "/logs")) ?? []).filter { $0.hasPrefix("critlog-") }
         XCTAssertGreaterThanOrEqual(files.count, 2)
         XCTAssertEqual(self.shortLogFileBytes(), 1300 * (8 + 4 + 8 + payload.utf8.count) + (0 ..< 1300).reduce(0, { $0 + "\($1) ".utf8.count }))
+    }
+
+    /// The Notification Service installs its logger with `shortLogLeavesOutDatabaseOpens` and flushes its logs at the
+    /// end of every push (`flushPendingLogsAndWait`, before its process activity ends and the process may be suspended
+    /// or killed). The routine lines of its database opens never reach the short log, the rest do in order, and the
+    /// flush writes the line that counts what was left out. The shared filter is process-wide: the test drains it first
+    /// and puts the previous logger back.
+    func testANotificationServicePushWritesItsCountsWhenItsLogsAreFlushed() {
+        let previous = Logger.sharedIfInstalled
+        let logger = self.makeLogger()
+        Logger.setSharedLogger(logger, shortLogLeavesOutDatabaseOpens: true)
+        defer {
+            if let previous {
+                Logger.setSharedLogger(previous)
+            } else {
+                Logger.setSharedLogger(logger)
+            }
+        }
+        XCTAssertTrue(ShortLogFilter.shared.leavesOutDatabaseOpens)
+        // What earlier tests left out goes out now, before the marker.
+        logger.flushPendingLogsAndWait()
+        logger.shortLog("Test", "push begins")
+
+        let routine = [
+            "Instance Postbox.SqliteValueBox opening sqlite at /x/accounts-metadata/db/db_sqlite",
+            "Did open DB at /x/accounts-metadata/db/db_sqlite",
+            "DB size at db_sqlite: 1.7 MB, WAL 0.9 MB",
+            "Did set up cipher",
+            "probeEncryption prepare...",
+            "probeEncryption prepare done",
+            "probeEncryption step done",
+            "Did set up encryption",
+            "Did set up pragmas",
+            "Did set up checkpoint_fullfsync",
+            "Did begin transaction",
+            "Did load tables",
+            "Did commit final",
+            "AccountManager: currentAccountId = Optional(TelegramCore.AccountRecordId(rawValue: 1))",
+            "AccountManager initialization took 4.5 ms",
+        ]
+        let kept = [
+            "AccountManager: access challenge not resolved at open (open-time resolve without migration): keychain(-25308)",
+            "Postbox load took 812.5 ms",
+            "setCanBeginTransactions false at 1796294648, queued=0",
+        ]
+        for line in routine.prefix(13) {
+            postboxLog(line)
+        }
+        postboxLog(kept[0])
+        for line in routine.suffix(2) {
+            postboxLog(line)
+        }
+        postboxLog(kept[1])
+        logger.shortLog("NotificationService", "NotificationService a1b2c3 outcome: silent after 0.02 s")
+        postboxLog(kept[2])
+        logger.flushPendingLogsAndWait()
+
+        // collectShortLog is newest first.
+        let texts = self.collectShortLog(logger).map { $0.1 }.reversed().map { $0 }
+        guard let marker = texts.lastIndex(of: "push begins") else {
+            XCTFail("the marker line is missing")
+            return
+        }
+        let push = Array(texts[(marker + 1)...])
+        for line in routine {
+            XCTAssertFalse(push.contains(line), line)
+        }
+        let summaries = push.filter { $0.hasPrefix("Short log left out in the last ") }
+        XCTAssertEqual(summaries.count, 1, "\(summaries)")
+        // Database opens are the last kind the line names.
+        XCTAssertTrue(summaries.first?.hasSuffix(" database open lines 15") == true, "\(summaries)")
+        // The kept lines in order (another test's leftover work may log in between), then the summary.
+        let expected = [kept[0], kept[1], "NotificationService a1b2c3 outcome: silent after 0.02 s", kept[2]]
+        var found = 0
+        var lastFoundIndex = -1
+        for (index, line) in push.enumerated() where found < expected.count && line == expected[found] {
+            found += 1
+            lastFoundIndex = index
+        }
+        XCTAssertEqual(found, expected.count, "\(push)")
+        if let summaryIndex = push.firstIndex(where: { $0.hasPrefix("Short log left out in the last ") }) {
+            XCTAssertGreaterThan(summaryIndex, lastFoundIndex)
+        }
     }
 
     func testBenchmarkShortLogThroughput() {

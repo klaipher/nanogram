@@ -57,6 +57,7 @@ public func registerLoggingFunctions() {
     setBridgingShortTraceFunction({ domain, what in
         if let what = what {
             let string = what as String
+            shortLogFilterSummary()
             // Acks and pings stay out of the short log; the full log has them (`ShortLogFilter`).
             if ShortLogFilter.shared.admitMTProto(string) {
                 if let domain = domain {
@@ -65,7 +66,6 @@ public func registerLoggingFunctions() {
                     Logger.shared.shortLog("", string)
                 }
             }
-            shortLogFilterSummary()
         }
     })
     setTelegramApiLogger({ what in
@@ -75,7 +75,10 @@ public func registerLoggingFunctions() {
 }
 
 /// Writes what `ShortLogFilter` left out of the short log, once per `ShortLogFilter.summaryInterval`, or with `force`
-/// the counts so far (when the logs are flushed: the process may be suspended or end next).
+/// the counts so far (when the logs are flushed: the process may be suspended or end next). Called before a line is
+/// admitted, so the periodic line covers what came before it: a process that flushes at the end of every short task
+/// (the Notification Service) then writes one line per task, at its flush, and not a second one for the first line of
+/// a task that comes more than `summaryInterval` after the previous one.
 private func shortLogFilterSummary(force: Bool = false) {
     if let summary = ShortLogFilter.shared.takeSummary(now: ShortLogFilter.now(), force: force) {
         Logger.shared.shortLog("ShortLog", summary)
@@ -237,15 +240,21 @@ public final class Logger {
     }
     public var redactSensitiveData: Bool = true
     
-    public static func setSharedLogger(_ logger: Logger) {
+    /// - Parameter shortLogLeavesOutDatabaseOpens: count the routine lines of a database open that went as it should
+    ///   instead of writing them to the short log (`ShortLogFilter.leavesOutDatabaseOpens`). For a process that opens
+    ///   its databases for every short task and flushes its logs when the task ends (`flushPendingLogsAndWait`), which
+    ///   writes the counts: the Notification Service, where they were 48 of the 51 lines a push wrote. The app keeps
+    ///   them (false): it opens once per launch, and they show where a launch stalled.
+    public static func setSharedLogger(_ logger: Logger, shortLogLeavesOutDatabaseOpens: Bool = false) {
         sharedLogger = logger
+        ShortLogFilter.shared.leavesOutDatabaseOpens = shortLogLeavesOutDatabaseOpens
         setPostboxLogger({ s in
             Logger.shared.log("Postbox", s)
+            shortLogFilterSummary()
             // Routine lines stay out of the short log (`ShortLogFilter`); the full log has every line.
             if ShortLogFilter.shared.admitPostbox(s, now: ShortLogFilter.now()) {
                 Logger.shared.shortLog("Postbox", s)
             }
-            shortLogFilterSummary()
         }, sync: {
             Logger.shared.sync()
         })
@@ -747,10 +756,10 @@ public final class Logger {
     /// Nanogram: a short-log line of the MTProto Rust engine, through `ShortLogFilter` (a session's pause and resume
     /// other than the main one's stay out, counted). The caller writes the full log itself.
     public func shortLogRustEngine(_ tag: String, _ text: String) {
+        shortLogFilterSummary()
         if ShortLogFilter.shared.admitRustEngine(text) {
             self.shortLog(tag, text)
         }
-        shortLogFilterSummary()
     }
     
     public func shortLog(_ tag: String, _ what: @autoclosure () -> String) {
