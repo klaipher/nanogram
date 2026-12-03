@@ -4,6 +4,8 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- **Integration round/perf-2026-12** (on origin/main 32ddaec36, merged `--no-ff` in this order: perf/rust-core 7fb2d0a32, perf/chatlist-postbox-view 28bbe0500, perf/chat-list 4916be019, perf/chat-list-decisions 9b71b389f, perf/chatlist-postbox-writes 4fc345f21, perf/news-feed b1e7d69df, perf/news-feed-decisions-ui edc55e15e, perf/news-feed-decisions-core 77069beb1, perf/chat-history 37d255173, perf/chat-history-network c6f7b41a6; pins: `third-party/mtproto-engine` 39ca2bc4 -> klaipher/mtproto-engine `nanogram` ee9ada6c (pushed), `shared` 05fff2d8 -> nanogram-deps 3ac638d (local, push to nanogram-deps `main` before this repository); conflicts kept both sides: records, Postbox `MessageHistoryTableFixture.makeSeedConfiguration` takes `globalNotificationSettings` and `messagesReferencedFromOtherChats`, `NewsScreenNode.updateForYouList` has B1's `scrollTo` and the `NewsPreload` guard; B1 records now match the code: For you keeps at most 900 item references and what it drops past that never comes back (0467644a3); the round's new tests lint-clean (420ce06cc); not built by the agent).
+
 - **Rust core: the tracks integrated, measured together against the baseline** (branch perf/rust-core; engine
   klaipher/mtproto-engine `nanogram` = local submodule branch `nanogram/perf` ee9ada6c, a fast-forward of 39ca2bc4;
   nanogram-deps 3ac638d on 336bade; nothing pushed by the agent). Owner (2026-12-02): "Роби по раст ядру все що ти
