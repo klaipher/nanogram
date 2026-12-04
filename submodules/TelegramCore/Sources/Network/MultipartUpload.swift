@@ -715,7 +715,7 @@ func multipartUpload(network: Network, postbox: Postbox, source: MultipartUpload
                             if let first = ranges.ranges.first, first.lowerBound == 0 {
                                 writtenPrefix = first.upperBound
                             }
-                            return .resourceData(MediaResourceData(path: data.path, offset: 0, size: writtenPrefix, complete: false))
+                            return .resourceData(MediaResourceData(path: data.storagePath, offset: 0, size: writtenPrefix, complete: false))
                         }
                     } else {
                         dataSignal = resourceData |> map { MultipartUploadData.resourceData($0) }

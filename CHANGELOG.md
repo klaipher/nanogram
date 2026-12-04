@@ -4,6 +4,13 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- **Mac test build: MultipartUpload reads `storagePath`; libprisma c9c36128, nanogram-deps ed7c14a** (2026-12-04, the
+  same day as the Mac and Android). The resource-upload prefix (`MediaResourceData(path:..)` for a file still being
+  written) reads `data.storagePath` instead of `data.path`, the same value; macOS 13.5 deprecates `path` and the Mac's
+  TelegramCore package build is `-warnings-as-errors`, so every Mac package test that builds the core failed. libprisma
+  `TokenizeStats` gains `searchesFailed` and `interrupted`, which the Mac's code highlight service uses to fail an
+  incomplete highlight (Telegram's macOS `PRISMA_PROPAGATE_HIGHLIGHT_FAILURE`); iOS ignores them, no behaviour change.
+
 - **docs/mac-core-paths.txt: two more allowed history roots** (records; for the Mac's 13.5 core bump). b1663a0b9 ("Build
   baseline for iOS 26.0") and 0e70a1f10 ("shared: nanogram-deps c9db04d"), our own parentless commits of 2026-11-14,
   are roots of main since the 13.5 sync; the Mac's `tg core-bump` refused every such core ("a root that is not ours").
