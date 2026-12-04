@@ -2,10 +2,13 @@
 
 **The sources moved.** Since W3.4 gumbo is `litehtml/src/gumbo` and `litehtml/gumbo-include` of the twidget submodule
 (`third-party/twidget/twidget`, branch `nanogram`), byte-identical to the copy that lived here (`diff -r` of `src` and
-`include` against the fork: no difference; the 13 changes below are in it). `//third-party/twidget:gumbo` compiles it and
-`//third-party/gumbo:gumbo` is an alias. This package keeps the html5lib harness and the fork's own tests, which run
-against it. Paths below that say `src/` or `include/` mean those folders in the fork; "Edit it here" is retired: edit the
-fork (its `NANOGRAM-CHANGES.md`, "gumbo limits") and move the pin.
+`include` against the fork: no difference; the 13 changes below are in it). `//third-party/twidget:gumbo` compiles it
+and `//third-party/gumbo:gumbo` is an alias. This package keeps the html5lib harness and the fork's own tests, which run
+against it. Paths below that say `src/` or `include/` mean those folders in the fork; "Edit it here" is retired: edit
+the fork (its `NANOGRAM-CHANGES.md`, "gumbo limits") and move the pin. Since twidget `8a76284` (the merge of Telegram's
+twidget `4e91abb`, telegram-macos 13.3.0) the fork also has Telegram's two parser stops of `6f41081`, as options that
+are off by default (changes 14 and 15 below): this app's parsers are unchanged, and litehtml's own documents turn them
+on.
 
 ## As it was before the move
 
@@ -52,10 +55,11 @@ other than 1,792 cases in 57 files.
 ## Changes
 
 Changes 1-8 landed together on 2026-10-16 so that a parse is linear in its input and bounded in memory; before them
-eight input classes were quadratic (a ninth, the growing list of active formatting elements, is change 10) (4x the input took 12-20x the time; table in the commit). Each limit is a
-`GumboOptions` field, `-1` for none, and its default is the widget runtime's, which litehtml (parsing with
-`kGumboDefaultOptions`) shares. Within the limits nothing changed: identical html5lib verdicts, byte-identical
-trees for the widget corpus and twidget's chats (336 documents), ASan clean. `tests/fork_test.cpp`
+eight input classes were quadratic (a ninth, the growing list of active formatting elements, is change 10) (4x the input
+took 12-20x the time; table in the commit). Each limit is a `GumboOptions` field, `-1` for none, and its default is the
+widget runtime's, which litehtml shares (it parses with `document_gumbo_options` in `litehtml/src/document.cpp`:
+`kGumboDefaultOptions` plus changes 14 and 15). Within the limits nothing changed: identical html5lib verdicts,
+byte-identical trees for the widget corpus and twidget's chats (336 documents), ASan clean. `tests/fork_test.cpp`
 (`:GumboForkTests`) pins each one, and each was reverted on its own once to see its test fail.
 
 1. **The tree is freed without recursion.** `destroy_node` (`src/parser.c`) keeps an explicit stack. It recursed
@@ -127,8 +131,8 @@ trees for the widget corpus and twidget's chats (336 documents), ASan clean. `te
    after table text flushes the text with foster parenting (a reconstruction), and an `<a>` reprocessed in the table
    runs the adoption agency, which pops those clones, then reconstructs them again (`<div><a ...><b ...>...</div>`
    `<table>x<a>` with 508 entries makes 1,017 clones in that one iteration). So the overshoot is up to
-   2 x 512 + 32 (the adoption agency's) clones. The widget runtime sets 100,000; litehtml (`kGumboDefaultOptions`)
-   keeps -1 (`testTotalAttributeLimit`).
+   2 x 512 + 32 (the adoption agency's) clones. The widget runtime sets 100,000; litehtml (`document_gumbo_options`,
+   the default here) keeps -1 (`testTotalAttributeLimit`).
 13. **`max_total_attribute_bytes`, default -1 (no limit).** Parsing stops (as at the end of the input) once the
    attribute strings the tree keeps hold this many bytes: each name and value copy, `strlen + 1` as
    `gumbo_copy_stringz` and `gumbo_string_buffer_to_string` allocate them. It **shares change 12's flag**,
@@ -147,6 +151,17 @@ trees for the widget corpus and twidget's chats (336 documents), ASan clean. `te
    two-reconstruction path in entry 12 an entry is copied at most twice, and a randomized search of 800,000 shapes
    found no token copying one value more than 8 times. The widget runtime sets 8 MiB; litehtml keeps -1
    (`testTotalAttributeBytesLimit`).
+
+14. **`max_open_elements`, default -1 (no limit)** (Telegram's twidget `6f41081`, carried as an option, 2026-12-04).
+   Parsing stops between tokens, with no text buffered, once more than this many elements are open at once, and
+   `GumboOutput.truncated` reports it; the rest of the input is dropped, where change 3's `max_tree_depth` ignores the
+   deeper start tags and parses on. `<html>` and `<body>` count. litehtml's documents use 400 and report a stop through
+   `sanitizer_limit("elements")`; the widget runtime keeps -1 and change 3 (`testOpenElementsStop`).
+15. **`max_cloned_bytes_over_input`, default -1 (no limit)** (Telegram's twidget `6f41081`, carried as an option).
+   `clone_node` counts each clone's node and its start tag's length; parsing stops between tokens once they pass the
+   input's length plus this many bytes, and sets `GumboOutput.truncated`. It bounds what changes 6, 12 and 13 leave:
+   a long start tag left in the active formatting list is cloned once per paragraph. litehtml's documents use 1 MiB;
+   the widget runtime keeps -1 (`testClonedBytesStop`).
 
 `testPathologicalInputsParseInLinearTime` holds the classes together: each at 64 KiB and 256 KiB, 4x the input in
 at most 8x the time and at most 25x a plain document's (measured: at most 4.3x and 3.1x).

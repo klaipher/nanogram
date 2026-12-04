@@ -647,6 +647,109 @@ void testEndTagNamesFromSourceTextEndAtWhitespace() {
     CHECK_TRUE(std::string(piece.data, piece.length) == "g");
 }
 
+// How many elements of `tag` the tree below `root` holds.
+size_t countTag(const GumboNode* root, GumboTag tag) {
+    size_t count = 0;
+    std::vector<const GumboNode*> stack = {root};
+    while (!stack.empty()) {
+        const GumboNode* node = stack.back();
+        stack.pop_back();
+        const GumboVector* children = nullptr;
+        if (node->type == GUMBO_NODE_DOCUMENT) {
+            children = &node->v.document.children;
+        } else if (node->type == GUMBO_NODE_ELEMENT || node->type == GUMBO_NODE_TEMPLATE) {
+            children = &node->v.element.children;
+            count += node->v.element.tag == tag;
+        }
+        if (children) {
+            for (unsigned int i = 0; i < children->length; i++) {
+                stack.push_back(static_cast<const GumboNode*>(children->data[i]));
+            }
+        }
+    }
+    return count;
+}
+
+// Change 14 (Telegram's twidget 6f41081, an option here): parsing stops between tokens once more than
+// max_open_elements elements are open, and reports GumboOutput::truncated. Off by default (-1): the widget runtime's
+// parser keeps change 3's max_tree_depth, which ignores deeper start tags and parses the rest. litehtml's own documents
+// (document_gumbo_options) use 400.
+void testOpenElementsStop() {
+    const std::string html = repeat("<div>", 600 * 5) + "deep" + repeat("</div>", 600 * 6) + "<p>after</p>";
+    {
+        GumboOptions limited = kGumboDefaultOptions;
+        limited.max_open_elements = 400;
+        Parsed parsed(html, limited);
+        CHECK_TRUE(parsed.output()->truncated);
+        // <html> and <body> are open too: at most 401 at the stop, so at most 399 <div>s, and the rest of the input
+        // (the text, the end tags, the <p>) is dropped.
+        const GumboNode* innermost = nullptr;
+        const size_t depth = chainBelow(parsed.body(), &innermost);
+        CHECK_TRUE(depth >= 390 && depth <= 399);
+        CHECK_TRUE(text(innermost).empty());
+        CHECK_TRUE(countTag(parsed.output()->document, GUMBO_TAG_P) == 0);
+    }
+    {
+        // The default: no stop; max_tree_depth (512) ignores the deeper <div>s and the parse goes on (the <p> is the
+        // body's last child, so the <div>s are followed from its first).
+        Parsed parsed(html);
+        CHECK_TRUE(!parsed.output()->truncated);
+        const GumboNode* innermost = parsed.body();
+        size_t depth = 0;
+        while (const GumboNode* child = firstElementChild(innermost)) {
+            innermost = child;
+            depth++;
+        }
+        CHECK_TRUE(depth == 510);
+        CHECK_TRUE(text(innermost) == "deep");
+        CHECK_TRUE(countTag(parsed.output()->document, GUMBO_TAG_P) == 1);
+    }
+    {
+        // A document within the limit is parsed whole.
+        GumboOptions limited = kGumboDefaultOptions;
+        limited.max_open_elements = 400;
+        Parsed parsed(repeat("<div>", 300 * 5) + "x" + repeat("</div>", 300 * 6) + "<p>after</p>", limited);
+        CHECK_TRUE(!parsed.output()->truncated);
+        CHECK_TRUE(countTag(parsed.output()->document, GUMBO_TAG_P) == 1);
+    }
+}
+
+// Change 15 (Telegram's twidget 6f41081, an option here): parsing stops between tokens once the elements cloned for
+// the active formatting elements (each a node and its start tag's length) pass the input's length plus
+// max_cloned_bytes_over_input, and reports GumboOutput::truncated. A long start tag left in the list is cloned once per
+// paragraph: ~1 KiB of clone for 8 bytes of input. Off by default (-1); litehtml's documents use 1 MiB.
+void testClonedBytesStop() {
+    std::string html = "<div><b a=\"" + std::string(1000, 'v') + "\"></div>";
+    const int paragraphs = 4000;
+    for (int i = 0; i < paragraphs; i++) {
+        html += "<p>x</p>";
+    }
+    {
+        GumboOptions limited = kGumboDefaultOptions;
+        limited.max_cloned_bytes_over_input = 1 << 20;
+        Parsed parsed(html, limited);
+        CHECK_TRUE(parsed.output()->truncated);
+        const size_t kept = countTag(parsed.output()->document, GUMBO_TAG_P);
+        // About 1 MiB of 1 KiB clones: a thousand paragraphs, not all of them.
+        CHECK_TRUE(kept >= 500 && kept < size_t(paragraphs));
+        CHECK_TRUE(countTag(parsed.output()->document, GUMBO_TAG_B) <= kept + 1);
+    }
+    {
+        // The default keeps every paragraph and every clone.
+        Parsed parsed(html);
+        CHECK_TRUE(!parsed.output()->truncated);
+        CHECK_TRUE(countTag(parsed.output()->document, GUMBO_TAG_P) == size_t(paragraphs));
+        CHECK_TRUE(countTag(parsed.output()->document, GUMBO_TAG_B) == size_t(paragraphs) + 1);
+    }
+    {
+        // A document that clones little is parsed whole under the limit.
+        GumboOptions limited = kGumboDefaultOptions;
+        limited.max_cloned_bytes_over_input = 1 << 20;
+        Parsed parsed("<b>bold<p>one</p><p>two</p></b><i>x</i>", limited);
+        CHECK_TRUE(!parsed.output()->truncated);
+    }
+}
+
 } // namespace
 
 int main() {
@@ -666,6 +769,8 @@ int main() {
     testDeepTreeIsFreedWithoutRecursion();
     testTagNamesFromSourceTextEndAtCR();
     testEndTagNamesFromSourceTextEndAtWhitespace();
+    testOpenElementsStop();
+    testClonedBytesStop();
     if (failures) {
         std::fprintf(stderr, "%d failure(s)\n", failures);
         return 1;
