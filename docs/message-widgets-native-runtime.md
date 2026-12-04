@@ -635,13 +635,16 @@ widget where JSC cannot run fails to start: `MessageWidgetEngine`; the rules are
 - **The first flush is in `boot`**, right after the parse and before any script, so a first script that never ends
   still leaves the parsed markup laid out and published (`testBootBuildsTheParsedMarkup`,
   `testHangingFirstScriptLeavesTheParsedMarkup`).
-- **Selector steps are a budget of each build or patch session.** litehtml counts a step per selector test, per build
-  or patch session (twidget edit 18), not per outermost pass. The boot is cut by litehtml's own 4,000,000 (a hostile
-  boot, whose first patch replays the style pass uncut: twidget edit 84); every patch (a replaced document element's
-  build included) by `kPatchSelectorSteps`, 28,000,000 (`RenderTree.h`), and nothing counts what earlier patches took.
-  A patch whose matching that cuts midway stops the widget (`RenderTree::stopInternally`), frozen on the tree published
-  before (`testACutPatchStopsTheWidget`). No patch ends in an abort. These budgets and the count caps are what bound a
-  render flush: nothing interrupts one.
+- **Selector steps are a budget of each build or patch session.** litehtml counts a step per selector test, per build or
+  patch session (twidget edit 18), not per outermost pass. Since twidget 8a76284 (Telegram 866f097) a sibling walk
+  during matching (`~`; `+` where a style pass's sibling index does not serve it; the `:nth-*`, `:first-*` and `:last-*`
+  pseudo-classes) also costs one step per 64 children of the parent, so pages with thousands of siblings reach the
+  budgets below sooner (3,900 divs under 1,000 rules: 3,946,834 -> 4,414,834 steps, `testSelectorStepParityNearTheCap`).
+  The boot is cut by litehtml's own 4,000,000 (a hostile boot, whose first patch replays the style pass uncut: twidget
+  edit 84); every patch (a replaced document element's build included) by `kPatchSelectorSteps`, 28,000,000
+  (`RenderTree.h`), and nothing counts what earlier patches took. A patch whose matching that cuts midway stops the
+  widget (`RenderTree::stopInternally`), frozen on the tree published before (`testACutPatchStopsTheWidget`). No patch
+  ends in an abort. These budgets and the count caps are what bound a render flush: nothing interrupts one.
 - **A patch cuts where a build cuts.** A build and a patch hand every cap out in the same order, counting only what
   renders (twidget edit 83: an element its parent's own append refuses is in no build and counts toward nothing): the
   document's own content in tree order, then generated content (`::before`/`::after` content, a form control's `lh-*`
