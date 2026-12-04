@@ -4,6 +4,10 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- **docs/mac-core-paths.txt: two more allowed history roots** (records; for the Mac's 13.5 core bump). b1663a0b9 ("Build
+  baseline for iOS 26.0") and 0e70a1f10 ("shared: nanogram-deps c9db04d"), our own parentless commits of 2026-11-14,
+  are roots of main since the 13.5 sync; the Mac's `tg core-bump` refused every such core ("a root that is not ours").
+
 - **Mac core: group calls on the Mac's tgcalls bridge; tgcalls 118958d5, nanogram-deps 34396b1** (2026-12-04, for the
   Mac's 13.5 sync). `submodules/TelegramVoip/Sources/macOS/GroupCallContext.swift` (macOS only; iOS's Bazel target
   excludes `Sources/macOS/**`) now matches the Mac's `GroupCallThreadLocalContext` (tgcalls `macos/`), which runs
