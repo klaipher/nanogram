@@ -312,93 +312,93 @@ root 1519.02x1953 items=291
   text bounds=(747.016,349,752,32) pos=(755.016,357,736,16) color=#000000ff text="US\",\"opts\":{\"minimumFractionDigits\":2,\"maximumFractionDigits\":2},\"value\":1395.0836762688614}" font=f10 glyphs=92 advance=736
   text bounds=(1491.02,333,32,32) pos=(1499.02,341,16,16) color=#000000ff text=" " font=f4 glyphs=2 advance=16
   borders bounds=(15,408,342,21) borders=(left=(1,4,#007affff),top=(1,4,#007affff),right=(1,4,#007affff),bottom=(1,4,#007affff),radius=(10.5,10.5,10.5,10.5,10.5,10.5,10.5,10.5)) pos=(15,408,342,21) root=0
-  text bounds=(18,403,24,32) pos=(26,411,8,16) color=#007affff text="+" font=f11 glyphs=1 advance=8
-  text bounds=(34,403,48,32) pos=(42,411,32,16) color=#007affff text="🍷" font=f11 glyphs=4 advance=32
-  text bounds=(74,403,48,32) pos=(82,411,32,16) color=#007affff text="Wine" font=f11 glyphs=4 advance=32
-  text bounds=(114,403,32,32) pos=(122,411,16,16) color=#007affff text="at" font=f11 glyphs=2 advance=16
-  text bounds=(138,403,40,32) pos=(146,411,24,16) color=#007affff text="the" font=f11 glyphs=3 advance=24
-  text bounds=(170,403,88,32) pos=(178,411,72,16) color=#007affff text="miradouro" font=f11 glyphs=9 advance=72
-  text bounds=(250,403,32,32) pos=(258,411,16,16) color=#007affff text="·" font=f11 glyphs=2 advance=16
-  text bounds=(274,403,80,32) pos=(282,411,64,16) color=#007affff text="€24.00" font=f11 glyphs=8 advance=64
+  text bounds=(18,403,24,32) pos=(26,411,8,16) color=#007affff text="+" font=f9 glyphs=1 advance=8
+  text bounds=(34,403,48,32) pos=(42,411,32,16) color=#007affff text="🍷" font=f9 glyphs=4 advance=32
+  text bounds=(74,403,48,32) pos=(82,411,32,16) color=#007affff text="Wine" font=f9 glyphs=4 advance=32
+  text bounds=(114,403,32,32) pos=(122,411,16,16) color=#007affff text="at" font=f9 glyphs=2 advance=16
+  text bounds=(138,403,40,32) pos=(146,411,24,16) color=#007affff text="the" font=f9 glyphs=3 advance=24
+  text bounds=(170,403,88,32) pos=(178,411,72,16) color=#007affff text="miradouro" font=f9 glyphs=9 advance=72
+  text bounds=(250,403,32,32) pos=(258,411,16,16) color=#007affff text="·" font=f9 glyphs=2 advance=16
+  text bounds=(274,403,80,32) pos=(282,411,64,16) color=#007affff text="€24.00" font=f9 glyphs=8 advance=64
   borders bounds=(15,433,318,22) borders=(left=(1,4,#007affff),top=(1,4,#007affff),right=(1,4,#007affff),bottom=(1,4,#007affff),radius=(11,11,11,11,11,11,11,11)) pos=(15,433,318,22) root=0
-  text bounds=(18,428,24,32) pos=(26,436,8,16) color=#007affff text="+" font=f11 glyphs=1 advance=8
-  text bounds=(34,428,48,32) pos=(42,436,32,16) color=#007affff text="🚋" font=f11 glyphs=4 advance=32
-  text bounds=(74,428,48,32) pos=(82,436,32,16) color=#007affff text="Tram" font=f11 glyphs=4 advance=32
-  text bounds=(114,428,32,32) pos=(122,436,16,16) color=#007affff text="28" font=f11 glyphs=2 advance=16
-  text bounds=(138,428,40,32) pos=(146,436,24,16) color=#007affff text="day" font=f11 glyphs=3 advance=24
-  text bounds=(170,428,64,32) pos=(178,436,48,16) color=#007affff text="passes" font=f11 glyphs=6 advance=48
-  text bounds=(226,428,32,32) pos=(234,436,16,16) color=#007affff text="·" font=f11 glyphs=2 advance=16
-  text bounds=(250,428,80,32) pos=(258,436,64,16) color=#007affff text="€19.20" font=f11 glyphs=8 advance=64
+  text bounds=(18,428,24,32) pos=(26,436,8,16) color=#007affff text="+" font=f9 glyphs=1 advance=8
+  text bounds=(34,428,48,32) pos=(42,436,32,16) color=#007affff text="🚋" font=f9 glyphs=4 advance=32
+  text bounds=(74,428,48,32) pos=(82,436,32,16) color=#007affff text="Tram" font=f9 glyphs=4 advance=32
+  text bounds=(114,428,32,32) pos=(122,436,16,16) color=#007affff text="28" font=f9 glyphs=2 advance=16
+  text bounds=(138,428,40,32) pos=(146,436,24,16) color=#007affff text="day" font=f9 glyphs=3 advance=24
+  text bounds=(170,428,64,32) pos=(178,436,48,16) color=#007affff text="passes" font=f9 glyphs=6 advance=48
+  text bounds=(226,428,32,32) pos=(234,436,16,16) color=#007affff text="·" font=f9 glyphs=2 advance=16
+  text bounds=(250,428,80,32) pos=(258,436,64,16) color=#007affff text="€19.20" font=f9 glyphs=8 advance=64
   borders bounds=(15,459,310,21) borders=(left=(1,4,#007affff),top=(1,4,#007affff),right=(1,4,#007affff),bottom=(1,4,#007affff),radius=(10.5,10.5,10.5,10.5,10.5,10.5,10.5,10.5)) pos=(15,459,310,21) root=0
-  text bounds=(18,454,24,32) pos=(26,462,8,16) color=#007affff text="+" font=f11 glyphs=1 advance=8
-  text bounds=(34,454,48,32) pos=(42,462,32,16) color=#007affff text="🍦" font=f11 glyphs=4 advance=32
-  text bounds=(74,454,64,32) pos=(82,462,48,16) color=#007affff text="Gelato" font=f11 glyphs=6 advance=48
-  text bounds=(130,454,32,32) pos=(138,462,16,16) color=#007affff text="at" font=f11 glyphs=2 advance=16
-  text bounds=(154,454,72,32) pos=(162,462,56,16) color=#007affff text="Santini" font=f11 glyphs=7 advance=56
-  text bounds=(218,454,32,32) pos=(226,462,16,16) color=#007affff text="·" font=f11 glyphs=2 advance=16
-  text bounds=(242,454,80,32) pos=(250,462,64,16) color=#007affff text="€13.50" font=f11 glyphs=8 advance=64
+  text bounds=(18,454,24,32) pos=(26,462,8,16) color=#007affff text="+" font=f9 glyphs=1 advance=8
+  text bounds=(34,454,48,32) pos=(42,462,32,16) color=#007affff text="🍦" font=f9 glyphs=4 advance=32
+  text bounds=(74,454,64,32) pos=(82,462,48,16) color=#007affff text="Gelato" font=f9 glyphs=6 advance=48
+  text bounds=(130,454,32,32) pos=(138,462,16,16) color=#007affff text="at" font=f9 glyphs=2 advance=16
+  text bounds=(154,454,72,32) pos=(162,462,56,16) color=#007affff text="Santini" font=f9 glyphs=7 advance=56
+  text bounds=(218,454,32,32) pos=(226,462,16,16) color=#007affff text="·" font=f9 glyphs=2 advance=16
+  text bounds=(242,454,80,32) pos=(250,462,64,16) color=#007affff text="€13.50" font=f9 glyphs=8 advance=64
   borders bounds=(15,484,326,22) borders=(left=(1,4,#007affff),top=(1,4,#007affff),right=(1,4,#007affff),bottom=(1,4,#007affff),radius=(11,11,11,11,11,11,11,11)) pos=(15,484,326,22) root=0
-  text bounds=(18,479,24,32) pos=(26,487,8,16) color=#007affff text="+" font=f11 glyphs=1 advance=8
-  text bounds=(34,479,40,32) pos=(42,487,24,16) color=#007affff text="⛱" font=f11 glyphs=3 advance=24
-  text bounds=(66,479,72,32) pos=(74,487,56,16) color=#007affff text="Cascais" font=f11 glyphs=7 advance=56
-  text bounds=(130,479,56,32) pos=(138,487,40,16) color=#007affff text="beach" font=f11 glyphs=5 advance=40
-  text bounds=(178,479,64,32) pos=(186,487,48,16) color=#007affff text="chairs" font=f11 glyphs=6 advance=48
-  text bounds=(234,479,32,32) pos=(242,487,16,16) color=#007affff text="·" font=f11 glyphs=2 advance=16
-  text bounds=(258,479,80,32) pos=(266,487,64,16) color=#007affff text="€30.00" font=f11 glyphs=8 advance=64
+  text bounds=(18,479,24,32) pos=(26,487,8,16) color=#007affff text="+" font=f9 glyphs=1 advance=8
+  text bounds=(34,479,40,32) pos=(42,487,24,16) color=#007affff text="⛱" font=f9 glyphs=3 advance=24
+  text bounds=(66,479,72,32) pos=(74,487,56,16) color=#007affff text="Cascais" font=f9 glyphs=7 advance=56
+  text bounds=(130,479,56,32) pos=(138,487,40,16) color=#007affff text="beach" font=f9 glyphs=5 advance=40
+  text bounds=(178,479,64,32) pos=(186,487,48,16) color=#007affff text="chairs" font=f9 glyphs=6 advance=48
+  text bounds=(234,479,32,32) pos=(242,487,16,16) color=#007affff text="·" font=f9 glyphs=2 advance=16
+  text bounds=(258,479,80,32) pos=(266,487,64,16) color=#007affff text="€30.00" font=f9 glyphs=8 advance=64
   text bounds=(7,512,80,32) pos=(15,520,64,16) color=#6e6e73ff text="BALANCES" font=f2 glyphs=8 advance=64
   text bounds=(7,650,40,32) pos=(15,658,24,16) color=#000000ff text="Ana" font=f4 glyphs=3 advance=24
-  text bounds=(295,531,88,32) pos=(303,539,72,16) color=#34c759ff text="+€{\"kin" font=f12 glyphs=9 advance=72
-  text bounds=(295,548,88,32) pos=(303,556,72,16) color=#34c759ff text="d\":\"numbe" font=f12 glyphs=9 advance=72
-  text bounds=(295,565,88,32) pos=(303,573,72,16) color=#34c759ff text="r\",\"local" font=f12 glyphs=9 advance=72
-  text bounds=(311,582,72,32) pos=(319,590,56,16) color=#34c759ff text="e\":\"en-" font=f12 glyphs=7 advance=56
-  text bounds=(295,599,88,32) pos=(303,607,72,16) color=#34c759ff text="US\",\"opts" font=f12 glyphs=9 advance=72
-  text bounds=(295,616,88,32) pos=(303,624,72,16) color=#34c759ff text="\":{\"minim" font=f12 glyphs=9 advance=72
-  text bounds=(295,633,88,32) pos=(303,641,72,16) color=#34c759ff text="umFractio" font=f12 glyphs=9 advance=72
-  text bounds=(295,650,88,32) pos=(303,658,72,16) color=#34c759ff text="nDigits\":" font=f12 glyphs=9 advance=72
-  text bounds=(295,667,88,32) pos=(303,675,72,16) color=#34c759ff text="2,\"maximu" font=f12 glyphs=9 advance=72
-  text bounds=(295,683,88,32) pos=(303,691,72,16) color=#34c759ff text="mFraction" font=f12 glyphs=9 advance=72
-  text bounds=(295,700,88,32) pos=(303,708,72,16) color=#34c759ff text="Digits\":2" font=f12 glyphs=9 advance=72
-  text bounds=(295,717,88,32) pos=(303,725,72,16) color=#34c759ff text="},\"value\"" font=f12 glyphs=9 advance=72
-  text bounds=(295,734,88,32) pos=(303,742,72,16) color=#34c759ff text=":552.0715" font=f12 glyphs=9 advance=72
-  text bounds=(295,751,88,32) pos=(303,759,72,16) color=#34c759ff text="744551136" font=f12 glyphs=9 advance=72
-  text bounds=(359,768,24,32) pos=(367,776,8,16) color=#34c759ff text="}" font=f12 glyphs=1 advance=8
+  text bounds=(295,531,88,32) pos=(303,539,72,16) color=#34c759ff text="+€{\"kin" font=f11 glyphs=9 advance=72
+  text bounds=(295,548,88,32) pos=(303,556,72,16) color=#34c759ff text="d\":\"numbe" font=f11 glyphs=9 advance=72
+  text bounds=(295,565,88,32) pos=(303,573,72,16) color=#34c759ff text="r\",\"local" font=f11 glyphs=9 advance=72
+  text bounds=(311,582,72,32) pos=(319,590,56,16) color=#34c759ff text="e\":\"en-" font=f11 glyphs=7 advance=56
+  text bounds=(295,599,88,32) pos=(303,607,72,16) color=#34c759ff text="US\",\"opts" font=f11 glyphs=9 advance=72
+  text bounds=(295,616,88,32) pos=(303,624,72,16) color=#34c759ff text="\":{\"minim" font=f11 glyphs=9 advance=72
+  text bounds=(295,633,88,32) pos=(303,641,72,16) color=#34c759ff text="umFractio" font=f11 glyphs=9 advance=72
+  text bounds=(295,650,88,32) pos=(303,658,72,16) color=#34c759ff text="nDigits\":" font=f11 glyphs=9 advance=72
+  text bounds=(295,667,88,32) pos=(303,675,72,16) color=#34c759ff text="2,\"maximu" font=f11 glyphs=9 advance=72
+  text bounds=(295,683,88,32) pos=(303,691,72,16) color=#34c759ff text="mFraction" font=f11 glyphs=9 advance=72
+  text bounds=(295,700,88,32) pos=(303,708,72,16) color=#34c759ff text="Digits\":2" font=f11 glyphs=9 advance=72
+  text bounds=(295,717,88,32) pos=(303,725,72,16) color=#34c759ff text="},\"value\"" font=f11 glyphs=9 advance=72
+  text bounds=(295,734,88,32) pos=(303,742,72,16) color=#34c759ff text=":552.0715" font=f11 glyphs=9 advance=72
+  text bounds=(295,751,88,32) pos=(303,759,72,16) color=#34c759ff text="744551136" font=f11 glyphs=9 advance=72
+  text bounds=(359,768,24,32) pos=(367,776,8,16) color=#34c759ff text="}" font=f11 glyphs=1 advance=8
   text bounds=(7,908,40,32) pos=(15,916,24,16) color=#000000ff text="Tom" font=f4 glyphs=3 advance=24
-  text bounds=(295,790,88,32) pos=(303,798,72,16) color=#ff3b30ff text="−€{\"k" font=f12 glyphs=9 advance=72
-  text bounds=(295,807,88,32) pos=(303,815,72,16) color=#ff3b30ff text="ind\":\"num" font=f12 glyphs=9 advance=72
-  text bounds=(295,824,88,32) pos=(303,832,72,16) color=#ff3b30ff text="ber\",\"loc" font=f12 glyphs=9 advance=72
-  text bounds=(295,841,88,32) pos=(303,849,72,16) color=#ff3b30ff text="ale\":\"en-" font=f12 glyphs=9 advance=72
-  text bounds=(295,857,88,32) pos=(303,865,72,16) color=#ff3b30ff text="US\",\"opts" font=f12 glyphs=9 advance=72
-  text bounds=(295,874,88,32) pos=(303,882,72,16) color=#ff3b30ff text="\":{\"minim" font=f12 glyphs=9 advance=72
-  text bounds=(295,891,88,32) pos=(303,899,72,16) color=#ff3b30ff text="umFractio" font=f12 glyphs=9 advance=72
-  text bounds=(295,908,88,32) pos=(303,916,72,16) color=#ff3b30ff text="nDigits\":" font=f12 glyphs=9 advance=72
-  text bounds=(295,925,88,32) pos=(303,933,72,16) color=#ff3b30ff text="2,\"maximu" font=f12 glyphs=9 advance=72
-  text bounds=(295,942,88,32) pos=(303,950,72,16) color=#ff3b30ff text="mFraction" font=f12 glyphs=9 advance=72
-  text bounds=(295,959,88,32) pos=(303,967,72,16) color=#ff3b30ff text="Digits\":2" font=f12 glyphs=9 advance=72
-  text bounds=(295,976,88,32) pos=(303,984,72,16) color=#ff3b30ff text="},\"value\"" font=f12 glyphs=9 advance=72
-  text bounds=(295,993,88,32) pos=(303,1001,72,16) color=#ff3b30ff text=":193.1654" font=f12 glyphs=9 advance=72
-  text bounds=(295,1009,88,32) pos=(303,1017,72,16) color=#ff3b30ff text="320987654" font=f12 glyphs=9 advance=72
-  text bounds=(351,1026,32,32) pos=(359,1034,16,16) color=#ff3b30ff text="5}" font=f12 glyphs=2 advance=16
+  text bounds=(295,790,88,32) pos=(303,798,72,16) color=#ff3b30ff text="−€{\"k" font=f11 glyphs=9 advance=72
+  text bounds=(295,807,88,32) pos=(303,815,72,16) color=#ff3b30ff text="ind\":\"num" font=f11 glyphs=9 advance=72
+  text bounds=(295,824,88,32) pos=(303,832,72,16) color=#ff3b30ff text="ber\",\"loc" font=f11 glyphs=9 advance=72
+  text bounds=(295,841,88,32) pos=(303,849,72,16) color=#ff3b30ff text="ale\":\"en-" font=f11 glyphs=9 advance=72
+  text bounds=(295,857,88,32) pos=(303,865,72,16) color=#ff3b30ff text="US\",\"opts" font=f11 glyphs=9 advance=72
+  text bounds=(295,874,88,32) pos=(303,882,72,16) color=#ff3b30ff text="\":{\"minim" font=f11 glyphs=9 advance=72
+  text bounds=(295,891,88,32) pos=(303,899,72,16) color=#ff3b30ff text="umFractio" font=f11 glyphs=9 advance=72
+  text bounds=(295,908,88,32) pos=(303,916,72,16) color=#ff3b30ff text="nDigits\":" font=f11 glyphs=9 advance=72
+  text bounds=(295,925,88,32) pos=(303,933,72,16) color=#ff3b30ff text="2,\"maximu" font=f11 glyphs=9 advance=72
+  text bounds=(295,942,88,32) pos=(303,950,72,16) color=#ff3b30ff text="mFraction" font=f11 glyphs=9 advance=72
+  text bounds=(295,959,88,32) pos=(303,967,72,16) color=#ff3b30ff text="Digits\":2" font=f11 glyphs=9 advance=72
+  text bounds=(295,976,88,32) pos=(303,984,72,16) color=#ff3b30ff text="},\"value\"" font=f11 glyphs=9 advance=72
+  text bounds=(295,993,88,32) pos=(303,1001,72,16) color=#ff3b30ff text=":193.1654" font=f11 glyphs=9 advance=72
+  text bounds=(295,1009,88,32) pos=(303,1017,72,16) color=#ff3b30ff text="320987654" font=f11 glyphs=9 advance=72
+  text bounds=(351,1026,32,32) pos=(359,1034,16,16) color=#ff3b30ff text="5}" font=f11 glyphs=2 advance=16
   text bounds=(7,1167,40,32) pos=(15,1175,24,16) color=#000000ff text="You" font=f4 glyphs=3 advance=24
-  text bounds=(295,1048,88,32) pos=(303,1056,72,16) color=#ff3b30ff text="−€{\"k" font=f12 glyphs=9 advance=72
-  text bounds=(295,1065,88,32) pos=(303,1073,72,16) color=#ff3b30ff text="ind\":\"num" font=f12 glyphs=9 advance=72
-  text bounds=(295,1082,88,32) pos=(303,1090,72,16) color=#ff3b30ff text="ber\",\"loc" font=f12 glyphs=9 advance=72
-  text bounds=(295,1099,88,32) pos=(303,1107,72,16) color=#ff3b30ff text="ale\":\"en-" font=f12 glyphs=9 advance=72
-  text bounds=(295,1116,88,32) pos=(303,1124,72,16) color=#ff3b30ff text="US\",\"opts" font=f12 glyphs=9 advance=72
-  text bounds=(295,1133,88,32) pos=(303,1141,72,16) color=#ff3b30ff text="\":{\"minim" font=f12 glyphs=9 advance=72
-  text bounds=(295,1150,88,32) pos=(303,1158,72,16) color=#ff3b30ff text="umFractio" font=f12 glyphs=9 advance=72
-  text bounds=(295,1167,88,32) pos=(303,1175,72,16) color=#ff3b30ff text="nDigits\":" font=f12 glyphs=9 advance=72
-  text bounds=(295,1183,88,32) pos=(303,1191,72,16) color=#ff3b30ff text="2,\"maximu" font=f12 glyphs=9 advance=72
-  text bounds=(295,1200,88,32) pos=(303,1208,72,16) color=#ff3b30ff text="mFraction" font=f12 glyphs=9 advance=72
-  text bounds=(295,1217,88,32) pos=(303,1225,72,16) color=#ff3b30ff text="Digits\":2" font=f12 glyphs=9 advance=72
-  text bounds=(295,1234,88,32) pos=(303,1242,72,16) color=#ff3b30ff text="},\"value\"" font=f12 glyphs=9 advance=72
-  text bounds=(295,1251,88,32) pos=(303,1259,72,16) color=#ff3b30ff text=":358.9061" font=f12 glyphs=9 advance=72
-  text bounds=(295,1268,88,32) pos=(303,1276,72,16) color=#ff3b30ff text="423563481" font=f12 glyphs=9 advance=72
-  text bounds=(351,1285,32,32) pos=(359,1293,16,16) color=#ff3b30ff text="4}" font=f12 glyphs=2 advance=16
+  text bounds=(295,1048,88,32) pos=(303,1056,72,16) color=#ff3b30ff text="−€{\"k" font=f11 glyphs=9 advance=72
+  text bounds=(295,1065,88,32) pos=(303,1073,72,16) color=#ff3b30ff text="ind\":\"num" font=f11 glyphs=9 advance=72
+  text bounds=(295,1082,88,32) pos=(303,1090,72,16) color=#ff3b30ff text="ber\",\"loc" font=f11 glyphs=9 advance=72
+  text bounds=(295,1099,88,32) pos=(303,1107,72,16) color=#ff3b30ff text="ale\":\"en-" font=f11 glyphs=9 advance=72
+  text bounds=(295,1116,88,32) pos=(303,1124,72,16) color=#ff3b30ff text="US\",\"opts" font=f11 glyphs=9 advance=72
+  text bounds=(295,1133,88,32) pos=(303,1141,72,16) color=#ff3b30ff text="\":{\"minim" font=f11 glyphs=9 advance=72
+  text bounds=(295,1150,88,32) pos=(303,1158,72,16) color=#ff3b30ff text="umFractio" font=f11 glyphs=9 advance=72
+  text bounds=(295,1167,88,32) pos=(303,1175,72,16) color=#ff3b30ff text="nDigits\":" font=f11 glyphs=9 advance=72
+  text bounds=(295,1183,88,32) pos=(303,1191,72,16) color=#ff3b30ff text="2,\"maximu" font=f11 glyphs=9 advance=72
+  text bounds=(295,1200,88,32) pos=(303,1208,72,16) color=#ff3b30ff text="mFraction" font=f11 glyphs=9 advance=72
+  text bounds=(295,1217,88,32) pos=(303,1225,72,16) color=#ff3b30ff text="Digits\":2" font=f11 glyphs=9 advance=72
+  text bounds=(295,1234,88,32) pos=(303,1242,72,16) color=#ff3b30ff text="},\"value\"" font=f11 glyphs=9 advance=72
+  text bounds=(295,1251,88,32) pos=(303,1259,72,16) color=#ff3b30ff text=":358.9061" font=f11 glyphs=9 advance=72
+  text bounds=(295,1268,88,32) pos=(303,1276,72,16) color=#ff3b30ff text="423563481" font=f11 glyphs=9 advance=72
+  text bounds=(351,1285,32,32) pos=(359,1293,16,16) color=#ff3b30ff text="4}" font=f11 glyphs=2 advance=16
   text bounds=(7,1314,40,32) pos=(15,1322,24,16) color=#6e6e73ff text="WHO" font=f2 glyphs=3 advance=24
   text bounds=(39,1314,48,32) pos=(47,1322,32,16) color=#6e6e73ff text="OWES" font=f2 glyphs=4 advance=32
   text bounds=(79,1314,48,32) pos=(87,1322,32,16) color=#6e6e73ff text="WHOM" font=f2 glyphs=4 advance=32
-  text bounds=(287,1314,64,32) pos=(295,1322,48,16) color=#0a84ffff text="Settle" font=f13 glyphs=6 advance=48
-  text bounds=(343,1314,40,32) pos=(351,1322,24,16) color=#0a84ffff text="all" font=f13 glyphs=3 advance=24
+  text bounds=(287,1314,64,32) pos=(295,1322,48,16) color=#0a84ffff text="Settle" font=f12 glyphs=6 advance=48
+  text bounds=(343,1314,40,32) pos=(351,1322,24,16) color=#0a84ffff text="all" font=f12 glyphs=3 advance=24
   text bounds=(8,1474,32,32) pos=(16,1482,16,16) color=#ffffffff text="ME" font=f5 glyphs=2 advance=16
   text bounds=(29,1474,40,32) pos=(37,1482,24,16) color=#000000ff text="You" font=f4 glyphs=3 advance=24
   text bounds=(162,1474,32,32) pos=(170,1482,16,16) color=#ffffffff text="AS" font=f5 glyphs=2 advance=16
@@ -420,7 +420,7 @@ root 1519.02x1953 items=291
   text bounds=(221,1575,80,32) pos=(229,1583,64,16) color=#000000ff text=":358.906" font=f8 glyphs=8 advance=64
   text bounds=(221,1592,80,32) pos=(229,1600,64,16) color=#000000ff text="14235634" font=f8 glyphs=8 advance=64
   text bounds=(253,1609,48,32) pos=(261,1617,32,16) color=#000000ff text="814}" font=f8 glyphs=4 advance=32
-  text bounds=(306,1474,64,32) pos=(314,1482,48,16) color=#ffffffff text="Settle" font=f14 glyphs=6 advance=48
+  text bounds=(306,1474,64,32) pos=(314,1482,48,16) color=#ffffffff text="Settle" font=f13 glyphs=6 advance=48
   text bounds=(8,1774,32,32) pos=(16,1782,16,16) color=#ffffffff text="TB" font=f5 glyphs=2 advance=16
   text bounds=(29,1774,40,32) pos=(37,1782,24,16) color=#000000ff text="Tom" font=f4 glyphs=3 advance=24
   text bounds=(162,1774,32,32) pos=(170,1782,16,16) color=#ffffffff text="AS" font=f5 glyphs=2 advance=16
@@ -442,7 +442,7 @@ root 1519.02x1953 items=291
   text bounds=(221,1875,80,32) pos=(229,1883,64,16) color=#000000ff text=":193.165" font=f8 glyphs=8 advance=64
   text bounds=(221,1892,80,32) pos=(229,1900,64,16) color=#000000ff text="43209876" font=f8 glyphs=8 advance=64
   text bounds=(253,1909,48,32) pos=(261,1917,32,16) color=#000000ff text="545}" font=f8 glyphs=4 advance=32
-  text bounds=(306,1774,64,32) pos=(314,1782,48,16) color=#ffffffff text="Settle" font=f14 glyphs=6 advance=48
+  text bounds=(306,1774,64,32) pos=(314,1782,48,16) color=#ffffffff text="Settle" font=f13 glyphs=6 advance=48
   solid-fill bounds=(69,661,218,10) layer=(border=(69,661,218,10),radius=(5,5,5,5,5,5,5,5),clip=(69,661,218,10),origin=(0,0,0,0),attachment=0,repeat=0,root=0) color=#7f7f7f26
   borders bounds=(178,658,1,16) borders=(left=(1,4,#7f7f7f99),top=(0,0,#000000ff),right=(0,0,#000000ff),bottom=(0,0,#000000ff),radius=(0,0,0,0,0,0,0,0)) pos=(178,658,1,16) root=0
   solid-fill bounds=(178,661,100,10) layer=(border=(178,661,100,10),radius=(0,0,5,5,5,5,0,0),clip=(178,661,100,10),origin=(0,0,0,0),attachment=0,repeat=0,root=0) color=#34c759ff
@@ -466,7 +466,6 @@ f7 (family="system-ui,sans-serif",size=15,style=0,weight=400,decoration=(0,prede
 f8 (family="system-ui,sans-serif",size=13,style=0,weight=600,decoration=(0,predef0,0,#000000ff!current),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)
 f9 (family="system-ui,sans-serif",size=12,style=0,weight=400,decoration=(0,predef0,0,#000000ff!current),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)
 f10 (family="ui-monospace,monospace",size=12,style=0,weight=600,decoration=(0,predef0,0,#000000ff!current),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)
-f11 (family="system-ui,sans-serif",size=12,style=0,weight=400,decoration=(-2147483648,predef0,0,#007affff),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)
-f12 (family="system-ui,sans-serif",size=13,style=0,weight=700,decoration=(0,predef0,0,#000000ff!current),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)
-f13 (family="system-ui,sans-serif",size=12,style=0,weight=600,decoration=(0,predef0,0,#000000ff!current),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)
-f14 (family="system-ui,sans-serif",size=14,style=0,weight=600,decoration=(0,predef0,0,#000000ff!current),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)
+f11 (family="system-ui,sans-serif",size=13,style=0,weight=700,decoration=(0,predef0,0,#000000ff!current),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)
+f12 (family="system-ui,sans-serif",size=12,style=0,weight=600,decoration=(0,predef0,0,#000000ff!current),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)
+f13 (family="system-ui,sans-serif",size=14,style=0,weight=600,decoration=(0,predef0,0,#000000ff!current),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)

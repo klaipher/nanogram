@@ -90,17 +90,17 @@ root 390x313.75 items=52
   solid-fill bounds=(15,56,76,20) layer=(border=(15,56,76,20),radius=(8,8,8,8,8,8,8,8),clip=(15,56,76,20),origin=(0,0,0,0),attachment=0,repeat=0,root=0) color=#007aff29
   text bounds=(17,50,72,32) pos=(25,58,56,16) color=#007affff text="Results" font=f5 glyphs=7 advance=56
   text bounds=(97,50,64,32) pos=(105,58,48,16) color=#000000ff text="Voters" font=f5 glyphs=6 advance=48
-  text bounds=(263,50,40,32) pos=(271,58,24,16) color=#007affff text="⇅" font=f6 glyphs=3 advance=24
-  text bounds=(295,50,40,32) pos=(303,58,24,16) color=#007affff text="Top" font=f6 glyphs=3 advance=24
-  text bounds=(327,50,56,32) pos=(335,58,40,16) color=#007affff text="first" font=f6 glyphs=5 advance=40
-  text bounds=(7,256,40,32) pos=(15,264,24,16) color=#6e6e73ff text="Tap" font=f7 glyphs=3 advance=24
-  text bounds=(39,256,32,32) pos=(47,264,16,16) color=#6e6e73ff text="an" font=f7 glyphs=2 advance=16
-  text bounds=(63,256,64,32) pos=(71,264,48,16) color=#6e6e73ff text="option" font=f7 glyphs=6 advance=48
-  text bounds=(119,256,32,32) pos=(127,264,16,16) color=#6e6e73ff text="to" font=f7 glyphs=2 advance=16
-  text bounds=(7,270,48,32) pos=(15,278,32,16) color=#6e6e73ff text="vote" font=f7 glyphs=4 advance=32
-  text bounds=(170.459,249,40,32) pos=(178.459,257,24,16) color=#007affff text="↻" font=f6 glyphs=3 advance=24
-  text bounds=(202.459,249,56,32) pos=(210.459,257,40,16) color=#007affff text="Reset" font=f6 glyphs=5 advance=40
-  text bounds=(242.459,249,32,32) pos=(250.459,257,16,16) color=#000000ff text=" " font=f8 glyphs=2 advance=16
+  text bounds=(263,50,40,32) pos=(271,58,24,16) color=#007affff text="⇅" font=f2 glyphs=3 advance=24
+  text bounds=(295,50,40,32) pos=(303,58,24,16) color=#007affff text="Top" font=f2 glyphs=3 advance=24
+  text bounds=(327,50,56,32) pos=(335,58,40,16) color=#007affff text="first" font=f2 glyphs=5 advance=40
+  text bounds=(7,256,40,32) pos=(15,264,24,16) color=#6e6e73ff text="Tap" font=f6 glyphs=3 advance=24
+  text bounds=(39,256,32,32) pos=(47,264,16,16) color=#6e6e73ff text="an" font=f6 glyphs=2 advance=16
+  text bounds=(63,256,64,32) pos=(71,264,48,16) color=#6e6e73ff text="option" font=f6 glyphs=6 advance=48
+  text bounds=(119,256,32,32) pos=(127,264,16,16) color=#6e6e73ff text="to" font=f6 glyphs=2 advance=16
+  text bounds=(7,270,48,32) pos=(15,278,32,16) color=#6e6e73ff text="vote" font=f6 glyphs=4 advance=32
+  text bounds=(170.459,249,40,32) pos=(178.459,257,24,16) color=#007affff text="↻" font=f2 glyphs=3 advance=24
+  text bounds=(202.459,249,56,32) pos=(210.459,257,40,16) color=#007affff text="Reset" font=f2 glyphs=5 advance=40
+  text bounds=(242.459,249,32,32) pos=(250.459,257,16,16) color=#000000ff text=" " font=f7 glyphs=2 advance=16
   solid-fill bounds=(178,274,106,27) layer=(border=(178,274,106,27),radius=(8,8,8,8,8,8,8,8),clip=(178,274,106,27),origin=(0,0,0,0),attachment=0,repeat=0,root=0) color=#007affff
   text bounds=(183.459,271,56,32) pos=(191.459,279,40,16) color=#ffffffff text="Close" font=f1 glyphs=5 advance=40
   text bounds=(231.459,271,48,32) pos=(239.459,279,32,16) color=#ffffffff text="poll" font=f1 glyphs=4 advance=32
@@ -108,23 +108,23 @@ root 390x313.75 items=52
   text bounds=(19,128,80,32) pos=(27,136,64,16) color=#000000ff text="🇵🇹" font=f1 glyphs=8 advance=64
   text bounds=(91,128,64,32) pos=(99,136,48,16) color=#000000ff text="Lisbon" font=f1 glyphs=6 advance=48
   text bounds=(295,128,24,32) pos=(303,136,8,16) color=#6e6e73ff text="4" font=f2 glyphs=1 advance=8
-  text bounds=(323,128,40,32) pos=(331,136,24,16) color=#000000ff text="27%" font=f9 glyphs=3 advance=24
+  text bounds=(323,128,40,32) pos=(331,136,24,16) color=#000000ff text="27%" font=f8 glyphs=3 advance=24
   linear-gradient bounds=(15,84,352,36) layer=(border=(15,84,352,36),radius=(10,10,10,10,10,10,10,10),clip=(15,84,352,36),origin=(15,84,352,36),attachment=0,repeat=0,root=0) points=((0,#007aff29,-),(0.4,#007aff29,-),(0.4,#7f7f7f1a,-),(1,#7f7f7f1a,-)) space=0 hue=0 start=(15,84) end=(367,84)
   text bounds=(19,86,80,32) pos=(27,94,64,16) color=#000000ff text="🇯🇵" font=f1 glyphs=8 advance=64
   text bounds=(91,86,56,32) pos=(99,94,40,16) color=#000000ff text="Kyoto" font=f1 glyphs=5 advance=40
   text bounds=(295,86,24,32) pos=(303,94,8,16) color=#6e6e73ff text="6" font=f2 glyphs=1 advance=8
-  text bounds=(323,86,40,32) pos=(331,94,24,16) color=#000000ff text="40%" font=f9 glyphs=3 advance=24
+  text bounds=(323,86,40,32) pos=(331,94,24,16) color=#000000ff text="40%" font=f8 glyphs=3 advance=24
   linear-gradient bounds=(15,168,352,36) layer=(border=(15,168,352,36),radius=(10,10,10,10,10,10,10,10),clip=(15,168,352,36),origin=(15,168,352,36),attachment=0,repeat=0,root=0) points=((0,#007aff29,-),(0.2,#007aff29,-),(0.2,#7f7f7f1a,-),(1,#7f7f7f1a,-)) space=0 hue=0 start=(15,168) end=(367,168)
   text bounds=(19,170,80,32) pos=(27,178,64,16) color=#000000ff text="🇲🇽" font=f1 glyphs=8 advance=64
   text bounds=(91,170,64,32) pos=(99,178,48,16) color=#000000ff text="Mexico" font=f1 glyphs=6 advance=48
   text bounds=(147,170,48,32) pos=(155,178,32,16) color=#000000ff text="City" font=f1 glyphs=4 advance=32
   text bounds=(295,170,24,32) pos=(303,178,8,16) color=#6e6e73ff text="3" font=f2 glyphs=1 advance=8
-  text bounds=(323,170,40,32) pos=(331,178,24,16) color=#000000ff text="20%" font=f9 glyphs=3 advance=24
+  text bounds=(323,170,40,32) pos=(331,178,24,16) color=#000000ff text="20%" font=f8 glyphs=3 advance=24
   linear-gradient bounds=(15,210,352,36) layer=(border=(15,210,352,36),radius=(10,10,10,10,10,10,10,10),clip=(15,210,352,36),origin=(15,210,352,36),attachment=0,repeat=0,root=0) points=((0,#007aff29,-),(0.133,#007aff29,-),(0.133,#7f7f7f1a,-),(1,#7f7f7f1a,-)) space=0 hue=0 start=(15,210) end=(367,210)
   text bounds=(19,212,80,32) pos=(27,220,64,16) color=#000000ff text="🇮🇸" font=f1 glyphs=8 advance=64
   text bounds=(91,212,96,32) pos=(99,220,80,16) color=#000000ff text="Reykjavík" font=f1 glyphs=10 advance=80
   text bounds=(295,212,24,32) pos=(303,220,8,16) color=#6e6e73ff text="2" font=f2 glyphs=1 advance=8
-  text bounds=(323,212,40,32) pos=(331,220,24,16) color=#000000ff text="13%" font=f9 glyphs=3 advance=24
+  text bounds=(323,212,40,32) pos=(331,220,24,16) color=#000000ff text="13%" font=f8 glyphs=3 advance=24
 
 == fonts
 f1 (family="system-ui,sans-serif",size=14,style=0,weight=600,decoration=(0,predef0,0,#000000ff!current),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)
@@ -132,7 +132,6 @@ f2 (family="system-ui,sans-serif",size=12,style=0,weight=400,decoration=(0,prede
 f3 (family="system-ui,sans-serif",size=11,style=0,weight=700,decoration=(0,predef0,0,#000000ff!current),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)
 f4 (family="system-ui,sans-serif",size=11.5,style=0,weight=400,decoration=(0,predef0,0,#000000ff!current),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)
 f5 (family="system-ui,sans-serif",size=12,style=0,weight=700,decoration=(0,predef0,0,#000000ff!current),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)
-f6 (family="system-ui,sans-serif",size=12,style=0,weight=400,decoration=(-2147483648,predef0,0,#007affff),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)
-f7 (family="system-ui,sans-serif",size=11,style=0,weight=400,decoration=(0,predef0,0,#000000ff!current),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)
-f8 (family="system-ui,sans-serif",size=14,style=0,weight=400,decoration=(0,predef0,0,#000000ff!current),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)
-f9 (family="system-ui,sans-serif",size=14,style=0,weight=700,decoration=(0,predef0,0,#000000ff!current),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)
+f6 (family="system-ui,sans-serif",size=11,style=0,weight=400,decoration=(0,predef0,0,#000000ff!current),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)
+f7 (family="system-ui,sans-serif",size=14,style=0,weight=400,decoration=(0,predef0,0,#000000ff!current),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)
+f8 (family="system-ui,sans-serif",size=14,style=0,weight=700,decoration=(0,predef0,0,#000000ff!current),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)

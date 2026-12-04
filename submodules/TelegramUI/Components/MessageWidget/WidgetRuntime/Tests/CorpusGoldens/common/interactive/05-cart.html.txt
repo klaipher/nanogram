@@ -66,7 +66,7 @@ html 0 0 360 403.6
           div 15 305.8 330 6
       div 15 321.8 330 28.6
         span 15 327 120 18.2
-        span 273.5 321.8 72 28.6
+        span 273 321.8 72 28.6
       span 29 366.4 302 18.2
 
 == paint
@@ -136,7 +136,7 @@ root 360x403.6 items=67
   text bounds=(7,320,56,32) pos=(15,328,40,16) color=#6e6e73ff text="Total" font=f6 glyphs=5 advance=40
   text bounds=(55,320,56,32) pos=(63,328,40,16) color=#6e6e73ff text="incl." font=f6 glyphs=5 advance=40
   text bounds=(103,320,40,32) pos=(111,328,24,16) color=#6e6e73ff text="VAT" font=f6 glyphs=3 advance=24
-  text bounds=(265.5,320,88,32) pos=(273.5,328,72,16) color=#000000ff text="€216.50" font=f7 glyphs=9 advance=72
+  text bounds=(265,320,88,32) pos=(273,328,72,16) color=#000000ff text="€216.50" font=f7 glyphs=9 advance=72
   text bounds=(140,359,80,32) pos=(148,367,64,16) color=#ffffffff text="Checkout" font=f5 glyphs=8 advance=64
 
 == fonts

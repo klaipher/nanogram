@@ -49,12 +49,12 @@ root 360x110.4 items=22
   text bounds=(146,27,24,32) pos=(154,35,8,16) color=#ffffffff text="," font=f3 glyphs=1 advance=8
   solid-fill bounds=(170,34,40,18) layer=(border=(170,34,40,18),radius=(4,4,4,4,4,4,4,4),clip=(170,34,40,18),origin=(0,0,0,0),attachment=0,repeat=0,root=0) color=#ffffff2e
   text bounds=(166,27,48,32) pos=(174,35,32,16) color=#ffffffff text="code" font=f5 glyphs=4 advance=32
-  text bounds=(26,48,56,32) pos=(34,56,40,16) color=#ffffffff text="links" font=f6 glyphs=5 advance=40
+  text bounds=(26,48,56,32) pos=(34,56,40,16) color=#ffffffff text="links" font=f3 glyphs=5 advance=40
   text bounds=(74,48,48,32) pos=(82,56,32,16) color=#ffffffff text="turn" font=f3 glyphs=4 advance=32
   text bounds=(114,48,56,32) pos=(122,56,40,16) color=#ffffffff text="white" font=f3 glyphs=5 advance=40
-  text bounds=(13,76,64,32) pos=(21,84,48,16) color=#ffffffff text="tables" font=f7 glyphs=6 advance=48
-  text bounds=(78,76,32,32) pos=(86,84,16,16) color=#ffffffff text="on" font=f7 glyphs=2 advance=16
-  text bounds=(102,76,48,32) pos=(110,84,32,16) color=#ffffffff text="blue" font=f7 glyphs=4 advance=32
+  text bounds=(13,76,64,32) pos=(21,84,48,16) color=#ffffffff text="tables" font=f6 glyphs=6 advance=48
+  text bounds=(78,76,32,32) pos=(86,84,16,16) color=#ffffffff text="on" font=f6 glyphs=2 advance=16
+  text bounds=(102,76,48,32) pos=(110,84,32,16) color=#ffffffff text="blue" font=f6 glyphs=4 advance=32
 
 == fonts
 f1 (family="system-ui,sans-serif",size=17,style=0,weight=600,decoration=(0,predef0,0,#000000ff!current),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)
@@ -62,5 +62,4 @@ f2 (family="system-ui,sans-serif",size=14,style=0,weight=600,decoration=(0,prede
 f3 (family="system-ui,sans-serif",size=14,style=0,weight=400,decoration=(0,predef0,0,#000000ff!current),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)
 f4 (family="system-ui,sans-serif",size=14,style=1,weight=400,decoration=(0,predef0,0,#000000ff!current),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)
 f5 (family="ui-monospace,monospace",size=13,style=0,weight=400,decoration=(0,predef0,0,#000000ff!current),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)
-f6 (family="system-ui,sans-serif",size=14,style=0,weight=400,decoration=(-2147483648,predef0,0,#ffffffff),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)
-f7 (family="system-ui,sans-serif",size=12,style=0,weight=400,decoration=(0,predef0,0,#000000ff!current),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)
+f6 (family="system-ui,sans-serif",size=12,style=0,weight=400,decoration=(0,predef0,0,#000000ff!current),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)

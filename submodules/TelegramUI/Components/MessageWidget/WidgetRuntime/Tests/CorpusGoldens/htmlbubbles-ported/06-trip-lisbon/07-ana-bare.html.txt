@@ -297,10 +297,10 @@ root 419x739.4 items=140
   text bounds=(123,619,48,32) pos=(131,627,32,16) color=#000000ff text="🐾" font=f3 glyphs=4 advance=32
   text bounds=(158,618,48,32) pos=(166,626,32,16) color=#000000ff text="Pets" font=f3 glyphs=4 advance=32
   text bounds=(198,618,32,32) pos=(206,626,16,16) color=#000000ff text="OK" font=f3 glyphs=2 advance=16
-  text bounds=(9,656,48,32) pos=(17,664,32,16) color=#ffffffff text="Book" font=f10 glyphs=4 advance=32
-  text bounds=(49,656,32,32) pos=(57,664,16,16) color=#ffffffff text="·" font=f10 glyphs=2 advance=16
-  text bounds=(73,656,280,32) pos=(81,664,264,16) color=#ffffffff text="€{\"kind\":\"number\",\"locale\":\"en-" font=f10 glyphs=33 advance=264
-  text bounds=(69,674,224,32) pos=(77,682,208,16) color=#ffffffff text="US\",\"opts\":{},\"value\":850}" font=f10 glyphs=26 advance=208
+  text bounds=(9,656,48,32) pos=(17,664,32,16) color=#ffffffff text="Book" font=f4 glyphs=4 advance=32
+  text bounds=(49,656,32,32) pos=(57,664,16,16) color=#ffffffff text="·" font=f4 glyphs=2 advance=16
+  text bounds=(73,656,280,32) pos=(81,664,264,16) color=#ffffffff text="€{\"kind\":\"number\",\"locale\":\"en-" font=f4 glyphs=33 advance=264
+  text bounds=(69,674,224,32) pos=(77,682,208,16) color=#ffffffff text="US\",\"opts\":{},\"value\":850}" font=f4 glyphs=26 advance=208
   text bounds=(41,704,48,32) pos=(49,712,32,16) color=#6e6e73ff text="Free" font=f5 glyphs=4 advance=32
   text bounds=(81,704,112,32) pos=(89,712,96,16) color=#6e6e73ff text="cancellation" font=f5 glyphs=12 advance=96
   text bounds=(185,704,56,32) pos=(193,712,40,16) color=#6e6e73ff text="until" font=f5 glyphs=5 advance=40
@@ -317,10 +317,10 @@ root 419x739.4 items=140
       path bounds=(-3.54455,-1.74455,31.0881,27.7445) ops=(0,3,3,3,3,3,3,4) points=(12,21,12,21,4.5,16.4,2.2,11.7,0.653602,8.9938,1.5938,5.5464,4.3,4,7.0062,2.4536,10.4536,3.3938,12,6.1,13.547,3.39503,16.9935,2.45573,19.699,4.00174,22.4045,5.54775,23.345,8.99394,21.8,11.7,19.5,16.4,12,21,12,21) fill=1 fill-color=#ff2d55ff evenodd=0 stroke=1 stroke-color=#ff2d55ff stroke-width=2 cap=0 join=0 miter=4 dashes=() dash-offset=0 gradient=(0,0,0,1,0,0.5,0.5,0.5,())
   del-clip bounds=(0,0,0,0)
   solid-fill bounds=(59,11,292,40) layer=(border=(59,11,292,40),radius=(12,12,12,12,12,12,12,12),clip=(59,11,292,40),origin=(0,0,0,0),attachment=0,repeat=0,root=0) color=#00000099
-  text bounds=(61,6,280,32) pos=(69,14,264,16) color=#ffffffff text="€{\"kind\":\"number\",\"locale\":\"en-" font=f11 glyphs=33 advance=264
-  text bounds=(61,23,224,32) pos=(69,31,208,16) color=#ffffffff text="US\",\"opts\":{},\"value\":142}" font=f11 glyphs=26 advance=208
-  text bounds=(277,23,24,32) pos=(285,31,8,16) color=#ffffffff text="/" font=f11 glyphs=1 advance=8
-  text bounds=(293,23,56,32) pos=(301,31,40,16) color=#ffffffff text="night" font=f11 glyphs=5 advance=40
+  text bounds=(61,6,280,32) pos=(69,14,264,16) color=#ffffffff text="€{\"kind\":\"number\",\"locale\":\"en-" font=f10 glyphs=33 advance=264
+  text bounds=(61,23,224,32) pos=(69,31,208,16) color=#ffffffff text="US\",\"opts\":{},\"value\":142}" font=f10 glyphs=26 advance=208
+  text bounds=(277,23,24,32) pos=(285,31,8,16) color=#ffffffff text="/" font=f10 glyphs=1 advance=8
+  text bounds=(293,23,56,32) pos=(301,31,40,16) color=#ffffffff text="night" font=f10 glyphs=5 advance=40
 
 == fonts
 f1 (family="system-ui,sans-serif",size=17,style=0,weight=600,decoration=(0,predef0,0,#000000ff!current),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)
@@ -332,5 +332,4 @@ f6 (family="system-ui,sans-serif",size=9,style=0,weight=400,decoration=(0,predef
 f7 (family="system-ui,sans-serif",size=12,style=0,weight=600,decoration=(0,predef0,0,#000000ff!current),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)
 f8 (family="system-ui,sans-serif",size=17,style=0,weight=700,decoration=(0,predef0,0,#000000ff!current),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)
 f9 (family="system-ui,sans-serif",size=15,style=0,weight=600,decoration=(0,predef0,0,#000000ff!current),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)
-f10 (family="system-ui,sans-serif",size=14,style=0,weight=600,decoration=(-2147483648,predef0,0,#ffffffff),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)
-f11 (family="system-ui,sans-serif",size=13,style=0,weight=700,decoration=(0,predef0,0,#000000ff!current),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)
+f10 (family="system-ui,sans-serif",size=13,style=0,weight=700,decoration=(0,predef0,0,#000000ff!current),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)

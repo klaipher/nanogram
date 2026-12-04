@@ -8613,12 +8613,13 @@ static void printWaitsB(const char* what, const char* sheet, std::vector<Spec> k
     doc->set_render_observer(nullptr);
 }
 
-// Edit 118: litehtml adds to a counter's holder in place, so after a build the holder holds the last count, and a counted
-// element matched again in a session counts once more and prints another number. Its ::before or ::after, matched as
-// before, waits for the commit's counter run, whose match prints it as a build does: kept when the print is the same,
-// made again (linked alone) when the run renumbers it. A rule that starts matching a counted element counts it again
-// (handle_counter_properties after every add_style, as a build does), so the later ones renumber and are made again. What
-// comes, goes or changes its box is decided in the session as before, and each case equals a fresh build.
+// Edit 118: a counted element's ::before or ::after, matched again in a session, waits for the commit's counter run,
+// whose match prints it as a build does: kept when the print is the same, made again (linked alone) when the run
+// renumbers it. Since Telegram's twidget 4383064 (in klaipher/twidget with the merge of 4e91abb) litehtml applies an
+// element's increments once while its styles are collected, and only for a rule that changes what it increments, so a
+// rule that starts matching a counted element for paint only (:hover, a class) no longer counts it again: the later ones
+// keep their numbers and their ::before (Telegram-iOS 13.5's copy of this test expected s4-s6 made again). What comes,
+// goes or changes its box is decided in the session as before, and each case equals a fresh build.
 static void testACountedPrintWaitsForTheRun() {
     const char* storySheet = ".d{counter-reset:story} .s{counter-increment:story;position:relative;padding-left:54px;"
                              "min-height:64px} .s::before{content:'0' counter(story);position:absolute;left:14px;top:10px}"
@@ -8645,12 +8646,12 @@ static void testACountedPrintWaitsForTheRun() {
         };
     };
     const std::vector<std::string> all = {"s1", "s2", "s3", "s4", "s5", "s6"};
-    const std::vector<std::string> first = {"s1", "s2", "s3"}, later = {"s4", "s5", "s6"};
-    // The wait: 02-weekly-bare's stories, hovered and classed.
+    // The wait: 02-weekly-bare's stories, hovered and classed. A middle story's hover or class counts it once, as a build
+    // does, so the stories after it keep their numbers.
     printWaitsB("the last story hovered", storySheet, stories(), hover("s6"), all, {});
-    printWaitsB("a middle story hovered", storySheet, stories(), hover("s3"), first, later);
+    printWaitsB("a middle story hovered", storySheet, stories(), hover("s3"), all, {});
     printWaitsB("a paint-only class on the last story", storySheet, stories(), classed("s6", "s k"), all, {});
-    printWaitsB("a paint-only class on a middle story", storySheet, stories(), classed("s3", "s k"), first, later);
+    printWaitsB("a paint-only class on a middle story", storySheet, stories(), classed("s3", "s k"), all, {});
     const auto three = [](const char* tag) {
         return std::vector<Spec>{el("div", "", {{"class", "w"}, {"id", "w"}},
                                     {el(tag, "a", {{"class", "i"}, {"id", "a"}}), el(tag, "b", {{"class", "i"}, {"id", "b"}}),

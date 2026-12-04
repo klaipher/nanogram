@@ -138,7 +138,7 @@ root 370x258.7 items=40
   text bounds=(167,208,32,32) pos=(175,216,16,16) color=#6e6e73ff text="to" font=f6 glyphs=2 advance=16
   text bounds=(191,208,48,32) pos=(199,216,32,16) color=#6e6e73ff text="hold" font=f6 glyphs=4 advance=32
   text bounds=(231,208,48,32) pos=(239,216,32,16) color=#6e6e73ff text="them" font=f6 glyphs=4 advance=32
-  text bounds=(307,222,56,32) pos=(315,230,40,16) color=#007affff text="Clear" font=f7 glyphs=5 advance=40
+  text bounds=(307,222,56,32) pos=(315,230,40,16) color=#007affff text="Clear" font=f2 glyphs=5 advance=40
 
 == fonts
 f1 (family="system-ui,sans-serif",size=14,style=0,weight=600,decoration=(0,predef0,0,#000000ff!current),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)
@@ -147,4 +147,3 @@ f3 (family="system-ui,sans-serif",size=9,style=0,weight=800,decoration=(0,predef
 f4 (family="system-ui,sans-serif",size=14,style=0,weight=400,decoration=(0,predef0,0,#000000ff!current),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)
 f5 (family="system-ui,sans-serif",size=20,style=0,weight=800,decoration=(0,predef0,0,#000000ff!current),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)
 f6 (family="system-ui,sans-serif",size=11,style=0,weight=400,decoration=(0,predef0,0,#000000ff!current),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)
-f7 (family="system-ui,sans-serif",size=12,style=0,weight=400,decoration=(-2147483648,predef0,0,#007affff),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)

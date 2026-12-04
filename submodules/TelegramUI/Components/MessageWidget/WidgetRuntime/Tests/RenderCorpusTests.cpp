@@ -514,8 +514,8 @@ WR_TEST(testDeclarationAmplificationIsMeasured) {
                     posts += limit == "style-bytes" ? 1 : 0;
                 }
                 // The doubling chain is cut by twidget's var() token limit (16,384 tokens) before it reaches the
-                // style-byte budget, so it posts nothing (upstream 13.5's check; the klaipher/twidget pin a23d978 does
-                // the same); every other var() case posts the budget once.
+                // style-byte budget, so it posts nothing (upstream 13.5's check; the klaipher/twidget pins a23d978 and
+                // 8a76284 do the same); every other var() case posts the budget once.
                 const bool chain = std::string(c.name) == "var: 10-level doubling chain";
                 CHECK_EQ(posts, size_t(chain ? 0 : 1));
             }

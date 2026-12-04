@@ -24,11 +24,11 @@ html 0 0 360 425.75
         div 16 22.65 200 40.7
           h3 16 22.65 200 22.5
           div 16 47.15 200 16.2
-        div 290.5 16 54 54
-          svg 290.5 16 54 54
+        div 290 16 54 54
+          svg 290 16 54 54
             circle 0 0 0 0
             circle 0 0 0 0
-          b 290.5 16 54 54
+          b 290 16 54 54
       table 16 82 328.094 280.45
         thead 0 0 0 0
           tr 0 0 0 0
@@ -332,14 +332,14 @@ root 360x425.75 items=264
   text bounds=(320,383,32,32) pos=(328,391,16,16) color=#6e6e73ff text="go" font=f2 glyphs=2 advance=16
   del-clip bounds=(0,0,0,0)
   set-clip bounds=(0,0,360,425.75) pos=(0,0,360,425.75) radius=(0,0,0,0,0,0,0,0)
-  group opacity=1 matrix=(-4.37114e-08,-1,1,-4.37114e-08,274.5,360.5) backface=0 bounds=(290.5,16,54,54) exact=0
-    set-clip bounds=(290.5,16,54,54) pos=(290.5,16,54,54) radius=(0,0,0,0,0,0,0,0)
-    isolated box=(290.5,16,54,54)
-      group opacity=1 matrix=(1,0,0,1,290.5,16) backface=0 bounds=(0,0,54,54) exact=0
+  group opacity=1 matrix=(-4.37114e-08,-1,1,-4.37114e-08,274,360) backface=0 bounds=(290,16,54,54) exact=0
+    set-clip bounds=(290,16,54,54) pos=(290,16,54,54) radius=(0,0,0,0,0,0,0,0)
+    isolated box=(290,16,54,54)
+      group opacity=1 matrix=(1,0,0,1,290,16) backface=0 bounds=(0,0,54,54) exact=0
         path bounds=(-8,-8,70,70) ops=(0,3,3,3,3,4) points=(49,27,49,39.1503,39.1503,49,27,49,14.8497,49,5,39.1503,5,27,5,14.8497,14.8497,5,27,5,39.1503,5,49,14.8497,49,27) fill=0 fill-color=#000000ff evenodd=0 stroke=1 stroke-color=#f2f2f7ff stroke-width=6 cap=0 join=0 miter=4 dashes=() dash-offset=0 gradient=(0,0,0,1,0,0.5,0.5,0.5,())
         path bounds=(-8,-8,70,70) ops=(0,3,3,3,3,4) points=(49,27,49,39.1503,39.1503,49,27,49,14.8497,49,5,39.1503,5,27,5,14.8497,14.8497,5,27,5,39.1503,5,49,14.8497,49,27) fill=0 fill-color=#000000ff evenodd=0 stroke=1 stroke-color=#34c759ff stroke-width=6 cap=1 join=0 miter=4 dashes=(138.23,138.23) dash-offset=38.7044 gradient=(0,0,0,1,0,0.5,0.5,0.5,())
     del-clip bounds=(0,0,0,0)
-  text bounds=(297.5,26,40,32) pos=(305.5,34,24,16) color=#0a0a0aff text="72%" font=f9 glyphs=3 advance=24
+  text bounds=(297,26,40,32) pos=(305,34,24,16) color=#0a0a0aff text="72%" font=f9 glyphs=3 advance=24
   solid-fill bounds=(130,110,30,30) layer=(border=(130,110,30,30),radius=(8,8,8,8,8,8,8,8),clip=(130,110,30,30),origin=(0,0,0,0),attachment=0,repeat=0,root=0) color=#ff2d55ff
   set-clip bounds=(143.531,117.5,16,16) pos=(143.531,117.5,16,16) radius=(0,0,0,0,0,0,0,0)
   isolated box=(143.531,117.5,16,16)

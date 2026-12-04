@@ -2174,9 +2174,12 @@ std::string stepPage(int rules, int divs, const std::string& tail = "") {
 WR_TEST(testSelectorStepParityNearTheCap) {
     // Past the strict caps (widget-sandbox v0.3.0), which stop the widget: the old caps, which compat keeps.
     wr_test::ScopedLimits compat(wr::Limits::compat());
-    // Under it, by less than an append would take: the append patches.
+    // Under it, by less than an append would take: the append patches. Since twidget 4e91abb (Telegram's 866f097) a
+    // sibling walk in matching costs a step per 64 children of the parent, about 120 more steps for each div here: 3,900
+    // divs took 3,946,834 steps before it and 4,414,834 since (past the cap); 3,500 take 3,920,034 and 3,700 (the
+    // append's 200 more) 4,166,234.
     {
-        RenderEnv env(stepPage(1000, 3900));
+        RenderEnv env(stepPage(1000, 3500));
         CHECK(env.render().selectorSteps() < litehtml::document::default_selector_steps);
         patches(env, "for (let i = 0; i < 200; i++) document.body.append(document.createElement('div'))");
     }

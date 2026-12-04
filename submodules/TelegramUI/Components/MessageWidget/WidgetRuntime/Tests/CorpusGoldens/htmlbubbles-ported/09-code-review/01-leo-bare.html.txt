@@ -432,8 +432,8 @@ root 418x522.8 items=159
   solid-fill bounds=(15,483,146,27) layer=(border=(15,483,146,27),radius=(8,8,8,8,8,8,8,8),clip=(15,483,146,27),origin=(0,0,0,0),attachment=0,repeat=0,root=0) color=#7f7f7f29
   text bounds=(20,480,72,32) pos=(28,488,56,16) color=#000000ff text="Request" font=f10 glyphs=7 advance=56
   text bounds=(84,480,72,32) pos=(92,488,56,16) color=#000000ff text="changes" font=f10 glyphs=7 advance=56
-  text bounds=(290.618,458,64,32) pos=(298.618,466,48,16) color=#000000ff text="GitHub" font=f13 glyphs=6 advance=48
-  text bounds=(302.618,476,40,32) pos=(310.618,484,24,16) color=#000000ff text="↗" font=f13 glyphs=3 advance=24
+  text bounds=(290.618,458,64,32) pos=(298.618,466,48,16) color=#000000ff text="GitHub" font=f10 glyphs=6 advance=48
+  text bounds=(302.618,476,40,32) pos=(310.618,484,24,16) color=#000000ff text="↗" font=f10 glyphs=3 advance=24
 
 == fonts
 f1 (family="system-ui,sans-serif",size=11,style=0,weight=700,decoration=(0,predef0,0,#000000ff!current),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)
@@ -448,4 +448,3 @@ f9 (family="system-ui,sans-serif",size=12.5,style=0,weight=400,decoration=(0,pre
 f10 (family="system-ui,sans-serif",size=14,style=0,weight=600,decoration=(0,predef0,0,#000000ff!current),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)
 f11 (family="system-ui,sans-serif",size=11,style=0,weight=400,decoration=(0,predef0,0,#000000ff!current),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)
 f12 (family="system-ui,sans-serif",size=11.5,style=0,weight=600,decoration=(0,predef0,0,#000000ff!current),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)
-f13 (family="system-ui,sans-serif",size=14,style=0,weight=600,decoration=(-2147483648,predef0,0,#000000ff),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)

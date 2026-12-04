@@ -104,20 +104,20 @@ root 360x266.8 items=59
   text bounds=(139.358,179,24,32) pos=(147.358,187,8,16) color=#000000ff text="5" font=f2 glyphs=1 advance=8
   text bounds=(170.358,178,24,32) pos=(178.358,186,8,16) color=#000000ff text="+" font=f2 glyphs=1 advance=8
   text bounds=(188.358,179,32,32) pos=(196.358,187,16,16) color=#000000ff text=" " font=f1 glyphs=2 advance=16
-  text bounds=(204.358,179,40,32) pos=(212.358,187,24,16) color=#007affff text="max" font=f4 glyphs=3 advance=24
+  text bounds=(204.358,179,40,32) pos=(212.358,187,24,16) color=#007affff text="max" font=f3 glyphs=3 advance=24
   text bounds=(251.679,170,48,32) pos=(259.679,178,32,16) color=#ffffffff text="SPIN" font=f2 glyphs=4 advance=32
   text bounds=(251.679,187,32,32) pos=(259.679,195,16,16) color=#ffffffff text="·" font=f2 glyphs=2 advance=16
   text bounds=(275.679,187,24,32) pos=(283.679,195,8,16) color=#ffffffff text="5" font=f2 glyphs=1 advance=8
-  text bounds=(7,216,56,32) pos=(15,224,40,16) color=#6e6e73ff text="Three" font=f5 glyphs=5 advance=40
-  text bounds=(55,216,32,32) pos=(63,224,16,16) color=#6e6e73ff text="of" font=f5 glyphs=2 advance=16
-  text bounds=(79,216,24,32) pos=(87,224,8,16) color=#6e6e73ff text="a" font=f5 glyphs=1 advance=8
-  text bounds=(95,216,48,32) pos=(103,224,32,16) color=#6e6e73ff text="kind" font=f5 glyphs=4 advance=32
-  text bounds=(135,216,48,32) pos=(143,224,32,16) color=#6e6e73ff text="pays" font=f5 glyphs=4 advance=32
-  text bounds=(175,216,48,32) pos=(183,224,32,16) color=#6e6e73ff text="×10" font=f5 glyphs=4 advance=32
-  text bounds=(7,230,32,32) pos=(15,238,16,16) color=#6e6e73ff text="or" font=f5 glyphs=2 advance=16
-  text bounds=(31,230,48,32) pos=(39,238,32,16) color=#6e6e73ff text="more" font=f5 glyphs=4 advance=32
-  text bounds=(227,215,80,32) pos=(235,223,64,16) color=#007affff text="Paytable" font=f4 glyphs=8 advance=64
-  text bounds=(227,230,40,32) pos=(235,238,24,16) color=#007affff text="▾" font=f4 glyphs=3 advance=24
+  text bounds=(7,216,56,32) pos=(15,224,40,16) color=#6e6e73ff text="Three" font=f4 glyphs=5 advance=40
+  text bounds=(55,216,32,32) pos=(63,224,16,16) color=#6e6e73ff text="of" font=f4 glyphs=2 advance=16
+  text bounds=(79,216,24,32) pos=(87,224,8,16) color=#6e6e73ff text="a" font=f4 glyphs=1 advance=8
+  text bounds=(95,216,48,32) pos=(103,224,32,16) color=#6e6e73ff text="kind" font=f4 glyphs=4 advance=32
+  text bounds=(135,216,48,32) pos=(143,224,32,16) color=#6e6e73ff text="pays" font=f4 glyphs=4 advance=32
+  text bounds=(175,216,48,32) pos=(183,224,32,16) color=#6e6e73ff text="×10" font=f4 glyphs=4 advance=32
+  text bounds=(7,230,32,32) pos=(15,238,16,16) color=#6e6e73ff text="or" font=f4 glyphs=2 advance=16
+  text bounds=(31,230,48,32) pos=(39,238,32,16) color=#6e6e73ff text="more" font=f4 glyphs=4 advance=32
+  text bounds=(227,215,80,32) pos=(235,223,64,16) color=#007affff text="Paytable" font=f3 glyphs=8 advance=64
+  text bounds=(227,230,40,32) pos=(235,238,24,16) color=#007affff text="▾" font=f3 glyphs=3 advance=24
   set-clip bounds=(15,13,300,150) pos=(15,13,300,150) radius=(14,14,14,14,14,14,14,14)
   linear-gradient bounds=(15,13,300,150) layer=(border=(15,13,300,150),radius=(14,14,14,14,14,14,14,14),clip=(15,13,300,150),origin=(15,13,300,150),attachment=0,repeat=0,root=0) points=((0,#8e1d2cff,-),(1,#c0392bff,-)) space=0 hue=0 start=(15,13) end=(15,163)
   group opacity=0 matrix=(1,0,0,1,0,0) backface=0 bounds=(13,11,304,154) exact=1
@@ -136,31 +136,30 @@ root 360x266.8 items=59
   linear-gradient bounds=(27,41,88,76) layer=(border=(27,41,88,76),radius=(10,10,10,10,10,10,10,10),clip=(27,41,88,76),origin=(27,41,88,76),attachment=0,repeat=0,root=0) points=((0,#d8d8d8ff,-),(0.3,#ffffffff,-),(0.7,#ffffffff,-),(1,#d8d8d8ff,-)) space=0 hue=0 start=(27,41) end=(27,117)
   set-clip bounds=(27,41,88,76) pos=(27,41,88,76) radius=(10,10,10,10,10,10,10,10)
   group opacity=1 matrix=(1,0,0,1,0,0) backface=0 bounds=(27,41,88,152) exact=0
-    text bounds=(47,63,48,32) pos=(55,71,32,16) color=#000000ff text="🍒" font=f6 glyphs=4 advance=32
-    text bounds=(47,139,48,32) pos=(55,147,32,16) color=#000000ff text="🍋" font=f6 glyphs=4 advance=32
+    text bounds=(47,63,48,32) pos=(55,71,32,16) color=#000000ff text="🍒" font=f5 glyphs=4 advance=32
+    text bounds=(47,139,48,32) pos=(55,147,32,16) color=#000000ff text="🍋" font=f5 glyphs=4 advance=32
   del-clip bounds=(0,0,0,0)
   linear-gradient bounds=(121,41,88,76) layer=(border=(121,41,88,76),radius=(10,10,10,10,10,10,10,10),clip=(121,41,88,76),origin=(121,41,88,76),attachment=0,repeat=0,root=0) points=((0,#d8d8d8ff,-),(0.3,#ffffffff,-),(0.7,#ffffffff,-),(1,#d8d8d8ff,-)) space=0 hue=0 start=(121,41) end=(121,117)
   set-clip bounds=(121,41,88,76) pos=(121,41,88,76) radius=(10,10,10,10,10,10,10,10)
   group opacity=1 matrix=(1,0,0,1,0,0) backface=0 bounds=(121,41,88,152) exact=0
-    text bounds=(141,63,48,32) pos=(149,71,32,16) color=#000000ff text="🔔" font=f6 glyphs=4 advance=32
-    text bounds=(133,139,64,32) pos=(141,147,48,16) color=#000000ff text="⭐️" font=f6 glyphs=6 advance=48
+    text bounds=(141,63,48,32) pos=(149,71,32,16) color=#000000ff text="🔔" font=f5 glyphs=4 advance=32
+    text bounds=(133,139,64,32) pos=(141,147,48,16) color=#000000ff text="⭐️" font=f5 glyphs=6 advance=48
   del-clip bounds=(0,0,0,0)
   linear-gradient bounds=(215,41,88,76) layer=(border=(215,41,88,76),radius=(10,10,10,10,10,10,10,10),clip=(215,41,88,76),origin=(215,41,88,76),attachment=0,repeat=0,root=0) points=((0,#d8d8d8ff,-),(0.3,#ffffffff,-),(0.7,#ffffffff,-),(1,#d8d8d8ff,-)) space=0 hue=0 start=(215,41) end=(215,117)
   set-clip bounds=(215,41,88,76) pos=(215,41,88,76) radius=(10,10,10,10,10,10,10,10)
   group opacity=1 matrix=(1,0,0,1,0,0) backface=0 bounds=(215,41,88,152) exact=0
-    text bounds=(235,63,48,32) pos=(243,71,32,16) color=#000000ff text="🍇" font=f6 glyphs=4 advance=32
-    text bounds=(223,139,72,32) pos=(231,147,56,16) color=#000000ff text="7️⃣" font=f6 glyphs=7 advance=56
+    text bounds=(235,63,48,32) pos=(243,71,32,16) color=#000000ff text="🍇" font=f5 glyphs=4 advance=32
+    text bounds=(223,139,72,32) pos=(231,147,56,16) color=#000000ff text="7️⃣" font=f5 glyphs=7 advance=56
   del-clip bounds=(0,0,0,0)
-  text bounds=(109,123,48,32) pos=(117,131,32,16) color=#ffffffff text="Pull" font=f7 glyphs=4 advance=32
-  text bounds=(149,123,32,32) pos=(157,131,16,16) color=#ffffffff text="to" font=f7 glyphs=2 advance=16
-  text bounds=(173,123,48,32) pos=(181,131,32,16) color=#ffffffff text="play" font=f7 glyphs=4 advance=32
+  text bounds=(109,123,48,32) pos=(117,131,32,16) color=#ffffffff text="Pull" font=f6 glyphs=4 advance=32
+  text bounds=(149,123,32,32) pos=(157,131,16,16) color=#ffffffff text="to" font=f6 glyphs=2 advance=16
+  text bounds=(173,123,48,32) pos=(181,131,32,16) color=#ffffffff text="play" font=f6 glyphs=4 advance=32
   del-clip bounds=(0,0,0,0)
 
 == fonts
 f1 (family="system-ui,sans-serif",size=14,style=0,weight=400,decoration=(0,predef0,0,#000000ff!current),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)
 f2 (family="system-ui,sans-serif",size=14,style=0,weight=600,decoration=(0,predef0,0,#000000ff!current),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)
 f3 (family="system-ui,sans-serif",size=12,style=0,weight=400,decoration=(0,predef0,0,#000000ff!current),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)
-f4 (family="system-ui,sans-serif",size=12,style=0,weight=400,decoration=(-2147483648,predef0,0,#007affff),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)
-f5 (family="system-ui,sans-serif",size=11,style=0,weight=400,decoration=(0,predef0,0,#000000ff!current),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)
-f6 (family="system-ui,sans-serif",size=44,style=0,weight=400,decoration=(0,predef0,0,#000000ff!current),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)
-f7 (family="system-ui,sans-serif",size=14,style=0,weight=800,decoration=(0,predef0,0,#000000ff!current),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)
+f4 (family="system-ui,sans-serif",size=11,style=0,weight=400,decoration=(0,predef0,0,#000000ff!current),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)
+f5 (family="system-ui,sans-serif",size=44,style=0,weight=400,decoration=(0,predef0,0,#000000ff!current),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)
+f6 (family="system-ui,sans-serif",size=14,style=0,weight=800,decoration=(0,predef0,0,#000000ff!current),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)

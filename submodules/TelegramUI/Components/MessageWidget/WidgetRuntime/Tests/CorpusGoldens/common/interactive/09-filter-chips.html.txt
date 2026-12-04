@@ -47,7 +47,7 @@ html 0 0 360 631.4
           span 17 115.1 14 14
           span 43 113 200 18.2
           span 257 115.6 48 13
-          span 339.5 119.1 6 6
+          span 339 119.1 6 6
         div 15 148.2 330 36.4
           span 17 159.4 14 14
           span 43 148.2 252.267 36.4
@@ -57,7 +57,7 @@ html 0 0 360 631.4
           span 17 203.7 14 14
           span 43 201.6 208 18.2
           span 265 204.2 24 13
-          span 339.5 207.7 6 6
+          span 339 207.7 6 6
         div 15 236.8 330 36.4
           span 17 248 14 14
           span 43 236.8 244.094 36.4
@@ -72,12 +72,12 @@ html 0 0 360 631.4
           span 17 345.7 14 14
           span 43 343.6 224 18.2
           span 281 346.2 48 13
-          span 339.5 349.7 6 6
+          span 339 349.7 6 6
         div 15 378.8 330 18.2
           span 17 380.9 14 14
           span 43 378.8 208 18.2
           span 265 381.4 32 13
-          span 339.5 384.9 6 6
+          span 339 384.9 6 6
         div 15 414 330 36.4
           span 17 425.2 14 14
           span 43 414 237.061 36.4
@@ -92,17 +92,17 @@ html 0 0 360 631.4
           span 17 522.9 14 14
           span 43 520.8 200 18.2
           span 257 523.4 48 13
-          span 339.5 526.9 6 6
+          span 339 526.9 6 6
         div 15 556 330 18.2
           span 17 558.1 14 14
           span 43 556 200 18.2
           span 257 558.6 40 13
-          span 339.5 562.1 6 6
+          span 339 562.1 6 6
         div 15 591.2 330 18.2
           span 17 593.3 14 14
           span 43 591.2 200 18.2
           span 257 593.8 32 13
-          span 339.5 597.3 6 6
+          span 339 597.3 6 6
       div 0 0 0 0
 
 == paint
@@ -119,7 +119,7 @@ root 360x631.4 items=144
   borders bounds=(15,105,330,35) borders=(left=(0,0,#000000ff),top=(0,0,#000000ff),right=(0,0,#000000ff),bottom=(1,4,#0000001a),radius=(0,0,0,0,0,0,0,0)) pos=(15,105,330,35) root=0
   borders bounds=(15,113,18,18) borders=(left=(2,4,#7f7f7f38),top=(2,4,#7f7f7f38),right=(2,4,#7f7f7f38),bottom=(2,4,#7f7f7f38),radius=(5,5,5,5,5,5,5,5)) pos=(15,113,18,18) root=0
   solid-fill bounds=(251,115,60,15) layer=(border=(251,115,60,15),radius=(6,6,6,6,6,6,6,6),clip=(251,115,60,15),origin=(0,0,0,0),attachment=0,repeat=0,root=0) color=#af52de29
-  solid-fill bounds=(340,119,6,6) layer=(border=(340,119,6,6),radius=(3,3,3,3,3,3,3,3),clip=(340,119,6,6),origin=(0,0,0,0),attachment=0,repeat=0,root=0) color=#7f7f7f38
+  solid-fill bounds=(339,119,6,6) layer=(border=(339,119,6,6),radius=(3,3,3,3,3,3,3,3),clip=(339,119,6,6),origin=(0,0,0,0),attachment=0,repeat=0,root=0) color=#7f7f7f38
   borders bounds=(15,140,330,54) borders=(left=(0,0,#000000ff),top=(0,0,#000000ff),right=(0,0,#000000ff),bottom=(1,4,#0000001a),radius=(0,0,0,0,0,0,0,0)) pos=(15,140,330,54) root=0
   solid-fill bounds=(15,157,18,18) layer=(border=(15,157,18,18),radius=(5,5,5,5,5,5,5,5),clip=(15,157,18,18),origin=(0,0,0,0),attachment=0,repeat=0,root=0) color=#34c759ff
   borders bounds=(15,157,18,18) borders=(left=(2,4,#34c759ff),top=(2,4,#34c759ff),right=(2,4,#34c759ff),bottom=(2,4,#34c759ff),radius=(5,5,5,5,5,5,5,5)) pos=(15,157,18,18) root=0
@@ -128,7 +128,7 @@ root 360x631.4 items=144
   borders bounds=(15,194,330,35) borders=(left=(0,0,#000000ff),top=(0,0,#000000ff),right=(0,0,#000000ff),bottom=(1,4,#0000001a),radius=(0,0,0,0,0,0,0,0)) pos=(15,194,330,35) root=0
   borders bounds=(15,202,18,18) borders=(left=(2,4,#7f7f7f38),top=(2,4,#7f7f7f38),right=(2,4,#7f7f7f38),bottom=(2,4,#7f7f7f38),radius=(5,5,5,5,5,5,5,5)) pos=(15,202,18,18) root=0
   solid-fill bounds=(259,203,36,15) layer=(border=(259,203,36,15),radius=(6,6,6,6,6,6,6,6),clip=(259,203,36,15),origin=(0,0,0,0),attachment=0,repeat=0,root=0) color=#ff3b3024
-  solid-fill bounds=(340,208,6,6) layer=(border=(340,208,6,6),radius=(3,3,3,3,3,3,3,3),clip=(340,208,6,6),origin=(0,0,0,0),attachment=0,repeat=0,root=0) color=#ff9500ff
+  solid-fill bounds=(339,208,6,6) layer=(border=(339,208,6,6),radius=(3,3,3,3,3,3,3,3),clip=(339,208,6,6),origin=(0,0,0,0),attachment=0,repeat=0,root=0) color=#ff9500ff
   borders bounds=(15,229,330,53) borders=(left=(0,0,#000000ff),top=(0,0,#000000ff),right=(0,0,#000000ff),bottom=(1,4,#0000001a),radius=(0,0,0,0,0,0,0,0)) pos=(15,229,330,53) root=0
   borders bounds=(15,246,18,18) borders=(left=(2,4,#7f7f7f38),top=(2,4,#7f7f7f38),right=(2,4,#7f7f7f38),bottom=(2,4,#7f7f7f38),radius=(5,5,5,5,5,5,5,5)) pos=(15,246,18,18) root=0
   solid-fill bounds=(295,247,44,16) layer=(border=(295,247,44,16),radius=(6,6,6,6,6,6,6,6),clip=(295,247,44,16),origin=(0,0,0,0),attachment=0,repeat=0,root=0) color=#30b0c729
@@ -141,11 +141,11 @@ root 360x631.4 items=144
   solid-fill bounds=(15,344,18,18) layer=(border=(15,344,18,18),radius=(5,5,5,5,5,5,5,5),clip=(15,344,18,18),origin=(0,0,0,0),attachment=0,repeat=0,root=0) color=#34c759ff
   borders bounds=(15,344,18,18) borders=(left=(2,4,#34c759ff),top=(2,4,#34c759ff),right=(2,4,#34c759ff),bottom=(2,4,#34c759ff),radius=(5,5,5,5,5,5,5,5)) pos=(15,344,18,18) root=0
   solid-fill bounds=(275,345,60,15) layer=(border=(275,345,60,15),radius=(6,6,6,6,6,6,6,6),clip=(275,345,60,15),origin=(0,0,0,0),attachment=0,repeat=0,root=0) color=#af52de29
-  solid-fill bounds=(340,350,6,6) layer=(border=(340,350,6,6),radius=(3,3,3,3,3,3,3,3),clip=(340,350,6,6),origin=(0,0,0,0),attachment=0,repeat=0,root=0) color=#7f7f7f38
+  solid-fill bounds=(339,350,6,6) layer=(border=(339,350,6,6),radius=(3,3,3,3,3,3,3,3),clip=(339,350,6,6),origin=(0,0,0,0),attachment=0,repeat=0,root=0) color=#7f7f7f38
   borders bounds=(15,371,330,35) borders=(left=(0,0,#000000ff),top=(0,0,#000000ff),right=(0,0,#000000ff),bottom=(1,4,#0000001a),radius=(0,0,0,0,0,0,0,0)) pos=(15,371,330,35) root=0
   borders bounds=(15,379,18,18) borders=(left=(2,4,#7f7f7f38),top=(2,4,#7f7f7f38),right=(2,4,#7f7f7f38),bottom=(2,4,#7f7f7f38),radius=(5,5,5,5,5,5,5,5)) pos=(15,379,18,18) root=0
   solid-fill bounds=(259,380,44,15) layer=(border=(259,380,44,15),radius=(6,6,6,6,6,6,6,6),clip=(259,380,44,15),origin=(0,0,0,0),attachment=0,repeat=0,root=0) color=#30b0c729
-  solid-fill bounds=(340,385,6,6) layer=(border=(340,385,6,6),radius=(3,3,3,3,3,3,3,3),clip=(340,385,6,6),origin=(0,0,0,0),attachment=0,repeat=0,root=0) color=#7f7f7f38
+  solid-fill bounds=(339,385,6,6) layer=(border=(339,385,6,6),radius=(3,3,3,3,3,3,3,3),clip=(339,385,6,6),origin=(0,0,0,0),attachment=0,repeat=0,root=0) color=#7f7f7f38
   borders bounds=(15,406,330,53) borders=(left=(0,0,#000000ff),top=(0,0,#000000ff),right=(0,0,#000000ff),bottom=(1,4,#0000001a),radius=(0,0,0,0,0,0,0,0)) pos=(15,406,330,53) root=0
   borders bounds=(15,423,18,18) borders=(left=(2,4,#7f7f7f38),top=(2,4,#7f7f7f38),right=(2,4,#7f7f7f38),bottom=(2,4,#7f7f7f38),radius=(5,5,5,5,5,5,5,5)) pos=(15,423,18,18) root=0
   solid-fill bounds=(288,425,52,15) layer=(border=(288,425,52,15),radius=(6,6,6,6,6,6,6,6),clip=(288,425,52,15),origin=(0,0,0,0),attachment=0,repeat=0,root=0) color=#ff95002e
@@ -158,15 +158,15 @@ root 360x631.4 items=144
   borders bounds=(15,513,330,35) borders=(left=(0,0,#000000ff),top=(0,0,#000000ff),right=(0,0,#000000ff),bottom=(1,4,#0000001a),radius=(0,0,0,0,0,0,0,0)) pos=(15,513,330,35) root=0
   borders bounds=(15,521,18,18) borders=(left=(2,4,#7f7f7f38),top=(2,4,#7f7f7f38),right=(2,4,#7f7f7f38),bottom=(2,4,#7f7f7f38),radius=(5,5,5,5,5,5,5,5)) pos=(15,521,18,18) root=0
   solid-fill bounds=(251,522,60,15) layer=(border=(251,522,60,15),radius=(6,6,6,6,6,6,6,6),clip=(251,522,60,15),origin=(0,0,0,0),attachment=0,repeat=0,root=0) color=#af52de29
-  solid-fill bounds=(340,527,6,6) layer=(border=(340,527,6,6),radius=(3,3,3,3,3,3,3,3),clip=(340,527,6,6),origin=(0,0,0,0),attachment=0,repeat=0,root=0) color=#ff3b30ff
+  solid-fill bounds=(339,527,6,6) layer=(border=(339,527,6,6),radius=(3,3,3,3,3,3,3,3),clip=(339,527,6,6),origin=(0,0,0,0),attachment=0,repeat=0,root=0) color=#ff3b30ff
   borders bounds=(15,548,330,35) borders=(left=(0,0,#000000ff),top=(0,0,#000000ff),right=(0,0,#000000ff),bottom=(1,4,#0000001a),radius=(0,0,0,0,0,0,0,0)) pos=(15,548,330,35) root=0
   borders bounds=(15,556,18,18) borders=(left=(2,4,#7f7f7f38),top=(2,4,#7f7f7f38),right=(2,4,#7f7f7f38),bottom=(2,4,#7f7f7f38),radius=(5,5,5,5,5,5,5,5)) pos=(15,556,18,18) root=0
   solid-fill bounds=(251,558,52,15) layer=(border=(251,558,52,15),radius=(6,6,6,6,6,6,6,6),clip=(251,558,52,15),origin=(0,0,0,0),attachment=0,repeat=0,root=0) color=#ff95002e
-  solid-fill bounds=(340,562,6,6) layer=(border=(340,562,6,6),radius=(3,3,3,3,3,3,3,3),clip=(340,562,6,6),origin=(0,0,0,0),attachment=0,repeat=0,root=0) color=#ff3b30ff
+  solid-fill bounds=(339,562,6,6) layer=(border=(339,562,6,6),radius=(3,3,3,3,3,3,3,3),clip=(339,562,6,6),origin=(0,0,0,0),attachment=0,repeat=0,root=0) color=#ff3b30ff
   borders bounds=(15,583,330,35) borders=(left=(0,0,#000000ff),top=(0,0,#000000ff),right=(0,0,#000000ff),bottom=(1,4,#0000001a),radius=(0,0,0,0,0,0,0,0)) pos=(15,583,330,35) root=0
   borders bounds=(15,591,18,18) borders=(left=(2,4,#7f7f7f38),top=(2,4,#7f7f7f38),right=(2,4,#7f7f7f38),bottom=(2,4,#7f7f7f38),radius=(5,5,5,5,5,5,5,5)) pos=(15,591,18,18) root=0
   solid-fill bounds=(251,593,44,15) layer=(border=(251,593,44,15),radius=(6,6,6,6,6,6,6,6),clip=(251,593,44,15),origin=(0,0,0,0),attachment=0,repeat=0,root=0) color=#30b0c729
-  solid-fill bounds=(340,597,6,6) layer=(border=(340,597,6,6),radius=(3,3,3,3,3,3,3,3),clip=(340,597,6,6),origin=(0,0,0,0),attachment=0,repeat=0,root=0) color=#7f7f7f38
+  solid-fill bounds=(339,597,6,6) layer=(border=(339,597,6,6),radius=(3,3,3,3,3,3,3,3),clip=(339,597,6,6),origin=(0,0,0,0),attachment=0,repeat=0,root=0) color=#7f7f7f38
   text bounds=(7,7,64,32) pos=(15,15,48,16) color=#000000ff text="Sprint" font=f1 glyphs=6 advance=48
   text bounds=(63,7,32,32) pos=(71,15,16,16) color=#000000ff text="41" font=f1 glyphs=2 advance=16
   text bounds=(193,8,32,32) pos=(201,16,16,16) color=#6e6e73ff text="12" font=f2 glyphs=2 advance=16

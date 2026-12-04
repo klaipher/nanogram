@@ -42,12 +42,11 @@ root 360x80.8 items=21
   text bounds=(-8,56,40,32) pos=(0,64,24,16) color=#000000ff text="♥" font=f4 glyphs=3 advance=24
   text bounds=(24,56,48,32) pos=(32,64,32,16) color=#000000ff text="😀" font=f4 glyphs=4 advance=32
   text bounds=(64,56,88,32) pos=(72,64,72,16) color=#000000ff text="&unknown;" font=f4 glyphs=9 advance=72
-  text bounds=(144,56,80,32) pos=(152,64,64,16) color=#007affff text="unclosed" font=f5 glyphs=8 advance=64
-  text bounds=(216,56,48,32) pos=(224,64,32,16) color=#007affff text="link" font=f5 glyphs=4 advance=32
+  text bounds=(144,56,80,32) pos=(152,64,64,16) color=#007affff text="unclosed" font=f4 glyphs=8 advance=64
+  text bounds=(216,56,48,32) pos=(224,64,32,16) color=#007affff text="link" font=f4 glyphs=4 advance=32
 
 == fonts
 f1 (family="system-ui,sans-serif",size=14,style=0,weight=600,decoration=(0,predef0,0,#000000ff!current),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)
 f2 (family="system-ui,sans-serif",size=14,style=1,weight=600,decoration=(0,predef0,0,#000000ff!current),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)
 f3 (family="system-ui,sans-serif",size=14,style=1,weight=400,decoration=(0,predef0,0,#000000ff!current),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)
 f4 (family="system-ui,sans-serif",size=14,style=0,weight=400,decoration=(0,predef0,0,#000000ff!current),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)
-f5 (family="system-ui,sans-serif",size=14,style=0,weight=400,decoration=(-2147483648,predef0,0,#007affff),emphasis=("",#000000ff,0),letter-spacing=0,smoothing=0,shadow=(0,0,0,#00000000),extra-shadows=(),tabular=0)
