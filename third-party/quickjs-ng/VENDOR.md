@@ -1,11 +1,14 @@
 # QuickJS (a submodule: klaipher/quickjs `nanogram`)
 
 The engine is no longer a vendored copy. `quickjs/` is the submodule https://github.com/klaipher/quickjs.git, branch
-`nanogram`: TelegramMessenger/quickjs `b526a817` (quickjs-ng v0.17.0 plus the tdesktop memory-safety fixes the Mac app
-already ran) plus the host API of the widget runtime, one commit per change. Pinned at `5c5b5d89` (Telegram-iOS 13.5's
-engine: `quickjs.c` equals 13.5's but for change 12's guard, `quickjs.h` equals 13.5's `include/quickjs.h`). One engine
-for Nanogram on iOS, macOS and Android (the shared codebase plan, W3.1). What is ours here is the glue: `BUILD`, `shim/`
-(the C layer for Swift), `include/qjs_shim.h` and `tests/`.
+`nanogram`: TelegramMessenger/quickjs `fbc91d85` (branch `tdesktop-fixes`, the pin of Telegram's widget-sandbox
+`914a5012` for telegram-macos 13.3.0: quickjs-ng v0.17.0 plus the tdesktop memory-safety fixes; `b526a817` before
+2026-12-04) plus the host API of the widget runtime, one commit per change. Pinned at `2e9ba705` (the merge of
+`fbc91d85`, below), the same commit as the QuickJS nested in `third-party/widget-sandbox/widget-sandbox`. The pin before
+it, `5c5b5d89`, was Telegram-iOS 13.5's engine (`quickjs.c` equal to 13.5's but for change 12's guard); since `2e9ba705`
+the engine also has `fbc91d85`'s 49 fixes, which 13.5 does not. One engine for Nanogram on iOS, macOS and Android (the
+shared codebase plan, W3.1). What is ours here is the glue: `BUILD`, `shim/` (the C layer for Swift),
+`include/qjs_shim.h` and `tests/`.
 
 The fork's own record, which says what differs from Telegram's and why, is `quickjs/NANOGRAM-CHANGES.md`. The numbered
 changes of the retired copy of this file map as follows. The long text of each is in git history:
@@ -16,9 +19,9 @@ changes of the retired copy of this file map as follows. The long text of each i
 | 1 (interrupt poll every 100 operations), 2 (work counter), 11 (charged module walks) | gone before the move (2026-10-30), as before |
 | 3 host auto-init, 4 class prototypes on first use, 5 string access, 6 host-class global, 7 host time and randomness, 9 memory-limit hook, 12 no dumps without `TELEGRAM_QJS_ENABLE_DUMPS` | the fork's commits of the same names |
 | 8 uncatchable error through a Promise executor | in b526a817 already (its `uncatchable_pending` model) |
-| 10 the host's stop (`JS_SetStopped`) | as Telegram-iOS 13.5 ports it (fork `5c5b5d8`): the stop sets the runtime's `stopped` flag and asks for a poll; every later poll throws the uncatchable "interrupted" error itself and the interrupt handler is not asked again (`test_stopped_next_poll`) |
+| 10 the host's stop (`JS_SetStopped`) | as Telegram-iOS 13.5 ports it (fork `5c5b5d8`): the stop sets the runtime's `stopped` flag and asks for a poll; every later poll throws the uncatchable "interrupted" error itself and the interrupt handler is not asked again (`test_stopped_next_poll`). Since `2e9ba705` the eval check that `fbc91d85` adds after `js_create_function` reads `rt->uncatchable_pending`, not the stop-aware predicate, so an eval on a stopped runtime is not reported as "out of memory" (fork `16e009c`; `test_stopped`) |
 | 13, 14 (the 21 security and crash fixes from b526a81) | in the base |
-| 13 of Telegram-iOS 13.5 (a class constructor patched only into reserved bytecode, below; not the old 13) | the fork's `91c6bb0` (`test_parser_out_of_memory`) |
+| 13 of Telegram-iOS 13.5 (a class constructor patched only into reserved bytecode, below; not the old 13) | upstream since `fbc91d85`: TelegramMessenger/quickjs `4d92d1a` makes the same check, and the fork's `91c6bb0` gave way to it in the merge (`test_parser_out_of_memory`) |
 
 ## What changed for this app
 
@@ -31,10 +34,24 @@ changes of the retired copy of this file map as follows. The long text of each i
 - The nested `test262` submodule is `update = none` in the fork's `.gitmodules`, so `git submodule update --recursive`
   does not fetch it.
 
+## TelegramMessenger/quickjs fbc91d85 (telegram-macos 13.3.0), merged at `2e9ba705`
+
+Telegram's widget-sandbox `914a5012` moved its QuickJS from `b526a817` to `fbc91d85`: 49 commits of `tdesktop-fixes`
+(use-after-free, out-of-bounds, reference-count and NULL fixes, parser limits, out-of-memory handling) and interrupt
+polls inside the native loops of Array, String and TypedArray methods, so a long built-in call now asks
+`Runtime::interrupt` as a script loop does. The fork merged it (`16e009c`, records `2e9ba70`; its `NANOGRAM-CHANGES.md`
+has the decisions): the host API (changes 3-10, 12) is as it was, change 13 is Telegram's, and change 10 keeps working
+through the new eval check (the table above). For this app: `BUILD`'s source list is unchanged (only `quickjs.c`,
+`libregexp.c` and `cutils.h` changed among what it compiles), no API was removed, and the anonymous `mmap` line
+`WidgetRuntimeNoIOScanTests` allows is unchanged. `:QuickJSSmokeTests`, `:QuickJSHostTests` (with the five upstream
+programs) and `:QuickJSSecurityTests` pass against `2e9ba705` on the host, plain and under AddressSanitizer and
+UndefinedBehaviorSanitizer (the fork records that the host test failed 6 checks of `test_stopped` before the fix in
+`16e009c`).
+
 ## Taken from Telegram-iOS 13.5
 
 Upstream 13.5 still vendors the engine (TelegramMessenger/quickjs `b526a817` merged with its numbered changes, the
-same base as the fork). What it added beyond the base, and where it lives here:
+base the fork had until `2e9ba705`). What it added beyond the base, and where it lives here:
 
 - `BUILD` defines `QJS_DISABLE_DUMPS` in `quickjs_copts` (upstream's change 12): the fork already needs
   `TELEGRAM_QJS_ENABLE_DUMPS` for the dumps, so this only makes the opt-out explicit. `test_dumps_never_follow_ndebug`
@@ -55,7 +72,8 @@ for-in/of head is a `SyntaxError` outside an async function (in a class static b
 disposal suspended a normal frame, which left without closing its closures' references).
 
 13. **A class constructor is patched only into reserved bytecode** (2026-11-09, found checking TelegramMessenger/quickjs
-    `09bb809`, widget-sandbox v0.6.2; upstream's `b526a817` and quickjs-ng's master still have the bug).
+    `09bb809`, widget-sandbox v0.6.2; upstream's `b526a817` and quickjs-ng's master still had the bug; Telegram's
+    `4d92d1a`, in `fbc91d85`, fixes it with the same check, which the fork takes since `2e9ba705`).
     - What: `js_parse_class` reserves four bytes for the constructor's constant-pool index (`emit_u32` after
       `OP_push_const`, at `ctor_cpool_offset`) and patches them with `put_u32` once the class body is parsed. It now
       fails the parse when the function's bytecode buffer recorded an allocation failure (`fd->byte_code.error`)
