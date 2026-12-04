@@ -37,6 +37,21 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
   suites (`//third-party/twidget:TwidgetRenderingTests`, WidgetRuntimeIOS, the widget harness and its conformance
   baseline), and a look at widgets with `margin-left: auto` in flex rows on a device.
 
+## 13.5 (202612040133) — 2026-12-04 — 5674fac18 (TestFlight; since 202612031543 / 7d60c02d5)
+
+Built from main 5674fac18: the round after 202612031543 (integration branch `integ/round-2026-12-03b`): the share
+sheet's live views end when it closes (APPCRIT-01), Send Report accuracy and the NSE short log (from the owner's report
+of 2026-12-03), network availability on nw_path_monitor without the 5 s poll (RUST-WK-07), collapsed communities' summaries
+from one kept view (P6 again), dictation's language track (SO-91, two reviews), the engine's AES-256 key schedule in
+vector registers (RUST-HP-09) and the lost-work follow-ups (idle wait cap WK-R4, W03 sampling, uploads in the bench), the
+`accelerate` pre-push check (LW-03), the ChatInputDictationEngineTests long time limit; pins engine klaipher/mtproto-engine
+5a2d65fe, webrtc klaipher/webrtc 648e2a55 (the Mac's M159 CMake; Android 0ee10395 the same day), nanogram-deps 770f618.
+Pre-push hook: 22 of 22 test labels passed (TelegramCore 2017 s, LeanSyncCore 2303 s, Postbox 405 s, dictation 246 s); a
+first run had failed only `SqliteValueBoxKeyRotationTests.testKeyProbesOfAQuietDatabaseNeverWait` (a 30 ms timing bound,
+106 ms with three builds on the host), unchanged by this round. Processed VALID, What to Test set by `tg testflight`.
+dSYMs: ~/Library/Application Support/Nanogram/dsyms/202612040133.
+What to Test: Dictation: switching language mid-message works differently now. It follows a change of language within a few seconds, keeps what you said before the switch, and background speech (TV, other people) is much less likely to switch it. Lower battery use while idle: the app no longer checks the network every 5 seconds, and a rare case where the connection kept waking the phone is fixed. Moving between Wi-Fi and cellular, airplane mode and turning a VPN on or off should still reconnect right away. Share and Forward: closing the sheet now stops its background work at once, so repeated sharing no longer slows the app down over the day. Less CPU per message: encryption is faster. Chat list: collapsed communities update with less work. Send Report: battery, memory and disk-write numbers are more accurate, and the notification log keeps weeks instead of days. Please check: dictation that mixes two languages (also with your keyboard in the other language), Wi-Fi/cellular/VPN switches and airplane mode, sharing a message to several chats a few times, and battery over a normal day. Still in this build: everything from the previous build (lower idle battery use, faster voice transcription, chat list and News fixes), Settings > Nanogram Features > Bot Widgets (off by default), calls (1:1 and group).
+
 - **Pins (2026-12-04)**: `shared` nanogram-deps 4cf002e -> 770f618 (the manifest moves mtproto-engine to 5a2d65fe and
   webrtc to 648e2a55); `third-party/webrtc/webrtc` klaipher/webrtc `nanogram` 8d4a7d0f -> 648e2a55 (the Mac's CMake
   build on M159; no file iOS builds changes); `third-party/mtproto-engine` 5a2d65fe (the engine entries below). The Mac
