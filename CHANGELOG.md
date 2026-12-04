@@ -4,6 +4,9 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- **nanogram-deps 770f618 -> 7c9dcb0**: the manifest moves widget-sandbox to 204de742, quickjs to 2e9ba705 and twidget to
+  8a76284b (the pins below) and adds nova (TelegramMessenger/nova-safe a0d05eaa; the Mac and Android, not iOS).
+
 - **Widget libraries on telegram-macos 13.3.0's pins (2026-12-04; branch chore/widgets-mac133, 99f041396, b2b143538,
   5e1bce35d; not built by the agent)**. The owner's decision of 2026-12-04: Telegram's macOS versions merged into our
   fork branches, then all three apps moved to the merges. `third-party/twidget/twidget` a23d978 -> 8a76284 (Telegram's
