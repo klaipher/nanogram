@@ -4,6 +4,39 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- **Widget libraries on telegram-macos 13.3.0's pins (2026-12-04; branch chore/widgets-mac133, 99f041396, b2b143538,
+  5e1bce35d; not built by the agent)**. The owner's decision of 2026-12-04: Telegram's macOS versions merged into our
+  fork branches, then all three apps moved to the merges. `third-party/twidget/twidget` a23d978 -> 8a76284 (Telegram's
+  twidget 4e91abb merged, f24c32f), `third-party/widget-sandbox/widget-sandbox` a779a510 -> 204de742 (Telegram's
+  914a5012 merged, 3f32d2c; nested QuickJS 2e9ba705), `third-party/quickjs-ng/quickjs` 5c5b5d89 -> 2e9ba705
+  (TelegramMessenger/quickjs fbc91d85 merged, 16e009c). The branches are not pushed yet and `shared/` still names the old
+  commits: the orchestrator pushes the forks, moves the manifest and the Mac and Android pins the same day (the
+  pre-push `check_shared.py` fails until then). iOS keeps gumbo; html5ever, the Rust port, Nova, the boxed QuickJS and
+  the desktop remote engine are outside every Bazel glob. What changes for iOS widgets: QuickJS gets 49 memory-safety,
+  reference-count and parser fixes and interrupt polls inside long Array/String/TypedArray built-ins (the fork keeps
+  `JS_SetStopped` working through the new eval check); litehtml gets Telegram's hardening (2^25 px length clamp, sibling
+  walks charged to the selector budget, counters counted once, generated content no sibling for structural selectors,
+  C-locale numbers, grid/table budgets, flex auto margins split in one step, `text-decoration: none` without the
+  undefined shift) and gumbo two optional stops that only litehtml's own documents turn on; `sdk_policy.h` gains
+  `WidgetRequestFailure::NotAllowed`. BUILD files: no change needed (a resolver of every path and glob in the twidget,
+  widget-sandbox, quickjs-ng and gumbo BUILDs finds all inputs; the only new glob match is the header
+  `litehtml/include/litehtml/c_locale.h`). Tests changed with the pins: twidget `external_test.cpp`
+  `testACountedPrintWaitsForTheRun` (Telegram 4383064: the stories after a hovered middle story keep their numbers),
+  WidgetRuntime `testSelectorStepParityNearTheCap` (Telegram 866f097: 3,900 divs took 4,414,834 steps, past the cap; now
+  3,500), 31 of 279 CorpusGoldens re-recorded and reviewed (flex auto margins ae2e095, decoration-none fonts 2c12e2e,
+  gradient stops in the sixth digit; no paint command added or removed), and two new gumbo tests for the stops
+  (`testOpenElementsStop`, `testClonedBytesStop`; each fails with its stop disabled). Host checks (plain clang on the
+  Mac, no Bazel): clang -fsyntax-only for the iOS 26 simulator of all 467 C/C++/Objective-C++ files of the litehtml,
+  gumbo, LiteHTML, quickjs, widget-sandbox policy, WidgetRuntime (with generated bindings, `-Werror`) and
+  WidgetRuntimeIOS targets and their tests: all pass, as on the old pins; swiftc -typecheck of WidgetSandboxIntl and the
+  twidget DocumentTests; twidget's 8 host tests, gumbo's 2, QuickJS's 3 (also under ASan+UBSan: no memory error; the
+  only UBSan reports are litehtml's open `string_id` enum, the same on the old pin), widget-sandbox's 3 policy tests,
+  the no-I/O and no-work-unit scans, and every WidgetRuntime host cc_test (default 8 shards, randomEdits 8 shards,
+  timing, RenderCorpus, CorpusGolden, CorpusIncremental, CorpusCodec, CodecFuzz, Codec, Binding, QuickJS, JSC, Intl,
+  Bidi, URLData, BuilderHtml5lib, WPT): all pass. Left for the combined build: the Bazel build itself, the simulator
+  suites (`//third-party/twidget:TwidgetRenderingTests`, WidgetRuntimeIOS, the widget harness and its conformance
+  baseline), and a look at widgets with `margin-left: auto` in flex rows on a device.
+
 - **Pins (2026-12-04)**: `shared` nanogram-deps 4cf002e -> 770f618 (the manifest moves mtproto-engine to 5a2d65fe and
   webrtc to 648e2a55); `third-party/webrtc/webrtc` klaipher/webrtc `nanogram` 8d4a7d0f -> 648e2a55 (the Mac's CMake
   build on M159; no file iOS builds changes); `third-party/mtproto-engine` 5a2d65fe (the engine entries below). The Mac
