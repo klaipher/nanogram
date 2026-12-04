@@ -62,6 +62,17 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
   suites (`//third-party/twidget:TwidgetRenderingTests`, WidgetRuntimeIOS, the widget harness and its conformance
   baseline), and a look at widgets with `margin-left: auto` in flex rows on a device.
 
+## 13.5 (202612041252) — 2026-12-04 — de312503f (TestFlight; since 202612040133 / 5674fac18)
+
+Built from main de312503f: the widget libraries on telegram-macos 13.3.0's pins (twidget 8a76284, widget-sandbox
+204de742, quickjs 2e9ba705; 99f041396, 8d5e25969), the Mac-only core changes (989a8f5b4 GroupCallContext on the Mac's
+tgcalls bridge, tgcalls 118958d5; 01eceabe6 mac-core paths) and de312503f (MultipartUpload reads `storagePath`, the same
+value; libprisma c9c36128 `TokenizeStats` fields that iOS ignores; nanogram-deps ed7c14a). What iOS testers see: Bot
+Widgets (QuickJS memory-safety and interrupt fixes, litehtml hardening). The main pushes passed their pre-push hooks
+(de312503f: 4 of 4 labels, TelegramCoreTestsLeanSyncCore 2286 s). Processed VALID, What to Test set by `tg testflight`.
+dSYMs: ~/Library/Application Support/Nanogram/dsyms/202612041252.
+What to Test: Bot Widgets: updated widget engine from Telegram. Scripts in widgets are safer and a long-running script can be stopped, and widget layout handles very long sizes, counters, grids, tables and flexible margins more robustly. Please check: turn on Settings > Nanogram Features > Bot Widgets and open a few bot messages with widgets: they should look, animate and react to taps as before. Still in this build: everything from the previous build (dictation that follows a language switch, lower idle battery use, faster Share and Forward, faster encryption, chat list, more accurate Send Report), calls (1:1 and group), voice messages transcribed on the phone.
+
 ## 13.5 (202612040133) — 2026-12-04 — 5674fac18 (TestFlight; since 202612031543 / 7d60c02d5)
 
 Built from main 5674fac18: the round after 202612031543 (integration branch `integ/round-2026-12-03b`): the share
