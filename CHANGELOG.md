@@ -4,6 +4,17 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- **Mac core: group calls on the Mac's tgcalls bridge; tgcalls 118958d5, nanogram-deps 34396b1** (2026-12-04, for the
+  Mac's 13.5 sync). `submodules/TelegramVoip/Sources/macOS/GroupCallContext.swift` (macOS only; iOS's Bazel target
+  excludes `Sources/macOS/**`) now matches the Mac's `GroupCallThreadLocalContext` (tgcalls `macos/`), which runs
+  GroupInstanceCustomImpl without Opus DRED or the reference engine: `supportsOpusDred` and `supportsReferenceEngine`
+  are false, the initializer no longer passes `dredFixedPacketLossPercent`, `dredReceiveEnabled`, `opusDnnWeights` or
+  `useReferenceImpl`, broadcast video reaches the Mac only through its Metal view (no native broadcast-frame hookup),
+  and `setIncomingAudioHandler` is gone from the macOS context. `submodules/TgVoipWebrtc/tgcalls` klaipher/tgcalls
+  `nanogram` da3494d0 -> 118958d5: Mac-only files (`rtp_timestamp()` in the Mac renderers and desktop capturer, the Mac
+  `Package.swift` excludes the unused `v2_4_0_0`, builds `MtProtoDtlsTransport.cpp` and searches
+  `SharedHeaders/ffmpeg/include`); nothing iOS compiles changes. Android moves its tgcalls pin the same day.
+
 - **nanogram-deps 770f618 -> 7c9dcb0**: the manifest moves widget-sandbox to 204de742, quickjs to 2e9ba705 and twidget to
   8a76284b (the pins below) and adds nova (TelegramMessenger/nova-safe a0d05eaa; the Mac and Android, not iOS).
 

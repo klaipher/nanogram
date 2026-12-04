@@ -165,8 +165,9 @@ public protocol OngoingGroupCallEncryptionContext: AnyObject {
 }
 
 public final class OngoingGroupCallContext {
-    public static let supportsOpusDred = true
-    public static let supportsReferenceEngine = true
+    // The Mac's GroupCallThreadLocalContext (tgcalls macos/) runs GroupInstanceCustomImpl without Opus DRED.
+    public static let supportsOpusDred = false
+    public static let supportsReferenceEngine = false
 
     public struct AudioStreamData {
         public var engine: TelegramEngine
@@ -596,6 +597,8 @@ public final class OngoingGroupCallContext {
                 _videoContentType = .none
             }
             
+            // dredFixedPacketLossPercent, dredReceiveEnabled, opusDnnWeights and useReferenceImpl have no counterpart in the
+            // Mac bridge (tgcalls macos/), which this initializer matches; see supportsOpusDred.
             self.context = GroupCallThreadLocalContext(
                 queue: ContextQueueImpl(queue: queue),
                 networkStateUpdated: { state in
@@ -644,9 +647,6 @@ public final class OngoingGroupCallContext {
                     return OngoingGroupCallMediaChannelDescriptionTaskImpl(disposable: disposable)
                 },
                 outgoingAudioBitrateKbit: outgoingAudioBitrateKbit ?? 32,
-                dredFixedPacketLossPercent: dredFixedPacketLossPercent,
-                dredReceiveEnabled: dredReceiveEnabled,
-                opusDnnWeights: opusDnnWeights,
                 videoContentType: _videoContentType,
                 enableNoiseSuppression: enableNoiseSuppression,
                 disableAudioInput: disableAudioInput,
@@ -664,8 +664,7 @@ public final class OngoingGroupCallContext {
                             return encryptionContext.decrypt(message: data, userId: userId)
                         }
                     }
-                },
-                useReferenceImpl: useReferenceImpl
+                }
             )
 
             let queue = self.queue
@@ -976,7 +975,7 @@ public final class OngoingGroupCallContext {
         }
         
         func makeIncomingVideoView(endpointId: String, requestClone: Bool, completion: @escaping (OngoingCallContextPresentationCallVideoView?, OngoingCallContextPresentationCallVideoView?) -> Void) {
-            self.context.makeIncomingVideoView(withEndpointId: endpointId, requestClone: requestClone, completion: { [listenerVideo = self.listenerVideo] mainView, _, renderBroadcastFrame in
+            self.context.makeIncomingVideoView(withEndpointId: endpointId, requestClone: requestClone, completion: { mainView, _ in
                 if let mainView = mainView {
                     #if os(macOS)
                     let mainVideoView = OngoingCallContextPresentationCallVideoView(
@@ -1015,9 +1014,6 @@ public final class OngoingGroupCallContext {
                             mainView?.render(to: size, animated: animated)
                         }
                     )
-                    if let listenerVideo, let renderBroadcastFrame {
-                        mainVideoView.broadcastVideoDisposable = listenerVideo.subscribeNativeFrames(endpointId: endpointId, render: renderBroadcastFrame)
-                    }
                     completion(mainVideoView, nil)
                     #endif
                 } else {
@@ -1067,10 +1063,6 @@ public final class OngoingGroupCallContext {
 
         func addExternalAudioData(data: Data) {
             self.context.addExternalAudioData(data)
-        }
-
-        func setIncomingAudioHandler(_ handler: (([OngoingCallIncomingAudio]) -> Void)?) {
-            self.context.setIncomingAudioHandler(handler)
         }
 
         func getStats(completion: @escaping (Stats) -> Void) {
@@ -1317,12 +1309,6 @@ public final class OngoingGroupCallContext {
     public func addExternalAudioData(data: Data) {
         self.impl.with { impl in
             impl.addExternalAudioData(data: data)
-        }
-    }
-
-    public func setIncomingAudioHandler(_ handler: (([OngoingCallIncomingAudio]) -> Void)?) {
-        self.impl.with { impl in
-            impl.setIncomingAudioHandler(handler)
         }
     }
 
