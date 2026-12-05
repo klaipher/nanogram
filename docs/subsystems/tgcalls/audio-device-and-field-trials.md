@@ -59,15 +59,17 @@ objects read it, from then on.
   `HandleInterruptionEnd`), what `WebRTC-Audio-iOS-Holding` turned on. The device is shared by the calls and outlives
   them, so it reads no call's trials; it read the process-wide string, which every 1:1 engine set and the custom group
   engine's string lacks, so before 2026-11-26 whether it restarted depended on which call had started last.
-- **Opus DRED in 1:1 calls** (**Nanogram**: built out, see `build-macos-linux.md`; `InstanceV2ReferenceImpl` only; design telegram-ios
+- **Opus DRED in 1:1 calls** (`InstanceV2ReferenceImpl` only; design telegram-ios
   `docs/superpowers/specs/2026-11-26-opus-dred-p2p-calls-design.md`): `audio_dred` in the call's custom parameters
-  (default on) and usable `Descriptor::opusDnnWeights`. The encoders get 1 s of DRED and the weights only (libopus's
+  (default on) and usable weights (**Nanogram**: built into libopus, so no `Descriptor::opusDnnWeights` is needed; see
+  `build-macos-linux.md`). The encoders get 1 s of DRED and the weights only (libopus's
   adaptive mode: DRED follows the loss WebRTC hears from the peer; FEC as negotiated), the audio sender's max bitrate
   is 64000 and the call's trials add `WebRTC-Audio-Allocation/min:48kbps,max:64kbps/`, so the audio floats between 48
   and 64 kbit/s with the bandwidth estimate (without DRED: 32 × 1024, which WebRTC's voice engine runs as a fixed
   allocation, min = max). The decoders get the weights. Under random loss the loss-based estimator holds the estimate
   at its floor, so the audio sits at 48 then (a device call at 17–24% loss: `Switch to HOLD. Bounded BWE: …`). Log:
-  `InstanceV2ReferenceImpl: Opus DRED on, weights 1998208 bytes, audio 48000-64000 bps (caller)`. CLI:
+  `InstanceV2ReferenceImpl: Opus DRED on, weights built in, audio 48000-64000 bps (caller)` (upstream, with the
+  downloaded blob: `weights 1998208 bytes`). CLI:
   `tgcalls/tools/cli/CLAUDE.md`, "Opus DRED in 1:1 calls".
 
 ## Recording what a call plays (debug builds)

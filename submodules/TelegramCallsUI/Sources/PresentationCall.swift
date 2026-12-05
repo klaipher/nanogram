@@ -1306,14 +1306,14 @@ public final class PresentationCallImpl: PresentationCall {
                             let dredOverride = self.context.sharedContext.immediateExperimentalUISettings.callDredOverride
                             let contextCustomParameters = CallDredSettings.customParameters(customParameters, debugOverride: dredOverride)
                             var opusDnnWeights: Data?
-                            // Nanogram: no download while the native stack has no DRED (NanogramOpusDred).
-                            if NanogramOpusDred.nativeAvailable, CallDredSettings.requested(customParameters: customParameters, debugOverride: dredOverride) {
+                            // Nanogram: libopus carries the weights (NanogramOpusDred): nothing to read or download.
+                            if NanogramOpusDred.privateCallFetchesWeights(requested: CallDredSettings.requested(customParameters: customParameters, debugOverride: dredOverride)) {
                                 opusDnnWeights = OpusDredWeightsLoader.shared.cachedWeights()
                                 if opusDnnWeights == nil {
                                     OpusDredWeightsLoader.shared.prefetch(fetch: OpusDredWeightsLoader.voipModelsFetch(engine: self.context.engine))
                                 }
                             }
-                            Logger.shared.log("PresentationCall", CallDredSettings.logLine(customParameters: customParameters, debugOverride: dredOverride, weightsSize: opusDnnWeights?.count))
+                            Logger.shared.log("PresentationCall", NanogramOpusDred.privateCallLogLine(customParameters: customParameters, debugOverride: dredOverride, weightsSize: opusDnnWeights?.count))
 
                             let ongoingContext = OngoingCallContext(account: self.context.account, callSessionManager: self.callSessionManager, callId: id, internalId: self.internalId, proxyServer: proxyServer, initialNetworkType: self.currentNetworkType, updatedNetworkType: self.updatedNetworkType, serializedData: self.serializedData, key: key, isOutgoing: sessionState.isOutgoing, video: self.videoCapturer, connections: updatedConnections, maxLayer: maxLayer, version: version, customParameters: contextCustomParameters, opusDnnWeights: opusDnnWeights, allowP2P: allowsP2P, enableTCP: self.enableTCP, enableStunMarking: self.enableStunMarking, audioSessionActive: contextAudioSessionActive, logName: logName, preferredVideoCodec: self.preferredVideoCodec, audioDevice: self.sharedAudioContext?.audioDevice)
                             self.ongoingContext = ongoingContext

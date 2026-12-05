@@ -9,7 +9,7 @@ Read the matching document before touching an area:
 
 | Area | Document |
 |---|---|
-| macOS and Linux builds, host-build `NDEBUG` rules, the WebRTC fork (M159) and its patches, Opus DRED built out | docs/subsystems/tgcalls/build-macos-linux.md |
+| macOS and Linux builds, host-build `NDEBUG` rules, the WebRTC fork (M159) and its patches, Opus DRED with built-in weights | docs/subsystems/tgcalls/build-macos-linux.md |
 | AV1 build pieces, the call screen's video debug controls | docs/subsystems/tgcalls/av1-and-video-debug.md |
 | SCTP signaling: writable gate, timers, sending before the association, the fast path | docs/subsystems/tgcalls/sctp-signaling.md |
 | InstanceV2CompatImpl (protocol 14.0.0, 8.0.0's wire) | docs/subsystems/tgcalls/instancev2-compat.md |

@@ -36,15 +36,17 @@ optimization_flags = select({
 TGCALLS_CUSTOM_GROUP_ENGINE = True
 TGCALLS_CUSTOM_P2P_ENGINE = True
 
-# Nanogram: Opus DRED (group/GroupOpusDred.h) needs upstream's WebRTC fork patch ("TGCALLS PATCH: Opus DRED":
-# AudioEncoderOpusConfig::dred_duration_10ms, AudioDecoderOpusConfig::dnn_weights, WebRtcOpus_DnnWeightsAreWellFormed)
-# and a libopus built with DRED. Our klaipher/webrtc pin has the patch since M159 (645ecea72), but our libopus has no
-# DRED (shared/opus/opus-options.sh: OPUS_DRED=OFF), so tgcalls builds as upstream builds it against another WebRTC: no
-# TGCALLS_ENABLE_OPUS_DRED, the engines send and rebuild no DRED (groupOpusDredAvailable() is false). Turn on together
-# with the shared opus options and TelegramCallsUI's NanogramOpusDred.nativeAvailable. A libopus without DRED answers
-# OPUS_UNIMPLEMENTED to every OPUS_SET_DRED_DURATION, 0 included, so the fork's encoder must not RTC_CHECK that call
-# (audio_encoder_opus.cc, RecreateEncoderInstance); with the check every Opus encoder aborts.
-TGCALLS_OPUS_DRED = False
+# Opus DRED (group/GroupOpusDred.h), on as in upstream 13.5 (2026-12-05). It needs the WebRTC fork's patch ("TGCALLS
+# PATCH: Opus DRED": AudioEncoderOpusConfig::dred_duration_10ms, AudioDecoderOpusConfig::dnn_weights,
+# WebRtcOpus_DnnWeightsAreWellFormed; in our klaipher/webrtc pin since M159) and a libopus built with DRED. Nanogram
+# difference: our libopus has DRED with its neural weights compiled in (shared/opus/opus-options.sh: OPUS_DRED=ON, no
+# USE_WEIGHTS_FILE; the same tables Telegram's downloaded blob is written from), which the fork's NANOGRAM PATCH
+# WebRtcOpus_DnnWeightsBuiltIn() detects, so the engines need no blob (TelegramCallsUI's NanogramOpusDred: no download,
+# no join wait). When DRED is used stays upstream's: GroupCallDredSettings (group_call_dred_loss,
+# ios_killswitch_disable_group_call_dred_receive) and the 1:1 call's audio_dred (CallDredSettings). The fork's encoder
+# asks libopus for a DRED duration only when one is wanted (8d4a7d0f; a libopus without DRED answers OPUS_UNIMPLEMENTED
+# to every OPUS_SET_DRED_DURATION, 0 included): a guard, since no app builds libopus without DRED any more.
+TGCALLS_OPUS_DRED = True
 
 tgcalls_opus_dred_copts = ["-DTGCALLS_ENABLE_OPUS_DRED=1"] if TGCALLS_OPUS_DRED else []
 
@@ -586,14 +588,15 @@ cc_test(
     ],
     copts = av1_test_copts,
     linkopts = av1_test_linkopts,
-    # libopus's weights blob, which the group engines take as GroupInstanceDescriptor::opusDnnWeights.
+    # libopus's weights blob, which the group engines take as GroupInstanceDescriptor::opusDnnWeights. Our libopus has
+    # the weights built in; the test passes the blob to show it is ignored.
     data = ["//third-party/opus:opus_dnn_weights"],
     env = {"OPUS_DNN_WEIGHTS": "$(rootpath //third-party/opus:opus_dnn_weights)"},
     deps = [":tgcalls_core"],
 )
 
-# The same test against GroupOpusDred.cpp compiled without TGCALLS_ENABLE_OPUS_DRED, as Telegram-Mac's Package.swift
-# and tdesktop (whose WebRTC has no DRED) compile it: the group engines then never ask for DRED.
+# The same test against GroupOpusDred.cpp compiled without TGCALLS_ENABLE_OPUS_DRED, as tdesktop (whose WebRTC has no
+# DRED) compiles it: the group engines then never ask for DRED, even against our libopus with its built-in weights.
 cc_test(
     name = "group_opus_dred_unavailable_test",
     srcs = [

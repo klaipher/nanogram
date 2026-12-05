@@ -14,6 +14,7 @@
 #include "api/environment/environment_factory.h"
 #include "api/units/time_delta.h"
 #include "api/units/timestamp.h"
+#include "modules/audio_coding/codecs/opus/opus_interface.h"
 #include "system_wrappers/include/clock.h"
 #include "OpusDredTestSignal.h"
 
@@ -170,15 +171,31 @@ bool SamePackets(const std::vector<webrtc::Buffer>& a, const std::vector<webrtc:
     return true;
 }
 
-// libopus is built without weights: a sender asked for DRED without a usable blob (none, or malformed: libopus does
-// not survive one) sends exactly what a sender without DRED sends, no DRED and no bitrate set aside for it.
-void testWithoutUsableWeightsNoDred() {
+// NANOGRAM PATCH: the app's libopus has DRED with its weights compiled in (shared/opus/opus-options.sh). If this fails,
+// the shared options lost OPUS_DRED or gained USE_WEIGHTS_FILE, and every call silently runs without DRED.
+void testWeightsAreBuiltIn() {
+    const int builtIn = WebRtcOpus_DnnWeightsBuiltIn();
+    std::printf("testWeightsAreBuiltIn: %d\n", builtIn);
+    CHECK_TRUE(builtIn == 1);
+}
+
+// A sender asked for DRED without a usable blob (none, or malformed: a USE_WEIGHTS_FILE libopus does not survive one).
+// Upstream's libopus is built without weights: it sends exactly what a sender without DRED sends, no DRED and no
+// bitrate set aside for it. NANOGRAM PATCH: with the weights built in, the blob is not needed and never read: it sends
+// DRED, and the same packets as with Telegram's blob.
+void testWithoutAUsableBlob() {
     const webrtc::Environment env = webrtc::CreateEnvironment();
     const auto pcm = opus_dred_test::MakeVoicedTestSignal(48000, 2000);
     webrtc::AudioEncoderOpusConfig plain = opus_dred_test::GroupDredConfig();
     plain.dred_duration_10ms = 0;
     plain.dnn_weights = nullptr;
-    const auto reference = opus_dred_test::EncodeWithDred(env, plain, pcm);
+    const auto withoutDred = opus_dred_test::EncodeWithDred(env, plain, pcm);
+    const bool builtIn = WebRtcOpus_DnnWeightsBuiltIn() == 1;
+    const auto withTheBlob = opus_dred_test::EncodeWithDred(env, opus_dred_test::GroupDredConfig(), pcm);
+    if (builtIn) {
+        CHECK_TRUE(ShareWithDred(withTheBlob, kPacketsPer500Ms) >= 0.9);
+        CHECK_TRUE(!SamePackets(withTheBlob, withoutDred));
+    }
 
     const auto& good = *opus_dred_test::DnnWeights();
     std::vector<std::shared_ptr<const std::vector<uint8_t>>> unusable = {
@@ -192,12 +209,17 @@ void testWithoutUsableWeightsNoDred() {
         config.dnn_weights = weights;
         const auto packets = opus_dred_test::EncodeWithDred(env, config, pcm);
         CHECK_TRUE(!packets.empty());
-        CHECK_TRUE(ShareWithDred(packets, 0) == 0.0);
-        CHECK_TRUE(SamePackets(packets, reference));
+        if (builtIn) {
+            CHECK_TRUE(SamePackets(packets, withTheBlob));
+        } else {
+            CHECK_TRUE(ShareWithDred(packets, 0) == 0.0);
+            CHECK_TRUE(SamePackets(packets, withoutDred));
+        }
     }
 }
 
-// The encoder is recreated on a config change (frame length, bitrate, Reset): the weights load again each time.
+// The encoder is recreated on a config change (frame length, bitrate, Reset): DRED is set up again each time (the blob
+// loads again; built-in weights need nothing).
 void testDredSurvivesRecreation() {
     const webrtc::Environment env = webrtc::CreateEnvironment();
     auto encoder = opus_dred_test::MakeOpusEncoder(env, opus_dred_test::GroupDredConfig());
@@ -228,12 +250,13 @@ void testConfigBounds() {
 }  // namespace
 
 int main() {
+    testWeightsAreBuiltIn();
     testDredInEveryPacket();
     testFixedLossIgnoresReports();
     testAdaptiveDredFollowsReportedLoss(64000);
     testAdaptiveDredFollowsReportedLoss(48000);
     testDefaultsUnchanged();
-    testWithoutUsableWeightsNoDred();
+    testWithoutAUsableBlob();
     testDredSurvivesRecreation();
     testConfigBounds();
     if (g_failures != 0) {

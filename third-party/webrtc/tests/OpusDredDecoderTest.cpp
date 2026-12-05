@@ -323,14 +323,19 @@ void testNo48kNoDred() {
     CHECK_TRUE(CountPriority(results, 2) == 0);
 }
 
-// The weights blob is libopus's external input: without it a decoder has no DRED (libopus is built without weights).
-void testWithoutWeightsNoDred() {
+// A decoder without a blob. Upstream's libopus is built without weights, so the blob is its external input: without it
+// a decoder has no DRED. NANOGRAM PATCH: ours has them built in, so it rebuilds all the same.
+void testWithoutABlob() {
     const auto env = MakeEnv(kDredTrialOnly);
     auto decoder = MakeDecoder(env, 1, 48000, nullptr);
     const auto& p = GroupPackets()[PacketWithReach(14400)];
     const auto results = decoder->ParsePayloadWithGap(Copy(p), kTimestamp, 14400);
     CHECK_TRUE(CountPriority(results, 0) == 1);
-    CHECK_TRUE(CountPriority(results, 2) == 0);
+    if (WebRtcOpus_DnnWeightsBuiltIn() == 1) {
+        CHECK_TRUE(CountPriority(results, 2) > 0);
+    } else {
+        CHECK_TRUE(CountPriority(results, 2) == 0);
+    }
 }
 
 std::vector<std::shared_ptr<const std::vector<uint8_t>>> MalformedWeights() {
@@ -345,16 +350,22 @@ std::vector<std::shared_ptr<const std::vector<uint8_t>>> MalformedWeights() {
     return bad;
 }
 
-// libopus dereferences a null model list when a blob does not parse, so a malformed blob must never reach it: such a
-// decoder is a decoder without DRED, and still decodes.
-void testMalformedWeightsNoDred() {
+// A USE_WEIGHTS_FILE libopus dereferences a null model list when a blob does not parse, so a malformed blob must never
+// reach it: such a decoder is a decoder without DRED, and still decodes. NANOGRAM PATCH: with the weights built in the
+// blob is never read: the decoder rebuilds from DRED with its own, and still decodes.
+void testMalformedBlob() {
     const auto env = MakeEnv(kDredAndPlcTrials);
     const auto& p = GroupPackets()[PacketWithReach(14400)];
+    const bool builtIn = WebRtcOpus_DnnWeightsBuiltIn() == 1;
     for (const auto& weights : MalformedWeights()) {
         auto decoder = MakeDecoder(env, 1, 48000, weights);
         const auto results = decoder->ParsePayloadWithGap(Copy(p), kTimestamp, 14400);
         CHECK_TRUE(CountPriority(results, 0) == 1);
-        CHECK_TRUE(CountPriority(results, 2) == 0);
+        if (builtIn) {
+            CHECK_TRUE(CountPriority(results, 2) > 0);
+        } else {
+            CHECK_TRUE(CountPriority(results, 2) == 0);
+        }
         std::vector<int16_t> out(5760);
         webrtc::AudioDecoder::SpeechType type;
         CHECK_TRUE(decoder->Decode(p.data(), p.size(), 48000, out.size() * sizeof(int16_t), out.data(), &type) ==
@@ -410,8 +421,8 @@ int main() {
     testMalformedOrForeignDredIgnored();
     testStereoDecoderDredPiece();
     testNo48kNoDred();
-    testWithoutWeightsNoDred();
-    testMalformedWeightsNoDred();
+    testWithoutABlob();
+    testMalformedBlob();
     testWeightsWellFormedCheck();
     testConcealmentStopsAfterOneSecond();
     if (g_failures != 0) {

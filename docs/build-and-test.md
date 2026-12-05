@@ -157,8 +157,9 @@ its host.
 AV1 (`:group_video_payload_types_test`, `:av1_top_stream_encoder_test`, `:av1_top_layer_factory_test`,
 `:group_av1_decision_test`) and Opus DRED in group calls (`:group_opus_dred_test`, `:group_opus_dred_unavailable_test`,
 against a build without DRED); `//third-party/svt-av1:svt_av1_api_test`; `//third-party/opus:opus_dred_smoke_test`,
-`//third-party/webrtc:opus_dred_encoder_test`, `:opus_dred_decoder_test`, `:neteq_dred_test` (libopus is built without
-its neural weights, which these read from `//third-party/opus:opus_dnn_weights`; the quality report is
+`//third-party/webrtc:opus_dred_encoder_test`, `:opus_dred_decoder_test`, `:neteq_dred_test` (libopus has DRED with its
+neural weights built in, which the smoke test, `opus_dred_encoder_test` and `group_opus_dred_test` check; the others
+still read Telegram's blob from `//third-party/opus:opus_dnn_weights` to show it is ignored; the quality report is
 `bazel run //third-party/webrtc:opus_dred_quality`). Swift (`swift_test`): `//submodules/MosaicLayout:MosaicLayoutTests`
 (the album mosaic), `//submodules/TelegramUI/Components/Chat/ChatInputDictationEngine:ChatInputDictationEngineTests`
 (tinyasr and tinylid with their real models), `//submodules/TelegramUI/Components/StreamingTextReveal:StreamingTextRevealTests`,

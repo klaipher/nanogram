@@ -3692,16 +3692,12 @@ opus_dred_test_copts = [
     "-Iexternal/abseil-cpp+",
 ] + arch_specific_cflags + optimization_flags
 
-# libopus is built without its neural weights: the tests load the blob from OPUS_DNN_WEIGHTS
-# (opus_dred_test::DnnWeights).
+# Upstream's libopus is built without its neural weights, and its tests load the blob from OPUS_DNN_WEIGHTS
+# (opus_dred_test::DnnWeights). Ours has them built in (shared/opus/opus-options.sh, the WebRTC fork's NANOGRAM PATCH
+# WebRtcOpus_DnnWeightsBuiltIn): the tests run against the app's own libopus, and still pass the blob to show it is
+# ignored and to check WebRtcOpus_DnnWeightsAreWellFormed. Not manual since 2026-12-05 (DRED on in all three apps).
 opus_dred_test_data = ["//third-party/opus:opus_dnn_weights"]
 opus_dred_test_env = {"OPUS_DNN_WEIGHTS": "$(rootpath //third-party/opus:opus_dnn_weights)"}
-
-# Manual here, as //third-party/opus:opus_dred_smoke_test: our libopus is built from the shared options with
-# OPUS_DRED=OFF (shared/opus/opus-options.sh), so the encoder writes no DRED and these tests fail by design. Clear the
-# tag when the shared options turn DRED on (with TGCALLS_OPUS_DRED in submodules/TgVoipWebrtc/BUILD). They need a
-# DRED libopus; a test-only second libopus (and a second WebRTC linked to it) is what the one-source rule forbids.
-opus_dred_test_tags = ["manual"]
 
 cc_test(
     name = "opus_dred_encoder_test",
@@ -3710,7 +3706,6 @@ cc_test(
     cxxopts = ["-std=c++20"],
     data = opus_dred_test_data,
     env = opus_dred_test_env,
-    tags = opus_dred_test_tags,
     deps = [":webrtc"],
 )
 
@@ -3721,7 +3716,6 @@ cc_test(
     cxxopts = ["-std=c++20"],
     data = opus_dred_test_data,
     env = opus_dred_test_env,
-    tags = opus_dred_test_tags,
     deps = [":webrtc"],
 )
 
@@ -3732,7 +3726,6 @@ cc_test(
     cxxopts = ["-std=c++20"],
     data = opus_dred_test_data,
     env = opus_dred_test_env,
-    tags = opus_dred_test_tags,
     deps = [":webrtc"],
 )
 

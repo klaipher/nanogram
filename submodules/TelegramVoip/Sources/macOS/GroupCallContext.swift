@@ -165,8 +165,9 @@ public protocol OngoingGroupCallEncryptionContext: AnyObject {
 }
 
 public final class OngoingGroupCallContext {
-    // The Mac's GroupCallThreadLocalContext (tgcalls macos/) runs GroupInstanceCustomImpl without Opus DRED.
-    public static let supportsOpusDred = false
+    // The Mac's GroupCallThreadLocalContext (tgcalls macos/) runs GroupInstanceCustomImpl with Opus DRED (tgcalls built
+    // with TGCALLS_ENABLE_OPUS_DRED, libopus with its weights built in), as Telegram for macOS 13.4.0; no reference engine.
+    public static let supportsOpusDred = true
     public static let supportsReferenceEngine = false
 
     public struct AudioStreamData {
@@ -597,8 +598,8 @@ public final class OngoingGroupCallContext {
                 _videoContentType = .none
             }
             
-            // dredFixedPacketLossPercent, dredReceiveEnabled, opusDnnWeights and useReferenceImpl have no counterpart in the
-            // Mac bridge (tgcalls macos/), which this initializer matches; see supportsOpusDred.
+            // useReferenceImpl has no counterpart in the Mac bridge (tgcalls macos/), which runs the custom engine only;
+            // see supportsReferenceEngine.
             self.context = GroupCallThreadLocalContext(
                 queue: ContextQueueImpl(queue: queue),
                 networkStateUpdated: { state in
@@ -647,6 +648,9 @@ public final class OngoingGroupCallContext {
                     return OngoingGroupCallMediaChannelDescriptionTaskImpl(disposable: disposable)
                 },
                 outgoingAudioBitrateKbit: outgoingAudioBitrateKbit ?? 32,
+                dredFixedPacketLossPercent: dredFixedPacketLossPercent,
+                dredReceiveEnabled: dredReceiveEnabled,
+                opusDnnWeights: opusDnnWeights,
                 videoContentType: _videoContentType,
                 enableNoiseSuppression: enableNoiseSuppression,
                 disableAudioInput: disableAudioInput,

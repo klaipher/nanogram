@@ -204,26 +204,17 @@ lost audio from incoming DRED. `GroupCallDredSettings` reads it when the call cr
   absent.
 - `ios_killswitch_disable_group_call_dred_receive` (non-zero or `true`): listeners ignore DRED and keep NetEq's own
   concealment.
-- **The neural weights are downloaded** (`OpusDredWeightsLoader`, `Tests/OpusDredWeightsLoaderTests.swift`):
-  libopus is built without them, and the server lists them in `messages.getVoipModels`, asked with version 1
-  (`OpusDredWeightsLoader.voipModelsVersion`): the blob `//third-party/opus:opus_dnn_weights` (1,998,208 bytes). Each
-  download asks for the list again and takes the first record whose document has the pinned size (`weightsDocument`),
-  fetched as a standalone file (the list's file reference is fresh). They are kept in Application
-  Support/OpusDredWeights (outside the media cache, as the speech-to-text models) and used only when their size and
-  sha256 match the pin (`Expected.opus161`: a new Opus release means a new pin).
-  - A call that needs them (DRED on either way, not an RTMP stream) settles them when it is created: cached, at once;
-    otherwise the download starts and the call's engine waits for it at most 4 s (`dredWeightsJoinPending` in
-    `PresentationGroupCall.updateSessionState`). After 4 s, or at once when the download fails, the call starts
-    without DRED and the download goes on; the next call has them. One download at a time, shared by every call; a
-    failed or refused one is started again by the next call.
-  - **Only one call per session waits in vain**: once a call has waited the whole 4 s (the download hangs), later
-    calls start at once without DRED, starting a new download when none runs, until one lands.
-  - The call log: `Opus DRED weights: not cached, downloading (the call waits at most 4 s)`; what the server listed,
-    `Opus DRED weights: messages.getVoipModels(1) lists N: [v<version> <file name> <mime type> <size> bytes, …]` (or
-    `… failed: <code> <text>`, or `no record of 1998208 bytes`); the loader's outcome,
-    `downloaded and kept, 1998208 bytes`, `downloaded N bytes that are not the pinned weights, refused` or `the
-    download failed`; then `the call starts with them` or `not here (failed, refused or over 4 s), the call starts
-    without DRED`. The `Opus DRED: …` line ends with `weights: 1998208 bytes` or `none`.
+- **The neural weights are built in (Nanogram)**: our libopus compiles them in (`shared/opus/opus-options.sh`; the same
+  tables as Telegram's blob, `shared/opus/dnn-blob.py`), so `NanogramOpusDred.weightsBuiltIn` is true and
+  `startSettlingDredWeights` settles at once (`NanogramOpusDred.groupCallFetchesWeights` is false): no
+  `messages.getVoipModels` request, no Application Support/OpusDredWeights, no join wait. The `Opus DRED: …` line ends
+  with `weights: built in`; tgcalls logs `… send 25%, receive on, weights built in`. Test: `Tests/NanogramOpusDredTests.swift`.
+  Upstream's loader (`OpusDredWeightsLoader`, `Tests/OpusDredWeightsLoaderTests.swift`) stays for upstream merges and is
+  never called. What it does upstream, where libopus is built without the weights: it asks `messages.getVoipModels`
+  with version 1 (`OpusDredWeightsLoader.voipModelsVersion`) for the blob `//third-party/opus:opus_dnn_weights`
+  (1,998,208 bytes), takes the first record of the pinned size, keeps it in Application Support/OpusDredWeights when
+  its size and sha256 match the pin (`Expected.opus161`), and a group call that needs it waits for it at most 4 s
+  (`dredWeightsJoinPending`); after that the call starts without DRED.
 - Testing: Debug Settings ▸ "Group calls: DRED loss" (Server, Off, 5/10/15/20/25%; every build) replaces the server's
   figure for the next call. With FEC off, DRED's share of the 40 kbit/s grows with the figure up to 25% and not beyond
   (libopus `compute_dred_bitrate`; above 25% only the main codec's loss hardening changes); in a debug build `TG_GROUP_CALL_DRED_LOSS=<percent>` in the launch environment wins over
@@ -245,12 +236,13 @@ the bandwidth estimate instead of a fixed 32 × 1024; random loss holds the esti
 - **Debug Settings ▸ "Calls: DRED"** (Server, On, Off; `ExperimentalUISettings.callDredOverride`, every build): written
   into the parameters the engine gets (`CallDredSettings.customParameters`), for the next call. Each side decides for
   itself; DRED on one side only is fine (the other ignores the extension).
-- **Weights, no wait:** when the call goes active, `PresentationCall` takes `OpusDredWeightsLoader.shared.cachedWeights()`;
-  without them the call starts without DRED and `prefetch` downloads them for the next call (the same pinned blob and
-  cache as group calls).
-- **Logs:** the app log `Opus DRED (1:1): server audio_dred true|false|absent, override on|off|none, weights N
-  bytes|none`; the call log `InstanceV2ReferenceImpl: Opus DRED on, weights 1998208 bytes, audio 48000-64000 bps (caller)`
-  (or `off (audio_dred false)`, `off, no weights`), the encoder's `Opus encoder with DRED: …` and the decoder's
-  `Opus DRED receive …` lines.
+- **Weights:** built into libopus (Nanogram; `NanogramOpusDred.privateCallFetchesWeights` is false), so every call
+  that asks for DRED has it, the first one after install included. Upstream instead takes
+  `OpusDredWeightsLoader.shared.cachedWeights()` when the call goes active and, without them, starts without DRED and
+  prefetches them for the next call.
+- **Logs:** the app log `Opus DRED (1:1): server audio_dred true|false|absent, override on|off|none, weights built in`
+  (`NanogramOpusDred.privateCallLogLine`); the call log `InstanceV2ReferenceImpl: Opus DRED on, weights built in, audio
+  48000-64000 bps (caller)` (or `off (audio_dred false)`), the encoder's `Opus encoder with DRED: …, weights built in`
+  and the decoder's `Opus DRED receive …` lines.
 - The engine runs on its own field trials and no longer sets the process-wide string (tgcalls `CLAUDE.md`), so a 1:1
   call no longer changes a running custom-engine group call's trials, nor such a call the 1:1 call's.

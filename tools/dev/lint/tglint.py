@@ -387,7 +387,7 @@ def call_text(block):
 
 def is_manual(block, text):
     """Whether a test rule's `tags` hold "manual": Bazel leaves such a test out of wildcard runs, and so does the hook
-    (they are run by hand, e.g. the Opus DRED tests while libopus is built without DRED). The value is evaluated against
+    (they are run by hand, e.g. a test whose dependency a build switch leaves out). The value is evaluated against
     the BUILD file's module-level constants (booleans, flat lists); an expression that does not evaluate counts as not
     manual, so the test still runs."""
     tags = re.search(r'^\s*tags\s*=\s*(.+?),?\s*$', call_text(block), re.M)

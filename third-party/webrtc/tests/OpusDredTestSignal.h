@@ -26,7 +26,8 @@
 namespace opus_dred_test {
 
 // libopus's DNN weights blob (//third-party/opus:opus_dnn_weights), from the path the test's BUILD rule puts in
-// OPUS_DNN_WEIGHTS; null when there is none. libopus is built without weights: DRED needs this blob.
+// OPUS_DNN_WEIGHTS; null when there is none. Upstream's libopus is built without weights and needs this blob for DRED;
+// ours has them built in (shared/opus/opus-options.sh) and ignores it: the tests still pass it to show that.
 inline std::shared_ptr<const std::vector<uint8_t>> DnnWeights() {
     static const std::shared_ptr<const std::vector<uint8_t>> weights = []() -> std::shared_ptr<const std::vector<uint8_t>> {
         const char* path = std::getenv("OPUS_DNN_WEIGHTS");
@@ -158,7 +159,9 @@ inline webrtc::AudioEncoderOpusConfig ShippedGroupDredConfig() {
     return config;
 }
 
-// Samples (48 kHz) of DRED the packet reaches back, 0 when it carries none.
+// Samples (48 kHz) of DRED the packet reaches back, 0 when it carries none. The DRED decoder is offered the blob, which
+// a USE_WEIGHTS_FILE libopus loads and ours (weights built in) refuses with OPUS_UNIMPLEMENTED; either way it then
+// parses (one with no weights at all answers OPUS_UNIMPLEMENTED to the parse: reach 0).
 inline int DredReach(const webrtc::Buffer& payload, int* dred_end = nullptr) {
     int error = 0;
     OpusDREDDecoder* decoder = opus_dred_decoder_create(&error);
@@ -166,9 +169,11 @@ inline int DredReach(const webrtc::Buffer& payload, int* dred_end = nullptr) {
     int end = 0;
     int reach = 0;
     const std::shared_ptr<const std::vector<uint8_t>> weights = DnnWeights();
-    if (decoder && dred && weights &&
-        opus_dred_decoder_ctl(decoder, OPUS_SET_DNN_BLOB(weights->data(), static_cast<opus_int32>(weights->size()))) ==
-            OPUS_OK) {
+    if (decoder && dred) {
+        if (weights) {
+            (void)opus_dred_decoder_ctl(decoder,
+                                        OPUS_SET_DNN_BLOB(weights->data(), static_cast<opus_int32>(weights->size())));
+        }
         reach = opus_dred_parse(decoder, dred, payload.data(), static_cast<opus_int32>(payload.size()), 48000, 48000,
                                 &end, 1);
     }

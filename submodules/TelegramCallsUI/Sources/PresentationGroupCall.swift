@@ -21,15 +21,6 @@ import CallsEmoji
 import TdBinding
 import LiquidGlassShapes
 
-/// Nanogram: whether this build's native stack can send or rebuild Opus DRED. Upstream 13.5 builds libopus with DRED and
-/// its WebRTC fork with the DRED patch; ours keeps libopus at the shared options (shared/opus/opus-options.sh,
-/// OPUS_DRED=OFF) and builds tgcalls without TGCALLS_ENABLE_OPUS_DRED (submodules/TgVoipWebrtc/BUILD,
-/// TGCALLS_OPUS_DRED). The engines then ignore the weights, so the calls neither download them (about 2 MB) nor wait for
-/// them at join (up to 4 s). Turn on together with those two.
-enum NanogramOpusDred {
-    static let nativeAvailable = false
-}
-
 private extension PresentationGroupCallState {
     static func initialValue(myPeerId: PeerId, title: String?, scheduleTimestamp: Int32?, subscribedToScheduled: Bool, isChannel: Bool) -> PresentationGroupCallState {
         return PresentationGroupCallState(
@@ -1787,11 +1778,13 @@ public final class PresentationGroupCallImpl: PresentationGroupCall {
         } else {
             needsEngine = true
         }
-        let loader = OpusDredWeightsLoader.shared
-        if !NanogramOpusDred.nativeAvailable || !needsEngine || !self.resolvedDredSettings().settings.needsWeights {
+        // Nanogram: libopus carries the weights (NanogramOpusDred): nothing to fetch or wait for. The loader is touched
+        // only after this (its `shared` creates Application Support/OpusDredWeights).
+        if !NanogramOpusDred.groupCallFetchesWeights(needsEngine: needsEngine, needsWeights: self.resolvedDredSettings().settings.needsWeights) {
             self.dredWeightsSettled = true
             return
         }
+        let loader = OpusDredWeightsLoader.shared
         if let cached = loader.cachedWeights() {
             self.dredWeights = cached
             self.dredWeightsSettled = true
@@ -1938,7 +1931,7 @@ public final class PresentationGroupCallImpl: PresentationGroupCall {
                         outgoingAudioBitrateKbit = Int32(value)
                     }
                     let (dredSettings, dredLossOverride) = self.resolvedDredSettings()
-                    Logger.shared.log("GroupCall", "Opus DRED: send \(dredSettings.fixedPacketLossPercent > 0 ? "\(dredSettings.fixedPacketLossPercent)%" : "off"), receive \(dredSettings.receiveEnabled ? "on" : "off") (server group_call_dred_loss: \(appConfiguration.data?[GroupCallDredSettings.lossAppConfigurationKey].flatMap { "\($0)" } ?? "absent"), test override: \(dredLossOverride.flatMap { "\($0)" } ?? "none"), weights: \(self.dredWeights.flatMap { "\($0.count) bytes" } ?? "none"))")
+                    Logger.shared.log("GroupCall", "Opus DRED: send \(dredSettings.fixedPacketLossPercent > 0 ? "\(dredSettings.fixedPacketLossPercent)%" : "off"), receive \(dredSettings.receiveEnabled ? "on" : "off") (server group_call_dred_loss: \(appConfiguration.data?[GroupCallDredSettings.lossAppConfigurationKey].flatMap { "\($0)" } ?? "absent"), test override: \(dredLossOverride.flatMap { "\($0)" } ?? "none"), weights: \(NanogramOpusDred.weightsDescription(self.dredWeights)))")
 
                     let contextAudioSessionActive: Signal<Bool, NoError>
                     if self.sharedAudioContext != nil {
