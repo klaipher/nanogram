@@ -79,6 +79,20 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
   suites (`//third-party/twidget:TwidgetRenderingTests`, WidgetRuntimeIOS, the widget harness and its conformance
   baseline), and a look at widgets with `margin-left: auto` in flex rows on a device.
 
+## 13.5 (202612051909) — 2026-12-05 — 2e99b2f82 (TestFlight; since 202612041252 / de312503f)
+
+Built from main 2e99b2f82: abfb887bf (tgcalls 7087cac1, the Mac-only call-media isolation hooks; nothing iOS compiles
+changes; nanogram-deps a894722) and 2e99b2f82 (Make.py decides `telegram_has_widget_runtime_extension` from this
+build's staged profiles). The first build with the WidgetRuntime extension: the owner registered
+`org.klaipher.Nanogram.WidgetRuntime` with Enhanced Security on 2026-12-05, then `device_signing.py appstore-signing`
+and `profiles` made its App Store and development profiles (9 bundles each). The `.ipa` has
+`Nanogram.app/Extensions/WidgetRuntime.appex` and `Nanogram.app/Extensions/Nanogram.appexpt`; App Store validation
+accepted the upload (processed VALID). An earlier attempt from abfb887bf (202612051823) built without the extension
+because of the Make.py ordering bug; its upload was stopped before it finished. The push of 2e99b2f82 passed the
+pre-push hook. Not run on a device: a bot widget running in the extension is still to be checked by testers.
+What to Test set by `tg testflight`. dSYMs: ~/Library/Application Support/Nanogram/dsyms/202612051909.
+What to Test: Bot widgets: interactive widgets that some bots send in messages can now run. Turn them on in Settings > Nanogram Features > Bot Widgets (off by default). Each widget runs in a separate, protected process, never inside Nanogram itself. Please check: with the switch on, a message with a bot widget shows the widget; with it off, it shows a short note instead.
+
 ## 13.5 (202612041252) — 2026-12-04 — de312503f (TestFlight; since 202612040133 / 5674fac18)
 
 Built from main de312503f: the widget libraries on telegram-macos 13.3.0's pins (twidget 8a76284, widget-sandbox
