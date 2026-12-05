@@ -4,6 +4,17 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- **Make.py embeds the WidgetRuntime extension on a fresh checkout's first build** (2026-12-05). `resolve_configuration`
+  decided `telegram_has_widget_runtime_extension` by looking for `WidgetRuntime.mobileprovision` in
+  `build-input/configuration-repository/provisioning`, but this build's profiles are only in the staging folder at that
+  point and are synced into `provisioning` at the end. A new worktree (and the first build after the profile appeared)
+  therefore built without the extension: the TestFlight attempt 202612051823 from abfb887bf, the first after the owner
+  registered `org.klaipher.Nanogram.WidgetRuntime` and `device_signing.py profiles`/`appstore-signing` made its
+  profiles, had no `WidgetRuntime.appex`; its upload was stopped before it finished. The check now reads the staging
+  folder, so a removed profile also stops embedding at once. Upstream line (13.5 import). Test:
+  `build-system/Make/tests/test_widget_runtime_profile.py` (fresh checkout, no profile, stale profile; 2 of 3 failed
+  before the fix); `build-system/Make/tests` 111 pass.
+
 - **tgcalls 7087cac1, nanogram-deps a894722** (2026-12-05, the same day as the Mac and Android). klaipher/tgcalls
   `nanogram` gains the Mac app's call-media isolation hooks (port of upstream 6301cf7): the decoder factories are
   wrapped by `calls::video`/`calls::audio::wrapFactory` behind `#if defined(WEBRTC_MAC) &&
