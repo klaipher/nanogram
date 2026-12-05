@@ -4,6 +4,12 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- **tgcalls 7087cac1, nanogram-deps a894722** (2026-12-05, the same day as the Mac and Android). klaipher/tgcalls
+  `nanogram` gains the Mac app's call-media isolation hooks (port of upstream 6301cf7): the decoder factories are
+  wrapped by `calls::video`/`calls::audio::wrapFactory` behind `#if defined(WEBRTC_MAC) &&
+  __has_include("CallsRemote{Audio,Video}.hpp")`. iOS defines `WEBRTC_MAC` but has no such header, so it compiles what
+  it did; no behaviour change on iOS. The manifest moves the pin and adds the "Sandboxed call video" parity row.
+
 - **Mac test build: MultipartUpload reads `storagePath`; libprisma c9c36128, nanogram-deps ed7c14a** (2026-12-04, the
   same day as the Mac and Android). The resource-upload prefix (`MediaResourceData(path:..)` for a file still being
   written) reads `data.storagePath` instead of `data.path`, the same value; macOS 13.5 deprecates `path` and the Mac's
