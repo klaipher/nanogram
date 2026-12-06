@@ -144,6 +144,19 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
   suites (`//third-party/twidget:TwidgetRenderingTests`, WidgetRuntimeIOS, the widget harness and its conformance
   baseline), and a look at widgets with `margin-left: auto` in flex rows on a device.
 
+## 13.5 (202612061720) — 2026-12-06 — 3fdd2299d (TestFlight; since 202612060159 / 97b98c462)
+
+Built from main 3fdd2299d (`git log 97b98c462..3fdd2299d`: dc71c3bfd heap census in the short log, 3fdd2299d reverts of
+the two-loop caps on small video avatars and chat list v2 custom emoji; see Unreleased). Why: the owner's report of
+2026-12-06 (memory-limit kill at 3.1 GB after hours of foreground heap growth whose owner no counter names) and the
+owner's ask to remove timers that stop visible animation. Before the build: HeapCensusTests (host cc_test) and
+BackgroundDiagnosticsTests passed in Bazel; the push of 3fdd2299d passed the pre-push hook (13 Bazel test targets
+incl. ChatListV2ModelTests, DCTMultiAnimationRendererImplTests, HorizontalTabsComponentTests). The `.ipa` keeps
+`WidgetRuntime.appex`; Enhanced Security (soft mode) on the app, NotificationService and Share. Processed VALID, What to
+Test set by `tg testflight`. Not run on a device: the census line appears only after a background with 800 MB or more.
+dSYMs: ~/Library/Application Support/Nanogram/dsyms/202612061720 (symbolicate the census's image offsets with them).
+What to Test: - Animations: video avatars in chats and custom emoji in the chat list keep playing while they are on screen, as in official Telegram, instead of stopping after two loops. - Stability: after hours of use Nanogram can use too much memory and close by itself (for example while sending a photo). This build records a short summary of what fills the memory, so the cause can be found and fixed. - Please check: video avatars and chat list emoji keep moving; then use Nanogram as usual for a few hours and send a report (Settings > Send Report), especially if the app closed by itself.
+
 ## 13.5 (202612060159) — 2026-12-06 — 97b98c462 (TestFlight; since 202612051909 / 2e99b2f82)
 
 Built from main 97b98c462: Opus DRED on with upstream 13.5's gating and the weights compiled into libopus (nanogram-deps
