@@ -125,7 +125,7 @@
    "upstream_url": "https://github.com/dkaraush/tinyasr.git",
    "fork_url": "https://github.com/klaipher/tinyasr.git",
    "fork_branch": "nanogram",
-   "note": "fork since 2026-12-03 (added in 13.5): upstream 58acbfd plus our `accelerate` feature (901eb45); when upstream moves its pin, merge that commit into the fork's nanogram branch first, then move the manifest and the pin. Upstream rewrote its history on 2026-12-02 (58acbfd is on no upstream ref; the fork holds it), so a newer upstream pin is merged with --allow-unrelated-histories, never rebased (third-party/tinyasr/CLAUDE.md)."
+   "note": "fork since 2026-12-03 (added in 13.5): upstream 58acbfd (library version 6) plus our `accelerate` feature (901eb45) and, since 2026-12-06, upstream's streaming fix 5144cc9 taken back (ce7e2e1); when upstream moves its pin, merge that commit into the fork's nanogram branch first, then move the manifest and the pin. 58acbfd is an ancestor of upstream main (upstream force-pushed main once, on 2026-11-30, and that did not drop it), so a newer upstream pin is a plain merge, never --allow-unrelated-histories and never a rebase (third-party/tinyasr/CLAUDE.md)."
   },
   {
    "name": "tinylid",

@@ -7,25 +7,35 @@ transcription use it, instead of Apple's recognizers, for every language a serve
 `submodules/TelegramUI/Components/Chat/ChatInputDictationEngine` (`TinyASR.swift` is the Swift side of
 `tinyasr/include/tinyasr.h`).
 
-- **Pinned:** klaipher/tinyasr `nanogram` `654ded3` (2026-12-03) = upstream `58acbfd` (Telegram-iOS 13.5's pin,
-  **version 6**, below) + one code commit, `901eb45`, the cargo feature `accelerate` ("Accelerate" below), + a records
-  commit (`654ded3`: the fork's own `CHANGELOG.md` and `NANOGRAM-CHANGES.md`). Before: dkaraush `58acbfd`
-  (2026-11-24), `5a2c076` (2026-11-21, version 3).
-- **Why a fork** (owner decision 2026-12-02/03): the Accelerate commit, and upstream rewrote its history on 2026-12-02:
-  its `main` became one commit without a parent, `bcf0eb1` (version 7; `166da6b` on top since), and no upstream ref
-  (`main`, `refs/pull/*`) reaches `58acbfd` any more (`git ls-remote`, `merge-base --is-ancestor`): a fresh clone got
-  the old pin by its hash only while GitHub kept the object. The fork branch holds it. **Version 7 is not taken** (the
-  owner kept version 6; `bcf0eb1`'s tree is `58acbfd`'s plus new packs, TZF7 files and Silero VAD v6, 17 files). The
-  fork has exactly one branch with our code, `nanogram`; its `main` mirrors upstream's. Manifest:
-  `shared/shared-libraries.json` (`kind: fork`); `.gitmodules` url and branch match it (`check_shared.py`).
+- **Pinned:** klaipher/tinyasr `nanogram` `95bf70a` (2026-12-06) = upstream `58acbfd` (Telegram-iOS 13.5's pin,
+  **version 6**, below) + our code commit `901eb45`, the cargo feature `accelerate` ("Accelerate" below), + upstream's
+  `5144cc9` "fix bug of streaming words hanging after second pass" taken back onto version 6 (`ce7e2e1`, `git
+  cherry-pick -x`, `src/session.rs` only; Telegram-Android 13.4.4 ships it) + the fork's records commits (its own
+  `CHANGELOG.md` and `NANOGRAM-CHANGES.md`). The library version stays 6. Before: `654ded3` (2026-12-03, without
+  `5144cc9`); dkaraush `58acbfd` (2026-11-24), `5a2c076` (2026-11-21, version 3).
+- **`5144cc9` (live dictation):** the session keeps the last three frozen words. When the second pass has frozen the
+  open words and none are left open, stream words within 0.8 s of the last frozen word that repeat those words are
+  dropped, as was done before only for the open words; a word of two or more characters that is a prefix of one of
+  them, or starts with one, counts as a repeat. A finalised sentence no longer leaves a doubled word or a hanging piece
+  ("дума" after "думаешь?") in the live tail. No library test covers it.
+- **Why a fork** (owner decision 2026-12-02/03): the Accelerate commit, and library version 6. Upstream's `main` moved to
+  version 7 (`890dcd1`, 2026-11-30, by a force push of `main` from `8db6027`) and later versions; **version 7 is not
+  taken** (the owner kept version 6; version 7 adds new packs, TZF7 files and Silero VAD v6). The force push did not drop
+  `58acbfd`: upstream `main` still reaches it through the merge `e034289` (2026-11-25), so `git merge-base --is-ancestor
+  58acbfd upstream/main` succeeds (checked 2026-12-06 on a full clone). The note of 2026-12-03 that upstream had
+  rewritten its history and no upstream ref reached `58acbfd` was wrong. Upstream fixes that matter on version 6 are
+  taken back one by one (`5144cc9`). The fork has exactly one branch with our code, `nanogram`; its `main` mirrors
+  upstream's. Manifest: `shared/shared-libraries.json` (`kind: fork`); `.gitmodules` url and branch match it
+  (`check_shared.py`).
 - **Moving the fork:** a newer upstream pin (a Telegram-iOS sync; `tools/dev/upstream-sync` reports whether it is in
   `nanogram`) is merged INTO `nanogram`, never rebased onto: the branch only fast-forwards, so every commit an app
-  pinned stays reachable (`check_shared.py` checks the pin is on `origin/nanogram`). After the rewrite upstream's
-  history is unrelated to ours: `git merge --allow-unrelated-histories <upstream commit>`, keeping upstream's tree plus
-  the Accelerate change (it applies cleanly onto `bcf0eb1`). Then the manifest and the pin move the same day; re-run the
-  crate tests with and without the feature and the `nm` checks below. `tools/dev/native/check_accelerate.py` (run by
-  the pre-push hook) fails a pin whose `src/kernels.rs` lost the `accelerate` module or its call, or whose
-  `src/kernels/accelerate.rs` no longer calls `cblas_sgemm`, and a BUILD without the feature or the framework.
+  pinned stays reachable (`check_shared.py` checks the pin is on `origin/nanogram`). Upstream's history and ours share
+  `58acbfd`, so a plain `git merge <upstream commit>` does it (no `--allow-unrelated-histories`), keeping upstream's tree
+  plus the Accelerate change; once the new base contains `5144cc9`, `src/session.rs` takes upstream's text. Then the
+  manifest and the pin move the same day; re-run the crate tests with and without the feature and the `nm` checks
+  below. `tools/dev/native/check_accelerate.py` (run by the pre-push hook) fails a pin whose `src/kernels.rs` lost the
+  `accelerate` module or its call, or whose `src/kernels/accelerate.rs` no longer calls `cblas_sgemm`, and a BUILD
+  without the feature or the framework.
 - **`58acbfd` (version 6, the 2026-11-24 bump, the guide of 2026-11-24):**
   - TZF4–6 files: a per-language decoder vector (a dialect or script code shapes the output), models without English
     (`fr-de`), each language's writing rules (Chinese timed per character, its own sentence ends `。？！`). TZF1–3 still
@@ -164,8 +174,9 @@ multiply can run on Accelerate's `cblas_sgemm`, which Apple executes on the CPU'
 on M4 / A18 class): at tinylid's shapes 14-17x the NEON panel kernel, single-threaded (98 -> ~1500 GFLOP/s on an M4).
 
 - **Code:** a cargo feature `accelerate` (Apple targets only; other targets ignore it) in each crate, the one code
-  commit of our forks over upstream's pins: klaipher/tinyasr `nanogram` `901eb45` (on `58acbfd`; it also applies cleanly
-  onto upstream `bcf0eb1`), klaipher/tinylid `nanogram` `3e258cf` (on `dc720ee`); each fork has a records commit on top.
+  commit of our own in each fork over upstream's pins: klaipher/tinyasr `nanogram` `901eb45` (on `58acbfd`; it also
+  applies cleanly onto upstream `bcf0eb1`), klaipher/tinylid `nanogram` `3e258cf` (on `dc720ee`). tinyasr's branch also
+  carries upstream's `5144cc9` (`ce7e2e1`, above); each fork has records commits on top.
   Upstream could take it as is.
 - **BUILD:** `crate_features` of `:tinyasr_crate` / `:tinylid_crate` (the `rust_library` targets the one app-wide
   archive links, "The archive" above) lists `accelerate`, and the objc targets `TinyASR` / `TinyLID` link

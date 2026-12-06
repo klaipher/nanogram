@@ -2,8 +2,9 @@ load("@rules_cc//cc:objc_library.bzl", "objc_library")
 load("@rules_rust//rust:defs.bzl", "rust_library")
 
 # tinyasr (https://github.com/dkaraush/tinyasr; the submodule in ./tinyasr is our fork klaipher/tinyasr, branch nanogram,
-# upstream's 58acbfd plus the `accelerate` feature): on-device streaming speech recognition,
-# used by the composer's dictation (submodules/TelegramUI/Components/Chat/ChatInputDictationEngine). See CLAUDE.md.
+# upstream's 58acbfd plus the `accelerate` feature and upstream's streaming fix 5144cc9): on-device streaming speech
+# recognition, used by the composer's dictation (submodules/TelegramUI/Components/Chat/ChatInputDictationEngine).
+# See CLAUDE.md.
 #
 # Pinned, not inherited. rules_rust follows Bazel's compilation mode, so under --configuration=debug_* the recognizer
 # would otherwise compile at -Copt-level=0 and fall far behind real time. 3 is the fastest level measured (CLAUDE.md

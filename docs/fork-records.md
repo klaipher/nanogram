@@ -9,7 +9,7 @@ Every repository we maintain keeps two files at its root. Identical text in both
 | klaipher/tgcalls | TelegramMessenger/tgcalls (`development`) | `nanogram` (iOS + Mac + Android; renamed from `nanogram-shared` on 2026-11-14) | new | new |
 | klaipher/webrtc | ali-fareed/webrtc `M123` (the WebRTC tree Telegram-iOS builds) | `nanogram` (iOS + Mac + Android) | new | new |
 | klaipher/opus | xiph/opus (tag `v1.6.1`; fixes cherry-picked from `main`) | `nanogram` (iOS + Android; the Mac through its core pin, after its 13.5 sync) | new (2026-12-03) | new (2026-12-03) |
-| klaipher/tinyasr | dkaraush/tinyasr (Telegram-iOS 13.5's pin `58acbfd`; upstream rewrote its history on 2026-12-02) | `nanogram` (iOS; `main` mirrors upstream) | new (2026-12-03) | new (2026-12-03) |
+| klaipher/tinyasr | dkaraush/tinyasr (Telegram-iOS 13.5's pin `58acbfd`, library version 6, still on upstream `main`; fixes taken back one by one) | `nanogram` (iOS; `main` mirrors upstream) | new (2026-12-03) | new (2026-12-03) |
 | klaipher/tinylid | dkaraush/tinylid (Telegram-iOS 13.5's pin `dc720ee`) | `nanogram` (iOS) | new (2026-12-03) | new (2026-12-03) |
 | klaipher/nanogram-releases | none (downloads and Sparkle feed) | `main` | public notes only | not needed |
 
