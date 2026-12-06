@@ -913,11 +913,32 @@ Entries below were in the code and CHANGELOG.md but not here; each was checked a
 
 ### Toolchain, rules and library versions (iOS)
 - What: Apple rules from the Bazel registry instead of upstream's submodules (rules_apple 5.4.0 with
-  `build-system/patches/rules_apple-accept-any-certificate.patch`, rules_swift 4.2.2, apple_support, rules_xcodeproj); abseil as a
+  `build-system/patches/rules_apple-accept-any-certificate.patch`, rules_swift 4.3.0, apple_support 2.13.0, rules_xcodeproj); abseil as a
   module (since 13.5 at the M159 roll d9b93ccc, no module version); CMake, Ninja and Meson as external repos; libjpeg-turbo instead of mozjpeg (`third-party/libjpeg-turbo`); dav1d, libvpx and
   td at our own pins (libvpx since 13.5 at upstream's main commit 83cecfe8 with our arm64-simulator patch for iOS 26.0, not 13.5's ios7.0 variant; following a main commit instead of a tag is an open owner decision); one test simulator (`build-system/bazel-utils/test_simulator.bzl`, kept by `tools/dev/set-test-simulator.py`); xctestrunner carries only our `xctestrunner-xcresult-expected-failures.patch` (upstream 13.5's `xctestrunner-expected-failures.patch` covers less and is deleted, a165bf9a8).
-- Where: `MODULE.bazel`, `.gitmodules`, `build-system/patches/`, docs/local-development.md.
-- Upstream: no. Sync: `tools/dev/native/check_shared.py --side ios`; re-check the rules patches on a bump; delete upstream's xctestrunner patch again if a merge brings it back (`build-system/bazel-patches/CLAUDE.md`).
+- Ahead of Telegram-iOS 13.5 since 2026-12-06 (a014a48bb, 7aaed302e): Bazel 9.3.3 (13.5: 9.2.0), Xcode 27.2 in
+  `versions.json` (13.5: 27.1, `xcode` and `deploy_xcode`), bazel_features 1.57.0, rules_cc 0.2.29, rules_shell 0.10.0, Go
+  SDK 1.27.4, CMake 4.5.1 and Meson 1.11.2 (13.5: 4.1.2 and 1.6.0; Meson stays below 1.12 for Xcode's Python 3.9);
+  dav1d 1.5.5 from code.videolan.org (13.5: ali-fareed/dav1d 330e2067, 1.5.0+); libvpx main 7455465e, 20 commits past
+  13.5's 83cecfe8 (VP9 fixes 61cd13437 and a533e17b3); WAMR 2.4.6 as a submodule (13.5 vendors 2.4.5); libwebp at
+  991170bb on upstream's 1.6.0 branch (13.5 vendors 1.3.2); tlottie 59164037, v1.0.7 plus the Cargo.lock and AVX-kernel
+  fixes (13.5: v1.0.6, 92df98dc).
+- Where: `MODULE.bazel`, `.bazelversion`, `versions.json`, `.gitmodules` gitlinks, `build-system/patches/`, docs/local-development.md.
+- Upstream: no. Sync: `tools/dev/native/check_shared.py --side ios`; re-check the rules patches on a bump; delete upstream's xctestrunner patch again if a merge brings it back (`build-system/bazel-patches/CLAUDE.md`). On an upstream import keep our `versions.json` `bazel`, `xcode` and `deploy_xcode` values unless upstream's are newer (the `app` line is upstream's), and keep the newer library gitlinks unless upstream moves past them.
+
+### SVG parser fixes (nanosvg, iOS core copy, 2026-12-06)
+- What: `submodules/Svg/LegacyImpl/Sources/nanosvg.h` (memononen/nanosvg 3e2a632c plus Telegram's commented-out
+  closing lineTo and `nsvg__parseAttribs` in the shape handlers) carries upstream's later fixes: 419782d
+  (CVE-2019-1000032, bounded rgb() parsing), 402437f (`url(` without `)`), ddd39e9 (gradient reference loops),
+  dac455f and e7f5981 with 45eb9f8 (endless loops and malformed path data; numbers may start with a dot), 44e5e4c
+  (arc division by zero), 239e102 (`nsvgParseFromFile` seek and tell checks). Not taken: the colour-hex half of 419782d
+  (not a fix) and 5ed2222 (fixes a later rgb() parser this copy does not have).
+- Why: crafted SVG data (wallpaper patterns and other SVGs from the network) could overflow a stack buffer, read out of
+  bounds or hang the parser.
+- Where: `submodules/Svg/LegacyImpl/Sources/nanosvg.h` (c8f14bd6a).
+- Upstream: no (Telegram-iOS 13.5 still ships the 2019 copy); the fixes are upstream nanosvg's own, so they could be sent as is.
+- Sync: if upstream changes this file, keep the fixes and Telegram's two patches; `diff` against memononen/nanosvg
+  44e5e4c should show only Telegram's patches, the 419782d rgb() parser, 402437f and 239e102.
 
 ### App Info.plist and entitlements (iOS)
 - What (`TelegramInfoPlist` in `Telegram/BUILD`): no `fetch` background mode and no `RemindAboutChatIntent` (both in upstream);

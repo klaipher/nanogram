@@ -4,6 +4,56 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- **Dependency round 2026-12-06, iOS slice: toolchain, library pins, SVG parser fixes** (branch chore/deps-update;
+  not built, pure-Python checks run; the combined build of the round verifies it). Why: the round's read-only audit
+  found newer releases with security fixes (WAMR, libvpx, dav1d, libwebp, nanosvg) and patch releases of the build
+  tools.
+  - Toolchain (a014a48bb): Bazel 9.3.2 to 9.3.3 (`.bazelversion`, `versions.json` with the official darwin-arm64
+    sha256 5bcb76f9..., the `./build-input/bazel-9.3.3-darwin-arm64` examples in 19 files); `MODULE.bazel`:
+    bazel_features 1.55.0 to 1.57.0, rules_cc 0.2.28 to 0.2.29 with apple_support 2.12.0 to 2.13.0 (2.13.0 needs
+    rules_cc 0.2.29), rules_swift 4.2.2 to 4.3.0 (no change to how the global copt is ordered, so the `-Wwarning` pair in
+    `.bazelrc` still works; 4.3.0 rejects direct `swift._*` feature requests, none here), rules_shell 0.8.0 to 0.10.0,
+    Go SDK 1.27.3 to 1.27.4, CMake 4.5.0 to 4.5.1 (sha256 e1fb2885... from Kitware's SHA-256 file; the
+    `cmake-4.5` share globs stay) and Meson 1.6.0 to 1.11.2 (sha256 698feae0... from the GitHub release asset; 1.11.x
+    still runs on Xcode's Python 3.9 with an end-of-life notice, 1.12 needs 3.10). All five modules checked on the
+    Bazel Central Registry. `versions.json` `xcode` and `deploy_xcode` 27.1 to 27.2, the installed release the Mac
+    already uses: `tg` always passed `--overrideXcodeVersion`, so local builds and TestFlight uploads already ran on
+    27.2; what changes is `tg doctor` (no mismatch warning) and the tart image name `Make.py vm-build` derives
+    (`macos-27-xcode-27.2`; upstream's GitLab CI, which this fork does not run). Docs: local-development.md,
+    build-and-test.md, bazel-build-profiling.md, the build.yml comment. `MODULE.bazel.lock` is not regenerated (no
+    Bazel runs here): the first build rewrites it; commit it before any `Make.py --lock` build.
+  - Library pins (7aaed302e), all official commits: dav1d 1.5.4 (54706fc6) to 1.5.5 (6c7bee68); WAMR 2.4.5 (25bd7eb6)
+    to 2.4.6 (0fa42119: libc-wasi double fetch and fd fixes, strtol endptr write, realloc and module_malloc pointer
+    checks, thread entry signature checks; same compiled files, one new header covered by the glob); libvpx main
+    83cecfe8 to 7455465e (2026-12-03, 20 commits: VP9 realtime NEWMV mv_limits out-of-bounds read 61cd13437, 32-bit
+    scaling phase overflow a533e17b3, SVC and two-pass stats fixes; the arm64-simulator patch applies unchanged, header
+    updated); libwebp v1.6.0 (4fa21912) to 991170bb on upstream's 1.6.0 branch (thread-safe DSP init 166968b8, and a
+    Windows-only change); tlottie v1.0.6 (92df98dc) to 59164037 (v1.0.7 plus the Cargo.lock and AVX-kernel fixes;
+    dependencies unchanged) and `third-party/nanogram-rust/Cargo.lock` names tlottie 1.0.7. Mirrors:
+    `tools/dev/native/native-libs.json` (dav1d 1.5.5, wamr 2.4.6), `upstream-sync.json` (wamr WAMR-2.4.6, libvpx and
+    libwebp notes), `third-party/wamr/BUILD` and the libwebp comments (webp/BUILD, WatchApp WebPKit), the
+    local-development.md table, and its parity paragraph (tlottie pins are `external`, so not held to the klaipher
+    remote rule).
+  - native-libs Mac FFmpeg flags (bb17e3b90): the iOS copies of `native-libs.json` and
+    `test_ffmpeg_flags_parity.py` list the Mac's new mjpeg, mjpegb, mpeg4 and prores decoders and mp4 muxer (Mac
+    chore/deps-update 3cf40209). No iOS build change.
+  - nanosvg (c8f14bd6a), `submodules/Svg/LegacyImpl/Sources/nanosvg.h` (wallpaper patterns and the other SVGs the
+    legacy renderer parses): upstream memononen/nanosvg fixes ported as written, Telegram's two patches kept (the
+    commented-out closing lineTo, `nsvg__parseAttribs` in the shape handlers). 419782d, CVE-2019-1000032: rgb()
+    colours parse with bounded `%u` reads instead of an unbounded `%[` into a 32-byte stack buffer (behaviour: an
+    unparsable rgb() is grey instead of garbage; space-separated rgb() is no longer accepted, as upstream); 402437f:
+    `url(` without `)` no longer reads past the string; ddd39e9: empty or self-referencing gradient ids no longer loop
+    (at most 32 references); dac455f: a transform keyword that parses nothing no longer loops forever; e7f5981 with its
+    follow-up 45eb9f8: path data needs a moveto first, unknown commands are dropped, only 1 + 3N points form a path,
+    numbers may start with a dot; 44e5e4c: no division by zero for tiny arc segments; 239e102: `nsvgParseFromFile`
+    checks fseek and ftell (unused by the app). 5ed2222 is not applicable (it fixes a later parser this copy lacks).
+    Up to 44e5e4c the file equals upstream except Telegram's patches; `clang -fsyntax-only -Wall` is clean.
+  - Still to do in the round: the shared manifest (`shared/shared-libraries.json`) must name the five new pins and
+    this repository's `shared` gitlink must move with it, or `check_shared.py --side ios` (pre-push) reports them;
+    Mac and Android move to the same dav1d, WAMR, libvpx, libwebp and tlottie commits. Combined build checks: the
+    Bazel resolution and lockfile rewrite, dav1d through Meson 1.11.2, libvpx with the patch, libwebp, WAMR, the Rust
+    archive with tlottie 1.0.7, the watch tlottie xcframework, wallpaper patterns and other SVGs render as before.
+
 - **Animations that stopped on screen loop again, as upstream** (2026-12-06; owner: "timers" that stop visible
   animation hurt the UX badly, check every place we added them). Reverted 430600b72 (small video avatars in the chat
   header and beside group messages stopped after two loops; upstream's loop count was applied to the wrong layer, so
