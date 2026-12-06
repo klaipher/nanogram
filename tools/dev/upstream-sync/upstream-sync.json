@@ -105,7 +105,7 @@
    "name": "libvpx",
    "path": "third-party/libvpx/libvpx",
    "upstream_url": "https://github.com/webmproject/libvpx.git",
-   "note": "official pin; since 13.5 a libvpx main commit (83cecfe89, after v1.17.0) like upstream's, with our 0001-Support-arm64-simulator.patch (iOS 26.0 simulator target)"
+   "note": "official pin; a libvpx main commit after v1.17.0 (since 13.5 upstream's 83cecfe89; since 2026-12-06 our 7455465ef, 20 commits ahead of upstream's with VP9 encoder fixes), with our 0001-Support-arm64-simulator.patch (iOS 26.0 simulator target)"
   },
   {
    "name": "td",
@@ -257,7 +257,7 @@
    "paths": [
     "third-party/webp/"
    ],
-   "note": "official pin: an upstream edit arrives as a new tag of the library; bump the submodule, no fork to patch",
+   "note": "official pin: an upstream edit arrives as a new tag of the library; bump the submodule, no fork to patch. Since 2026-12-06 pinned at 991170bb on upstream's 1.6.0 maintenance branch (v1.6.0 plus the DSP-init thread-safety fix)",
    "official_url": "https://github.com/webmproject/libwebp.git",
    "official_tag": "v1.6.0"
   },
@@ -277,7 +277,7 @@
    ],
    "note": "official pin: an upstream edit arrives as a new tag of the library; bump the submodule, no fork to patch",
    "official_url": "https://github.com/bytecodealliance/wasm-micro-runtime.git",
-   "official_tag": "WAMR-2.4.5"
+   "official_tag": "WAMR-2.4.6"
   }
  ],
  "removed_libraries": [

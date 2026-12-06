@@ -11,7 +11,8 @@ let package = Package(
         .library(name: "WebPKit", targets: ["WebPKit"]),
     ],
     targets: [
-        // libwebp 1.6.0 (webmproject/libwebp tag v1.6.0, 4fa21912338357f89e4fd51cf2368325b59e9bd9): src/dec, dsp,
+        // libwebp 1.6.0 (webmproject/libwebp 1.6.0 branch, 991170bbab3e6afc74666d124f3f1dc7be942cd0: v1.6.0 plus the
+        // DSP-init thread-safety fix): src/dec, dsp,
         // utils, webp plus four src/enc headers the decoder DSP includes. Every file is a symlink into the shared
         // third-party/webp/libwebp submodule (one copy for the app); src/webp/config.h is hand-written.
         .target(

@@ -344,7 +344,7 @@
     ]
    },
    "version": {
-    "shared": "1.5.4"
+    "shared": "1.5.5"
    }
   },
   "libwebp": {
@@ -669,7 +669,7 @@
     ]
    },
    "version": {
-    "shared": "2.4.5"
+    "shared": "2.4.6"
    }
   }
  },

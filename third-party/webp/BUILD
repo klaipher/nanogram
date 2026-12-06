@@ -13,7 +13,8 @@ libs = [
     "sharpyuv",
 ]
 
-# libwebp v1.6.0 (tag commit 4fa21912338357f89e4fd51cf2368325b59e9bd9)
+# libwebp 1.6.0 maintenance branch at 991170bbab3e6afc74666d124f3f1dc7be942cd0: tag v1.6.0 (4fa21912) plus the
+# DSP-init thread-safety fix (166968b8) and a Windows-only change.
 filegroup(
     name = "libwebp_sources",
     srcs = glob(

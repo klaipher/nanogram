@@ -1,7 +1,8 @@
-# WAMR 2.4.5 (Apache-2.0), interpreter-only configuration.
+# WAMR 2.4.6 (Apache-2.0), interpreter-only configuration.
 # iOS-safe: no JIT/AOT, no signal handlers (HW bound check disabled).
-# Sources come from the bytecodealliance/wasm-micro-runtime submodule (wamr/, tag WAMR-2.4.5, 25bd7eb6; the same
-# commit Android pins); configuration happens here via defines only. Only the files below are compiled.
+# Sources come from the bytecodealliance/wasm-micro-runtime submodule (wamr/, tag WAMR-2.4.6, 0fa42119; the one pin
+# shared/shared-libraries.json names for iOS and Android); configuration happens here via defines only. Only the files
+# below are compiled.
 
 # SAFETY: the two sigaction sites in the sources (posix_thread.c HW
 # bound-check traps, posix_blocking_op.c SIGUSR1) are dead ONLY because

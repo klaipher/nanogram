@@ -1,7 +1,7 @@
 From: Telegram
 Subject: [PATCH] Support the arm64 iOS simulator (arm64-iphonesimulator-gcc)
 
-Rebased on libvpx main 83cecfe89 (2026-11-18).
+Rebased on libvpx main 83cecfe89 (2026-11-18); applies unchanged to main 7455465ef (2026-12-03).
 ---
 diff --git a/build/make/configure.sh b/build/make/configure.sh
 index b37b9986f..5e5a7ae3f 100644
