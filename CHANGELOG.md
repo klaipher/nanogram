@@ -103,6 +103,19 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
   suites (`//third-party/twidget:TwidgetRenderingTests`, WidgetRuntimeIOS, the widget harness and its conformance
   baseline), and a look at widgets with `margin-left: auto` in flex rows on a device.
 
+## 13.5 (202612060159) — 2026-12-06 — 97b98c462 (TestFlight; since 202612051909 / 2e99b2f82)
+
+Built from main 97b98c462: Opus DRED on with upstream 13.5's gating and the weights compiled into libopus (nanogram-deps
+d19e99a/65546a3 `OPUS_DRED=ON`, no `USE_WEIGHTS_FILE`; webrtc 948b3b61e `WebRtcOpus_DnnWeightsBuiltIn`; tgcalls da525a7;
+`TGCALLS_OPUS_DRED = True`; `NanogramOpusDred`: no weights download, no join wait), and webrtc's NetEq async-decoder port
+for the Mac (no iOS decoder uses it). The Mac (2c20b95e, release 202612060114) and Android (3728a8bd) moved the same pins
+the same day. The push of 97b98c462 passed the pre-push hook (the DRED host tests are no longer manual). Before the
+build: the 11 DRED/NetEq/tgcalls host tests, `opus/host-verify.sh` (link maps, Telegram's blob byte for byte, DRED encoder
+38 us per 20 ms frame on this Mac) and TelegramCallsUITests passed. The `.ipa` keeps `WidgetRuntime.appex`. Processed
+VALID, What to Test set by `tg testflight`. Not run on a device: DRED in a real call is still to be checked by testers.
+dSYMs: ~/Library/Application Support/Nanogram/dsyms/202612060159.
+What to Test: Calls: clearer voice on poor connections in group calls and 1:1 calls. Short bits of speech lost on a bad network are now rebuilt, as in official Telegram, with nothing extra to download and no wait when joining. Please check: a group call and a 1:1 call, ideally on a weak connection (far from Wi-Fi or on mobile data): the other side should stay understandable, and calls should connect as fast as before.
+
 ## 13.5 (202612051909) — 2026-12-05 — 2e99b2f82 (TestFlight; since 202612041252 / de312503f)
 
 Built from main 2e99b2f82: abfb887bf (tgcalls 7087cac1, the Mac-only call-media isolation hooks; nothing iOS compiles
