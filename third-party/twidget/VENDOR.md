@@ -80,6 +80,17 @@ The fork's `NANOGRAM-CHANGES.md` ("Merged with Telegram's 4e91abb") has every de
   `sdk_frameworks`) and reads `twa::parseIconURL` (`:TwidgetAssets`); `LHImages` gains `iconPNGDataURL`. The macOS-only
   raster decode policy (1024 px a side) is guarded out on iOS, which keeps its image policy (4096 px, 16 Mpx).
 
+## Telegram-Android 13.4.4's core renderer fixes, at `724c7f4` (2026-12-06)
+
+The pin moved from `8a76284` to `724c7f4` with the fork's port of Telegram-Android 13.4.4's twidget fixes (its pin is
+Telegram's `21f54c1` on `bot-profile`): the bot profile page surface, device safe area and viewport (`d6eabf2`), a
+scripted layer that keeps the overflow clip it moves under (`3b6c9b1`), and `21f54c1`'s tighter image limits (1,024
+URLs and 4 MiB of URL bytes over a widget's life, were 4,096 and 32 MiB). All of it is in the fork's top-level
+`core/` (TwidgetCore, the renderer behind the fork's `platforms/` backends: `core/src/{css,renderer}.{cpp,h}`,
+`tests/core_tests.cpp`), which no glob of this BUILD reaches (above: `core/` must stay outside; the Apple layer's own
+`apple/Sources/LiteHTML/core/` is unchanged). Nothing this app compiles changed; the pin moves so that the three apps
+keep one twidget commit.
+
 ## Bazel targets (`BUILD`)
 
 `:litehtml_fork` (the litehtml sources, `-O2`), `:gumbo`, `:TwidgetAssets`, `:LiteHTML` (the Objective-C++ layer; links
