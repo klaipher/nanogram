@@ -145,13 +145,14 @@
      "--enable-avformat",
      "--enable-bsf=aac_adtstoasc,h264_mp4toannexb,vp9_superframe",
      "--enable-cross-compile",
-     "--enable-decoder=aac,alac_at,gsm_ms_at",
+     "--enable-decoder=aac,alac_at,gsm_ms_at,mjpeg,mjpegb,mpeg4,prores",
      "--enable-decoder=av1,flac,h264,hevc,libdav1d,libopus,libvpx_vp9,mp3,pcm_f32le,pcm_s16le,pcm_s24le,vorbis",
      "--enable-demuxer=aac,aiff,flac,m4v,matroska,mov,mp3,mpegts,ogg,wav",
      "--enable-hwaccel=av1_videotoolbox,h264_videotoolbox,hevc_videotoolbox",
      "--enable-libdav1d",
      "--enable-libopus",
      "--enable-libvpx",
+     "--enable-muxer=mp4",
      "--enable-parser=aac,h264,mp3",
      "--enable-pic",
      "--enable-protocol=file",
@@ -674,7 +675,7 @@
   }
  },
  "known_differences": {
-  "ffmpeg.flags": "The shared list is submodules/ffmpeg/Sources/FFMpeg/ffmpeg-common-flags.sh (decoders incl. vorbis and av1, demuxers, parsers, the disabled network and Apple-framework glue); both scripts source it. Left apart on purpose: iOS adds the mp4/matroska/ogg/mpegts muxers for recording, and its AudioToolbox decoders and encoders and the hwaccels come with the darwin configure call; Mac adds AudioToolbox, the native aac decoder, alac_at/gsm_ms_at and the VideoToolbox hwaccels in build.sh. tools/dev/tests/test_ffmpeg_flags_parity.py pins both deltas.",
+  "ffmpeg.flags": "The shared list is submodules/ffmpeg/Sources/FFMpeg/ffmpeg-common-flags.sh (decoders incl. vorbis and av1, demuxers, parsers, the disabled network and Apple-framework glue); both scripts source it. Left apart on purpose: iOS adds the mp4/matroska/ogg/mpegts muxers for recording, and its AudioToolbox decoders and encoders and the hwaccels come with the darwin configure call; Mac adds AudioToolbox, the native aac decoder, alac_at/gsm_ms_at, the mjpeg/mjpegb/mpeg4/prores decoders, the mp4 muxer and the VideoToolbox hwaccels in build.sh. tools/dev/tests/test_ffmpeg_flags_parity.py pins both deltas.",
   "libvpx.flags": "iOS builds the realtime encoder only (no WebM IO, multi-res encoding, no postproc); the Mac builds the full VP8/VP9 decoder with WebM IO and runtime CPU detection. Different jobs: calls on iOS, playback of WebM on Mac."
  }
 }

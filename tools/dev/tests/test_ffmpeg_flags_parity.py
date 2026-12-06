@@ -29,7 +29,8 @@ ALLOWED_EXTRAS = {
     },
     "mac": {
         "--enable-audiotoolbox",
-        "--enable-decoder=aac,alac_at,gsm_ms_at",
+        "--enable-decoder=aac,alac_at,gsm_ms_at,mjpeg,mjpegb,prores,mpeg4",
+        "--enable-muxer=mp4",
         "--enable-hwaccel=h264_videotoolbox,hevc_videotoolbox,av1_videotoolbox",
     },
 }
