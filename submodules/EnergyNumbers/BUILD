@@ -10,7 +10,7 @@ strict_swift_library(
 )
 
 # Host (macOS) test; it needs nothing but Foundation.
-# Run with `./build-input/bazel-9.3.2-darwin-arm64 test //submodules/EnergyNumbers:EnergyNumbersTests`.
+# Run with `./build-input/bazel-9.3.3-darwin-arm64 test //submodules/EnergyNumbers:EnergyNumbersTests`.
 strict_swift_test(
     name = "EnergyNumbersTests",
     srcs = glob(["Tests/**/*.swift"]),

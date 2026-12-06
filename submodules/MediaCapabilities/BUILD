@@ -10,7 +10,7 @@ strict_swift_library(
 )
 
 # Host (macOS) test; it needs nothing but VideoToolbox.
-# Run with `./build-input/bazel-9.3.2-darwin-arm64 test //submodules/MediaCapabilities:MediaCapabilitiesTests`.
+# Run with `./build-input/bazel-9.3.3-darwin-arm64 test //submodules/MediaCapabilities:MediaCapabilitiesTests`.
 strict_swift_test(
     name = "MediaCapabilitiesTests",
     srcs = glob(["Tests/**/*.swift"]),

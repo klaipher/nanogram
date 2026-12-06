@@ -21,7 +21,7 @@ swift_library(
 )
 
 # Host (macOS) test of the online count's polling rules, which need only Foundation and SwiftSignalKit.
-# Run with `./build-input/bazel-9.3.2-darwin-arm64 test //submodules/TemporaryCachedPeerDataManager:TemporaryCachedPeerDataManagerHostTests`.
+# Run with `./build-input/bazel-9.3.3-darwin-arm64 test //submodules/TemporaryCachedPeerDataManager:TemporaryCachedPeerDataManagerHostTests`.
 swift_test(
     name = "TemporaryCachedPeerDataManagerHostTests",
     srcs = [

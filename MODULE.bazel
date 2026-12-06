@@ -49,12 +49,12 @@ http_archive(
     build_file_content = _WASI_SDK_BUILD,
 )
 
-bazel_dep(name = "bazel_features", version = "1.55.0")
+bazel_dep(name = "bazel_features", version = "1.57.0")
 bazel_dep(name = "bazel_skylib", version = "1.9.2")
 bazel_dep(name = "platforms", version = "1.1.0")
-bazel_dep(name = "rules_cc", version = "0.2.28")
+bazel_dep(name = "rules_cc", version = "0.2.29")
 bazel_dep(name = "rules_rust", version = "0.75.0")
-bazel_dep(name = "rules_shell", version = "0.8.0")
+bazel_dep(name = "rules_shell", version = "0.10.0")
 
 # Abseil d9b93ccc (Chromium's roll for WebRTC M159, the revision Telegram-iOS 13.5 ships; no LTS tag), the single abseil
 # for iOS, Mac and Android: the nested submodule of the klaipher/webrtc fork (third_party/abseil-cpp, pinned by the
@@ -141,7 +141,7 @@ use_repo(
 # Third-party crates of the Rust MTProto engine (third-party/mtproto-engine). Every version is pinned
 # with `=` to third-party/mtproto-engine/Cargo.lock. Kept apart from wallet_engine_crates so the two
 # lockfiles move independently. Repin only this repository:
-#   CARGO_BAZEL_REPIN=1 CARGO_BAZEL_REPIN_ONLY=mtproto_engine_crates ./build-input/bazel-9.3.2-darwin-arm64 build //third-party/nanogram-rust:nanogram_rust_archive
+#   CARGO_BAZEL_REPIN=1 CARGO_BAZEL_REPIN_ONLY=mtproto_engine_crates ./build-input/bazel-9.3.3-darwin-arm64 build //third-party/nanogram-rust:nanogram_rust_archive
 mtproto_engine_crates = use_extension("@rules_rust//crate_universe:extensions.bzl", "crate")
 mtproto_engine_crates.spec(package = "aes", features = ["zeroize"], repositories = ["mtproto_engine_crates"], version = "=0.8.4")
 mtproto_engine_crates.spec(package = "base64", repositories = ["mtproto_engine_crates"], version = "=0.22.1")
@@ -196,7 +196,7 @@ use_repo(mtproto_engine_crates, "mtproto_engine_crates")
 bazel_dep(name = "rules_go", version = "0.65.0", repo_name = "io_bazel_rules_go")
 
 go_sdk = use_extension("@io_bazel_rules_go//go:extensions.bzl", "go_sdk")
-go_sdk.download(version = "1.27.3")
+go_sdk.download(version = "1.27.4")
 
 bazel_dep(name = "gazelle", version = "0.54.0", repo_name = "bazel_gazelle")
 
@@ -250,8 +250,8 @@ single_version_override(
     ],
 )
 
-bazel_dep(name = "rules_swift", version = "4.2.2", repo_name = "build_bazel_rules_swift")
-bazel_dep(name = "apple_support", version = "2.12.0", repo_name = "build_bazel_apple_support")
+bazel_dep(name = "rules_swift", version = "4.3.0", repo_name = "build_bazel_rules_swift")
+bazel_dep(name = "apple_support", version = "2.13.0", repo_name = "build_bazel_apple_support")
 
 # Must be registered here: only the root module outranks rules_cc's generic
 # @local_config_cc toolchain, which rules_swift rejects ("Invalid target triple: local").
@@ -279,9 +279,9 @@ alias(name = "cmake", actual = "CMake.app/Contents/bin/cmake")
 
 http_archive(
     name = "cmake",
-    sha256 = "a645d69fd21e521759cc0c64e7c60462d43faf0c7214ac05f75c80f7c5037dde",
-    strip_prefix = "cmake-4.5.0-macos-universal",
-    urls = ["https://github.com/Kitware/CMake/releases/download/v4.5.0/cmake-4.5.0-macos-universal.tar.gz"],
+    sha256 = "e1fb288543e4eb2a410e385ecebc64323bda51f0205782f2b094ccd5d572ca2d",
+    strip_prefix = "cmake-4.5.1-macos-universal",
+    urls = ["https://github.com/Kitware/CMake/releases/download/v4.5.1/cmake-4.5.1-macos-universal.tar.gz"],
     build_file_content = _CMAKE_BUILD,
 )
 
@@ -317,8 +317,9 @@ http_file(
     ],
 )
 
-# Meson stays at 1.6.0 on purpose: meson.py runs through its `#!/usr/bin/env python3` shebang with the system Python
-# (3.9 from Xcode, also the only Python in the tart VMs). Meson 1.12 needs Python >= 3.10 and exits at once on 3.9.
+# Meson stays on the 1.11 line on purpose: meson.py runs through its `#!/usr/bin/env python3` shebang with the system
+# Python (3.9 from Xcode, also the only Python in the tart VMs). 1.11.x still accepts Python >= 3.7 (it only prints an
+# end-of-life notice on 3.9); Meson 1.12 needs Python >= 3.10 and exits at once on 3.9.
 _MESON_BUILD = """
 package(default_visibility = ["//visibility:public"])
 exports_files(["meson.py"])
@@ -327,9 +328,9 @@ filegroup(name = "all", srcs = glob(["**"], exclude = ["test cases/**", "manual 
 
 http_archive(
     name = "meson",
-    sha256 = "999b65f21c03541cf11365489c1fad22e2418bb0c3d50ca61139f2eec09d5496",
-    strip_prefix = "meson-1.6.0",
-    urls = ["https://github.com/mesonbuild/meson/releases/download/1.6.0/meson-1.6.0.tar.gz"],
+    sha256 = "698feae069cef3ecd4d7aaf281d7df359bdfcf555a9a1564383d3b913fa8a736",
+    strip_prefix = "meson-1.11.2",
+    urls = ["https://github.com/mesonbuild/meson/releases/download/1.11.2/meson-1.11.2.tar.gz"],
     build_file_content = _MESON_BUILD,
 )
 

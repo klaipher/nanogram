@@ -15,8 +15,9 @@ tools/dev/tg project      # generate + open the Xcode project (simulator, no ext
 tools/dev/tg build        # or build from the command line (debug simulator, no extensions)
 ```
 
-Requirements: macOS 27, Xcode **27.1** (27.2 is verified to work; `tg` passes `--overrideXcodeVersion` like
-upstream's own dev command), and ~25 GB free for the first debug simulator build (see the measurements below).
+Requirements: macOS 27, Xcode **27.2** (`versions.json` since 2026-12-06; upstream 13.5 names 27.1, which also works:
+`tg` passes `--overrideXcodeVersion` like upstream's own dev command and `tg doctor` warns on a mismatch), and ~25 GB
+free for the first debug simulator build (see the measurements below).
 Two one-time Xcode steps, both checked by `tg doctor`:
 
 ```sh
@@ -122,16 +123,18 @@ Compared with upstream 13.1.1 when the table was written; the current pins are i
 
 | Dependency | Upstream 13.1.1 | This fork |
 | --- | --- | --- |
-| Bazel | 9.2.0 | 9.3.2 (LTS patch release) |
+| Bazel | 9.2.0 | 9.3.3 (LTS patch release) |
+| Xcode (`versions.json`) | 27.1 | 27.2 |
 | rules_apple | `ali-fareed/rules_apple` fork (submodule) | 5.4.0 + `build-system/patches/rules_apple-accept-any-certificate.patch`, the fork's only change |
-| rules_swift | Sep 2026 commit (submodule) | 4.2.2 |
-| apple_support | Aug 2026 commit (submodule) | 2.12.0 |
+| rules_swift | Sep 2026 commit (submodule) | 4.3.0 |
+| apple_support | Aug 2026 commit (submodule) | 2.13.0 (needs rules_cc 0.2.29) |
 | rules_xcodeproj | Aug 2026 commit (submodule) | `main` @ b493ced (newer than the 4.1.0 release) |
 | rules_rust / Rust | 0.74.0 / 1.98.1 + 19 hand-kept checksums | 0.75.0 / 1.99.1 (checksums known to rules_rust) |
-| rules_cc, rules_shell, bazel_features, bazel_skylib | 0.2.20, 0.6.1, 1.51.0, 1.9.0 | 0.2.28, 0.8.0, 1.55.0, 1.9.2 |
-| rules_go / gazelle / Go | 0.60.0 / 0.43.0 / 1.24.2 | 0.65.0 / 0.54.0 / 1.27.3 (gazelle 0.54 needs Go ≥ 1.24.12) |
+| rules_cc, rules_shell, bazel_features, bazel_skylib | 0.2.20, 0.6.1, 1.51.0, 1.9.0 | 0.2.29, 0.10.0, 1.57.0, 1.9.2 |
+| rules_go / gazelle / Go | 0.60.0 / 0.43.0 / 1.24.2 | 0.65.0 / 0.54.0 / 1.27.4 (gazelle 0.54 needs Go ≥ 1.24.12) |
+| CMake / Meson (native-library genrules) | 4.1.2 / 1.6.0 | 4.5.1 / 1.11.2, each extracted once as an external repo (Meson stays below 1.12, which needs Python ≥ 3.10) |
 
-Verified with the full app build (Bazel 9.3.2, apple_support 2.12.0, rules_cc 0.2.28 and bazel_features 1.55.0 since verified by the TestFlight builds, e.g. 202611302135 and 202611302309) (installed and launched in an iOS 27 simulator), the host tests
+Verified with the full app build (Bazel 9.3.2, apple_support 2.12.0, rules_cc 0.2.28 and bazel_features 1.55.0 since verified by the TestFlight builds, e.g. 202611302135 and 202611302309; the 2026-12-06 bump to Bazel 9.3.3, rules_swift 4.3.0, apple_support 2.13.0, rules_cc 0.2.29, rules_shell 0.10.0, bazel_features 1.57.0, Go 1.27.4, CMake 4.5.1, Meson 1.11.2 and Xcode 27.2 waits for that round's combined build) (installed and launched in an iOS 27 simulator), the host tests
 `//submodules/UrlWhitelist:UrlWhitelistTests`, `//submodules/MetalEngine:MetalPipelineCacheTests`,
 `//third-party/libprisma:SyntaxHighlighterTests`, and the Go tool `//submodules/TgVoipWebrtc/tgcalls/tools/go_sfu`.
 
@@ -179,7 +182,7 @@ the versions needed are not in the Bazel Central Registry yet; switch them to pl
 - **`user.bazelrc`** (gitignored, loaded with `try-import`) for personal settings such as `--jobs` or a different
   cache limit, instead of editing the shared `.bazelrc`.
 - **CI.** Upstream's `build.yml` ran a release build on every push to `master` on a `macos-13` runner, which can't
-  have Xcode 27.1 and would fail while burning macOS minutes (billed at 10x in private repos). It is now manual
+  have Xcode 27.2 and would fail while burning macOS minutes (billed at 10x in private repos). It is now manual
   only. `sanity.yml` runs on Linux in seconds: the `Make.py` unit tests, shellcheck, and the version-pin check.
 
 ## Swift strictness

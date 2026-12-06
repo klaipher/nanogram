@@ -112,7 +112,7 @@ photo / video / round video's `isSecret`) renders as a "can only be opened on yo
 chat list and reply headers, with no visual, caption, thumbnail or download (`isPhoneOnlyContent` in
 `Messages/MessageFormatters.swift`). The watch never opens message content (`openMessageContent`), which is what starts
 the self-destruct, so anything it showed could be viewed again and again (bugs.telegram.org/c/65890). Host tests:
-`./build-input/bazel-9.3.2-darwin-arm64 test //Tests/WatchAppModel:WatchAppModelTests`, which compile the snapshot's
+`./build-input/bazel-9.3.3-darwin-arm64 test //Tests/WatchAppModel:WatchAppModelTests`, which compile the snapshot's
 message-model files (filegroups in `Telegram/WatchApp/BUILD`) against TDShim's generated models on macOS; the snapshot
 carries no test target of its own. A file those filegroups name that a sync moves or renames makes that test fail to
 compile (the globs allow empty matches, so the package and the `--embedWatchApp` build still load): update the

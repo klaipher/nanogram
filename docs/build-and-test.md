@@ -22,8 +22,9 @@ The build needs `TELEGRAM_CODESIGNING_GIT_PASSWORD` in the environment. It is se
 **Platform hardening (2026-11-04).** (1) Every `ios_extension` in `Telegram/BUILD` has explicit entitlements built by `extension_entitlements` in `Telegram/entitlements.bzl`: the app group and the extension's own `application-identifier`, nothing else, so no extension inherits the provisioning profile's `TEAM.*` keychain group any more (the passcode shared group is the app group, which stays reachable; the wallet's private group is the main app's and now cannot be read by an extension at all). Notification Service adds only the notification filtering entitlement (`notification_service_filtering_bundle_ids`; Apple granted it to the `.NotificationService` App ID alone, so the main app keeps upstream's official-only rule) and Time Sensitive, which its profile carries; communication notifications stay on the main app alone, because the extension profiles (official Telegram's included) do not grant that key and asking for it breaks the extension's install and upload, while sender avatars work from the main app's entitlement. `tools/dev/tests/test_platform_hardening.py` pins this. (2) Apple Enhanced Security: `--//Telegram:enhancedSecurity` adds `hardened-process`, version `1`, `checked-allocations` and its `soft-mode` to the app, Notification Service and Share; `--//Telegram:enhancedSecurityRestrictions` adds `dyld-ro` and `platform-restrictions-string` 2 (no soft mode). Both default off in Bazel: the App IDs need the Enhanced Security capability in the developer portal first (App Store Connect's `capabilityType` list has no Enhanced Security value, so it cannot be enabled by API) and the profiles regenerated, otherwise signing fails. Pass them with `--bazelArguments`. `tg device` adds `--//Telegram:enhancedSecurity` when the development profiles of the app, NotificationService and Share grant `hardened-process`; `tg testflight` requires it (it stops before building if a profile lacks it) and `device_signing.py testflight` checks the exported App Store build and its distribution profiles before the upload (`TG_TF_ENHANCED_SECURITY=0` ships without; RH1). Raise the version string to `2` for guard objects after a clean soft-mode cycle. (3) `.bazelrc` compiles all C, C++ and Objective-C with `-ftrivial-auto-var-init=zero`, `_LIBCPP_HARDENING_MODE_FAST` and `-fstack-protector-strong`; libraries built by their own scripts keep their own flags. (4) Voice Calls privacy has "Show Calls in Phone Recents" (`VoiceCallSettings.showCallsInRecents`, default on, mirrored to `UserDefaults` by `CallKitPrivacy` so a cold-start VoIP push sees it): off sets `CXProviderConfiguration.includesCallsInRecents = false` and stops the Siri donations of calls (the app's outgoing one, and the Notification Service's ringing-call one via `IncomingCallCommunication.donatesCall`); that donation also waits for the same no-passcode check the message donations use.
 
 **Native-library builds (genrules in `third-party/*` and `submodules/ffmpeg`).** The build tools are pinned external repos in
-`MODULE.bazel`, extracted once and listed in each genrule's `tools`: CMake 4.5.0 (`@cmake//:cmake`, only the CLI and its
-Modules/Templates), Ninja 1.13.2 (`@ninja//:ninja`), Meson 1.6.0 (`@meson//:meson.py`). A genrule puts their absolute
+`MODULE.bazel`, extracted once and listed in each genrule's `tools`: CMake 4.5.1 (`@cmake//:cmake`, only the CLI and its
+Modules/Templates), Ninja 1.13.2 (`@ninja//:ninja`), Meson 1.11.2 (`@meson//:meson.py`; the last line that runs on
+Xcode's Python 3.9, 1.12 needs 3.10). A genrule puts their absolute
 directories at the front of `PATH`; nothing resolves a host `cmake`. The CMake-built libraries (libwebp, libjpeg-turbo,
 td, yasm, flatc) use `-G Ninja` and `cmake --build . --parallel N`. Every genrule fails on an unknown
 `$(TARGET_CPU)` and deletes its scratch tree (source copy, build tree, objects) once the declared outputs are copied out.
@@ -103,7 +104,7 @@ from` cannot read. A debug build launched with `TG_LOG_TO_CONSOLE=1` writes the 
 <bundle id> > log.txt` (the bundle id of the build you installed; debug builds only).
 
 Pure C++ units have host `cc_test`s that bypass Make.py entirely (macOS build, no codesigning):
-`./build-input/bazel-9.3.2-darwin-arm64 test //submodules/TgVoipWebrtc:streaming_audio_renderer_test --test_output=all`
+`./build-input/bazel-9.3.3-darwin-arm64 test //submodules/TgVoipWebrtc:streaming_audio_renderer_test --test_output=all`
 (likewise `:mtproto_ice_transport_test`). `//third-party/libprisma:SyntaxHighlighterTests` (added
 2026-09-25) is the same kind of target outside tgcalls: it compiles only libprisma's pure-C++ core
 (not `Syntaxer.mm`, which needs UIKit) plus header-only `boost_regex`, loads the real shipped
@@ -121,11 +122,11 @@ klaipher/libprisma submodule (`third-party/libprisma/libprisma`, branch `nanogra
 explicitly in `submodules/TgVoipWebrtc/BUILD` (group sources are not globbed), and must be added to the
 `exclude:` list in `tgcalls/Package.swift` so SwiftPM does not compile their `main()`. The first run compiles
 WebRTC for the host (~2.5 min); later runs take seconds. Note the binary is version-stamped and
-arch-suffixed (`bazel-9.3.1-darwin-arm64` since 2026-09-14, moved to 9.3.2 in the build-system modernization, was `bazel-8.4.2-darwin-arm64`), not the
+arch-suffixed (`bazel-9.3.1-darwin-arm64` since 2026-09-14, moved to 9.3.2 in the build-system modernization and to 9.3.3 on 2026-12-06, was `bazel-8.4.2-darwin-arm64`), not the
 bare `bazel-8.4.2` the tgcalls CLAUDE.md names; `versions.json` is the single pin.
 
 `//submodules/MetalEngine:MetalPipelineCacheTests` (added 2026-10-01) is the first host `swift_test`, run
-the same way (`… bazel-9.3.2-darwin-arm64 test //submodules/MetalEngine:MetalPipelineCacheTests`; one test
+the same way (`… bazel-9.3.3-darwin-arm64 test //submodules/MetalEngine:MetalPipelineCacheTests`; one test
 via `--test_filter=MetalPipelineCacheTests/<name>`, comma lists are not supported). It compiles only
 `MetalPipelineCache.swift` + `MetalBinaryArchiveSerialization.swift` and runs on the Mac's GPU, because
 the simulator has no binary archives (serializing fails an assertion there). It pins an **Apple bug**: a
@@ -148,7 +149,7 @@ written), shows the address without the login part, and accepting a prompt recor
 whose `concealed` flag also makes the shared-links list title a link with its whole address instead of
 its host.
 
-**Host tests that Telegram-iOS 13.5 added**, run the same way (`./build-input/bazel-9.3.2-darwin-arm64 test <label>`;
+**Host tests that Telegram-iOS 13.5 added**, run the same way (`./build-input/bazel-9.3.3-darwin-arm64 test <label>`;
 `Make.py test --suite all` runs them too). C++ (`cc_test`) in `//submodules/TgVoipWebrtc`: the broadcast audio core
 `:broadcast_audio_core_test`, `:mtproto_dtls_transport_test`, AV1 (`:svt_av1_encoder_test`, `:av1_round_trip_test`,
 `:av1_videotoolbox_decoder_test`, `:av1_platform_factories_test`, `:av1_send_codec_test`,
