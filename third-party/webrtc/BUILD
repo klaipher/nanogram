@@ -3229,14 +3229,14 @@ cc_library(
     visibility = ["//visibility:public"],
 )
 
-# The one libsrtp config.h (the fork's, shared with the Mac build): GCM, OPENSSL, CPU_CISC and the 2.8.2 version strings.
+# The one libsrtp config.h (the fork's, shared with the Mac build): GCM, OPENSSL, CPU_CISC and the 2.8.3 version strings.
 cc_library(
     name = "libsrtp_config",
     hdrs = ["webrtc/third_party/libsrtp_config/config.h"],
     includes = ["webrtc/third_party/libsrtp_config"],
 )
 
-# cisco/libsrtp v2.8.2 (the file list is the fork's cmake/libsrtp.cmake; it is also Telegram-iOS 13.5's v2.8.0 list).
+# cisco/libsrtp v2.8.3 (the file list is the fork's cmake/libsrtp.cmake; it is also Telegram-iOS 13.5's v2.8.0 list).
 cc_library(
     name = "libsrtp",
     srcs = ["webrtc/third_party/libsrtp/" + path for path in [

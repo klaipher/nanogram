@@ -55,9 +55,10 @@ and Android: Telegram's `telegram-m159` f52456fd65 (the nine commits below) merg
 fork's `NANOGRAM-CHANGES.md` lists. The one calls depend on: `audio_decoder_opus.cc` reads the decoder complexity from
 `WebRTC-Audio-OpusGeneratePlc/Enabled,complexity:N/` (`NANOGRAM PATCH`; through the decoder's `FieldTrialsView`, never
 below DRED's 5), which turns on libopus's deep PLC for the concealment NetEq asks for (tgcalls `AudioLossPolicy.h`).
-Others: the macOS audio device (device UID, no key-state polling, no pan-right mixdown), the OpenH264 trace callback,
-Android's legacy ADM wiring, the Metal renderer on the main GPU. Its abseil, libsrtp (v2.8.2), crc32c and sframe are
-nested submodules at official commits.
+Others: the macOS audio device (device UID, no key-state polling, no pan-right mixdown, an empty capture buffer
+ignored), the OpenH264 trace callback, Android's legacy ADM wiring, the Metal renderer on the main GPU, and
+`VideoDecoderFactory::ShouldParseReceiveQp()` (default true, so the receive-side VP8 QP parse is unchanged unless a
+factory turns it off). Its abseil, libsrtp (v2.8.3), crc32c and sframe are nested submodules at official commits.
 
 | Commit | Where | Why |
 |---|---|---|
