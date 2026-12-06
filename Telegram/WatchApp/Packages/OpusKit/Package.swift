@@ -25,8 +25,9 @@ let package = Package(
                 .unsafeFlags(["-Wno-shorten-64-to-32"]),
             ]
         ),
-        // libopus 1.6.1 (klaipher/opus nanogram 80d0c3d10b0980a2ab151a75ee425ab8373d52fc = tag v1.6.1 plus upstream's celt_sin
-        // and BBWENet mode fixes, which only the OSCE bandwidth extension uses; the Watch does not build it): celt/, silk/, src/
+        // libopus 1.6.1 (klaipher/opus nanogram 11d5f9a66801ae30c6847ed1b8ad097c5e5f6c51 = tag v1.6.1 plus upstream's celt_sin
+        // and BBWENet mode fixes, which only the OSCE bandwidth extension uses, and 36 DRED, DNN and packet hardening
+        // commits from xiph/opus main; the Watch builds neither the extension nor dnn/): celt/, silk/, src/
         // and include/ are symlinks into the shared third-party/opus/opus submodule (one copy for the app); only config.h is
         // hand-written.
         // Sources used:

@@ -14,9 +14,10 @@ libs = [
     "opus",
 ]
 
-# libopus v1.6.1 (fork klaipher/opus branch nanogram, 80d0c3d10b0980a2ab151a75ee425ab8373d52fc: official tag v1.6.1
-# 22244de5 plus upstream f1afc422 "Fix celt_sin()" and 228a0f85 "bbwenet bugfix", both only for the bandwidth extension)
-# from the submodule in opus/, the same commit Android pins (shared/shared-libraries.json "opus"). Built with the shared options
+# libopus v1.6.1 (fork klaipher/opus branch nanogram, 11d5f9a66801ae30c6847ed1b8ad097c5e5f6c51: official tag v1.6.1
+# 22244de5 plus upstream f1afc422 "Fix celt_sin()" and 228a0f85 "bbwenet bugfix", both only for the bandwidth extension,
+# and 36 DRED, DNN and packet hardening commits from xiph/opus main, eb925ce6..dc8b89d8, 2026-12-06; the fork's
+# NANOGRAM-CHANGES.md) from the submodule in opus/, the same commit Android pins (shared/shared-libraries.json "opus"). Built with the shared options
 # (shared/opus/opus-options.sh): deep PLC (calls raise the decoder complexity to 5 for lost-packet concealment, tgcalls
 # AudioLossPolicy.h), OSCE speech enhancement (LACE + NoLACE + bandwidth extension, opt-in voice-message playback) and
 # Opus DRED (group calls and 1:1 calls on 10.0.0/11.0.0, as upstream 13.5; tgcalls group/GroupOpusDred.h) compiled in,
