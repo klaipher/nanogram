@@ -266,7 +266,7 @@ genrule(
 
         VARIANT=release
 
-        FFMPEG_VERSION="9.0.2"
+        FFMPEG_VERSION="9.1"
 
         if [ "$(TARGET_CPU)" == "ios_arm64" ]; then
             BUILD_ARCH="arm64"

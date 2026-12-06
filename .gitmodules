@@ -37,8 +37,8 @@
 	url = https://github.com/klaipher/mtproto-engine.git
 	shallow = true
 	branch = nanogram
-[submodule "submodules/ffmpeg/Sources/FFMpeg/ffmpeg-9.0.2"]
-	path = submodules/ffmpeg/Sources/FFMpeg/ffmpeg-9.0.2
+[submodule "submodules/ffmpeg/Sources/FFMpeg/ffmpeg-9.1"]
+	path = submodules/ffmpeg/Sources/FFMpeg/ffmpeg-9.1
 	url = https://github.com/klaipher/FFmpeg.git
 	branch = nanogram
 	shallow = true

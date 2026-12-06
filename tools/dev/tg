@@ -124,7 +124,7 @@ cmd_doctor() {
   local sentinel
   # entries are <submodule path>:<sentinel file inside it>
   for sentinel in \
-    submodules/ffmpeg/Sources/FFMpeg/ffmpeg-9.0.2:RELEASE \
+    submodules/ffmpeg/Sources/FFMpeg/ffmpeg-9.1:RELEASE \
     third-party/boost_regex/regex:include/boost/regex.hpp \
     third-party/wamr/wamr:LICENSE \
     third-party/ogg/ogg:src/framing.c \

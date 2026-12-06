@@ -11,7 +11,8 @@ import CoreVideo
 // every decoded frame and read all of them back through IOSurface IPC (0.74 s in a device session).
 // The local patch in libavcodec/videotoolbox.c skips that when VideoToolbox has already tagged the
 // buffer the same way. These tests pin the attachments the frames end up with, which are the ones
-// unpatched FFmpeg 9.0.2 produced for these files (checked on macOS with the same decoder).
+// unpatched FFmpeg produced for these files (checked with 9.0.2 on macOS with the same decoder;
+// libavcodec/videotoolbox.c is unchanged in 9.1).
 final class FFMpegVideoToolboxAttachmentTests: XCTestCase {
     private func makeReader(path: String, hardware: Bool) throws -> FFMpegFileReader {
         return try XCTUnwrap(FFMpegFileReader(

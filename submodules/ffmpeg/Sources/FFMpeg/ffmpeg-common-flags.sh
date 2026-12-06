@@ -2,8 +2,9 @@
 # protocol) and what is switched off (the network stack and the Apple frameworks FFmpeg would otherwise
 # autodetect and link). Sourced by build-ffmpeg-bazel.sh (iOS) and, through submodules/telegram-ios, by
 # core-xprojects/ffmpeg/ffmpeg/build.sh (Mac). A change here changes both apps; per-platform extras (iOS muxers
-# and encoders, the AudioToolbox decoders) stay in the two scripts and tools/dev/tests/test_ffmpeg_flags_parity.py
-# lists the allowed differences. Plain assignment only: it is read by both sh and bash.
+# and encoders, the AudioToolbox decoders) stay in the two scripts and tests/test_ffmpeg_flags_parity.py in the
+# shared/ submodule (klaipher/nanogram-deps) lists the allowed differences. Plain assignment only: it is read by both
+# sh and bash.
 FFMPEG_COMMON_FLAGS="--enable-cross-compile --disable-programs \
                  --disable-armv5te --disable-armv6 --disable-armv6t2 \
                  --disable-doc --enable-pic --disable-all --disable-everything \
