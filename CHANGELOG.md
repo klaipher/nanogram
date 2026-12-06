@@ -30,7 +30,8 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
     36 commits from xiph main (2026-04-22 to 2026-12-04, unchanged, eb925ce6..dc8b89d8), because calls now decode DRED
     from received packets: DRED parse offset and chunk count, bounded latents, processing-stage check, RDOVAE state
     init, DRED encoder fixes, FARGAN pitch clamp, no live `assert()` in the DNN code, SILK PLC error paths, DNN blob
-    and layer checks, the extension parser, generator and repacketizer, encoder `frame_size` and multi-frame bounds.
+    and layer checks, the extension parser, generator and repacketizer, encoder `frame_size` and multi-frame bounds. One
+    pick changes CELT encoder output: low-frequency noise is no longer taken for a very short pitch period (2825044c).
     Behaviour: DRED decodes enough chunks for the requested duration, malformed packets get error codes. No file added
     or removed; the fork's `host-verify.sh` passed (DRED weights compiled in, link maps). Comments:
     `third-party/opus/BUILD` (the native-libs probe still reads `libopus v1.6.1 (`) and the Watch's OpusKit
@@ -40,8 +41,8 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
     no false `SQLITE_CORRUPT` after a `ROLLBACK TO` that undoes a schema change, a plaintext-header page-size mismatch
     stops with an I/O error. `BUILD` and `Package.swift` define `SQLITE_EXTRA_INIT_MUTEXED=sqlcipher_extra_init` next to
     `SQLITE_EXTRA_INIT` (SQLCipher's setup runs under `sqlite3_initialize()`'s mutex, so a connection opened on another
-    thread, such as the notification extension's, cannot reach the codec first); `clang -fsyntax-only` of the new
-    `sqlite3.c` with the BUILD defines is clean. Docs: 4.21.0, the `#error` rules, regeneration in the fork's
+    thread of the same process cannot reach the codec first); `clang -fsyntax-only` of the new `sqlite3.c` with the
+    BUILD defines is clean. Docs: 4.21.0, the `#error` rules, regeneration in the fork's
     `tools/generate-amalgamation.sh`; the never-pushed tag v4.20.0-nanogram1 is gone from BUILD and the records.
   - webrtc (de2ea6b8a): klaipher/webrtc 948b3b61 to c83a2b94: nested libsrtp v2.8.2 to cisco v2.8.3 (64e5ecf1; #857, an
     out-of-bounds read in AEAD unprotect when cryptex meets RFC 6904 header encryption; same file list, config.h
@@ -74,13 +75,25 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
   - Round-1 nits (4014f15cc): the libvpx line of NANOGRAM-CHANGES.md's toolchain section (7455465e, not 83cecfe8), the
     local-development.md verification sentence (the 2026-12-06 toolchain is not verified yet), the libwebp
     upstream-sync note (991170bb is the 1.6.0 maintenance branch; do not move back to the tag).
+  - Review fixes: `tools/dev/native/check_native_libs.py` (as nanogram-deps fb34ec0 does for the shared copy) reports a
+    probe whose glob matches more than one file, such as a leftover `ffmpeg-9.0.2/RELEASE` next to `ffmpeg-9.1/RELEASE`,
+    as drift that says to remove the stale directory; before, it read the first match, 9.0.2 (new test in
+    `tools/dev/tests/test_native_libs.py`). Records: the SQLCipher entry's mutex example (one process only), the Opus
+    pick that changes CELT encoder output, the twidget pin in `third-party/widget-sandbox/VENDOR.md`, the edit list in
+    `docs/vendored-upgrades.md`, the leftover-directory step in `submodules/ffmpeg/CLAUDE.md` and
+    `docs/vendored-upgrades.md`, the opus row in local-development.md.
   - Still to do in the round: the shared manifest (`shared/shared-libraries.json`: ffmpeg path `ffmpeg-9.1` and
     2952fc32, opus, sqlcipher-amalgamation, webrtc with the libsrtp v2.8.3 note, tgcalls, mtproto-engine with its new
     base, twidget, tinyasr) and nanogram-deps `tools/native/native-libs.json` (ffmpeg 9.1), then this repository's
     `shared` gitlink; Mac and Android pins the same day. Combined build checks: FFmpeg 9.1 configure and make (device,
     simulator, macOS) with `ffversion.h` at 9.1, `FFMpegVideoToolboxAttachmentTests`, video and voice playback and
     HEVC seeking; libopus with DRED (`opus_dred_*_test`, `neteq_dred_test`); SQLCipher with the MUTEXED define (Postbox
-    tests); webrtc and tgcalls; the Rust archive; live dictation.
+    tests); webrtc and tgcalls; the Rust archive; live dictation. After this branch is merged into an existing checkout,
+    git leaves the old submodule directory `submodules/ffmpeg/Sources/FFMpeg/ffmpeg-9.0.2` behind (it cannot remove a
+    submodule directory that still has files): after `tg setup` (`git submodule update --init`), check that
+    `git ls-files submodules/ffmpeg/Sources/FFMpeg/ffmpeg-9.0.2` prints nothing, then delete that leftover directory,
+    because the `Sources/**/*` BUILD glob and the native-libs `ffmpeg-*` probe would otherwise read it. The same applies
+    to the Mac's nested `submodules/telegram-ios` copy.
 
 - **Dependency round 2026-12-06, iOS slice: toolchain, library pins, SVG parser fixes** (branch chore/deps-update;
   not built, pure-Python checks run; the combined build of the round verifies it). Why: the round's read-only audit

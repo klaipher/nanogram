@@ -77,6 +77,27 @@ class NativeLibsTests(unittest.TestCase):
             fake_repo(Path(tmp))
             self.assertTrue(any("remove the entry" in p for p in native.check(Path(tmp), d)))
 
+    def test_stale_directory_next_to_the_current_one_is_drift(self):
+        d = data()
+        source = "submodules/telegram-ios/submodules/ffmpeg/Sources/FFMpeg"
+        d["libs"]["ffmpeg"] = {"probes": {"mac": [{"id": "source", "kind": "regex", "what": "version",
+                                                   "file": f"{source}/ffmpeg-*/RELEASE", "regex": r"^([\d.]+)"}]},
+                               "version": {"shared": "9.1"}}
+        both = f"{source}/ffmpeg-9.0.2/RELEASE, {source}/ffmpeg-9.1/RELEASE"
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_repo(Path(tmp))
+            for version in ("9.0.2", "9.1"):
+                (Path(tmp) / source / f"ffmpeg-{version}").mkdir(parents=True)
+                (Path(tmp) / source / f"ffmpeg-{version}/RELEASE").write_text(f"{version}\n")
+            problems = native.check(Path(tmp), d)
+            self.assertEqual(len(problems), 1)
+            self.assertIn(f"ffmpeg.version: probe source matches several files: {both}", problems[0])
+            self.assertIn("remove the stale directory", problems[0])
+            self.assertEqual(native.dump(Path(tmp), d)["ffmpeg"]["version"]["source"], f"several files: {both}")
+            (Path(tmp) / source / "ffmpeg-9.0.2/RELEASE").unlink()
+            (Path(tmp) / source / "ffmpeg-9.0.2").rmdir()
+            self.assertEqual(native.check(Path(tmp), d), [])
+
     def test_repository_files_agree(self):
         root = Path(__file__).resolve().parents[3]
         self.assertEqual(native.check(root, native.load()), [])

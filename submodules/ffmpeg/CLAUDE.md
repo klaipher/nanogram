@@ -23,6 +23,12 @@ Mac `build.sh` autodetects `ffmpeg-*`), so a release moves the submodule: `git m
 3. The path elsewhere: the source sentinel in `tools/dev/tg`, the `lib ffmpeg` line of `docs/mac-core-paths.txt`
    (identical in the Mac repo), `tools/dev/native/native-libs.json` (the version; it reads the tree's `RELEASE`), and
    the manifest in `shared/`. The Mac and Android pins move the same day.
+4. **The leftover directory.** Merging the move into an existing checkout leaves the old directory behind (git cannot
+   remove a submodule directory that still has files). After `tg setup` (`git submodule update --init`), check that
+   `git ls-files submodules/ffmpeg/Sources/FFMpeg/ffmpeg-<old>` (this round `ffmpeg-9.0.2`) prints nothing, then delete
+   that leftover directory: the `Sources/**/*` glob in `BUILD` and the native-libs `ffmpeg-*` probe would otherwise read
+   it (`check_native_libs.py` reports a glob with several matches as drift). The same applies to the Mac's nested
+   `submodules/telegram-ios` copy.
 
 Since n9.1 `ffbuild/version.sh` reads the release version from the root file `FF_VERSION`; upstream renamed `VERSION`
 (72e5fc4b80) because it clashed with the C++ `<version>` header. Our scripts read neither file: the version comes from

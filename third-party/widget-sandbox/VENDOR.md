@@ -90,5 +90,6 @@ Telegram-iOS 13.5's WidgetRuntime, merged here, follows the v0.6.0-v0.6.5 limits
 build (`Tools/conformance_report.sh --record`). The profile cases `auto/46`-`48` are in the pinned manifest, which
 equals 13.5's, so `ConformanceRunnerTests.testTheProfileCasesAreTheirOwnSet` reads them from the submodule. Corpus
 goldens (`WidgetRuntime/Tests/CorpusGoldens`) are ours, drawn by the klaipher/twidget pin, not 13.5's; if the pin
-(twidget `8a76284` since 2026-12-04) draws a page differently, regenerate them with `WR_GOLDENS_UPDATE=1` (the header of
-`CorpusGoldenTests.cpp`) after the combined build.
+(twidget `724c7f4` since 2026-12-06; what iOS compiles is unchanged since `8a76284`, 2026-12-04) draws a page
+differently, regenerate them with `WR_GOLDENS_UPDATE=1` (the header of `CorpusGoldenTests.cpp`) after the combined
+build.

@@ -159,7 +159,7 @@ device builds plus the library's own checks:
 | libjxl | 0.9.0 | deleted 2026-11-14 (nothing linked it) | Was 0.12.0 with its Bazel files removed |
 | mozjpeg → libjpeg-turbo | mozjpeg 4.1.5 | libjpeg-turbo 3.2.1 | Release archive pinned by checksum; decode pixel-identical, encode byte-identical (`MozjpegBindingTests`) |
 | libyuv | 1887 | 1977 | Neon kernels built with `+dotprod+i8mm`, used only after a runtime CPU check |
-| opus | 1.5.1 | 1.6.1 | |
+| opus | 1.5.1 | 1.6.1 + celt_sin/bbwenet fixes + 36 DRED/DNN hardening picks (klaipher/opus `nanogram` 11d5f9a6, 2026-12-06) | waits for the 2026-12-06 combined build |
 | ogg | 1.3.4 | 1.3.6 | |
 | rnnoise | 2021 | 0.2 | New model: much stronger noise suppression in group calls, +1.3 MB |
 | Boost.Regex | 1.8x | 1.92.0 | |

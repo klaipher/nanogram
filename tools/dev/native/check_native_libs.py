@@ -9,6 +9,7 @@ actually uses. The check fails when
 
   * a probe finds a value that differs from the file (someone bumped a library on one side only),
   * the two sides' values differ and the difference is not listed under "known_differences" with a reason,
+  * a probe's glob matches more than one file (a stale directory a version move left behind, such as ffmpeg-<old>),
   * the sibling repo's copy of this file differs (only when --sibling is given or found next to this repo).
 
 Usage (from either repo root):  python3 tools/dev/native/check_native_libs.py [--sibling PATH] [--dump] [--json]
@@ -39,11 +40,27 @@ def repo_side(root: Path) -> str:
     raise SystemExit(f"{root} is neither the iOS nor the Mac repo")
 
 
+class SeveralFiles(Exception):
+    """A probe glob that matches more than one file, so which one the build uses is not known.
+
+    A checkout that drops a submodule gitlink without --recurse-submodules leaves the populated directory behind
+    (e.g. ffmpeg-9.0.2 next to ffmpeg-9.1); reading the first match would report a false version."""
+
+    def __init__(self, root: Path, matches: list[str]):
+        super().__init__(matches)
+        self.files = [str(Path(match).relative_to(root)) for match in matches]
+
+    def __str__(self) -> str:
+        return ", ".join(self.files)
+
+
 def _read(root: Path, probe: dict) -> tuple[Path | None, str]:
     pattern = probe["file"]
     matches = sorted(glob.glob(str(root / pattern)))
     if not matches:
         return None, ""
+    if len(matches) > 1:
+        raise SeveralFiles(root, matches)
     path = Path(matches[0])
     return path, path.read_text(errors="replace")
 
@@ -56,7 +73,15 @@ def _normalise(token: str) -> str:
 
 
 def run_probe(root: Path, probe: dict) -> object:
-    """The value a probe reads from this repo, or None when the file or pattern is missing."""
+    """The value a probe reads from this repo, None when the file or pattern is missing, or a SeveralFiles marker when
+    the probe's glob (or one under "also") matches more than one file."""
+    try:
+        return _probe_value(root, probe)
+    except SeveralFiles as several:
+        return several
+
+
+def _probe_value(root: Path, probe: dict) -> object:
     path, text = _read(root, probe)
     if path is None:
         return None
@@ -109,7 +134,10 @@ def check(root: Path, data: dict) -> list[str]:
             what = probe["what"]
             observed.setdefault(what, {})[probe["id"]] = value
             expected = lib.get(what, {}).get(side, lib.get(what, {}).get("shared"))
-            if value is None:
+            if isinstance(value, SeveralFiles):
+                problems.append(f"{name}.{what}: probe {probe['id']} matches several files: {value}; "
+                                f"remove the stale directory ({side})")
+            elif value is None:
                 problems.append(f"{name}.{what}: probe {probe['id']} found nothing in {probe['file']} ({side})")
             elif expected is None:
                 problems.append(f"{name}.{what}: no expected value for {side} in native-libs.json")
@@ -146,7 +174,10 @@ def dump(root: Path, data: dict) -> dict:
     out = {}
     for name, lib in data["libs"].items():
         for probe in lib.get("probes", {}).get(side, []):
-            out.setdefault(name, {}).setdefault(probe["what"], {})[probe["id"]] = run_probe(root, probe)
+            value = run_probe(root, probe)
+            if isinstance(value, SeveralFiles):
+                value = f"several files: {value}"
+            out.setdefault(name, {}).setdefault(probe["what"], {})[probe["id"]] = value
     return out
 
 
