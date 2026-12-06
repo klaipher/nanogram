@@ -4,6 +4,35 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- **Heap census in the short log: what the growing heap is made of** (2026-12-06; branch fix/memory-growth-1206; iOS
+  only). Why: the owner's report of 2026-12-06 (TestFlight 202612060159): MetricKit memory-limit kill at 14:59:21Z with
+  three threads decoding library photos (Photos -> ImageIO -> vImage, sending a photo at 14:59:17), the footprint already
+  3,078 MB at 14:57:57 (malloc 2,871 MB, compressed 2,670 MB, `DefaultMallocZone` 2,831 MB in 2,035,235 blocks, headroom
+  313 MB). The photo was only the last allocation: in every launch of the report's critical logs (11-27 to 12-06, every build)
+  the default zone grows while the app is in the foreground, median 0.46 MB per foreground second (fit: 0.23 MB/s plus
+  11 MB per foreground entry over 1,020 intervals), +0.5 to +2.6 GB per session in blocks of 1-2.5 KB on average (+1,714 MB
+  in +1.12 M blocks on 12-05, +2,555 MB in +1.31 M blocks on 12-06), and goes cold (compressed follows malloc). Not network
+  data (150-290 MB downloaded a day against 4-7 GB of heap growth a day); not graphics (under 2 MB). MetricKit's daily peak
+  was already 1.6-2.7 GB on 11-07 and 11-08, so the growth predates the 11-08 frame hitch catcher (which is off by default
+  anyway). The November rounds added counters for the "Log to File" log and found no owner; the owner's phone has
+  Log to File off. New: `submodules/HeapCensus` (C, `heap_census_line`): lists every in-use malloc block of every zone
+  (each zone's `force_lock` held while its blocks are recorded into preallocated arrays, nothing allocated under the
+  lock), a size histogram, and a uniform random sample (reservoir, 32,768 blocks in the app) whose first word is copied by
+  the kernel (`vm_read_overwrite`, so no block is dereferenced: safe for freed blocks and for checked allocations) and
+  named: a registered Objective-C/Swift class (`objc_debug_isa_class_mask`, pointer authentication stripped), else
+  Swift class metadata made at run time (superclass registered, description pointing into an image: "generic
+  <image>+<offset of the type descriptor>"), else the image and offset the word points into (C++ vtables, Swift
+  metadata of closure contexts and boxes; symbolicate with the build's dSYM), else a pointer to another heap block, else
+  raw with its size. Scaled to the whole heap and written as one "Heap census:" line. `HeapCensusBudget`
+  (BackgroundDiagnostics): on entering the background with a footprint of at least 800 MB, at most once every 30
+  minutes; `AppDelegate.purgeMemory` runs it on the utility queue after the "Memory background" line. Tests:
+  `//submodules/HeapCensus:HeapCensusTests` (host cc_test: 30,000 instances of a runtime class, 20,000 raw blocks and
+  10,000 blocks pointing into the test binary are found and named with about their counts while two threads allocate
+  and free; run with clang on the Mac: PASS, 60k blocks walked in 1 ms, 60k sampled in 35 ms); `HeapCensusBudgetTests`
+  (4 tests, run with swiftc/xctest: pass). A Swift probe on the Mac named `GenericBox<Payload>` instances by their type
+  descriptor, closure contexts by their metadata's image offset, `[UInt8]` storage, `__DataStorage` and its raw bytes.
+  Next: the next report's "Heap census:" lines name what piles up.
+
 - **Calls: Opus DRED on, as Telegram 13.5, with the weights compiled into libopus; WebRTC NetEq async-decoder support for
   the Mac** (2026-12-05; nanogram-deps d19e99a and 65546a3 (manifest, parity rows), webrtc 948b3b61e, tgcalls da525a7; the Mac and Android pins move the same
   day). libopus builds with DRED from the shared options (`shared/opus/opus-options.sh`: `-DOPUS_DRED=ON` in

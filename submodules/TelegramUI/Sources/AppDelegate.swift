@@ -62,6 +62,7 @@ import LiquidGlassShapes
 import AnimatedStickerNode
 import MTProtoRustEngine
 import BackgroundDiagnostics
+import HeapCensus
 import DiskWriteAccounting
 import DCTAnimationCacheImpl
 import DCTMultiAnimationRendererImpl
@@ -249,6 +250,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     private var memoryProbeRegistrations: [MemoryProbeRegistry.Registration] = []
     /// Limits the memory lines in the short log, which is written with "Log to File" off too (main thread only).
     private var memoryShortLogBudget = MemoryShortLogBudget()
+    /// When entering the background writes a heap census to the short log (main thread only).
+    private var heapCensusBudget = HeapCensusBudget()
     
     private let crashReportPromptDisposable = MetaDisposable()
     private var buildConfig: BuildConfig?
@@ -2470,15 +2473,21 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         let before = ProcessMemory.current()
         let episodeId = self.episodeId
         let logToFile = Logger.shared.logToFile
-        let shortLog = self.memoryShortLogBudget.shouldLogEvent(reason: reason, now: ProcessInfo.processInfo.systemUptime)
+        let now = ProcessInfo.processInfo.systemUptime
+        let shortLog = self.memoryShortLogBudget.shouldLogEvent(reason: reason, now: now)
+        let heapCensus = reason == "background" && self.heapCensusBudget.shouldRun(footprint: before?.footprint, now: now)
         DispatchQueue.global(qos: .utility).async {
             MemoryRelief.returnFreeHeapPages()
-            guard logToFile || shortLog else {
+            guard logToFile || shortLog || heapCensus else {
                 return
             }
             let after = ProcessMemory.current()
             if shortLog {
                 Logger.shared.shortLog("App", MemoryShortLogLine.collect(reason: reason, memory: after, footprintBefore: before?.footprint).text)
+            }
+            if heapCensus, let line = heap_census_line(32768, 30, 12) {
+                Logger.shared.shortLog("App", String(cString: line))
+                free(line)
             }
             if logToFile {
                 let report = MemoryPurgeReport(reason: reason, before: before, after: after)

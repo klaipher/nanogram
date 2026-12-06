@@ -1,0 +1,39 @@
+import XCTest
+@testable import BackgroundDiagnostics
+
+final class HeapCensusBudgetTests: XCTestCase {
+    private let megabyte: UInt64 = 1024 * 1024
+
+    /// No census while the heap is small or its size is unknown: the normal working set is 200-400 MB, and a census
+    /// below 800 MB would mostly describe it rather than what piled up.
+    func testNeedsAGrownFootprint() {
+        var budget = HeapCensusBudget()
+        XCTAssertFalse(budget.shouldRun(footprint: nil, now: 0.0))
+        XCTAssertFalse(budget.shouldRun(footprint: 0, now: 0.0))
+        XCTAssertFalse(budget.shouldRun(footprint: 800 * self.megabyte - 1, now: 0.0))
+        XCTAssertTrue(budget.shouldRun(footprint: 800 * self.megabyte, now: 0.0))
+    }
+
+    /// At most one census every 30 minutes, so a day of use writes a handful of lines.
+    func testAtMostOnceEveryThirtyMinutes() {
+        var budget = HeapCensusBudget()
+        let high = 2048 * self.megabyte
+        XCTAssertTrue(budget.shouldRun(footprint: high, now: 1000.0))
+        XCTAssertFalse(budget.shouldRun(footprint: high, now: 1000.0 + 1799.0))
+        XCTAssertTrue(budget.shouldRun(footprint: high, now: 1000.0 + 1800.0))
+    }
+
+    /// A refusal for a small heap does not start the wait: the first background with a grown heap gets its census.
+    func testRefusalDoesNotStartTheWait() {
+        var budget = HeapCensusBudget()
+        XCTAssertFalse(budget.shouldRun(footprint: 100 * self.megabyte, now: 0.0))
+        XCTAssertTrue(budget.shouldRun(footprint: 900 * self.megabyte, now: 10.0))
+    }
+
+    /// A clock behind the last census (it is monotonic, so only in tests) runs nothing.
+    func testClockBehindRunsNothing() {
+        var budget = HeapCensusBudget()
+        XCTAssertTrue(budget.shouldRun(footprint: 900 * self.megabyte, now: 5000.0))
+        XCTAssertFalse(budget.shouldRun(footprint: 900 * self.megabyte, now: 10.0))
+    }
+}
