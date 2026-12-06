@@ -257,7 +257,7 @@
    "paths": [
     "third-party/webp/"
    ],
-   "note": "official pin: an upstream edit arrives as a new tag of the library; bump the submodule, no fork to patch. Since 2026-12-06 pinned at 991170bb on upstream's 1.6.0 maintenance branch (v1.6.0 plus the DSP-init thread-safety fix)",
+   "note": "official pin, no fork to patch. Since 2026-12-06 the pin is 991170bb on upstream's 1.6.0 maintenance branch (v1.6.0 plus the DSP-init thread-safety fix), not the v1.6.0 tag: official_tag names the release that branch is based on, so do not move the pin back to the tag. Bump only to a later tag or maintenance-branch commit that contains 991170bb",
    "official_url": "https://github.com/webmproject/libwebp.git",
    "official_tag": "v1.6.0"
   },

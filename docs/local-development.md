@@ -134,9 +134,13 @@ Compared with upstream 13.1.1 when the table was written; the current pins are i
 | rules_go / gazelle / Go | 0.60.0 / 0.43.0 / 1.24.2 | 0.65.0 / 0.54.0 / 1.27.4 (gazelle 0.54 needs Go ≥ 1.24.12) |
 | CMake / Meson (native-library genrules) | 4.1.2 / 1.6.0 | 4.5.1 / 1.11.2, each extracted once as an external repo (Meson stays below 1.12, which needs Python ≥ 3.10) |
 
-Verified with the full app build (Bazel 9.3.2, apple_support 2.12.0, rules_cc 0.2.28 and bazel_features 1.55.0 since verified by the TestFlight builds, e.g. 202611302135 and 202611302309; the 2026-12-06 bump to Bazel 9.3.3, rules_swift 4.3.0, apple_support 2.13.0, rules_cc 0.2.29, rules_shell 0.10.0, bazel_features 1.57.0, Go 1.27.4, CMake 4.5.1, Meson 1.11.2 and Xcode 27.2 waits for that round's combined build) (installed and launched in an iOS 27 simulator), the host tests
-`//submodules/UrlWhitelist:UrlWhitelistTests`, `//submodules/MetalEngine:MetalPipelineCacheTests`,
-`//third-party/libprisma:SyntaxHighlighterTests`, and the Go tool `//submodules/TgVoipWebrtc/tgcalls/tools/go_sfu`.
+The toolchain before 2026-12-06 was verified with the full app build (installed and launched in an iOS 27 simulator),
+the host tests `//submodules/UrlWhitelist:UrlWhitelistTests`, `//submodules/MetalEngine:MetalPipelineCacheTests`,
+`//third-party/libprisma:SyntaxHighlighterTests`, and the Go tool `//submodules/TgVoipWebrtc/tgcalls/tools/go_sfu`;
+its last pins (Bazel 9.3.2, apple_support 2.12.0, rules_cc 0.2.28 and bazel_features 1.55.0) were since verified by
+the TestFlight builds, e.g. 202611302135 and 202611302309. The 2026-12-06 versions in the table above (Bazel 9.3.3,
+rules_swift 4.3.0, apple_support 2.13.0, rules_cc 0.2.29, rules_shell 0.10.0, bazel_features 1.57.0, Go 1.27.4, CMake
+4.5.1, Meson 1.11.2 and Xcode 27.2) are not verified yet: they wait for that round's combined build.
 
 Bundled libraries (`third-party/`, `submodules/ffmpeg`, `submodules/sqlcipher`), each verified with simulator and
 device builds plus the library's own checks:
