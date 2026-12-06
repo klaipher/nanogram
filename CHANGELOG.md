@@ -4,6 +4,84 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- **Dependency round 2026-12-06, iOS slice, part 2: the fork pins** (branch chore/deps-update; not built, pure-Python
+  checks run; the combined build of the round verifies it). The forks' `nanogram` branches were pushed earlier in the
+  round; every new pin is a fast-forward of the old one (GitHub compare: ahead, 0 behind). Each fork's own
+  CHANGELOG.md and NANOGRAM-CHANGES.md have the detail.
+  - FFmpeg 9.1 (4448e5897): the submodule moves from `submodules/ffmpeg/Sources/FFMpeg/ffmpeg-9.0.2` to `ffmpeg-9.1`
+    (`git mv`, `.gitmodules` section renamed; url, branch and shallow unchanged) and klaipher/FFmpeg e9e26f08 to
+    2952fc32: official n9.1 with our three patches carried (mov `stsd_count` guard, VideoToolbox attachment skip,
+    libopusdec `osce_complexity`/`osce_bwe`; `videotoolbox.c` and `libopusdec.c` are identical to the 9.0.2 pin) and
+    three backports not in n9.1: an HEVC flush (seek) drops the frames still waiting for output (2df6dab386), HEVC
+    inverse quantization is right at QP 74-75 (12-bit; 4a598d8451), a chained Ogg Vorbis stream with a header over
+    64 KiB (cover art) keeps its audio (d7643a0fe3). The 9.0.2 series' encryption_info, HEVC VPS and USAC fixes are in
+    n9.1. The old series is merged with `-s ours`, so the branch moved without a force push. Since n9.1 the tree's
+    version file is `FF_VERSION` (upstream 72e5fc4b80); no iOS script read `VERSION`, and `native-libs.json` reads the
+    tree's `RELEASE` (9.1). `FFMPEG_VERSION` 9.1; `ffmpeg_header_paths` unchanged (each of the 107 tree headers exists
+    in 9.1 and is installed; `avconfig.h` and `ffversion.h` are generated); lavc/lavf 63, lavu 61, swr 7 as before.
+    The path follows in the `tg doctor` sentinel, `docs/mac-core-paths.txt` (the Mac copy changes the same way) and
+    `native-libs.json` (version 9.1). Docs: `submodules/ffmpeg/CLAUDE.md` (it still said 8.1.2),
+    `docs/vendored-upgrades.md` (a new series on the tag plus `merge -s ours`, never force-push; `FF_VERSION`),
+    local-development.md; the comments in `ffmpeg-common-flags.sh` (the parity test is in `shared/tests`) and
+    `FFMpegVideoToolboxAttachmentTests`. iOS configure flags are unchanged; the Mac's build gains the mjpeg, mjpegb,
+    mpeg4 and prores decoders and the mp4 muxer this round (mirrored in native-libs in bb17e3b90). Not changed:
+    `catalyst-build/` still names ffmpeg-8.1.2 (upstream's Catalyst import; our tooling does not run it).
+  - Opus DRED hardening (bcd8f2d4a): klaipher/opus 80d0c3d1 to 11d5f9a6, v1.6.1 plus the celt_sin and bbwenet fixes and
+    36 commits from xiph main (2026-04-22 to 2026-12-04, unchanged, eb925ce6..dc8b89d8), because calls now decode DRED
+    from received packets: DRED parse offset and chunk count, bounded latents, processing-stage check, RDOVAE state
+    init, DRED encoder fixes, FARGAN pitch clamp, no live `assert()` in the DNN code, SILK PLC error paths, DNN blob
+    and layer checks, the extension parser, generator and repacketizer, encoder `frame_size` and multi-frame bounds.
+    Behaviour: DRED decodes enough chunks for the requested duration, malformed packets get error codes. No file added
+    or removed; the fork's `host-verify.sh` passed (DRED weights compiled in, link maps). Comments:
+    `third-party/opus/BUILD` (the native-libs probe still reads `libopus v1.6.1 (`) and the Watch's OpusKit
+    `Package.swift` (the Watch compiles the non-DNN half).
+  - SQLCipher 4.21.0 (fc4d9d8df): sqlcipher-amalgamation 010c1b11 to fdc3aca9, SQLCipher 4.21.0 on SQLite 3.54.1 (SQLite
+    and the headers unchanged). Fixes for our codec builds: no codec teardown at exit while keyed connections are open,
+    no false `SQLITE_CORRUPT` after a `ROLLBACK TO` that undoes a schema change, a plaintext-header page-size mismatch
+    stops with an I/O error. `BUILD` and `Package.swift` define `SQLITE_EXTRA_INIT_MUTEXED=sqlcipher_extra_init` next to
+    `SQLITE_EXTRA_INIT` (SQLCipher's setup runs under `sqlite3_initialize()`'s mutex, so a connection opened on another
+    thread, such as the notification extension's, cannot reach the codec first); `clang -fsyntax-only` of the new
+    `sqlite3.c` with the BUILD defines is clean. Docs: 4.21.0, the `#error` rules, regeneration in the fork's
+    `tools/generate-amalgamation.sh`; the never-pushed tag v4.20.0-nanogram1 is gone from BUILD and the records.
+  - webrtc (de2ea6b8a): klaipher/webrtc 948b3b61 to c83a2b94: nested libsrtp v2.8.2 to cisco v2.8.3 (64e5ecf1; #857, an
+    out-of-bounds read in AEAD unprotect when cryptex meets RFC 6904 header encryption; same file list, config.h
+    2.8.3), tg_owt 5f2a66e2 (macOS capture ignores an empty input buffer instead of crashing the call) and 6b8027bb
+    (`VideoDecoderFactory::ShouldParseReceiveQp()`, default true: iOS unchanged, the Mac's sandboxed decoder can turn
+    the receive-side VP8 QP parse off). The worktree's nested libsrtp checkout follows. BUILD comments and
+    `docs/subsystems/tgcalls/build-macos-linux.md`.
+  - tgcalls crash fixes (59a3d9fc5): klaipher/tgcalls da525a7e to 73eaf859, six commits of Telegram for macOS 13.4.0:
+    recording restarts with playout on an output-device switch (dae910e), the Darwin HEVC rewriter rejects truncated
+    NALU lengths instead of reading out of bounds (425af3e), Mac video views without Metal (b328ce7), screen-share
+    frames that round to 0 px dropped (55fad0c, without DRED changes), 1:1 calls' incoming video sink list under a mutex
+    (4d3f50e, ported to M159 names), `scoped_refptr` included instead of forward-declared (b676377). f0b3358 was
+    already here (upstream ffbf1c8, 13.5).
+  - mtproto-engine connect racer (c22033521): klaipher/mtproto-engine 5a2d65fe to abaf05e3, Telegram-Android 13.4.4's
+    0ba93d87 merged (base now 39ca2bc4 + 0ba93d87): a racer for a slow connect that has not connected after 2 s,
+    while the primary has not either, gives way to the next address (it held the slot until the 12 s timeout); while
+    every address swallows SYNs it rotates every 2 s (upstream's cost, idle sessions unchanged). New FFI
+    `mt_set_init_connection_flags`, unused here, ABI 5. No crate changed (`git diff 5a2d65fe abaf05e3 --
+    '*Cargo.toml' Cargo.lock` is empty) and nothing here copies the header, so `MODULE.bazel` crate specs and
+    `third-party/nanogram-rust/Cargo.lock` stay.
+  - twidget (fd9ee88d5): klaipher/twidget 8a76284b to 724c7f42, Telegram-Android 13.4.4's d6eabf2 (bot profile page
+    surface, safe area, viewport), 3b6c9b1 (a scripted layer keeps its overflow clip) and 21f54c1's image limits (1024
+    URLs, 4 MiB). All in the fork's `core/`, which the iOS BUILD does not compile; the pin keeps the three apps on one
+    commit (`VENDOR.md`).
+  - tinyasr fix (ade08359a): klaipher/tinyasr 654ded34 to 95bf70ab, upstream 5144cc9 "fix bug of streaming words
+    hanging after second pass" on library version 6 (ce7e2e1, `src/session.rs`): live dictation no longer repeats the
+    words a second pass just froze, or leaves a piece of one. Records corrected: 58acbfd is an ancestor of upstream
+    `main` (one force push on 2026-11-30 did not drop it), so no `--allow-unrelated-histories` (CLAUDE.md,
+    upstream-sync.json, fork-records.md, NANOGRAM-CHANGES.md).
+  - Round-1 nits (4014f15cc): the libvpx line of NANOGRAM-CHANGES.md's toolchain section (7455465e, not 83cecfe8), the
+    local-development.md verification sentence (the 2026-12-06 toolchain is not verified yet), the libwebp
+    upstream-sync note (991170bb is the 1.6.0 maintenance branch; do not move back to the tag).
+  - Still to do in the round: the shared manifest (`shared/shared-libraries.json`: ffmpeg path `ffmpeg-9.1` and
+    2952fc32, opus, sqlcipher-amalgamation, webrtc with the libsrtp v2.8.3 note, tgcalls, mtproto-engine with its new
+    base, twidget, tinyasr) and nanogram-deps `tools/native/native-libs.json` (ffmpeg 9.1), then this repository's
+    `shared` gitlink; Mac and Android pins the same day. Combined build checks: FFmpeg 9.1 configure and make (device,
+    simulator, macOS) with `ffversion.h` at 9.1, `FFMpegVideoToolboxAttachmentTests`, video and voice playback and
+    HEVC seeking; libopus with DRED (`opus_dred_*_test`, `neteq_dred_test`); SQLCipher with the MUTEXED define (Postbox
+    tests); webrtc and tgcalls; the Rust archive; live dictation.
+
 - **Dependency round 2026-12-06, iOS slice: toolchain, library pins, SVG parser fixes** (branch chore/deps-update;
   not built, pure-Python checks run; the combined build of the round verifies it). Why: the round's read-only audit
   found newer releases with security fixes (WAMR, libvpx, dav1d, libwebp, nanosvg) and patch releases of the build
