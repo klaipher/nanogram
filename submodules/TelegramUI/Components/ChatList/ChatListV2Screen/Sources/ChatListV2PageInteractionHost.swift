@@ -13,7 +13,6 @@ import UndoUI
 import NewSessionInfoScreen
 import ChatFolderLinkPreviewScreen
 import ChatListUI
-import ChatListV2Model
 
 /// One page's `ChatListNodeInteraction` and `ChatListNodeState` (design section 4: copied from `ChatListNode.init`, whose
 /// handlers live in the list subclass that also runs the pickers). The members keep `ChatListNode`'s names, so the
@@ -798,8 +797,6 @@ final class ChatListV2PageInteractionHost {
         nodeInteraction.isSideListMode = isSideList
         // The page's CoreList reports its rows' visibility (`ListViewItemCoreListItem`; none on a neighbour page).
         nodeInteraction.reportsRowVisibility = true
-        // Custom emoji in the rows' previews and folder tags play two loops, then stop (`ChatListV2CustomEmoji`).
-        nodeInteraction.customEmojiLoopCount = ChatListV2CustomEmoji.loopCount
         nodeInteraction.openSideListAllThreads = { [weak self] in
             self?.sideListAllThreadsSelected?()
         }

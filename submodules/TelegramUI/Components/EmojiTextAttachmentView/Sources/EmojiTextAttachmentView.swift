@@ -394,14 +394,7 @@ public final class InlineStickerItemLayer: MultiAnimationRenderTarget {
     
     private var overrideLoopCount: Int?
     private var currentLoopCount: Int = 0
-
-    /// The loops the layer plays before it stops (nil: it loops while visible), as it was made. A capped layer stops on
-    /// the frame that ends its last loop (the renderer's wrap to the first frame) and plays its loops again once it is
-    /// hidden and shown again: `updatePlayback` resets the count when it stops.
-    public var loopCount: Int? {
-        return self.arguments?.loopCount
-    }
-
+    
     public var isUnique: Bool = false
     
     private var isInHierarchyValue: Bool = false

@@ -308,9 +308,6 @@ public final class HorizontalTabsComponent: Component {
     /// The titles' colour animates as a layer property through the update's transition (white text, tinted), with no
     /// cross-fade: for a theme update that must not cross-fade (Profile v2's look switch).
     public let tintsTitles: Bool
-    /// The loops each custom emoji in a title plays before it stops (`MultilineTextWithEntitiesComponent.emojiLoopCount`);
-    /// nil (the default) loops while shown. The chat list's folder tabs pass 2 (owner decision 2026-12-02).
-    public let titleEmojiLoopCount: Int?
 
     public init(
         context: AccountContext?,
@@ -320,8 +317,7 @@ public final class HorizontalTabsComponent: Component {
         isEditing: Bool,
         layout: Layout = .fill,
         liftWhileSwitching: Bool = true,
-        tintsTitles: Bool = false,
-        titleEmojiLoopCount: Int? = nil
+        tintsTitles: Bool = false
     ) {
         self.context = context
         self.theme = theme
@@ -331,7 +327,6 @@ public final class HorizontalTabsComponent: Component {
         self.layout = layout
         self.liftWhileSwitching = liftWhileSwitching
         self.tintsTitles = tintsTitles
-        self.titleEmojiLoopCount = titleEmojiLoopCount
     }
     
     public static func ==(lhs: HorizontalTabsComponent, rhs: HorizontalTabsComponent) -> Bool {
@@ -354,9 +349,6 @@ public final class HorizontalTabsComponent: Component {
             return false
         }
         if lhs.tintsTitles != rhs.tintsTitles {
-            return false
-        }
-        if lhs.titleEmojiLoopCount != rhs.titleEmojiLoopCount {
             return false
         }
         return true
@@ -932,8 +924,7 @@ public final class HorizontalTabsComponent: Component {
                         tab: tab,
                         isSelected: false,
                         editing: itemEditing,
-                        tintsTitles: component.tintsTitles,
-                        titleEmojiLoopCount: component.titleEmojiLoopCount
+                        tintsTitles: component.tintsTitles
                     )),
                     environment: {},
                     containerSize: CGSize(width: 1000.0, height: sizeHeight - lensInset * 2.0)
@@ -946,8 +937,7 @@ public final class HorizontalTabsComponent: Component {
                         tab: tab,
                         isSelected: true,
                         editing: itemEditing,
-                        tintsTitles: component.tintsTitles,
-                        titleEmojiLoopCount: component.titleEmojiLoopCount
+                        tintsTitles: component.tintsTitles
                     )),
                     environment: {},
                     containerSize: CGSize(width: 1000.0, height: sizeHeight - lensInset * 2.0)
@@ -1175,16 +1165,14 @@ private final class ItemComponent: Component {
     let isSelected: Bool
     let editing: Editing?
     let tintsTitles: Bool
-    let titleEmojiLoopCount: Int?
 
-    init(context: AccountContext?, theme: PresentationTheme, tab: HorizontalTabsComponent.Tab, isSelected: Bool, editing: Editing?, tintsTitles: Bool, titleEmojiLoopCount: Int?) {
+    init(context: AccountContext?, theme: PresentationTheme, tab: HorizontalTabsComponent.Tab, isSelected: Bool, editing: Editing?, tintsTitles: Bool) {
         self.context = context
         self.theme = theme
         self.tab = tab
         self.isSelected = isSelected
         self.editing = editing
         self.tintsTitles = tintsTitles
-        self.titleEmojiLoopCount = titleEmojiLoopCount
     }
     
     static func ==(lhs: ItemComponent, rhs: ItemComponent) -> Bool {
@@ -1192,9 +1180,6 @@ private final class ItemComponent: Component {
             return false
         }
         if lhs.tintsTitles != rhs.tintsTitles {
-            return false
-        }
-        if lhs.titleEmojiLoopCount != rhs.titleEmojiLoopCount {
             return false
         }
         if lhs.tab != rhs.tab {
@@ -1376,7 +1361,6 @@ private final class ItemComponent: Component {
                         animationRenderer: component.context?.animationRenderer,
                         placeholderColor: component.theme.chat.inputPanel.panelControlColor.withMultipliedAlpha(0.1),
                         text: .plain(titleString),
-                        emojiLoopCount: component.titleEmojiLoopCount,
                         displaysAsynchronously: false,
                         tintColors: component.tintsTitles ? [component.theme.chat.inputPanel.panelControlColor] : nil
                     )),

@@ -165,11 +165,6 @@ public final class ChatListNodeInteraction {
     /// row laid out outside a list (the Settings theme, accent colour and text size previews) is never told, and its dots
     /// run as they did.
     public var reportsRowVisibility: Bool = false
-    /// The loops a custom emoji in a row's message preview or folder tags plays before it stops on its frame
-    /// (`TextNodeWithEntities.Arguments.emojiLoopCount`; it plays them again when the row is seen again). Nil (the
-    /// default): it loops while the row is seen. Chat list v2 sets 2 (owner decision 2026-12-02: a looping emoji kept
-    /// the emoji renderer's 30 Hz tick running while the list sat idle); read as the rows lay out.
-    public var customEmojiLoopCount: Int?
     
     let animationCache: AnimationCache
     let animationRenderer: MultiAnimationRenderer

@@ -4,6 +4,18 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- **Animations that stopped on screen loop again, as upstream** (2026-12-06; owner: "timers" that stop visible
+  animation hurt the UX badly, check every place we added them). Reverted 430600b72 (small video avatars in the chat
+  header and beside group messages stopped after two loops; upstream's loop count was applied to the wrong layer, so
+  upstream loops them while visible, and that visible behaviour is back) and b74959a4e (custom emoji in chat list v2's
+  previews, folder tags and folder tabs stopped after two loops; the parameters `emojiLoopCount`, `titleEmojiLoopCount`,
+  `customEmojiLoopCount`, `ChatListV2CustomEmoji` and their tests are gone). The inventory behind this (Mac and iOS,
+  every Nanogram gate, cap or timer on visual playback, checked against upstream by a second reader) found two more
+  iOS behaviours that stop visible animation, left as they are because the owner asked for them on 2026-11-03 and
+  they are power policy rather than timers: automatic Power Saving also follows Low Power Mode, heat and iOS 27's
+  reduced-resource request (`EnergyRules.swift`, 76435e84e/1907a285e/7af64e809/786dd7a63), and a looping sticker on
+  screen switches to play-once when Power Saving turns on (1db5dcc6d). Reported to the owner for a decision.
+
 - **Heap census in the short log: what the growing heap is made of** (2026-12-06; branch fix/memory-growth-1206; iOS
   only). Why: the owner's report of 2026-12-06 (TestFlight 202612060159): MetricKit memory-limit kill at 14:59:21Z with
   three threads decoding library photos (Photos -> ImageIO -> vImage, sending a photo at 14:59:17), the footprint already

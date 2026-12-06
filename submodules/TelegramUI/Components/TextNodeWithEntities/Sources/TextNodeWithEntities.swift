@@ -76,10 +76,6 @@ public final class TextNodeWithEntities {
         /// A host's tint mode (a theme change that animates its colours: Profile v2's look switch): a template custom emoji
         /// takes a new colour through it, as its layer's multiply colour. Immediate (the default): as always.
         public let colorTransition: ComponentTransition
-        /// The loops each custom emoji plays before it stops (`InlineStickerItemLayer.loopCount`; it plays them again when
-        /// it is shown again). Nil (the default): it loops while visible, as always. The chat list's rows and folder tags
-        /// pass 2 (owner decision 2026-12-02); a layer made with another count is made again.
-        public let emojiLoopCount: Int?
 
         public init(
             context: AccountContext,
@@ -89,8 +85,7 @@ public final class TextNodeWithEntities {
             attemptSynchronous: Bool,
             emojiOffset: CGPoint = CGPoint(),
             fontSizeNorm: CGFloat = 17.0,
-            colorTransition: ComponentTransition = .immediate,
-            emojiLoopCount: Int? = nil
+            colorTransition: ComponentTransition = .immediate
         ) {
             self.context = context
             self.cache = cache
@@ -100,7 +95,6 @@ public final class TextNodeWithEntities {
             self.emojiOffset = emojiOffset
             self.fontSizeNorm = fontSizeNorm
             self.colorTransition = colorTransition
-            self.emojiLoopCount = emojiLoopCount
         }
         
         public func withUpdatedPlaceholderColor(_ color: UIColor) -> Arguments {
@@ -111,8 +105,7 @@ public final class TextNodeWithEntities {
                 placeholderColor: color,
                 attemptSynchronous: self.attemptSynchronous,
                 emojiOffset: self.emojiOffset,
-                colorTransition: self.colorTransition,
-                emojiLoopCount: self.emojiLoopCount
+                colorTransition: self.colorTransition
             )
         }
     }
@@ -250,7 +243,7 @@ public final class TextNodeWithEntities {
                 
                 if let maybeNode = maybeNode {
                     if let applyArguments = applyArguments {
-                        maybeNode.updateInlineStickers(context: applyArguments.context, cache: applyArguments.cache, renderer: applyArguments.renderer, textLayout: layout, placeholderColor: applyArguments.placeholderColor, attemptSynchronousLoad: false, emojiOffset: applyArguments.emojiOffset, fontSizeNorm: applyArguments.fontSizeNorm, colorTransition: applyArguments.colorTransition, emojiLoopCount: applyArguments.emojiLoopCount)
+                        maybeNode.updateInlineStickers(context: applyArguments.context, cache: applyArguments.cache, renderer: applyArguments.renderer, textLayout: layout, placeholderColor: applyArguments.placeholderColor, attemptSynchronousLoad: false, emojiOffset: applyArguments.emojiOffset, fontSizeNorm: applyArguments.fontSizeNorm, colorTransition: applyArguments.colorTransition)
                     }
                     
                     return maybeNode
@@ -258,7 +251,7 @@ public final class TextNodeWithEntities {
                     let resultNode = TextNodeWithEntities(textNode: result)
                     
                     if let applyArguments = applyArguments {
-                        resultNode.updateInlineStickers(context: applyArguments.context, cache: applyArguments.cache, renderer: applyArguments.renderer, textLayout: layout, placeholderColor: applyArguments.placeholderColor, attemptSynchronousLoad: false, emojiOffset: applyArguments.emojiOffset, fontSizeNorm: applyArguments.fontSizeNorm, colorTransition: applyArguments.colorTransition, emojiLoopCount: applyArguments.emojiLoopCount)
+                        resultNode.updateInlineStickers(context: applyArguments.context, cache: applyArguments.cache, renderer: applyArguments.renderer, textLayout: layout, placeholderColor: applyArguments.placeholderColor, attemptSynchronousLoad: false, emojiOffset: applyArguments.emojiOffset, fontSizeNorm: applyArguments.fontSizeNorm, colorTransition: applyArguments.colorTransition)
                     }
                     
                     return resultNode
@@ -275,7 +268,7 @@ public final class TextNodeWithEntities {
         }
     }
     
-    private func updateInlineStickers(context: AccountContext, cache: AnimationCache, renderer: MultiAnimationRenderer, textLayout: TextNodeLayout?, placeholderColor: UIColor, attemptSynchronousLoad: Bool, emojiOffset: CGPoint, fontSizeNorm: CGFloat, colorTransition: ComponentTransition = .immediate, emojiLoopCount: Int? = nil) {
+    private func updateInlineStickers(context: AccountContext, cache: AnimationCache, renderer: MultiAnimationRenderer, textLayout: TextNodeLayout?, placeholderColor: UIColor, attemptSynchronousLoad: Bool, emojiOffset: CGPoint, fontSizeNorm: CGFloat, colorTransition: ComponentTransition = .immediate) {
         self.energySavingEnableLooping = context.sharedContext.energyUsageSettings.loopEmoji
         
         var nextIndexById: [Int64: Int] = [:]
@@ -305,11 +298,6 @@ public final class TextNodeWithEntities {
                     itemFrame.origin.x = floorToScreenPixels(itemFrame.origin.x)
                     itemFrame.origin.y = floorToScreenPixels(itemFrame.origin.y)
                     
-                    // A layer's loop count is fixed when it is made: one made with another count is made again.
-                    if let current = self.inlineStickerItemLayers[id], current.loopCount != emojiLoopCount {
-                        current.removeFromSuperlayer()
-                        self.inlineStickerItemLayers.removeValue(forKey: id)
-                    }
                     let itemLayer: InlineStickerItemLayer
                     if let current = self.inlineStickerItemLayers[id] {
                         itemLayer = current
@@ -320,7 +308,7 @@ public final class TextNodeWithEntities {
                         }
                     } else {
                         let pointSize = floor(itemSize * 1.3)
-                        itemLayer = InlineStickerItemLayer(context: context, userLocation: .other, attemptSynchronousLoad: attemptSynchronousLoad, emoji: stickerItem.emoji, file: stickerItem.file, cache: cache, renderer: renderer, placeholderColor: placeholderColor, pointSize: CGSize(width: pointSize, height: pointSize), dynamicColor: item.textColor, loopCount: emojiLoopCount)
+                        itemLayer = InlineStickerItemLayer(context: context, userLocation: .other, attemptSynchronousLoad: attemptSynchronousLoad, emoji: stickerItem.emoji, file: stickerItem.file, cache: cache, renderer: renderer, placeholderColor: placeholderColor, pointSize: CGSize(width: pointSize, height: pointSize), dynamicColor: item.textColor)
                         self.inlineStickerItemLayers[id] = itemLayer
                         self.textNode.layer.addSublayer(itemLayer)
                     }
@@ -600,7 +588,7 @@ public class ImmediateTextNodeWithEntities: TextNode {
         
         var enableAnimations = true
         if let arguments = self.arguments {
-            self.updateInlineStickers(context: arguments.context, cache: arguments.cache, renderer: arguments.renderer, textLayout: layout, placeholderColor: arguments.placeholderColor, fontSizeNorm: arguments.fontSizeNorm, emojiLoopCount: arguments.emojiLoopCount)
+            self.updateInlineStickers(context: arguments.context, cache: arguments.cache, renderer: arguments.renderer, textLayout: layout, placeholderColor: arguments.placeholderColor, fontSizeNorm: arguments.fontSizeNorm)
             enableAnimations = arguments.context.sharedContext.energyUsageSettings.fullTranslucency
         }
         self.updateSpoilers(enableAnimations: enableAnimations, textLayout: layout)
@@ -613,7 +601,7 @@ public class ImmediateTextNodeWithEntities: TextNode {
         return layout.size
     }
     
-    private func updateInlineStickers(context: AccountContext, cache: AnimationCache, renderer: MultiAnimationRenderer, textLayout: TextNodeLayout?, placeholderColor: UIColor, fontSizeNorm: CGFloat, emojiLoopCount: Int?) {
+    private func updateInlineStickers(context: AccountContext, cache: AnimationCache, renderer: MultiAnimationRenderer, textLayout: TextNodeLayout?, placeholderColor: UIColor, fontSizeNorm: CGFloat) {
         self.energySavingEnableLooping = context.sharedContext.energyUsageSettings.loopEmoji
         
         var nextIndexById: [Int64: Int] = [:]
@@ -640,18 +628,13 @@ public class ImmediateTextNodeWithEntities: TextNode {
                     
                     let itemFrame = CGRect(origin: item.rect.offsetBy(dx: textLayout.insets.left, dy: textLayout.insets.top + 0.0).center, size: CGSize()).insetBy(dx: -itemSize.width / 2.0, dy: -itemSize.height / 2.0)
                     
-                    // A layer's loop count is fixed when it is made: one made with another count is made again.
-                    if let current = self.inlineStickerItemLayers[id], current.loopCount != emojiLoopCount {
-                        current.removeFromSuperlayer()
-                        self.inlineStickerItemLayers.removeValue(forKey: id)
-                    }
                     let itemLayer: InlineStickerItemLayer
                     if let current = self.inlineStickerItemLayers[id] {
                         itemLayer = current
                         itemLayer.dynamicColor = item.textColor
                     } else {
                         let pointSize = floor(itemSize.width * 1.3)
-                        itemLayer = InlineStickerItemLayer(context: context, userLocation: .other, attemptSynchronousLoad: false, emoji: stickerItem.emoji, file: stickerItem.file, cache: cache, renderer: renderer, placeholderColor: placeholderColor, pointSize: CGSize(width: pointSize, height: pointSize), dynamicColor: item.textColor, loopCount: emojiLoopCount)
+                        itemLayer = InlineStickerItemLayer(context: context, userLocation: .other, attemptSynchronousLoad: false, emoji: stickerItem.emoji, file: stickerItem.file, cache: cache, renderer: renderer, placeholderColor: placeholderColor, pointSize: CGSize(width: pointSize, height: pointSize), dynamicColor: item.textColor)
                         self.inlineStickerItemLayers[id] = itemLayer
                         self.layer.addSublayer(itemLayer)
                     }
@@ -711,7 +694,7 @@ public class ImmediateTextNodeWithEntities: TextNode {
         
         var enableAnimations = true
         if let arguments = self.arguments {
-            self.updateInlineStickers(context: arguments.context, cache: arguments.cache, renderer: arguments.renderer, textLayout: layout, placeholderColor: arguments.placeholderColor, fontSizeNorm: arguments.fontSizeNorm, emojiLoopCount: arguments.emojiLoopCount)
+            self.updateInlineStickers(context: arguments.context, cache: arguments.cache, renderer: arguments.renderer, textLayout: layout, placeholderColor: arguments.placeholderColor, fontSizeNorm: arguments.fontSizeNorm)
             enableAnimations = arguments.context.sharedContext.energyUsageSettings.fullTranslucency
         }
         self.updateSpoilers(enableAnimations: enableAnimations, textLayout: layout)
@@ -732,7 +715,7 @@ public class ImmediateTextNodeWithEntities: TextNode {
         
         var enableAnimations = true
         if let arguments = self.arguments {
-            self.updateInlineStickers(context: arguments.context, cache: arguments.cache, renderer: arguments.renderer, textLayout: layout, placeholderColor: arguments.placeholderColor, fontSizeNorm: arguments.fontSizeNorm, emojiLoopCount: arguments.emojiLoopCount)
+            self.updateInlineStickers(context: arguments.context, cache: arguments.cache, renderer: arguments.renderer, textLayout: layout, placeholderColor: arguments.placeholderColor, fontSizeNorm: arguments.fontSizeNorm)
             enableAnimations = arguments.context.sharedContext.energyUsageSettings.fullTranslucency
         }
         if layoutsSpoilerEffect {

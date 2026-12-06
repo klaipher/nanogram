@@ -67,37 +67,6 @@ private final class CountingTarget: MultiAnimationRenderTarget {
     }
 }
 
-// Stops itself once it has seen `loopCount` loops, from inside the frame's delivery, as `InlineStickerItemLayer` with a
-// loop count does (emoji statuses, the chat list's custom emoji).
-private final class LoopCappedTarget: MultiAnimationRenderTarget {
-    let loopCount: Int
-    private(set) var loops = 0
-
-    init(loopCount: Int) {
-        self.loopCount = loopCount
-        super.init()
-        self.shouldBeAnimating = true
-    }
-
-    override init(layer: Any) {
-        self.loopCount = (layer as? LoopCappedTarget)?.loopCount ?? 0
-        super.init(layer: layer)
-    }
-
-    required init?(coder: NSCoder) {
-        preconditionFailure()
-    }
-
-    override func transitionToContents(_ contents: AnyObject, didLoop: Bool) {
-        if didLoop {
-            self.loops += 1
-            if self.loops >= self.loopCount {
-                self.shouldBeAnimating = false
-            }
-        }
-    }
-}
-
 // Ticks only when the test fires it, so frame counts do not depend on wall-clock time or CPU load.
 private final class ManualTicker {
     private(set) var interval: Double?
@@ -242,34 +211,6 @@ final class DCTMultiAnimationRendererTickTests: XCTestCase {
         XCTAssertNil(renderer.currentTickIntervalForTesting)
         XCTAssertNil(ticker.interval)
         _ = targets
-    }
-
-    // Owner decision 2026-12-02: the chat list's custom emoji play two loops, then stop. A target that stops itself as its
-    // last loop ends (inside the frame's delivery) must stop the tick once every target has, while the items stay added.
-    func testTimerStopsWhenEveryTargetHasPlayedItsLoops() {
-        let ticker = ManualTicker()
-        let renderer = DCTMultiAnimationRendererImpl(tickScheduler: ticker.makeScheduler())
-        let targets = [LoopCappedTarget(loopCount: 2), LoopCappedTarget(loopCount: 2)]
-        var disposables: [Disposable] = []
-        for (index, target) in targets.enumerated() {
-            // Three frames at 30 fps; the second item is longer, so the targets stop on different ticks.
-            let cache = FakeAnimationCache(frameDuration: 1.0 / 30.0, frameCount: 3 + index * 2)
-            disposables.append(renderer.add(target: target, cache: cache, itemId: "capped\(index)", unique: false, size: CGSize(width: 16, height: 16), fetch: { _ in EmptyDisposable }))
-        }
-        self.spin(until: { ticker.interval != nil })
-        var ticks = 0
-        while ticker.interval != nil && ticks < 60 {
-            self.tick(renderer, ticker)
-            ticks += 1
-            if targets[0].loops >= 2 && targets[1].loops < 2 {
-                XCTAssertNotNil(renderer.currentTickIntervalForTesting, "a target still playing keeps the tick")
-            }
-        }
-        self.spin(until: { renderer.currentTickIntervalForTesting == nil })
-        XCTAssertEqual(targets.map(\.loops), [2, 2])
-        XCTAssertNil(renderer.currentTickIntervalForTesting, "every target played its loops: no tick")
-        XCTAssertNil(ticker.interval)
-        disposables.forEach { $0.dispose() }
     }
 
     func testTimerStopsWhenLayerIsReleased() {
