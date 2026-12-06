@@ -31,6 +31,8 @@ let package = Package(
                 .define("SQLCIPHER_CRYPTO_CC", to: "1"),
                 // Required since SQLCipher 4.6: sqlcipher.c #errors without these.
                 .define("SQLITE_EXTRA_INIT", to: "sqlcipher_extra_init"),
+                // SQLCipher 4.21.0: its setup runs under sqlite3_initialize()'s mutex. Keep in sync with BUILD.
+                .define("SQLITE_EXTRA_INIT_MUTEXED", to: "sqlcipher_extra_init"),
                 .define("SQLITE_EXTRA_SHUTDOWN", to: "sqlcipher_extra_shutdown"),
                 .define("SQLITE_THREADSAFE", to: "1"),
                 .define("SQLITE_TEMP_STORE", to: "2"),

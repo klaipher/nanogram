@@ -1,8 +1,9 @@
 
 load("@rules_cc//cc:objc_library.bzl", "objc_library")
 
-# The amalgamation comes from the klaipher/sqlcipher-amalgamation submodule (nanogram, tag v4.20.0-nanogram1): sqlite3.c in
-# amalgamation/ and the public headers in amalgamation/headers/sqlcipher/, so `<sqlcipher/sqlite3.h>` keeps working.
+# The amalgamation comes from the klaipher/sqlcipher-amalgamation submodule (nanogram; SQLCipher 4.21.0 on SQLite 3.54.1):
+# sqlite3.c in amalgamation/ and the public headers in amalgamation/headers/sqlcipher/, so `<sqlcipher/sqlite3.h>` keeps
+# working. The defines below match Package.swift; keep the two in sync.
 public_headers = glob([
     "amalgamation/headers/**/*.h",
 ])
@@ -23,6 +24,9 @@ objc_library(
         "-DSQLCIPHER_CRYPTO_CC=1",
         # Required since SQLCipher 4.6: sqlcipher.c #errors without these.
         "-DSQLITE_EXTRA_INIT=sqlcipher_extra_init",
+        # SQLCipher 4.21.0: runs its setup under sqlite3_initialize()'s mutex, so a connection opened on another
+        # thread cannot reach the codec first. Needs SQLITE_EXTRA_INIT as well (sqlcipher.c #errors on it alone).
+        "-DSQLITE_EXTRA_INIT_MUTEXED=sqlcipher_extra_init",
         "-DSQLITE_EXTRA_SHUTDOWN=sqlcipher_extra_shutdown",
         "-DSQLITE_THREADSAFE=1",
         "-DSQLITE_TEMP_STORE=2",

@@ -2,29 +2,26 @@
 
 `submodules/sqlcipher/amalgamation` is the klaipher/sqlcipher-amalgamation submodule (branch `nanogram`; one `sqlite3.c` plus
 the three public headers in `headers/sqlcipher/`), the single source for iOS, macOS and Android, not the source tree;
-currently SQLCipher 4.20.0 / SQLite 3.54.1. Regenerate and upgrade it in that repository (`tools/generate-amalgamation.sh`),
-then move the three pins; the paragraph below describes the generation. Keep SQLite at 3.51.3 or later: it carries the WAL-reset
-corruption fix, which matters because the app and the notification extension write and checkpoint the same WAL
-database.
+currently SQLCipher 4.21.0 / SQLite 3.54.1 (generated from the official `v4.21.0` tag). Keep SQLite at 3.51.3 or later:
+it carries the WAL-reset corruption fix, which matters because the app and the notification extension write and
+checkpoint the same WAL database.
 
-A SQLCipher release archive does not ship the amalgamation; generate it from the tree:
-
-```sh
-./configure --with-tempstore=yes --enable-fts5 \
-  CFLAGS="-DSQLITE_HAS_CODEC -DSQLITE_EXTRA_INIT=sqlcipher_extra_init -DSQLITE_EXTRA_SHUTDOWN=sqlcipher_extra_shutdown -DSQLCIPHER_CRYPTO_CC" \
-  LDFLAGS="-framework Security -framework Foundation"
-make sqlite3.c sqlite3.h     # also copies sqlite3ext.h and ext/session/sqlite3session.h to the root
-```
-
-(needs `/usr/bin/tclsh`; the configure flags do not bake into the amalgamation, every feature is selected by the `-D`s
-in `BUILD`). Copy `sqlite3.c` and the three headers into the fork (`sqlite3.c`, `headers/sqlcipher/`), update its `SHA256SUMS`. Then check
-`sqlite3.c` for `#define SQLITE_VERSION` and `CIPHER_VERSION_NUMBER` rather than trusting the archive name.
+A SQLCipher release archive does not ship the amalgamation. Regenerate it in the fork, not here: its
+`tools/generate-amalgamation.sh <sqlcipher checkout>` runs `configure` and `make sqlite3.c sqlite3.h` in a SQLCipher
+checkout of the release tag (needs `tclsh`) and copies `sqlite3.c` and the three headers into the fork. The configure
+flags do not bake into the amalgamation; every feature is selected by the `-D`s in `BUILD` and `Package.swift`. Then
+check `sqlite3.c` for `#define SQLITE_VERSION` and `CIPHER_VERSION_NUMBER` rather than trusting the archive name,
+update the fork's `SHA256SUMS` and the versions in its `tools/verify.py`, run `python3 -I tools/verify.py`, and move the
+three pins. The fork's README has the compile flags per app.
 
 Non-obvious points:
 
 - **`sqlcipher.c` `#error`s** unless `SQLITE_EXTRA_INIT=sqlcipher_extra_init`,
   `SQLITE_EXTRA_SHUTDOWN=sqlcipher_extra_shutdown`, `SQLITE_THREADSAFE` in {1,2} and `SQLITE_TEMP_STORE` in {2,3} are
-  all defined. `BUILD` and `Package.swift` carry them; keep the two in sync.
+  all defined. Since 4.21.0 it also takes `SQLITE_EXTRA_INIT_MUTEXED=sqlcipher_extra_init`, which SQLCipher strongly
+  recommends: its setup then runs under `sqlite3_initialize()`'s mutex, so a connection opened on another thread
+  cannot reach the codec before the setup finishes. It `#error`s on `_MUTEXED` without `SQLITE_EXTRA_INIT`, so both
+  stay. `BUILD` and `Package.swift` carry all of them; keep the two in sync.
 - **Keep the amalgamation pristine.** Don't hand-edit SQLite's `MIN`/`MAX` macros to quiet clang's
   `-Wambiguous-macro` under `enable_modules`; `BUILD` passes `-Wno-ambiguous-macro` instead.
 - **Behaviour that touches `SqliteValueBox`:** `PRAGMA cipher_memory_security = OFF` is a no-op (memory security can

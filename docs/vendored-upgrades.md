@@ -54,30 +54,30 @@ believing it is live.
 ### Upgrading the vendored SQLCipher
 
 `submodules/sqlcipher/amalgamation` is the klaipher/sqlcipher-amalgamation submodule (branch `nanogram`; one `sqlite3.c`
-plus the three public headers; upgrade it in that repository, then move the three pins), not the source tree. Now SQLCipher 4.20.0/SQLite 3.54.1 (from 4.4.2/SQLite
-3.33.0, first upgraded on 2026-09-22), which picked up the upstream WAL-reset corruption fix (SQLite 3.51.3) that matters
-because the app and the notification extension write and checkpoint the same WAL database.
+plus the three public headers; upgrade it in that repository, then move the three pins), not the source tree. Now
+SQLCipher 4.21.0/SQLite 3.54.1 (from 4.4.2/SQLite 3.33.0, first upgraded on 2026-09-22; 4.20.0 → 4.21.0 on 2026-12-06,
+SQLite unchanged), which picked up the upstream WAL-reset corruption fix (SQLite 3.51.3) that matters because the app
+and the notification extension write and checkpoint the same WAL database.
 
-A SQLCipher release archive does not ship the amalgamation; generate it from the tree:
-
-```sh
-./configure --with-tempstore=yes --enable-fts5 \
-  CFLAGS="-DSQLITE_HAS_CODEC -DSQLITE_EXTRA_INIT=sqlcipher_extra_init -DSQLITE_EXTRA_SHUTDOWN=sqlcipher_extra_shutdown -DSQLCIPHER_CRYPTO_CC" \
-  LDFLAGS="-framework Security -framework Foundation"
-make sqlite3.c sqlite3.h     # also copies sqlite3ext.h and ext/session/sqlite3session.h to the root
-```
-
-(needs `/usr/bin/tclsh`; the configure flags do not bake into the amalgamation, every feature is
-still selected by the `-D`s in `BUILD`). Copy `sqlite3.c` to `Sources/` and the three headers to
-`PublicHeaders/sqlcipher/`. Then check `sqlite3.c` for `#define SQLITE_VERSION` and
-`CIPHER_VERSION_NUMBER` rather than trusting the archive name.
+A SQLCipher release archive does not ship the amalgamation. The regeneration runs in the fork, not by copying files
+into this repository: `tools/generate-amalgamation.sh <sqlcipher checkout> [dest]` there runs `configure` with the
+documented CFLAGS (codec, CommonCrypto, `SQLITE_EXTRA_INIT`, `SQLITE_EXTRA_INIT_MUTEXED`, `SQLITE_EXTRA_SHUTDOWN`) and
+`make sqlite3.c sqlite3.h` in a checkout of the release tag (needs `tclsh`), then copies `sqlite3.c` and the three
+headers (`headers/sqlcipher/`) into the fork. The configure flags do not bake into the amalgamation; every feature is
+still selected by the `-D`s in `BUILD` and `Package.swift`. Then check `sqlite3.c` for `#define SQLITE_VERSION` and
+`CIPHER_VERSION_NUMBER` rather than trusting the archive name, update the fork's `SHA256SUMS` and `tools/verify.py`, and
+run `python3 -I tools/verify.py` there. The fork's README has the compile flags per app (Android builds it without the
+codec, as plain SQLite).
 
 Non-obvious points:
 
 - **Since SQLCipher 4.6 `sqlcipher.c` `#error`s** unless `SQLITE_EXTRA_INIT=sqlcipher_extra_init`,
   `SQLITE_EXTRA_SHUTDOWN=sqlcipher_extra_shutdown`, `SQLITE_THREADSAFE` in {1,2} and
-  `SQLITE_TEMP_STORE` in {2,3} are all defined. `BUILD` and `Package.swift` carry them; keep the two
-  in sync.
+  `SQLITE_TEMP_STORE` in {2,3} are all defined. Since 4.21.0 it also takes
+  `SQLITE_EXTRA_INIT_MUTEXED=sqlcipher_extra_init` (strongly recommended: SQLCipher's setup then runs under
+  `sqlite3_initialize()`'s mutex, so a connection opened on another thread cannot reach the codec first) and
+  `#error`s on `_MUTEXED` without `SQLITE_EXTRA_INIT`, so both are defined. `BUILD` and `Package.swift` carry
+  them all; keep the two in sync.
 - **Keep the amalgamation pristine.** The 2021 copy carried a hand edit that normalised SQLite's
   `MIN`/`MAX` macros to the `<sys/param.h>` spelling so clang's `-Wambiguous-macro` stayed quiet
   under `enable_modules`. That is now `-Wno-ambiguous-macro` in `BUILD` instead; do not re-patch.
