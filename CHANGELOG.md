@@ -285,6 +285,29 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
   suites (`//third-party/twidget:TwidgetRenderingTests`, WidgetRuntimeIOS, the widget harness and its conformance
   baseline), and a look at widgets with `margin-left: auto` in flex rows on a device.
 
+## 13.5 (202612070852) — 2026-12-07 — e918c1fac (TestFlight; since 202612061720 / 3fdd2299d)
+
+Built from main e918c1fac (`git log 3fdd2299d..e918c1fac`, 18 commits: the 2026-12-06 dependency round; details under
+Unreleased). FFmpeg 9.1 (klaipher/FFmpeg 2952fc32: n9.1 + our 3 patches + hevc flush, hevc QP 75 and ogg chained-header
+backports; FF_VERSION file), dav1d 1.5.5, libvpx main 7455465e, libwebp 1.6.0 branch 991170bb, WAMR 2.4.6, tlottie
+59164037, opus 11d5f9a6 (36 DRED/DNN hardening picks; host-verify passed), SQLCipher 4.21.0 (fdc3aca9, MUTEXED init),
+webrtc c83a2b94 (libsrtp 2.8.3, tg_owt 5f2a66e2 and 6b8027bb), tgcalls 73eaf859 (crash fixes from Telegram for macOS
+13.4.0), mtproto-engine abaf05e3 (Telegram-Android 13.4.4's connect racer), twidget 724c7f42, tinyasr 95bf70ab
+(streaming fix), nanosvg security ports (CVE-2019-1000032 and later fixes), toolchain Bazel 9.3.3, rules_swift 4.3.0,
+apple_support 2.13.0 + rules_cc 0.2.29, CMake 4.5.1, Meson 1.11.2, Go 1.27.4, Xcode pin 27.2; shared nanogram-deps
+fb34ec05. Before the build: the push of e918c1fac passed the pre-push hook (8 + 70 Bazel test targets across three batches,
+incl. ComposerHarnessTests, TelegramCoreTests, the twidget, WidgetSandbox and webrtc DRED/NetEq tests; the first two
+attempts stopped on the 25 GB disk guard, not on a test). Processed VALID, What to Test set by `tg testflight`. Not yet
+checked on a device: GIF/video loops, calls, animated stickers with 3D layers, pattern wallpapers, voice-to-text.
+dSYMs: ~/Library/Application Support/Nanogram/dsyms/202612070852.
+What to Test: - Videos and GIFs: newer video engine with many fixes for damaged or unusual files; looped and rewound HEVC
+videos no longer show an old frame. - Calls: crash fixes from Telegram 13.4 (incoming video, HEVC, switching audio
+devices), safer recovery from packet loss, and a security fix in call encryption. - Stickers and emoji: updated
+animation renderer; 3D layers turn correctly, and very heavy animations are limited. - Stability: database update that
+fixes a rare false "database damaged" error and a crash when the app closes. - Connection: reconnects faster when the
+first server address does not answer. - Voice to text: on-device recognition no longer gets stuck on a word. -
+Security: fixes in SVG pattern wallpapers and in several media libraries.
+
 ## 13.5 (202612061720) — 2026-12-06 — 3fdd2299d (TestFlight; since 202612060159 / 97b98c462)
 
 Built from main 3fdd2299d (`git log 97b98c462..3fdd2299d`: dc71c3bfd heap census in the short log, 3fdd2299d reverts of
