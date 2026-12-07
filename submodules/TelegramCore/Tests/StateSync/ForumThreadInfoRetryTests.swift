@@ -3,6 +3,7 @@ import XCTest
 import SwiftSignalKit
 import Postbox
 import TelegramApi
+import MtProtoKit
 @testable import TelegramCore
 
 private let getForumTopicsByID = "messages.getForumTopicsByID"
@@ -64,5 +65,63 @@ final class ForumThreadInfoRetryTests: StateSyncTestCase {
         }
         XCTAssertNotNil(self.fixture.message(self.messageId(forum.id, 40)), "the topic's top message was not stored: \(self.server.requestNames)")
         XCTAssertNotNil(self.fixture.transaction { $0.getStory(id: storyId) } ?? nil, "the retried topic's top message story was never resolved: \(self.server.requestNames)")
+    }
+
+    func testPermanentRefusalsAreRecognised() {
+        for text in ["CHAT_ADMIN_REQUIRED", "CHANNEL_PRIVATE", "CHANNEL_INVALID", "PEER_ID_INVALID", "USER_BANNED_IN_CHANNEL"] {
+            XCTAssertTrue(forumThreadInfoRequestErrorIsPermanent(MTRpcError(errorCode: 400, errorDescription: text)), text)
+        }
+        XCTAssertFalse(forumThreadInfoRequestErrorIsPermanent(MTRpcError(errorCode: 500, errorDescription: "INTERNAL")))
+        XCTAssertFalse(forumThreadInfoRequestErrorIsPermanent(MTRpcError(errorCode: 420, errorDescription: "FLOOD_WAIT_3")))
+        XCTAssertFalse(forumThreadInfoRequestErrorIsPermanent(MTRpcError(errorCode: 400, errorDescription: "MSG_WAIT_FAILED")))
+    }
+
+    /// A peer that refuses with `CHAT_ADMIN_REQUIRED` is asked once: its pending threads leave the set, and when a
+    /// push or page adds them again the retry settles them without a request while the access is the same.
+    func testARefusingPeerIsNotAskedAgain() {
+        let forum = StateSyncFixture.makeChannel(id: StateSyncFixture.channelPeerId(420), accessHash: 1, title: "F420", isBroadcast: false).withUpdatedFlags([.isForum])
+        self.fixture.seedChannel(forum, state: ChannelState(pts: 10, invalidatedPts: nil, synchronizedUntilMessageId: nil))
+        let _ = self.fixture.wait(addPendingForumThreadInfos(postbox: self.fixture.postbox, peerId: forum.id, threadIds: [7]), timeout: 5.0)
+        self.server.always(getForumTopicsByID, { _ in .error(code: 400, text: "CHAT_ADMIN_REQUIRED") })
+
+        let retries = managedForumThreadInfoRetries(accountPeerId: StateSyncFixture.accountPeerId, postbox: self.fixture.postbox, network: self.network).start()
+        defer {
+            retries.dispose()
+        }
+        self.fixture.eventually(timeout: 5.0) {
+            return self.pending().isEmpty
+        }
+        let _ = self.fixture.wait(addPendingForumThreadInfos(postbox: self.fixture.postbox, peerId: forum.id, threadIds: [7]), timeout: 5.0)
+        self.fixture.eventually(timeout: 5.0) {
+            return self.pending().isEmpty
+        }
+        Thread.sleep(forTimeInterval: 1.0)
+
+        XCTAssertEqual(self.server.requestNames.filter { $0 == getForumTopicsByID }.count, 1, "the refusing peer was asked again: \(self.server.requestNames)")
+    }
+
+    /// The refusal is remembered for that access only: once the account is an admin of the peer it is asked again.
+    func testAChangeOfAdminRightsAsksAgain() {
+        let forum = StateSyncFixture.makeChannel(id: StateSyncFixture.channelPeerId(420), accessHash: 1, title: "F420", isBroadcast: false).withUpdatedFlags([.isForum])
+        self.fixture.seedChannel(forum, state: ChannelState(pts: 10, invalidatedPts: nil, synchronizedUntilMessageId: nil))
+        let _ = self.fixture.wait(addPendingForumThreadInfos(postbox: self.fixture.postbox, peerId: forum.id, threadIds: [7]), timeout: 5.0)
+        self.server.on(getForumTopicsByID, .error(code: 400, text: "CHAT_ADMIN_REQUIRED"))
+        self.server.on(getForumTopicsByID, .result(Api.messages.ForumTopics.forumTopics(.init(flags: 0, topIcons: nil, count: 0, topics: [.forumTopicDeleted(.init(id: 7))], messages: [], chats: [], users: [], pts: 10))))
+
+        let retries = managedForumThreadInfoRetries(accountPeerId: StateSyncFixture.accountPeerId, postbox: self.fixture.postbox, network: self.network).start()
+        defer {
+            retries.dispose()
+        }
+        self.fixture.eventually(timeout: 5.0) {
+            return self.pending().isEmpty
+        }
+        let admin = StateSyncFixture.makeChannel(id: forum.id, accessHash: 1, title: "F420", isBroadcast: false, adminRights: TelegramChatAdminRights(rights: .canDeleteMessages)).withUpdatedFlags([.isForum])
+        self.fixture.seedChannel(admin, state: ChannelState(pts: 10, invalidatedPts: nil, synchronizedUntilMessageId: nil))
+        let _ = self.fixture.wait(addPendingForumThreadInfos(postbox: self.fixture.postbox, peerId: forum.id, threadIds: [7]), timeout: 5.0)
+        self.fixture.eventually(timeout: 5.0) {
+            return self.server.requestNames.filter { $0 == getForumTopicsByID }.count == 2
+        }
+
+        XCTAssertEqual(self.server.requestNames.filter { $0 == getForumTopicsByID }.count, 2, "\(self.server.requestNames)")
     }
 }

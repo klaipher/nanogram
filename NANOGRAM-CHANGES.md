@@ -905,6 +905,12 @@ Patches to upstream bugs and one fix of our own code, found by the server-switch
 - Upstream: no. Upstream keeps the 10-tap gestures, `tabBarItemDebugTapAction`, `ShareControllerParams.debugAction`, `WindowContent.debugAction` and the `.internal` branches. Unchanged on purpose: `tg://settings/enable_log` and `tg://debug/crash_reports` (links to the now visible screens), `useBetaFeatures`, the glass code in `UIViewController+Navigation.m`.
 - Sync: an upstream import re-adds the deleted gestures as conflicts in `TabBarController.swift`, `ChatListController.swift`, `AuthorizationSequencePhoneEntryControllerNode.swift`, `SharePeersContainerNode.swift`, `WindowContent.swift` and `LegacyDataImportSplash.swift`: keep them deleted. Grep the import for new `debugTap`, `debugAction`, `appBuildType == .internal` and `isAppStoreBuild` UI branches. Tests: `//submodules/SettingsUI:SettingsUITests` (`SettingsSearchDebugItemsTests`), `//submodules/DebugSettingsUI:DebugSettingsUITests` (`DebugControllerEntriesTests`), `DeviceLocationManagerTests`, `HardenedMediaTests`, WatchAppTests (`LocalAudioTranscriptionTests` went with the old Apple transcription path, 2026-12-02).
 
+## Forum and monoforum thread info retries stop on permanent refusals (iOS and Mac, shared core, 2026-12-07)
+- What: `managedForumThreadInfoRetries` no longer asks again for a peer whose `getForumTopicsByID` / `getSavedDialogsByID` answered 400/403 CHAT_ADMIN_REQUIRED, CHANNEL_PRIVATE, CHANNEL_INVALID, PEER_ID_INVALID, CHAT_FORBIDDEN, USER_BANNED_IN_CHANNEL or CHAT_WRITE_FORBIDDEN; the refusal is kept for the session with the account's admin rights and participation, and a change of either asks again.
+- Why: a monoforum the account cannot read was retried at the backoff for ever (about one request a second in a user's logs).
+- Where: `submodules/TelegramCore/Sources/State/ForumThreadInfoRetry.swift`. Tests: `ForumThreadInfoRetryTests`.
+- Upstream: no. The `upstream` branch (13.5) has the file unchanged and retries every failure for ever. Sync: keep ours when the file conflicts.
+
 ## Differences recorded by the 2026-12-01 audit
 Entries below were in the code and CHANGELOG.md but not here; each was checked against the code at 84398959e.
 

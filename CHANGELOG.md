@@ -4,6 +4,8 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- **Saved-dialog and topic info retries stop on a permanent refusal (device logs of build 202612070852: 2151 failed `messages.getSavedDialogsByID`, 400 CHAT_ADMIN_REQUIRED, about one a second for 16 hours).** `managedForumThreadInfoRetries` (ForumThreadInfoRetry.swift) asked again after every failure, with no way out for an answer that cannot change: a monoforum the account cannot read stayed pending and was asked at the backoff for ever (the pending set never changed, so nothing reset it). A 400/403 CHAT_ADMIN_REQUIRED, CHANNEL_PRIVATE, CHANNEL_INVALID, PEER_ID_INVALID, CHAT_FORBIDDEN, USER_BANNED_IN_CHANNEL or CHAT_WRITE_FORBIDDEN (`forumThreadInfoRequestErrorIsPermanent`) now drops that peer's pending threads and is remembered for the session with the account's admin rights and participation in the peer; threads added again by a push, fill or page while those are unchanged are dropped without a request, and a change of either asks again. Other errors keep the backoff retry; the success path is unchanged. Tests: ForumThreadInfoRetryTests (refusal asked once, rights change asks again). Commit: see git log.
+
 - **Diagnostic logging for the GIF that freezes after about 0.6 s (build 202612070852; no behaviour change).** Three
   groups of change-only or rate-limited lines, so the next log report tells Power Saving apart from the player's own
   loop or stall paths. Tag `Energy` (`PresentationData.automaticEnergyUsageShouldBeOn`, new

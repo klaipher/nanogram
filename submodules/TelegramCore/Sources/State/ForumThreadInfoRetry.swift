@@ -96,11 +96,44 @@ func forumThreadInfoRetryDelay(failures: Int) -> Double {
     return min(5.0, 0.2 * Double(failures))
 }
 
+/// Whether `error` is the server's lasting answer that the account may not ask for a peer's thread infos: asking
+/// again changes nothing until its access does.
+func forumThreadInfoRequestErrorIsPermanent(_ error: MTRpcError) -> Bool {
+    guard error.errorCode == 400 || error.errorCode == 403 else {
+        return false
+    }
+    switch error.errorDescription ?? "" {
+    case "CHAT_ADMIN_REQUIRED", "CHANNEL_PRIVATE", "CHANNEL_INVALID", "PEER_ID_INVALID", "CHAT_FORBIDDEN", "USER_BANNED_IN_CHANNEL", "CHAT_WRITE_FORBIDDEN":
+        return true
+    default:
+        return false
+    }
+}
+
+private struct ForumThreadInfoAccess: Equatable {
+    var adminRights: TelegramChatAdminRights?
+    var participationStatus: TelegramChannelParticipationStatus?
+
+    init(_ peer: Peer) {
+        let channel = peer as? TelegramChannel
+        self.adminRights = channel?.adminRights
+        self.participationStatus = channel?.participationStatus
+    }
+}
+
+private enum ForumThreadInfoAttempt {
+    case answered(Peer, [Int64], FetchedForumThreads)
+    case refused(Peer, [Int64])
+    case failed
+}
+
 /// One attempt at `items`: each peer's threads still without an info asked by id, the answers stored
 /// (`storeFetchedForumThreads`), and every thread answered (stored, or deleted on the server), or with an info already,
-/// or of a peer that cannot have threads any more, dropped from the pending set. False when a request failed, or a
-/// thread's peer is not stored yet (kept, M7b's D5).
-private func retryForumThreadInfos(accountPeerId: PeerId, postbox: Postbox, network: Network, items: [PendingForumThreadInfos.Item]) -> Signal<Bool, NoError> {
+/// or of a peer that cannot have threads any more, dropped from the pending set. A peer that answered with a permanent
+/// refusal (`forumThreadInfoRequestErrorIsPermanent`) is remembered in `refusals`, and its threads are dropped, now and
+/// whenever they are added again while its admin rights and participation are the same. False when another request
+/// failed, or a thread's peer is not stored yet (kept, M7b's D5).
+private func retryForumThreadInfos(accountPeerId: PeerId, postbox: Postbox, network: Network, refusals: Atomic<[PeerId: ForumThreadInfoAccess]>, items: [PendingForumThreadInfos.Item]) -> Signal<Bool, NoError> {
     return postbox.transaction { transaction -> ([(Peer, Api.InputPeer, [Int64], [Api.InputPeer]?)], [PendingForumThreadInfos.Item], Bool) in
         var requests: [PeerId: [Int64]] = [:]
         var settled: [PendingForumThreadInfos.Item] = []
@@ -114,6 +147,8 @@ private func retryForumThreadInfos(accountPeerId: PeerId, postbox: Postbox, netw
                 keptUnstored = true
                 continue
             } else if !peerCanHaveForumThreads(peer) || (!item.refresh && transaction.getMessageHistoryThreadInfo(peerId: id.peerId, threadId: id.threadId) != nil) {
+                settled.append(item)
+            } else if let peer, refusals.with({ $0[id.peerId] }) == ForumThreadInfoAccess(peer) {
                 settled.append(item)
             } else if peer.flatMap(apiInputPeer) == nil {
                 // Not nameable now (the peer may come back with an access hash): kept.
@@ -140,7 +175,7 @@ private func retryForumThreadInfos(accountPeerId: PeerId, postbox: Postbox, netw
         return (result, settled, keptUnstored)
     }
     |> mapToSignal { requests, settled, keptUnstored -> Signal<Bool, NoError> in
-        let signals: [Signal<(Peer, [Int64], FetchedForumThreads)?, NoError>] = requests.map { peer, inputPeer, threadIds, inputThreadPeers in
+        let signals: [Signal<ForumThreadInfoAttempt, NoError>] = requests.map { peer, inputPeer, threadIds, inputThreadPeers in
             let request: Signal<FetchedForumThreads, MTRpcError>
             if let inputThreadPeers {
                 request = network.request(Api.functions.messages.getSavedDialogsByID(flags: 1 << 1, parentPeer: inputPeer, ids: inputThreadPeers))
@@ -150,28 +185,58 @@ private func retryForumThreadInfos(accountPeerId: PeerId, postbox: Postbox, netw
                 |> map { FetchedForumThreads(forumTopics: $0) }
             }
             return request
-            |> map { result -> (Peer, [Int64], FetchedForumThreads)? in
-                return (peer, threadIds, result)
+            |> map { result -> ForumThreadInfoAttempt in
+                return .answered(peer, threadIds, result)
             }
-            |> `catch` { _ -> Signal<(Peer, [Int64], FetchedForumThreads)?, NoError> in
-                return .single(nil)
+            |> `catch` { error -> Signal<ForumThreadInfoAttempt, NoError> in
+                if forumThreadInfoRequestErrorIsPermanent(error) {
+                    Logger.shared.log("State", "forum thread infos \(threadIds) of \(peer.id): \(error.errorCode) \(error.errorDescription ?? ""), not asked again while the access is the same")
+                    return .single(.refused(peer, threadIds))
+                }
+                return .single(.failed)
             }
         }
-        let answers: Signal<[(Peer, [Int64], FetchedForumThreads)?], NoError> = signals.isEmpty ? .single([]) : combineLatest(signals)
+        let answers: Signal<[ForumThreadInfoAttempt], NoError> = signals.isEmpty ? .single([]) : combineLatest(signals)
         return answers
-        |> mapToSignal { results -> Signal<[(Peer, [Int64], FetchedForumThreads)?], NoError> in
+        |> mapToSignal { results -> Signal<[ForumThreadInfoAttempt], NoError> in
             // The stories the answered topics' top messages show are resolved before they are stored (the truth
             // server's stories wait, 2026-11-06).
-            return resolveFetchedForumThreadsStories(postbox: postbox, source: .network(network), accountPeerId: accountPeerId, results: results.map { $0.map { ($0.0, $0.2) } })
+            return resolveFetchedForumThreadsStories(postbox: postbox, source: .network(network), accountPeerId: accountPeerId, results: results.map { attempt in
+                if case let .answered(peer, _, fetched) = attempt {
+                    return (peer, fetched)
+                }
+                return nil
+            })
             |> map { _ in results }
         }
         |> mapToSignal { results -> Signal<Bool, NoError> in
             return postbox.transaction { transaction -> Bool in
-                let answered = results.compactMap { $0 }
+                var answered: [(Peer, [Int64], FetchedForumThreads)] = []
+                var refused: [(Peer, [Int64])] = []
+                for attempt in results {
+                    switch attempt {
+                    case let .answered(peer, threadIds, fetched):
+                        answered.append((peer, threadIds, fetched))
+                    case let .refused(peer, threadIds):
+                        refused.append((peer, threadIds))
+                    case .failed:
+                        break
+                    }
+                }
                 storeFetchedForumThreads(transaction: transaction, accountPeerId: accountPeerId, results: answered.map { ($0.0, $0.2) })
                 // By thread, whether asked to refresh or not.
                 var done = Set(settled.map(\.id))
                 for (peer, threadIds, _) in answered {
+                    for threadId in threadIds {
+                        done.insert(PeerAndBoundThreadId(peerId: peer.id, threadId: threadId))
+                    }
+                }
+                for (peer, threadIds) in refused {
+                    let _ = refusals.modify { current in
+                        var current = current
+                        current[peer.id] = ForumThreadInfoAccess(peer)
+                        return current
+                    }
                     for threadId in threadIds {
                         done.insert(PeerAndBoundThreadId(peerId: peer.id, threadId: threadId))
                     }
@@ -181,7 +246,7 @@ private func retryForumThreadInfos(accountPeerId: PeerId, postbox: Postbox, netw
                         return current.filter { !done.contains($0.id) }
                     })
                 }
-                return answered.count == results.count && !keptUnstored
+                return answered.count + refused.count == results.count && !keptUnstored
             }
         }
     }
@@ -190,8 +255,9 @@ private func retryForumThreadInfos(accountPeerId: PeerId, postbox: Postbox, netw
 /// Asks again, with the account's backoff, for the infos of every pending thread, until none is left; new ones start a
 /// new round. Runs while the account does (`managedServiceViews`).
 func managedForumThreadInfoRetries(accountPeerId: PeerId, postbox: Postbox, network: Network) -> Signal<Void, NoError> {
+    let refusals = Atomic<[PeerId: ForumThreadInfoAccess]>(value: [:])
     func attempt(_ items: [PendingForumThreadInfos.Item]) -> Signal<Void, NoError> {
-        return retryForumThreadInfos(accountPeerId: accountPeerId, postbox: postbox, network: network, items: items)
+        return retryForumThreadInfos(accountPeerId: accountPeerId, postbox: postbox, network: network, refusals: refusals, items: items)
         |> castError(Void.self)
         |> mapToSignal { allAnswered -> Signal<Void, Void> in
             if allAnswered {
