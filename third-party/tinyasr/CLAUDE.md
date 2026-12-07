@@ -7,26 +7,22 @@ transcription use it, instead of Apple's recognizers, for every language a serve
 `submodules/TelegramUI/Components/Chat/ChatInputDictationEngine` (`TinyASR.swift` is the Swift side of
 `tinyasr/include/tinyasr.h`).
 
-- **Pinned:** klaipher/tinyasr `nanogram` `95bf70a` (2026-12-06) = upstream `58acbfd` (Telegram-iOS 13.5's pin,
-  **version 6**, below) + our code commit `901eb45`, the cargo feature `accelerate` ("Accelerate" below), + upstream's
-  `5144cc9` "fix bug of streaming words hanging after second pass" taken back onto version 6 (`ce7e2e1`, `git
-  cherry-pick -x`, `src/session.rs` only; Telegram-Android 13.4.4 ships it) + the fork's records commits (its own
-  `CHANGELOG.md` and `NANOGRAM-CHANGES.md`). The library version stays 6. Before: `654ded3` (2026-12-03, without
-  `5144cc9`); dkaraush `58acbfd` (2026-11-24), `5a2c076` (2026-11-21, version 3).
+- **Pinned:** klaipher/tinyasr `nanogram` `3554a0e8` (2026-12-07), **library version 7** (TZF7 models, per-model VAD
+  thresholds, Silero VAD v5/v6, the `low_cpu` argument), taken by owner decision 5 of 2026-12-07 ("tinyasr library v7 on
+  all apps"). It is upstream `5144cc9` (Telegram-Android 13.4.4's pin, merged in `e84f890e`) + our code commit
+  `901eb45`, the cargo feature `accelerate` ("Accelerate" below) + the fork's records commits (its own `CHANGELOG.md` and
+  `NANOGRAM-CHANGES.md`). Telegram-iOS 13.5 pins `58acbfd` (version 6). Before: `95bf70a` (2026-12-06, version 6);
+  `654ded3` (2026-12-03); dkaraush `58acbfd` (2026-11-24), `5a2c076` (2026-11-21, version 3).
 - **`5144cc9` (live dictation):** the session keeps the last three frozen words. When the second pass has frozen the
   open words and none are left open, stream words within 0.8 s of the last frozen word that repeat those words are
   dropped, as was done before only for the open words; a word of two or more characters that is a prefix of one of
   them, or starts with one, counts as a repeat. A finalised sentence no longer leaves a doubled word or a hanging piece
   ("дума" after "думаешь?") in the live tail. No library test covers it.
-- **Why a fork** (owner decision 2026-12-02/03): the Accelerate commit, and library version 6. Upstream's `main` moved to
-  version 7 (`890dcd1`, 2026-11-30, by a force push of `main` from `8db6027`) and later versions; **version 7 is not
-  taken** (the owner kept version 6; version 7 adds new packs, TZF7 files and Silero VAD v6). The force push did not drop
-  `58acbfd`: upstream `main` still reaches it through the merge `e034289` (2026-11-25), so `git merge-base --is-ancestor
-  58acbfd upstream/main` succeeds (checked 2026-12-06 on a full clone). The note of 2026-12-03 that upstream had
-  rewritten its history and no upstream ref reached `58acbfd` was wrong. Upstream fixes that matter on version 6 are
-  taken back one by one (`5144cc9`). The fork has exactly one branch with our code, `nanogram`; its `main` mirrors
-  upstream's. Manifest: `shared/shared-libraries.json` (`kind: fork`); `.gitmodules` url and branch match it
-  (`check_shared.py`).
+- **Why a fork:** the Accelerate commit (owner decision 2026-12-02/03). The earlier decision to keep version 6 was
+  reversed on 2026-12-07 (version 7 on all apps). Upstream's `main` moved to version 7 (`890dcd1`, 2026-11-30, by a force
+  push of `main` from `8db6027`); the force push did not drop `58acbfd`, which upstream `main` still reaches through the
+  merge `e034289`. The fork has exactly one branch with our code, `nanogram`; its `main` mirrors upstream's. Manifest:
+  `shared/shared-libraries.json` (`kind: fork`); `.gitmodules` url and branch match it (`check_shared.py`).
 - **Moving the fork:** a newer upstream pin (a Telegram-iOS sync; `tools/dev/upstream-sync` reports whether it is in
   `nanogram`) is merged INTO `nanogram`, never rebased onto: the branch only fast-forwards, so every commit an app
   pinned stays reachable (`check_shared.py` checks the pin is on `origin/nanogram`). Upstream's history and ours share

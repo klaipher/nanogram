@@ -2,7 +2,7 @@ load("@rules_cc//cc:objc_library.bzl", "objc_library")
 load("@rules_rust//rust:defs.bzl", "rust_library")
 
 # tinyasr (https://github.com/dkaraush/tinyasr; the submodule in ./tinyasr is our fork klaipher/tinyasr, branch nanogram,
-# upstream's 58acbfd plus the `accelerate` feature and upstream's streaming fix 5144cc9): on-device streaming speech
+# upstream's 5144cc9, library version 7, plus the `accelerate` feature; pin 3554a0e8): on-device streaming speech
 # recognition, used by the composer's dictation (submodules/TelegramUI/Components/Chat/ChatInputDictationEngine).
 # See CLAUDE.md.
 #

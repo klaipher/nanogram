@@ -7,8 +7,16 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 - **Dependency round 2026-12-07, iOS slice, part 3: tgcalls, webrtc and abseil, widget-sandbox, tinyasr v7, tinylid**
   (branch chore/deps-update; not built, pure-Python checks run; the combined build of the round verifies it). The
   `shared/` gitlink is moved by the orchestrator, not here. Fork pins (all branch `nanogram`):
-  - tgcalls 73eaf859 -> 765f5ffe: merge of Telegram for macOS 13.4.0's 55fad0c0. iOS-built code is unchanged; the Mac
-    bridge API changed (see the macOS TelegramVoip item below).
+  - tgcalls 73eaf859 -> 765f5ffe: merge of Telegram for macOS 13.4.0's 55fad0c0. iOS-built code did change in
+    `GroupInstanceCustomImpl.cpp` (upstream 55fad0c0): when no frame observer is set, the host's wrapped audio device
+    module is used directly instead of being re-wrapped in `DefaultWrappedAudioDeviceModule`. iOS never sets the frame
+    observers, so this always applies; on a shared audio device (a 1:1 call upgraded to a conference, where the wrapped
+    module is `BroadcastAudioChildModule`) the child's Stop/setIsActive now take effect, e.g. at engine teardown. The
+    `InstanceV2ReferenceImpl` and `GroupInstanceReferenceImpl` changes sit behind SWIFT_PACKAGE/macOS guards. Device
+    check for the combined build: upgrade a 1:1 call to a conference, leave it, confirm audio in the next call and in
+    the remaining call. The Mac bridge API changed too (see the macOS TelegramVoip item below). The next tgcalls pin
+    will carry the A8/A5 audio policy (no hardware mic mute, no analog AGC on macOS) into the reference engines
+    (`GroupInstanceReferenceImpl`, `InstanceV2ReferenceImpl`), which do not have it at 765f5ffe.
   - webrtc c83a2b94 -> f2477bfd: the nested `third_party/abseil-cpp` is now the NEW fork klaipher/abseil-cpp, branch
     `nanogram`, e1105dd0 = abseil d9b93ccc + `ABSL_OPTION_HARDENED 1` + `ABSL_OPTION_USE_STD_SOURCE_LOCATION 0` (options.h
     equal to Telegram-iOS 13.5's). So the owner decision "abseil hardening off" is closed: hardening is on, as upstream's.
