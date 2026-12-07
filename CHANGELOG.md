@@ -4,6 +4,16 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- **Heap census without block reads (fix for the 2026-12-06 EXC_GUARD report).** The 2026-12-07 report's MetricKit
+  "crash" 5629f556 (build 202612061720) is a non-fatal soft-mode memory-tagging report: EXC_GUARD, guard type 5, flavor
+  200 = kGUARD_EXC_MTE_SYNC_FAULT plus the soft-mode bit, symbolicated to `hc_read_word` (HeapCensus.c:175, the
+  `vm_read_overwrite` of a sampled block's first word) from `AppDelegate.purgeMemory`. The zone enumerator hands out
+  untagged addresses, so the kernel's tag-checked copy-in faults under checked allocations. `heap_census_line` with
+  `max_types` 0 now reads no block contents at all (no class list, no classification, no "types" section), and the app
+  calls `heap_census_line(1, 0, 16)`: counts, zones and the 16 largest size classes, which carry the signal (58-73% of
+  the heap in 16-28 KB data blocks). This also drops 0.5-1.8 s of system calls per background run. HeapCensusTests gains
+  a histogram-only case (passes on the host).
+
 - **Dependency round 2026-12-07, iOS slice, part 3: tgcalls, webrtc and abseil, widget-sandbox, tinyasr v7, tinylid**
   (branch chore/deps-update; not built, pure-Python checks run; the combined build of the round verifies it). The
   `shared/` gitlink is moved by the orchestrator, not here. Fork pins (all branch `nanogram`):

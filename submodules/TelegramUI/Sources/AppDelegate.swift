@@ -2485,7 +2485,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             if shortLog {
                 Logger.shared.shortLog("App", MemoryShortLogLine.collect(reason: reason, memory: after, footprintBefore: before?.footprint).text)
             }
-            if heapCensus, let line = heap_census_line(32768, 30, 12) {
+            if heapCensus, let line = heap_census_line(1, 0, 16) {
                 Logger.shared.shortLog("App", String(cString: line))
                 free(line)
             }

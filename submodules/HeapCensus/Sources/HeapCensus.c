@@ -357,7 +357,7 @@ char *heap_census_line(uint32_t sample_capacity, uint32_t max_types, uint32_t ma
     walk.random_state = mach_absolute_time() | 1;
 
     unsigned int class_count = 0;
-    Class *class_list = objc_copyClassList(&class_count);
+    Class *class_list = max_types > 0 ? objc_copyClassList(&class_count) : NULL;
     uintptr_t *classes = class_count > 0 ? calloc(class_count, sizeof(uintptr_t)) : NULL;
     if (classes != NULL && class_list != NULL) {
         for (unsigned int i = 0; i < class_count; i++) {
@@ -397,7 +397,7 @@ char *heap_census_line(uint32_t sample_capacity, uint32_t max_types, uint32_t ma
         uintptr_t isa_mask = hc_isa_mask();
         uint64_t sampled = 0;
         HCKey *other = hc_key_slot(keys, HCKindOther, 0);
-        for (uint32_t i = 0; i < walk.sample_count; i++) {
+        for (uint32_t i = 0; max_types > 0 && i < walk.sample_count; i++) {
             uint8_t kind = HCKindRaw;
             uintptr_t value = 0;
             uintptr_t extra = 0;
@@ -458,7 +458,9 @@ char *heap_census_line(uint32_t sample_capacity, uint32_t max_types, uint32_t ma
             }
         }
         qsort(keys, key_count, sizeof(HCKey), hc_compare_keys_by_bytes);
-        hc_append(&text, "; types (scaled from the sample):");
+        if (max_types > 0) {
+            hc_append(&text, "; types (scaled from the sample):");
+        }
         double scale = sampled > 0 ? (double)walk.blocks / (double)sampled : 0.0;
         for (size_t i = 0; i < key_count && i < max_types; i++) {
             hc_append(&text, i == 0 ? " " : ", ");

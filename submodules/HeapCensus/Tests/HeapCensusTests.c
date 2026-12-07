@@ -111,6 +111,15 @@ int main(void) {
     }
     free(line);
 
+    char *histogram = heap_census_line(1, 0, 6);
+    if (histogram == NULL) {
+        return fail("histogram-only census returned NULL", "");
+    }
+    if (strstr(histogram, "; sizes: ") == NULL || strstr(histogram, "types") != NULL || strstr(histogram, " 0 sampled in ") == NULL) {
+        return fail("histogram-only census must report sizes and read no block contents", histogram);
+    }
+    free(histogram);
+
     for (int i = 0; i < ObjectCount; i++) {
         object_dispose((id)objects[i]);
     }

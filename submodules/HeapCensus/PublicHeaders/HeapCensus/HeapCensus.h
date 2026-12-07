@@ -19,7 +19,9 @@ extern "C" {
 ///
 /// How: each zone's lock is taken while its blocks are listed, and nothing is allocated until it is released. Block
 /// contents are never dereferenced: the first words of the sampled blocks are copied by the kernel
-/// (`vm_read_overwrite`), so a freed or tagged block costs a failed read, not a fault.
+/// (`vm_read_overwrite`). Under checked allocations (memory tagging) that copy-in still raises a soft-mode tag-check
+/// report (EXC_GUARD, MTE sync fault), because the zone enumerator hands out untagged addresses. With `max_types` 0 the
+/// census reads no block contents at all and reports only the counts and the size histogram; the app calls it that way.
 ///
 /// Returns a NUL-terminated line the caller frees with `free`, or NULL when the zones cannot be listed. Call it off the
 /// main thread and rarely: every thread that allocates waits while a zone is listed (about 20-60 ms for 2-3 M blocks).
