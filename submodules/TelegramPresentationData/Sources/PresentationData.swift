@@ -645,23 +645,29 @@ private let loggedSystemEnergyRequest = Atomic<Bool?>(value: nil)
 private let loggedAutomaticEnergyUsage = Atomic<Bool?>(value: nil)
 
 private func logSystemEnergyRequestChange(_ requests: Bool) {
+    guard let logger = Logger.sharedIfInstalled else {
+        return
+    }
     let previous = loggedSystemEnergyRequest.swap(requests)
     if previous == requests {
         return
     }
     let conditions = SystemEnergyConditions.current()
     let latch = SystemEnergyConditionsMonitor.shared.thermalLatchState
-    Logger.shared.log("Energy", "system requests energy saving \(previous.map { "\($0)" } ?? "unset") -> \(requests) thermal=\(conditions.thermalState.rawValue) lowPowerMode=\(conditions.isLowPowerModeEnabled) reducedResourceUsage=\(conditions.prefersReducedResourceUsage) thermalLatchOn=\(latch.isOn) thermalReleaseIn=\(latch.releaseIn.map { "\($0)" } ?? "none")")
+    logger.log("Energy", "system requests energy saving \(previous.map { "\($0)" } ?? "unset") -> \(requests) thermal=\(conditions.thermalState.rawValue) lowPowerMode=\(conditions.isLowPowerModeEnabled) reducedResourceUsage=\(conditions.prefersReducedResourceUsage) thermalLatchOn=\(latch.isOn) thermalReleaseIn=\(latch.releaseIn.map { "\($0)" } ?? "none")")
 }
 
 private func logAutomaticEnergyUsageChange(_ isOn: Bool, settings: MediaAutoDownloadSettings) {
+    guard let logger = Logger.sharedIfInstalled else {
+        return
+    }
     let previous = loggedAutomaticEnergyUsage.swap(isOn)
     if previous == isOn {
         return
     }
     let threshold = settings.energyUsageSettings.activationThreshold
     let batteryLevel = UIDevice.current.batteryLevel
-    Logger.shared.log("Energy", "automatic power saving \(previous.map { "\($0)" } ?? "unset") -> \(isOn) threshold=\(threshold) battery=\(batteryLevel) batteryRule=\(automaticEnergyUsageShouldBeOn(activationThreshold: threshold, batteryLevel: batteryLevel)) system=\(SystemEnergyConditionsMonitor.shared.requestsEnergySaving) autoplayGif=\(settings.energyUsageSettings.autoplayGif)")
+    logger.log("Energy", "automatic power saving \(previous.map { "\($0)" } ?? "unset") -> \(isOn) threshold=\(threshold) battery=\(batteryLevel) batteryRule=\(automaticEnergyUsageShouldBeOn(activationThreshold: threshold, batteryLevel: batteryLevel)) system=\(SystemEnergyConditionsMonitor.shared.requestsEnergySaving) autoplayGif=\(settings.energyUsageSettings.autoplayGif)")
 }
 
 public func automaticEnergyUsageShouldBeOn(settings: MediaAutoDownloadSettings, notificationCenter: NotificationCenter = .default, evaluate: @escaping (MediaAutoDownloadSettings) -> Bool = automaticEnergyUsageShouldBeOnNow) -> Signal<Bool, NoError> {

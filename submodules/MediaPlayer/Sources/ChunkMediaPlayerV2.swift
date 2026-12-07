@@ -29,6 +29,9 @@ private final class ChunkMediaPlayerEventLog {
     }
     
     func log(_ event: String, _ message: () -> String) {
+        guard let logger = Logger.sharedIfInstalled else {
+            return
+        }
         let now = CACurrentMediaTime()
         var isAllowed = false
         let _ = self.lastLogTimes.modify { times in
@@ -41,7 +44,7 @@ private final class ChunkMediaPlayerEventLog {
             return times
         }
         if isAllowed {
-            Logger.shared.log("ChunkMediaPlayerV2", "player=\(self.id) \(event) \(message())")
+            logger.log("ChunkMediaPlayerV2", "player=\(self.id) \(event) \(message())")
         }
     }
 }

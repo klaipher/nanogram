@@ -524,14 +524,14 @@ public final class ChatMessageInteractiveMediaNode: ASDisplayNode, GalleryItemTr
         return self.visibility && self.internallyVisible && !isPreview
     }
     private func logAnimatedPlayback(_ event: String, _ detail: () -> String) {
-        guard let file = self.media?._asMedia() as? TelegramMediaFile, file.isAnimated else {
+        guard let logger = Logger.sharedIfInstalled, let file = self.media?._asMedia() as? TelegramMediaFile, file.isAnimated else {
             return
         }
         var messageDescription = "none"
         if let id = self.message?._asMessage().id {
             messageDescription = "\(id.peerId.toInt64()):\(id.namespace):\(id.id)"
         }
-        Logger.shared.log("GifPlayback", "\(event) message=\(messageDescription) \(detail())")
+        logger.log("GifPlayback", "\(event) message=\(messageDescription) \(detail())")
     }
     
     private func updateVisibility() {

@@ -15,7 +15,10 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
   for animated files with the autoplayGif setting, visibility attach/detach, video node removed or not started, with
   the message id. Tag `ChunkMediaPlayerV2`: per player id, at most one line per event per second: loop seek to 0, end
   stop, at end while already stopped, too short to play, lookahead gate (reader waiting for more data), reader end and
-  reader error; the existing `MediaPlayer` video recovery line gains the player id.
+  reader error; the existing `MediaPlayer` video recovery line gains the player id. The new lines go through
+  `Logger.sharedIfInstalled` and do nothing (no state read, no change tracking) without an installed logger: the first
+  version used `Logger.shared`, whose debug assertion crashed `TelegramPresentationDataTests`
+  (`AutomaticEnergyUsageForegroundTests`) and `UniversalMediaPlayerTests` (`ChunkMediaPlayerV2LoopTests`) with exit 11.
 
 - **Heap census without block reads (fix for the 2026-12-06 EXC_GUARD report).** The 2026-12-07 report's MetricKit
   "crash" 5629f556 (build 202612061720) is a non-fatal soft-mode memory-tagging report: EXC_GUARD, guard type 5, flavor
