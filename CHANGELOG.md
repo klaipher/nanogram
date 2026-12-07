@@ -4,6 +4,37 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- **Dependency round 2026-12-07, iOS slice, part 3: tgcalls, webrtc and abseil, widget-sandbox, tinyasr v7, tinylid**
+  (branch chore/deps-update; not built, pure-Python checks run; the combined build of the round verifies it). The
+  `shared/` gitlink is moved by the orchestrator, not here. Fork pins (all branch `nanogram`):
+  - tgcalls 73eaf859 -> 765f5ffe: merge of Telegram for macOS 13.4.0's 55fad0c0. iOS-built code is unchanged; the Mac
+    bridge API changed (see the macOS TelegramVoip item below).
+  - webrtc c83a2b94 -> f2477bfd: the nested `third_party/abseil-cpp` is now the NEW fork klaipher/abseil-cpp, branch
+    `nanogram`, e1105dd0 = abseil d9b93ccc + `ABSL_OPTION_HARDENED 1` + `ABSL_OPTION_USE_STD_SOURCE_LOCATION 0` (options.h
+    equal to Telegram-iOS 13.5's). So the owner decision "abseil hardening off" is closed: hardening is on, as upstream's.
+    The nested URL in the fork's `.gitmodules` was synced and the checkout fetched from klaipher/abseil-cpp; MODULE.bazel's
+    `local_path_override` is unchanged (same path); its comment, `third-party/webrtc/BUILD`'s and
+    `docs/subsystems/tgcalls/build-macos-linux.md` no longer say "official d9b93ccc". Also libsrtp 2.8.3 and tg_owt ports, as before.
+  - widget-sandbox 204de742 -> c5e6c10a: merges of macos/safexpc3 d010eb0c and the Android line 8cc07581 (NovaContext plus
+    the Android QuickJSBackend switch; typed `SandboxConfigWire` XPC start options). `third-party/widget-sandbox/BUILD`:
+    `WidgetSandboxIntl` srcs now include `WidgetParseProbe.swift`, because the `IntlBridgeSource` genrule's section of
+    `SandboxEngine.swift` calls `WidgetParseProbe.hit` under DEBUG (the file is all `#if DEBUG`). Every other source list
+    checked against the new tree: the added files (`quickjs_context.*`, `engine_backend.cpp`, `nova_engine.cpp`,
+    `quickjs_engine.h`, the `.qbc` bundles, one TS test) are outside every glob and target iOS builds. VENDOR.md updated.
+  - tinyasr 95bf70ab -> 3554a0e8: library VERSION 7 (`tinyasr_version()` is 7, TZF7 models, per-model VAD thresholds,
+    Silero VAD v5 or v6). `tinyasr_session_new` has a 6th argument `int low_cpu`; `tinyasr_file_new` is unchanged.
+    `TinyASRStream` (ChatInputDictationEngine) takes `lowCPU: Bool = false` and passes it; `TinyASRRecognizer.make` sets
+    it with the paced clock (`clock == .paced`), i.e. exactly in Low Power Mode or at thermal state serious or worse
+    (`DictationDeviceCapability.streamClock`), the Mac's policy (SpeechRecognition.swift `lowCpu`). The model list is asked
+    with `tinyasr_version()` (no constant), so the server now serves version 7's list; the test pinning the version is now
+    `testVersionIsSeven`. Call sites of `tinyasr_session_new`: only `TinyASR.swift`.
+  - tinylid cd5b4ae0 -> e6752d24: header and API unchanged (adds a 32-bit NEON kernel and records only).
+  - macOS TelegramVoip in the shared core (`submodules/TelegramVoip/Sources/macOS/GroupCallContext.swift`, compiled only
+    by the Mac; iOS uses `Sources/`): the 3-argument completion of `makeIncomingVideoView(withEndpointId:)` now feeds the
+    BroadcastVideoFrame callback into `GroupCallBroadcastVideoOutput.subscribeNativeFrames` as Telegram-iOS release-13.5's
+    macOS context does; the DRED group initializer is given `useReferenceImpl` (stale comment removed;
+    `supportsReferenceEngine` is true now that the bridge has the reference engine); `setIncomingAudioHandler` plumbing
+    (`OngoingCallIncomingAudio`) on the group context and its wrapper. The Mac's 1:1 handler is in the Mac repo.
 - **Dependency round 2026-12-06, iOS slice, part 2: the fork pins** (branch chore/deps-update; not built, pure-Python
   checks run; the combined build of the round verifies it). The forks' `nanogram` branches were pushed earlier in the
   round; every new pin is a fast-forward of the old one (GitHub compare: ahead, 0 behind). Each fork's own

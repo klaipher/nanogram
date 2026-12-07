@@ -3179,12 +3179,13 @@ combined_objcpp_sources = [
 
 # ---------------------------------------------------------------------------------------------------------------
 # Single-source third-party libraries (W5.3). They are the nested submodules and trees of the klaipher/webrtc fork
-# (webrtc/third_party/...): abseil-cpp, libsrtp, crc32c and sframe are the official upstream commits the fork pins,
-# pffft and the Chromium rnnoise-vad extract are carried in the fork. None of these directories has a BUILD file, so
+# (webrtc/third_party/...): libsrtp, crc32c and sframe are the official upstream commits the fork pins, abseil-cpp is klaipher/abseil-cpp
+# (nanogram), pffft and the Chromium rnnoise-vad extract are carried in the fork. None of these directories has a BUILD file, so
 # their files belong to this package. Telegram-iOS 13.5 vendors the same libraries under third-party/webrtc/{absl,
 # libsrtp,crc32c,pffft,rnnoise,sframe}; the fork's NANOGRAM-CHANGES.md lists where the pins differ from those copies.
 
-# Abseil (abseil-cpp d9b93ccc, the revision WebRTC M159 is built with) is the fork's third_party/abseil-cpp checkout,
+# Abseil (klaipher/abseil-cpp e1105dd0: d9b93ccc, the revision WebRTC M159 is built with, plus ABSL_OPTION_HARDENED 1
+# and ABSL_OPTION_USE_STD_SOURCE_LOCATION 0) is the fork's third_party/abseil-cpp checkout,
 # used as the Bazel module `abseil-cpp`
 # (MODULE.bazel: local_path_override; .bazelignore keeps the main repository from loading it a second time).
 # Consumers add -Iexternal/abseil-cpp+ to their copts for the `#include <absl/...>` form (tgcalls uses it).

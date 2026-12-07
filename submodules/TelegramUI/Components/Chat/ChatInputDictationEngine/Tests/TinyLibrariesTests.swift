@@ -76,10 +76,10 @@ final class TinyLibrariesTests: XCTestCase {
         return TinyASRStream(models: models, languages: languages, startLanguage: languages[0], beam: 4)
     }
 
-    /// The library's version is what the app sends for the model list (`tinyasr_version()`): 6 since upstream 5ac356b
-    /// (TZF6, each language's writing rules; it still reads TZF1-5), 3 from 5807974, 2 from 1e71924.
-    func testVersionIsSix() {
-        XCTAssertEqual(TinyASRLibrary.version, 6)
+    /// The library's version is what the app sends for the model list (`tinyasr_version()`): 7 since 3554a0e (TZF7, per-model
+    /// VAD thresholds, `low_cpu`; it still reads TZF1-6), 6 from upstream 5ac356b, 3 from 5807974, 2 from 1e71924.
+    func testVersionIsSeven() {
+        XCTAssertEqual(TinyASRLibrary.version, 7)
     }
 
     /// The thread counts the app runs with: 2 (an iPhone's performance cores) and 6 (this Mac's), and 4. Also the old,

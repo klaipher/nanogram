@@ -53,7 +53,7 @@ public final class TinyASRRecognizer: DictationRecognizing {
         let start = CFAbsoluteTimeGetCurrent()
         let names = languages.joined(separator: ",")
         store.recognizerModels(pack) { models in
-            guard let models, let first = languages.first, let stream = TinyASRStream(models: models, languages: languages, startLanguage: first, beam: beam, clock: clock, preferredCodes: preferredCodes) else {
+            guard let models, let first = languages.first, let stream = TinyASRStream(models: models, languages: languages, startLanguage: first, beam: beam, clock: clock, lowCPU: clock == .paced, preferredCodes: preferredCodes) else {
                 store.log?("tinyasr: can't start \(names) on \(pack.name)")
                 completion(.failure(.unavailable))
                 return

@@ -381,7 +381,7 @@ objc_library(
         "-Ithird-party/webrtc/webrtc/sdk/objc/components/video_codec",
         "-Ithird-party/libyuv",
         "-Ithird-party/webrtc/webrtc/sdk/objc/api/video_codec",
-        "-Iexternal/abseil-cpp+",  # official abseil module (MODULE.bazel); tgcalls uses #include <absl/...>
+        "-Iexternal/abseil-cpp+",  # abseil module (MODULE.bazel; klaipher/abseil-cpp); tgcalls uses #include <absl/...>
         "-DWEBRTC_IOS",
         "-DWEBRTC_MAC",
         "-DWEBRTC_POSIX",
@@ -434,7 +434,7 @@ cc_test(
     copts = [
         "-I{}/tgcalls/tgcalls".format("submodules/TgVoipWebrtc"),
         "-Ithird-party/webrtc/webrtc",
-        "-Iexternal/abseil-cpp+",  # official abseil module (MODULE.bazel); tgcalls uses #include <absl/...>
+        "-Iexternal/abseil-cpp+",  # abseil module (MODULE.bazel; klaipher/abseil-cpp); tgcalls uses #include <absl/...>
         "-Ithird-party/libyuv",
         "-DRTC_ENABLE_VP9",
         "-DNDEBUG",
@@ -454,7 +454,7 @@ cc_test(
 av1_test_copts = [
     "-I{}/tgcalls/tgcalls".format("submodules/TgVoipWebrtc"),
     "-Ithird-party/webrtc/webrtc",
-    "-Iexternal/abseil-cpp+",  # official abseil module (MODULE.bazel); tgcalls uses #include <absl/...>
+    "-Iexternal/abseil-cpp+",  # abseil module (MODULE.bazel; klaipher/abseil-cpp); tgcalls uses #include <absl/...>
     "-Ithird-party/libyuv",
     "-DRTC_ENABLE_VP9",
     "-DTGCALLS_ENABLE_AV1=1",
@@ -669,7 +669,7 @@ cc_test(
     copts = [
         "-I{}/tgcalls/tgcalls".format("submodules/TgVoipWebrtc"),
         "-Ithird-party/webrtc/webrtc",
-        "-Iexternal/abseil-cpp+",  # official abseil module (MODULE.bazel); tgcalls uses #include <absl/...>
+        "-Iexternal/abseil-cpp+",  # abseil module (MODULE.bazel; klaipher/abseil-cpp); tgcalls uses #include <absl/...>
         "-Ithird-party/libyuv",
         "-DRTC_ENABLE_VP9",
         "-DNDEBUG",
@@ -694,7 +694,7 @@ cc_test(
     copts = [
         "-I{}/tgcalls/tgcalls".format("submodules/TgVoipWebrtc"),
         "-Ithird-party/webrtc/webrtc",
-        "-Iexternal/abseil-cpp+",  # official abseil module (MODULE.bazel); tgcalls uses #include <absl/...>
+        "-Iexternal/abseil-cpp+",  # abseil module (MODULE.bazel; klaipher/abseil-cpp); tgcalls uses #include <absl/...>
         "-Ithird-party/libyuv",
         "-DRTC_ENABLE_VP9",
         "-DNDEBUG",
@@ -719,7 +719,7 @@ cc_test(
     copts = [
         "-I{}/tgcalls/tgcalls".format("submodules/TgVoipWebrtc"),
         "-Ithird-party/webrtc/webrtc",
-        "-Iexternal/abseil-cpp+",  # official abseil module (MODULE.bazel); tgcalls uses #include <absl/...>
+        "-Iexternal/abseil-cpp+",  # abseil module (MODULE.bazel; klaipher/abseil-cpp); tgcalls uses #include <absl/...>
         "-Ithird-party/libyuv",
         "-DRTC_ENABLE_VP9",
         "-DNDEBUG",
@@ -744,7 +744,7 @@ cc_test(
     copts = [
         "-I{}/tgcalls/tgcalls".format("submodules/TgVoipWebrtc"),
         "-Ithird-party/webrtc/webrtc",
-        "-Iexternal/abseil-cpp+",  # official abseil module (MODULE.bazel); tgcalls uses #include <absl/...>
+        "-Iexternal/abseil-cpp+",  # abseil module (MODULE.bazel; klaipher/abseil-cpp); tgcalls uses #include <absl/...>
         "-Ithird-party/libyuv",
         "-DRTC_ENABLE_VP9",
         "-DNDEBUG",
@@ -782,7 +782,7 @@ cc_test(
     copts = [
         "-I{}/tgcalls/tgcalls".format("submodules/TgVoipWebrtc"),
         "-Ithird-party/webrtc/webrtc",
-        "-Iexternal/abseil-cpp+",  # official abseil module (MODULE.bazel); tgcalls uses #include <absl/...>
+        "-Iexternal/abseil-cpp+",  # abseil module (MODULE.bazel; klaipher/abseil-cpp); tgcalls uses #include <absl/...>
         "-Ithird-party/libyuv",
         "-DRTC_ENABLE_VP9",
         "-DNDEBUG",
@@ -819,7 +819,7 @@ cc_test(
     copts = [
         "-I{}/tgcalls/tgcalls".format("submodules/TgVoipWebrtc"),
         "-Ithird-party/webrtc/webrtc",
-        "-Iexternal/abseil-cpp+",  # official abseil module (MODULE.bazel); tgcalls uses #include <absl/...>
+        "-Iexternal/abseil-cpp+",  # abseil module (MODULE.bazel; klaipher/abseil-cpp); tgcalls uses #include <absl/...>
         "-Ithird-party/libyuv",
         "-DRTC_ENABLE_VP9",
         "-DNDEBUG",
@@ -842,7 +842,7 @@ cc_test(
     copts = [
         "-I{}/tgcalls/tgcalls".format("submodules/TgVoipWebrtc"),
         "-Ithird-party/webrtc/webrtc",
-        "-Iexternal/abseil-cpp+",  # official abseil module (MODULE.bazel); tgcalls uses #include <absl/...>
+        "-Iexternal/abseil-cpp+",  # abseil module (MODULE.bazel; klaipher/abseil-cpp); tgcalls uses #include <absl/...>
         "-Ithird-party/libyuv",
         "-DRTC_ENABLE_VP9",
         "-DNDEBUG",
@@ -865,7 +865,7 @@ cc_test(
     copts = [
         "-I{}/tgcalls/tgcalls".format("submodules/TgVoipWebrtc"),
         "-Ithird-party/webrtc/webrtc",
-        "-Iexternal/abseil-cpp+",  # official abseil module (MODULE.bazel); tgcalls uses #include <absl/...>
+        "-Iexternal/abseil-cpp+",  # abseil module (MODULE.bazel; klaipher/abseil-cpp); tgcalls uses #include <absl/...>
         "-Ithird-party/libyuv",
         "-DRTC_ENABLE_VP9",
         "-DNDEBUG",
@@ -888,7 +888,7 @@ cc_test(
     copts = [
         "-I{}/tgcalls/tgcalls".format("submodules/TgVoipWebrtc"),
         "-Ithird-party/webrtc/webrtc",
-        "-Iexternal/abseil-cpp+",  # official abseil module (MODULE.bazel); tgcalls uses #include <absl/...>
+        "-Iexternal/abseil-cpp+",  # abseil module (MODULE.bazel; klaipher/abseil-cpp); tgcalls uses #include <absl/...>
         "-Ithird-party/libyuv",
         "-DRTC_ENABLE_VP9",
         "-DNDEBUG",
@@ -911,7 +911,7 @@ cc_test(
     copts = [
         "-I{}/tgcalls/tgcalls".format("submodules/TgVoipWebrtc"),
         "-Ithird-party/webrtc/webrtc",
-        "-Iexternal/abseil-cpp+",  # official abseil module (MODULE.bazel); tgcalls uses #include <absl/...>
+        "-Iexternal/abseil-cpp+",  # abseil module (MODULE.bazel; klaipher/abseil-cpp); tgcalls uses #include <absl/...>
         "-Ithird-party/libyuv",
         "-DRTC_ENABLE_VP9",
         "-DNDEBUG",
@@ -934,7 +934,7 @@ cc_test(
     copts = [
         "-I{}/tgcalls/tgcalls".format("submodules/TgVoipWebrtc"),
         "-Ithird-party/webrtc/webrtc",
-        "-Iexternal/abseil-cpp+",  # official abseil module (MODULE.bazel); tgcalls uses #include <absl/...>
+        "-Iexternal/abseil-cpp+",  # abseil module (MODULE.bazel; klaipher/abseil-cpp); tgcalls uses #include <absl/...>
         "-Ithird-party/libyuv",
         "-DRTC_ENABLE_VP9",
         "-DNDEBUG",
@@ -1123,7 +1123,7 @@ cc_library(
     copts = [
         "-I{}/tgcalls/tgcalls".format(package_name()),
         "-Ithird-party/webrtc/webrtc",
-        "-Iexternal/abseil-cpp+",  # official abseil module (MODULE.bazel); tgcalls uses #include <absl/...>
+        "-Iexternal/abseil-cpp+",  # abseil module (MODULE.bazel; klaipher/abseil-cpp); tgcalls uses #include <absl/...>
         "-Ithird-party/libyuv",
         "-DRTC_ENABLE_VP9",
         "-DTGVOIP_NAMESPACE=tgvoip_webrtc",
@@ -1168,7 +1168,7 @@ broadcast_audio_copts = [
     # As the objc_library sees it (`includes = ["tgcalls/ios/PublicHeaders"]`): <TgVoipWebrtc/BroadcastAudioCoreC.h>.
     "-I{}/tgcalls/ios/PublicHeaders".format(package_name()),
     "-Ithird-party/webrtc/webrtc",
-    "-Iexternal/abseil-cpp+",  # official abseil module (MODULE.bazel); tgcalls uses #include <absl/...>
+    "-Iexternal/abseil-cpp+",  # abseil module (MODULE.bazel; klaipher/abseil-cpp); tgcalls uses #include <absl/...>
     "-DNDEBUG",
     "-std=c++20",
     "-w",

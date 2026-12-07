@@ -7,7 +7,7 @@ klaipher/quickjs. Since `a779a51` (Telegram-iOS 13.5) it also has the files Tele
 (`733594c`) changed and 13.5 vendors: `packages/core/profile.json` (surfaces, the device's safe-area layer),
 `sdk_policy.h` (`WidgetSurface`, `MAX_BRIDGE_CALL_BYTES`, `MAX_HOST_CALL_BYTES`), `json.h` and the conformance set
 (`auto/46`-`48`, run on a profile page, never as a message); the rest of that branch is not taken, as in 13.5. At
-`a779a51` its 885 files equal 13.5's vendored ones. Since `204de74` (2026-12-04) it is merged with Telegram's
+`a779a51` its 885 files equal 13.5's vendored ones. Since `c5e6c10` (2026-12-07) it is also merged with the macOS line's `safexpc3` `d010eb0c` and the Android line's `8cc07581`: both engine designs (`NovaContext`, Android's `QuickJSBackend` switch) and the typed `SandboxConfigWire` XPC start options are in; iOS compiles only `WidgetParseProbe.swift` more (all `#if DEBUG`), listed in `WidgetSandboxIntl`'s srcs because the `IntlBridgeSource` section of `SandboxEngine.swift` calls `WidgetParseProbe.hit`. Since `204de74` (2026-12-04) it is merged with Telegram's
 widget-sandbox `914a5012`, the pin of telegram-macos 13.3.0 (merge `3f32d2c`; below); the nested QuickJS is
 klaipher/quickjs `2e9ba705`, the same commit as `third-party/quickjs-ng/quickjs`. One framework for Nanogram on iOS,
 macOS and Android (the shared codebase plan, W3.2 and W3.4). The fork's record is `widget-sandbox/NANOGRAM-CHANGES.md`.

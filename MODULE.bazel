@@ -56,9 +56,10 @@ bazel_dep(name = "rules_cc", version = "0.2.29")
 bazel_dep(name = "rules_rust", version = "0.75.0")
 bazel_dep(name = "rules_shell", version = "0.10.0")
 
-# Abseil d9b93ccc (Chromium's roll for WebRTC M159, the revision Telegram-iOS 13.5 ships; no LTS tag), the single abseil
-# for iOS, Mac and Android: the nested submodule of the klaipher/webrtc fork (third_party/abseil-cpp, pinned by the
-# fork's gitlink), used as a module with its official BUILD files. .bazelignore keeps the main repository from also
+# Abseil e1105dd0 (klaipher/abseil-cpp, branch nanogram: Chromium's roll d9b93ccc for WebRTC M159 plus ABSL_OPTION_HARDENED 1
+# and ABSL_OPTION_USE_STD_SOURCE_LOCATION 0, options.h equal to Telegram-iOS 13.5's), the single abseil for iOS, Mac and
+# Android: the nested submodule of the klaipher/webrtc fork (third_party/abseil-cpp, pinned by the fork's gitlink),
+# used as a module with its official BUILD files. .bazelignore keeps the main repository from also
 # loading those BUILD files as its own packages. No version: a local_path_override takes the module out of version
 # resolution, and that commit's own MODULE.bazel says `version = "head"`.
 bazel_dep(name = "abseil-cpp")

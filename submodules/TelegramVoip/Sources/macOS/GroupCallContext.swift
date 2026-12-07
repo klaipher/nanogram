@@ -166,9 +166,10 @@ public protocol OngoingGroupCallEncryptionContext: AnyObject {
 
 public final class OngoingGroupCallContext {
     // The Mac's GroupCallThreadLocalContext (tgcalls macos/) runs GroupInstanceCustomImpl with Opus DRED (tgcalls built
-    // with TGCALLS_ENABLE_OPUS_DRED, libopus with its weights built in), as Telegram for macOS 13.4.0; no reference engine.
+    // with TGCALLS_ENABLE_OPUS_DRED, libopus with its weights built in), or GroupInstanceReferenceImpl when useReferenceImpl
+    // is set, as Telegram for macOS 13.4.0.
     public static let supportsOpusDred = true
-    public static let supportsReferenceEngine = false
+    public static let supportsReferenceEngine = true
 
     public struct AudioStreamData {
         public var engine: TelegramEngine
@@ -598,8 +599,6 @@ public final class OngoingGroupCallContext {
                 _videoContentType = .none
             }
             
-            // useReferenceImpl has no counterpart in the Mac bridge (tgcalls macos/), which runs the custom engine only;
-            // see supportsReferenceEngine.
             self.context = GroupCallThreadLocalContext(
                 queue: ContextQueueImpl(queue: queue),
                 networkStateUpdated: { state in
@@ -668,7 +667,8 @@ public final class OngoingGroupCallContext {
                             return encryptionContext.decrypt(message: data, userId: userId)
                         }
                     }
-                }
+                },
+                useReferenceImpl: useReferenceImpl
             )
 
             let queue = self.queue
@@ -979,7 +979,7 @@ public final class OngoingGroupCallContext {
         }
         
         func makeIncomingVideoView(endpointId: String, requestClone: Bool, completion: @escaping (OngoingCallContextPresentationCallVideoView?, OngoingCallContextPresentationCallVideoView?) -> Void) {
-            self.context.makeIncomingVideoView(withEndpointId: endpointId, requestClone: requestClone, completion: { mainView, _ in
+            self.context.makeIncomingVideoView(withEndpointId: endpointId, requestClone: requestClone, completion: { [listenerVideo = self.listenerVideo] mainView, _, renderBroadcastFrame in
                 if let mainView = mainView {
                     #if os(macOS)
                     let mainVideoView = OngoingCallContextPresentationCallVideoView(
@@ -1018,6 +1018,9 @@ public final class OngoingGroupCallContext {
                             mainView?.render(to: size, animated: animated)
                         }
                     )
+                    if let listenerVideo, let renderBroadcastFrame {
+                        mainVideoView.broadcastVideoDisposable = listenerVideo.subscribeNativeFrames(endpointId: endpointId, render: renderBroadcastFrame)
+                    }
                     completion(mainVideoView, nil)
                     #endif
                 } else {
@@ -1067,6 +1070,10 @@ public final class OngoingGroupCallContext {
 
         func addExternalAudioData(data: Data) {
             self.context.addExternalAudioData(data)
+        }
+
+        func setIncomingAudioHandler(_ handler: (([OngoingCallIncomingAudio]) -> Void)?) {
+            self.context.setIncomingAudioHandler(handler)
         }
 
         func getStats(completion: @escaping (Stats) -> Void) {
@@ -1313,6 +1320,12 @@ public final class OngoingGroupCallContext {
     public func addExternalAudioData(data: Data) {
         self.impl.with { impl in
             impl.addExternalAudioData(data: data)
+        }
+    }
+
+    public func setIncomingAudioHandler(_ handler: (([OngoingCallIncomingAudio]) -> Void)?) {
+        self.impl.with { impl in
+            impl.setIncomingAudioHandler(handler)
         }
     }
 

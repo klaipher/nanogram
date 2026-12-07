@@ -294,10 +294,10 @@ public final class TinyASRStream {
 
     /// Starts in `startLanguage`. `languages` are the dictation's labels ("uz"), run in the pack's codes for them
     /// (`TinyASRLanguageCodes`; `preferredCodes`: the variants picked, "uz": "uz-Cyrl"). `beam`: the full-context
-    /// passes' beam width (`DictationDeviceCapability.beamWidth`). Nil when the pack has no code for one of them, or
+    /// passes' beam width (`DictationDeviceCapability.beamWidth`). `lowCPU`: tinyasr's `low_cpu` (library version 7), set with the paced clock, i.e. in Low Power Mode or on a hot phone; off by default. Nil when the pack has no code for one of them, or
     /// tinyasr doesn't start in one: it ignores codes its pack lacks and falls back to all of its own (writing Spanish
     /// speech in Russian would be the worst result there is).
-    public init?(models: TinyASRModels, languages: [String], startLanguage: String, beam: UInt32, clock: TinyASRClock = .wall, preferredCodes: [String: String] = [:]) {
+    public init?(models: TinyASRModels, languages: [String], startLanguage: String, beam: UInt32, clock: TinyASRClock = .wall, lowCPU: Bool = false, preferredCodes: [String: String] = [:]) {
         guard !languages.isEmpty, let codes = models.codes(for: languages, preferred: preferredCodes) else {
             return nil
         }
@@ -305,7 +305,7 @@ public final class TinyASRStream {
         let clockFunction = clock.function
         guard let session = codes.joined(separator: ",").withCString({ joined in
             startCode.withCString { start in
-                tinyasr_session_new(models.handle, joined, start, clockFunction, beam)
+                tinyasr_session_new(models.handle, joined, start, clockFunction, beam, lowCPU ? 1 : 0)
             }
         }) else {
             return nil

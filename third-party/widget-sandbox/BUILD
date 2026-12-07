@@ -73,6 +73,7 @@ swift_library(
     srcs = [
         ":IntlBridgeSource",
         WS + "/packages/ios/Sources/WidgetSandbox/PluralRules.swift",
+        WS + "/packages/ios/Sources/WidgetSandbox/WidgetParseProbe.swift",
         "ios/WidgetSandboxIntl.swift",
     ],
     visibility = ["//submodules/TelegramUI/Components/MessageWidget:__subpackages__"],
