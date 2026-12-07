@@ -18,6 +18,34 @@ public protocol ChunkMediaPlayerSourceImpl: AnyObject {
     func updatePlaybackState(seekTimestamp: Double, position: Double, isPlaying: Bool)
 }
 
+private final class ChunkMediaPlayerEventLog {
+    private static let nextId = Atomic<Int>(value: 0)
+    
+    let id: String
+    private let lastLogTimes = Atomic<[String: Double]>(value: [:])
+    
+    init() {
+        self.id = String(ChunkMediaPlayerEventLog.nextId.modify({ $0 + 1 }), radix: 36)
+    }
+    
+    func log(_ event: String, _ message: () -> String) {
+        let now = CACurrentMediaTime()
+        var isAllowed = false
+        let _ = self.lastLogTimes.modify { times in
+            if let last = times[event], now - last < 1.0 {
+                return times
+            }
+            isAllowed = true
+            var times = times
+            times[event] = now
+            return times
+        }
+        if isAllowed {
+            Logger.shared.log("ChunkMediaPlayerV2", "player=\(self.id) \(event) \(message())")
+        }
+    }
+}
+
 // Whether the app is in the background, for the players created while it is. Each player follows the
 // transitions itself; this only gives a new player its starting state.
 private final class ChunkMediaPlayerApplicationState {
@@ -230,6 +258,7 @@ public final class ChunkMediaPlayerV2: ChunkMediaPlayer {
     private var audioRenderer: AVSampleBufferAudioRenderer?
     
     private var didNotifySentVideoFrames: Bool = false
+    private let eventLog = ChunkMediaPlayerEventLog()
     
     private var partsState = ChunkMediaPlayerPartsState(duration: nil, content: .parts([]))
     private var loadedParts: [LoadedPart] = []
@@ -485,7 +514,7 @@ public final class ChunkMediaPlayerV2: ChunkMediaPlayer {
                     return
                 }
                 let position = self.renderSynchronizer.currentTime().seconds
-                Logger.shared.log("MediaPlayer", "video recovery reason=\(reason.rawValue) position=\(position.isFinite ? position : 0.0) sinceEnqueue=\(lastVideoEnqueueAt.map { now - $0 } ?? -1.0)")
+                Logger.shared.log("MediaPlayer", "video recovery reason=\(reason.rawValue) position=\(position.isFinite ? position : 0.0) sinceEnqueue=\(lastVideoEnqueueAt.map { now - $0 } ?? -1.0) player=\(self.eventLog.id)")
                 self.seek(timestamp: position.isFinite ? position : 0.0, play: nil, notify: false, force: true)
             }
         }
@@ -982,6 +1011,9 @@ public final class ChunkMediaPlayerV2: ChunkMediaPlayer {
         // its clock never moves. Its media is still requested while playback is asked for, so it shows
         // its first frame, and its end action runs once, below.
         let isTooShortToPlay = duration > 0.0 && duration <= ChunkMediaPlayerV2.endTolerance
+        if isTooShortToPlay && self.isPlaying {
+            self.eventLog.log("too short to play", { "duration=\(duration) action=\(self.actionAtEnd) stoppedAtEnd=\(self.stoppedAtEnd)" })
+        }
 
         var effectiveRate: Double = 0.0
         if self.isPlaying && !self.isSuspendedInBackground {
@@ -1067,31 +1099,39 @@ public final class ChunkMediaPlayerV2: ChunkMediaPlayer {
                     // Looping a video that is too short to play would seek to where its clock already is,
                     // and that no-op seek re-enters this check synchronously, without bound.
                     if isTooShortToPlay {
+                        self.eventLog.log("end stop", { "action=loop timestamp=\(timestampSeconds) duration=\(duration) tooShort=true" })
                         self.stoppedAtEnd = true
                         self.pause()
                     } else {
+                        self.eventLog.log("loop seek to 0", { "timestamp=\(timestampSeconds) duration=\(duration) isPlaying=\(self.isPlaying) buffering=\(isBuffering)" })
                         self.stoppedAtEnd = false
                         self.seek(timestamp: 0.0, play: true, notify: true)
                     }
                     f?()
                 case .stop:
+                    self.eventLog.log("end stop", { "action=stop timestamp=\(timestampSeconds) duration=\(duration) tooShort=\(isTooShortToPlay)" })
                     self.stoppedAtEnd = true
                     self.pause()
                 case let .action(f):
+                    self.eventLog.log("end stop", { "action=action timestamp=\(timestampSeconds) duration=\(duration) tooShort=\(isTooShortToPlay)" })
                     self.stoppedAtEnd = true
                     self.pause()
                     f()
                 case let .loopDisablingSound(f):
                     if isTooShortToPlay {
+                        self.eventLog.log("end stop", { "action=loopDisablingSound timestamp=\(timestampSeconds) duration=\(duration) tooShort=true" })
                         self.stoppedAtEnd = true
                         self.pause()
                     } else {
+                        self.eventLog.log("loop seek to 0", { "action=loopDisablingSound timestamp=\(timestampSeconds) duration=\(duration) isPlaying=\(self.isPlaying) buffering=\(isBuffering)" })
                         self.stoppedAtEnd = false
                         self.isSoundEnabled = false
                         self.seek(timestamp: 0.0, play: true, notify: true)
                     }
                     f()
                 }
+            } else {
+                self.eventLog.log("at end, stopped", { "timestamp=\(timestampSeconds) duration=\(duration) isPlaying=\(self.isPlaying) tooShort=\(isTooShortToPlay)" })
             }
         }
     }
@@ -1358,10 +1398,11 @@ public final class ChunkMediaPlayerV2: ChunkMediaPlayer {
             let lastVideoEnqueueTime = self.lastVideoEnqueueTime
             let seekId = self.seekId
             let onVideoSampleBuffer = self.onVideoSampleBuffer
+            let eventLog = self.eventLog
             videoTarget.stopRequestingMediaData()
             videoTarget.requestMediaDataWhenReady(on: self.dataQueue.queue, using: { [weak self] in
                 if let loadedPartsMediaData = loadedPartsMediaData.unsafeGet() {
-                    let bufferFillResult = ChunkMediaPlayerV2.fillRendererBuffer(bufferTarget: videoTarget, loadedPartsMediaData: loadedPartsMediaData, isVideo: true, onEnqueue: onVideoSampleBuffer)
+                    let bufferFillResult = ChunkMediaPlayerV2.fillRendererBuffer(bufferTarget: videoTarget, loadedPartsMediaData: loadedPartsMediaData, isVideo: true, onEnqueue: onVideoSampleBuffer, eventLog: eventLog)
                     if let rotationAngle = bufferFillResult.videoRotationAngle {
                         videoTarget.stopRequestingMediaData()
                         Queue.mainQueue().async { [weak self] in
@@ -1417,10 +1458,11 @@ public final class ChunkMediaPlayerV2: ChunkMediaPlayer {
             self.audioIsRequestingMediaData = true
             let loadedPartsMediaData = self.loadedPartsMediaData
             let audioTarget = audioRenderer
+            let eventLog = self.eventLog
             audioTarget.stopRequestingMediaData()
             audioTarget.requestMediaDataWhenReady(on: self.dataQueue.queue, using: { [weak self] in
                 if let loadedPartsMediaData = loadedPartsMediaData.unsafeGet() {
-                    let bufferFillResult = ChunkMediaPlayerV2.fillRendererBuffer(bufferTarget: audioTarget, loadedPartsMediaData: loadedPartsMediaData, isVideo: false)
+                    let bufferFillResult = ChunkMediaPlayerV2.fillRendererBuffer(bufferTarget: audioTarget, loadedPartsMediaData: loadedPartsMediaData, isVideo: false, eventLog: eventLog)
                     if bufferFillResult.bufferIsReadyForMoreData {
                         audioTarget.stopRequestingMediaData()
                         let didEnqueue = bufferFillResult.didEnqueue
@@ -1451,7 +1493,7 @@ public final class ChunkMediaPlayerV2: ChunkMediaPlayer {
         self.resetMediaDataStarvation()
     }
 
-    private static func fillRendererBuffer(bufferTarget: AVQueuedSampleBufferRendering, loadedPartsMediaData: LoadedPartsMediaData, isVideo: Bool, onEnqueue: ((CMSampleBuffer) -> Void)? = nil) -> (bufferIsReadyForMoreData: Bool, didEnqueue: Bool, videoRotationAngle: Double?) {
+    private static func fillRendererBuffer(bufferTarget: AVQueuedSampleBufferRendering, loadedPartsMediaData: LoadedPartsMediaData, isVideo: Bool, onEnqueue: ((CMSampleBuffer) -> Void)? = nil, eventLog: ChunkMediaPlayerEventLog? = nil) -> (bufferIsReadyForMoreData: Bool, didEnqueue: Bool, videoRotationAngle: Double?) {
         var bufferIsReadyForMoreData = true
         var didEnqueue = false
         outer: while true {
@@ -1521,7 +1563,14 @@ public final class ChunkMediaPlayerV2: ChunkMediaPlayer {
                     didEnqueue = true
                     hasData = true
                     continue outer
-                case .waitingForMoreData, .endOfStream, .error:
+                case .waitingForMoreData:
+                    eventLog?.log("lookahead gate", { "kind=\(isVideo ? "video" : "audio") source=part parts=\(loadedPartsMediaData.ids.count) waiting for more data, reader finished" })
+                    media.isFinished = true
+                case .endOfStream:
+                    eventLog?.log("reader end", { "kind=\(isVideo ? "video" : "audio") source=part parts=\(loadedPartsMediaData.ids.count)" })
+                    media.isFinished = true
+                case .error:
+                    eventLog?.log("reader error", { "kind=\(isVideo ? "video" : "audio") source=part parts=\(loadedPartsMediaData.ids.count)" })
                     media.isFinished = true
                 }
             }
@@ -1580,8 +1629,13 @@ public final class ChunkMediaPlayerV2: ChunkMediaPlayer {
                     hasData = true
                     continue outer
                 case .waitingForMoreData:
+                    eventLog?.log("lookahead gate", { "kind=\(isVideo ? "video" : "audio") source=direct waiting for more data" })
                     break outer
-                case .endOfStream, .error:
+                case .endOfStream:
+                    eventLog?.log("reader end", { "kind=\(isVideo ? "video" : "audio") source=direct" })
+                    media.isFinished = true
+                case .error:
+                    eventLog?.log("reader error", { "kind=\(isVideo ? "video" : "audio") source=direct" })
                     media.isFinished = true
                 }
             }

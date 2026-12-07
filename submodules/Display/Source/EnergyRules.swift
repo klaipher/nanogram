@@ -172,6 +172,13 @@ public final class SystemEnergyConditionsMonitor {
         return self.evaluate().requests
     }
 
+    /// The thermal latch as it stands, read without updating it: whether it is on and the seconds until it releases.
+    public var thermalLatchState: (isOn: Bool, releaseIn: Double?) {
+        let latch = self.thermalLatch.with { $0 }
+        let now = self.now()
+        return (latch.isOn, latch.releaseTime(releaseDelay: SystemEnergyConditionsMonitor.thermalReleaseDelay).map { max(0.0, $0 - now) })
+    }
+
     private func evaluate() -> (requests: Bool, releaseIn: Double?) {
         let conditions = self.read()
         let now = self.now()

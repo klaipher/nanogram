@@ -523,18 +523,33 @@ public final class ChatMessageInteractiveMediaNode: ASDisplayNode, GalleryItemTr
         let isPreview = self.themeAndStrings?.3 ?? false
         return self.visibility && self.internallyVisible && !isPreview
     }
+    private func logAnimatedPlayback(_ event: String, _ detail: () -> String) {
+        guard let file = self.media?._asMedia() as? TelegramMediaFile, file.isAnimated else {
+            return
+        }
+        var messageDescription = "none"
+        if let id = self.message?._asMessage().id {
+            messageDescription = "\(id.peerId.toInt64()):\(id.namespace):\(id.id)"
+        }
+        Logger.shared.log("GifPlayback", "\(event) message=\(messageDescription) \(detail())")
+    }
+    
     private func updateVisibility() {
         let visibility = self.playbackVisibility
         
         if let videoNode = self.videoNode {
             if visibility {
                 if !videoNode.canAttachContent {
+                    self.logAnimatedPlayback("attach", { "visibility=\(self.visibility) internallyVisible=\(self.internallyVisible)" })
                     videoNode.canAttachContent = true
                     if videoNode.hasAttachedContext {
                         videoNode.play()
                     }
                 }
             } else {
+                if videoNode.canAttachContent {
+                    self.logAnimatedPlayback("detach by visibility", { "visibility=\(self.visibility) internallyVisible=\(self.internallyVisible) preview=\(self.themeAndStrings?.3 ?? false)" })
+                }
                 videoNode.canAttachContent = false
             }
         }
@@ -1926,7 +1941,14 @@ public final class ChatMessageInteractiveMediaNode: ASDisplayNode, GalleryItemTr
                             strongSelf.themeAndStrings = (presentationData.theme.theme, presentationData.strings, dateTimeFormat.decimalSeparator, presentationData.isPreview)
                             strongSelf.isBubblelessGlassPlates = !presentationData.chatBubbleCorners.bubbleMode
                             strongSelf.sizeCalculation = sizeCalculation
-                            strongSelf.automaticPlayback = automaticPlayback
+                            if strongSelf.automaticPlayback != automaticPlayback {
+                                let previousAutomaticPlayback = strongSelf.automaticPlayback
+                                strongSelf.automaticPlayback = automaticPlayback
+                                strongSelf.logAnimatedPlayback(automaticPlayback ? "autoplay on" : "autoplay off", {
+                                    let energy = context.sharedContext.energyUsageSettings
+                                    return "was=\(previousAutomaticPlayback.map { "\($0)" } ?? "unset") autoplayGif=\(energy.autoplayGif) autoplayVideo=\(energy.autoplayVideo) download=\(automaticDownload) hasVideoNode=\(strongSelf.videoNode != nil) visibility=\(strongSelf.visibility)"
+                                })
+                            }
                             strongSelf.automaticDownload = automaticDownload
                             strongSelf.preferredStoryHighQuality = associatedData.preferredStoryHighQuality
                             strongSelf.showSensitiveContent = associatedData.showSensitiveContent
@@ -2051,9 +2073,12 @@ public final class ChatMessageInteractiveMediaNode: ASDisplayNode, GalleryItemTr
                             if let currentReplaceVideoNode = replaceVideoNode {
                                 replaceVideoNode = nil
                                 if let videoNode = strongSelf.videoNode {
+                                    strongSelf.logAnimatedPlayback("video node removed", { "replace=\(currentReplaceVideoNode) autoplay=\(automaticPlayback) visibility=\(strongSelf.visibility) wasAttached=\(videoNode.canAttachContent)" })
                                     videoNode.canAttachContent = false
                                     videoNode.removeFromSupernode()
                                     strongSelf.videoNode = nil
+                                } else if !currentReplaceVideoNode || updateVideoFile == nil {
+                                    strongSelf.logAnimatedPlayback("video node not started", { "replace=\(currentReplaceVideoNode) hasFile=\(updateVideoFile != nil) autoplay=\(automaticPlayback) visibility=\(strongSelf.visibility)" })
                                 }
                                 
                                 if currentReplaceVideoNode, let updatedVideoFile = updateVideoFile {

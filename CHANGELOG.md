@@ -4,6 +4,17 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- **Diagnostic logging for the GIF that freezes after about 0.6 s (build 202612070852; no behaviour change).** Three
+  groups of change-only or rate-limited lines, so the next log report tells Power Saving apart from the player's own
+  loop or stall paths. Tag `Energy` (`PresentationData.automaticEnergyUsageShouldBeOn`, new
+  `SystemEnergyConditionsMonitor.thermalLatchState`): the system energy request and the effective automatic Power
+  Saving value, each logged only when it changes, with thermal state, Low Power Mode, reduced resource usage, latch
+  release time, threshold and battery. Tag `GifPlayback` (`ChatMessageInteractiveMediaNode`): autoplay on/off changes
+  for animated files with the autoplayGif setting, visibility attach/detach, video node removed or not started, with
+  the message id. Tag `ChunkMediaPlayerV2`: per player id, at most one line per event per second: loop seek to 0, end
+  stop, at end while already stopped, too short to play, lookahead gate (reader waiting for more data), reader end and
+  reader error; the existing `MediaPlayer` video recovery line gains the player id.
+
 - **Heap census without block reads (fix for the 2026-12-06 EXC_GUARD report).** The 2026-12-07 report's MetricKit
   "crash" 5629f556 (build 202612061720) is a non-fatal soft-mode memory-tagging report: EXC_GUARD, guard type 5, flavor
   200 = kGUARD_EXC_MTE_SYNC_FAULT plus the soft-mode bit, symbolicated to `hc_read_word` (HeapCensus.c:175, the
