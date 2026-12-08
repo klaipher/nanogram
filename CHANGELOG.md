@@ -350,6 +350,32 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
   suites (`//third-party/twidget:TwidgetRenderingTests`, WidgetRuntimeIOS, the widget harness and its conformance
   baseline), and a look at widgets with `margin-left: auto` in flex rows on a device.
 
+## 13.5 (202612080040) — 2026-12-08 — edca2b30f (TestFlight; since 202612070852 / e918c1fac)
+
+Built from main edca2b30f (`git log e918c1fac..edca2b30f`, 10 commits; details under Unreleased): the 2026-12-07
+dependency round part 3 (tgcalls 765f5ffe with Telegram for macOS 13.4.0's 55fad0c0, then b1719415 with the A8/A5
+audio policy in the reference engines; webrtc f2477bfd with the nested klaipher/abseil-cpp e1105dd0 in hardened mode;
+widget-sandbox c5e6c10a; tinyasr v7 with `low_cpu`; tinylid e6752d24), MODULE.bazel.lock for the toolchain bump, the
+heap census without block reads (60c8babb5, the EXC_GUARD MTE soft-mode report), shared nanogram-deps 34a1300d (Mac
+13.4.0 / Android 13.4.4 manifest), the forum-thread-info retry stop on permanent refusals (5c72612d6; device logs of
+202612070852 showed 2151 failed `messages.getSavedDialogsByID` with CHAT_ADMIN_REQUIRED, about one a second for 16 h),
+and the GIF freeze diagnostics (cad5f3586, edca2b30f: tags `Energy`, `GifPlayback`, `ChunkMediaPlayerV2`, logged only
+through an installed logger). Before the build: `tg test` of TelegramCoreTests (2412 tests, 0 failures, incl. the five
+ForumThreadInfoRetryTests), EnergyRulesTests, UniversalMediaPlayerTests and TelegramPresentationDataTests (the last two
+crashed on the first diagnostics version's `Logger.shared` assertion and pass with edca2b30f); the push of edca2b30f
+passed the pre-push hook (affected targets incl. TelegramCoreTestsLeanSyncCore and ChatMessageInteractiveMediaNodeTests).
+Uploaded by `tg testflight`, processed VALID (build id 933e8cdd), What to Test set. Not yet checked on a device: calls
+(1:1 and group), voice to text, message widgets, GIF playback; the GIF freeze needs a Send Report from a device after
+a GIF stops, to read the new tags.
+dSYMs: ~/Library/Application Support/Nanogram/dsyms/202612080040.
+What to Test: - Battery and data: the app no longer keeps re-asking the server, about once a second, for saved-message
+and topic details it is not allowed to see. - Calls: updated call engine from Telegram 13.4 for group calls and calls
+that turn into a conference; hardened call library. - Voice to text: newer on-device recognition that uses less power
+when the phone is hot or in Low Power Mode. - Message widgets: updated widget engine. - Stability: fixed a rare
+background fault while the app frees memory. - GIFs: if a GIF stops moving after a moment, send a report from Settings
+> Send Report right away; this build records why it stopped. - Please check: 1:1 and group calls, voice to text,
+message widgets, GIFs in chats.
+
 ## 13.5 (202612070852) — 2026-12-07 — e918c1fac (TestFlight; since 202612061720 / 3fdd2299d)
 
 Built from main e918c1fac (`git log 3fdd2299d..e918c1fac`, 18 commits: the 2026-12-06 dependency round; details under
