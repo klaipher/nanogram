@@ -133,4 +133,90 @@ final class CoreAccountManagerTests: XCTestCase {
         manager.setSceneActive(true)
         XCTAssertEqual(manager.activeClient?.isSceneActive, true)
     }
+
+    // MARK: Registry never falls back to a new account while a TDLib database exists
+
+    private final class RegistryDouble: @unchecked Sendable {
+        var readResult: Result<Data, Error>
+        var written: [Data] = []
+        var backups: [Data] = []
+        var orphans: [Account] = []
+        init(_ read: Result<Data, Error>) { readResult = read }
+
+        var registry: AccountRegistry {
+            AccountRegistry(
+                readData: { try self.readResult.get() },
+                writeData: { data, _ in self.written.append(data) },
+                backupData: { self.backups.append($0) },
+                orphanedAccounts: { self.orphans }
+            )
+        }
+    }
+
+    private func manager(_ double: RegistryDouble, factory: RecordingFactory) -> AccountManager {
+        AccountManager(registry: double.registry, factory: factory, environment: [:], accountDirectoryRemover: { _ in })
+    }
+
+    private var noPermission: NSError { NSError(domain: NSCocoaErrorDomain, code: NSFileReadNoPermissionError) }
+    private var noSuchFile: NSError { NSError(domain: NSCocoaErrorDomain, code: NSFileReadNoSuchFileError) }
+
+    func testUnreadableRegistryDoesNotCreateAnAccountOrWrite() {
+        let double = RegistryDouble(.failure(noPermission))
+        let factory = RecordingFactory()
+        let manager = manager(double, factory: factory)
+        manager.bootstrap()
+        manager.ensureAccountExists()
+        XCTAssertTrue(manager.registryUnavailable)
+        XCTAssertTrue(factory.made.isEmpty)
+        XCTAssertTrue(double.written.isEmpty, "never overwrite a registry that could not be read")
+        XCTAssertNotNil(manager.lastError)
+    }
+
+    func testUnreadableRegistryRecoversWhenItBecomesReadable() throws {
+        let a = CoreAccountFixtures.account(activeAt: 1)
+        let double = RegistryDouble(.failure(noPermission))
+        let factory = RecordingFactory()
+        let manager = manager(double, factory: factory)
+        manager.bootstrap()
+        double.readResult = .success(try JSONEncoder().encode(AccountRegistryState(version: 1, activeAccountId: a.id, accounts: [a])))
+        manager.ensureAccountExists()
+        XCTAssertFalse(manager.registryUnavailable)
+        XCTAssertEqual(factory.made, [a.id])
+        XCTAssertNil(manager.lastError)
+    }
+
+    func testUndecodableRegistryIsBackedUpAndRebuiltFromDatabaseDirectories() {
+        let orphan = CoreAccountFixtures.account(activeAt: 5)
+        let garbage = Data("{not json".utf8)
+        let double = RegistryDouble(.success(garbage))
+        double.orphans = [orphan]
+        let factory = RecordingFactory()
+        let manager = manager(double, factory: factory)
+        manager.bootstrap()
+        XCTAssertEqual(double.backups, [garbage])
+        XCTAssertEqual(manager.accounts.map(\.id), [orphan.id])
+        XCTAssertEqual(factory.made, [orphan.id])
+    }
+
+    func testMissingRegistryWithDatabaseDirectoryRebuildsInsteadOfNewAccount() {
+        let orphan = CoreAccountFixtures.account(activeAt: 5)
+        let double = RegistryDouble(.failure(noSuchFile))
+        double.orphans = [orphan]
+        let factory = RecordingFactory()
+        let manager = manager(double, factory: factory)
+        manager.bootstrap()
+        manager.ensureAccountExists()
+        XCTAssertEqual(factory.made, [orphan.id])
+        XCTAssertEqual(manager.accounts.count, 1)
+    }
+
+    func testTrulyFreshInstallStillCreatesAnAccount() {
+        let double = RegistryDouble(.failure(noSuchFile))
+        let factory = RecordingFactory()
+        let manager = manager(double, factory: factory)
+        manager.bootstrap()
+        manager.ensureAccountExists()
+        XCTAssertEqual(factory.made.count, 1)
+        XCTAssertEqual(manager.accounts.count, 1)
+    }
 }
