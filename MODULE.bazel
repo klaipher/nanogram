@@ -77,9 +77,31 @@ rust.toolchain(
         "x86_64-apple-ios",
     ],
     # Every toolchain archive needs a known checksum, or downloads skip the repository cache and the remote
-    # downloader (see docs/ci-tart-vms.md). rules_rust 0.75.0's known_shas.bzl covers 1.99.1;
-    # when bumping past what it knows, add `sha256s = {...}` here (static.rust-lang.org/dist/<archive>.sha256).
-    versions = ["1.99.1"],
+    # downloader (see docs/ci-tart-vms.md). rules_rust 0.75.0's known_shas.bzl covers up to 1.99.1, so 1.100.1
+    # carries its own checksums (each archive's is at static.rust-lang.org/dist/<archive>.sha256); update them
+    # with `versions`, or drop them once a rules_rust release knows the version.
+    sha256s = {
+        "cargo-1.100.1-aarch64-apple-darwin.tar.xz": "cac3f5071773bce283547d7077c6503762d416f30eaf6cfdb0fca7664bd1887f",
+        "cargo-1.100.1-x86_64-apple-darwin.tar.xz": "fdca44fb047b4a105cdf507c5698fa880990d7130edeb7ba21dcf017c4c560ba",
+        "clippy-1.100.1-aarch64-apple-darwin.tar.xz": "0eb73a6b5b7c6cbf44da39f0da017b23442a500b4ba565ea880af48df10bde82",
+        "clippy-1.100.1-x86_64-apple-darwin.tar.xz": "8ba8851420710e0359caceeda1a4e050194bd61a49ad2c6b9c54b642ff51166b",
+        "llvm-tools-1.100.1-aarch64-apple-darwin.tar.xz": "82033b7ab7a1dfbf4a34e7520cc8d1c743561db5ddd26b0c555bf624dc30790f",
+        "llvm-tools-1.100.1-x86_64-apple-darwin.tar.xz": "a92c8f17729a5e2f56df2fe5b385325e9a7f3d355c6c233d904c2eeb02cffa2f",
+        "rust-1.100.1-aarch64-apple-darwin.tar.xz": "d3ef86b9c27587497485824d8d485146c6759041c6f343e81f962213b3ea6752",
+        "rust-1.100.1-x86_64-apple-darwin.tar.xz": "fcc73fde72f0b89120cf4a163cd0632da8c1b244a962af74c37ae7c330180de4",
+        "rust-analyzer-1.100.1-aarch64-apple-darwin.tar.xz": "3eef9372cecdb02994e1b9f423b1862f802bbb61d2a5536770d96c6c3e4ce972",
+        "rust-analyzer-1.100.1-x86_64-apple-darwin.tar.xz": "9616a9fdbb61a9c88491bcd459aaf3dd79ef1b8f1878b55d24ba3effad458109",
+        "rust-std-1.100.1-aarch64-apple-darwin.tar.xz": "8095a1b29a4ea8cc9233515a47aacc7708c2ff79a5b9b914242ce4dff1627b84",
+        "rust-std-1.100.1-aarch64-apple-ios-sim.tar.xz": "4e9d34e7b0beac7b0eec7299b9eac24b9ca8f75a72a164096f19c31f675823a7",
+        "rust-std-1.100.1-aarch64-apple-ios.tar.xz": "48dc655243512242e75aa4d7c4006ae7d137acc25e0d03c340a029ff33f6dddc",
+        "rust-std-1.100.1-x86_64-apple-darwin.tar.xz": "c3e882195d02fc6af0444a67e2929431f041d867ca1018a853acb61052108c4c",
+        "rust-std-1.100.1-x86_64-apple-ios.tar.xz": "e3f7df103adfd06bee1d6216cc696fca183dfbcb3192c39dd55ceaae38010d49",
+        "rustc-1.100.1-aarch64-apple-darwin.tar.xz": "48a4996564c1abca4cc127fb6c4a074fa3f30a5a4e28541352410507dd994201",
+        "rustc-1.100.1-x86_64-apple-darwin.tar.xz": "443b5a764d1d9ab3ccd3b21d21a9fb24068efa5165eb6e202c6b53277b50db7b",
+        "rustfmt-1.100.1-aarch64-apple-darwin.tar.xz": "714c9d5f41eaaaf4b436b0880eec137a19daf98966514eeba435fdb040ea18e1",
+        "rustfmt-1.100.1-x86_64-apple-darwin.tar.xz": "6f48ad9b244211d5c1001d7550e549371a6cf1a0ed6c209cc8aec57272a2842f",
+    },
+    versions = ["1.100.1"],
 )
 use_repo(rust, "rust_toolchains")
 register_toolchains("@rust_toolchains//:all")

@@ -129,7 +129,7 @@ Compared with upstream 13.1.1 when the table was written; the current pins are i
 | rules_swift | Sep 2026 commit (submodule) | 4.4.0 |
 | apple_support | Aug 2026 commit (submodule) | 2.13.0 (needs rules_cc 0.2.30) |
 | rules_xcodeproj | Aug 2026 commit (submodule) | `main` @ b493ced (newer than the 4.1.0 release) |
-| rules_rust / Rust | 0.74.0 / 1.98.1 + 19 hand-kept checksums | 0.75.0 / 1.99.1 (checksums known to rules_rust) |
+| rules_rust / Rust | 0.74.0 / 1.98.1 + 19 hand-kept checksums | 0.75.0 / 1.100.1 (checksums in MODULE.bazel `sha256s`) |
 | rules_cc, rules_shell, bazel_features, bazel_skylib | 0.2.20, 0.6.1, 1.51.0, 1.9.0 | 0.2.30, 0.10.0, 1.58.0, 1.9.2 |
 | rules_go / gazelle / Go | 0.60.0 / 0.43.0 / 1.24.2 | 0.66.0 / 0.54.0 / 1.27.4 (gazelle 0.54 needs Go ≥ 1.24.12) |
 | CMake / Meson (native-library genrules) | 4.1.2 / 1.6.0 | 4.5.1 / 1.11.2, each extracted once as an external repo (Meson stays below 1.12, which needs Python ≥ 3.10) |
