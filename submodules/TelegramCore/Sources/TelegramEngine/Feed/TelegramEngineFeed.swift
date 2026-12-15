@@ -31,6 +31,12 @@ public let newsFeedApiIsAvailable = true
 public let newsFeedApiIsAvailable = false
 #endif
 
+/// Nanogram (owner decision 2026-12-15): Settings ▸ Nanogram Features ▸ News. Off, the engine sends no feed request or
+/// event and starts no feed work of its own (the event reporter, the stored-post cleanup); what News stored stays as it
+/// is. The app sets it from the stored setting (`SharedAccountContext`); it starts on, as the setting does. The News
+/// screens are not built while it is off, so the contexts below are not created then.
+public let newsFeedSwitchIsOn = Atomic<Bool>(value: true)
+
 public extension TelegramEngine {
     final class Feed {
         private let account: Account
@@ -41,6 +47,9 @@ public extension TelegramEngine {
 
         public func resumeEventReporting() {
 #if TELEGRAM_NEWS_FEED_API
+            guard newsFeedSwitchIsOn.with({ $0 }) else {
+                return
+            }
             _ = self.account.feedEventReporter
 #endif
         }
@@ -51,6 +60,9 @@ public extension TelegramEngine {
         @discardableResult
         public func reportEvent(peerId: PeerId, messageId: Int32, action: EngineFeedAction, surface: EngineFeedSurface, attribution: EngineFeedAttribution? = nil, durationMs: Int32? = nil, eventTime: Int32 = Int32(clamping: Int64(Date().timeIntervalSince1970)), held: Bool = false, via: EngineMessage.Id? = nil) -> Int64? {
 #if TELEGRAM_NEWS_FEED_API
+            guard newsFeedSwitchIsOn.with({ $0 }) else {
+                return nil
+            }
             let randomId = Int64.random(in: 1 ... Int64.max)
             if let event = PendingFeedEvent(peerId: peerId, messageId: messageId, action: action, surface: surface, attribution: attribution, durationMs: durationMs, eventTime: eventTime &+ feedTimeOffset(self.account.network), randomId: randomId, held: held, via: via) {
                 self.account.feedEventReporter.enqueue(event)
@@ -68,6 +80,9 @@ public extension TelegramEngine {
         /// A held event is sent, with its duration (nil: untimed).
         public func releaseEvent(id: Int64, durationMs: Int32?) {
 #if TELEGRAM_NEWS_FEED_API
+            guard newsFeedSwitchIsOn.with({ $0 }) else {
+                return
+            }
             self.account.feedEventReporter.release(randomId: id, durationMs: durationMs)
 #endif
         }
@@ -75,6 +90,9 @@ public extension TelegramEngine {
         /// A held event is dropped, never sent.
         public func dropEvent(id: Int64) {
 #if TELEGRAM_NEWS_FEED_API
+            guard newsFeedSwitchIsOn.with({ $0 }) else {
+                return
+            }
             self.account.feedEventReporter.drop(randomId: id)
 #endif
         }
@@ -83,7 +101,7 @@ public extension TelegramEngine {
         /// surface; nothing for a chat's own message or a hidden source.
         public func reportForwardedPostEvent(messageId: MessageId, action: EngineFeedAction, surface: EngineFeedSurface) {
 #if TELEGRAM_NEWS_FEED_API
-            guard [.chat, .bot, .group, .discussion, .saved].contains(surface) else { return }
+            guard newsFeedSwitchIsOn.with({ $0 }), [.chat, .bot, .group, .discussion, .saved].contains(surface) else { return }
             _ = self.account.postbox.transaction { transaction -> MessageId? in
                 return forwardedFeedPostId(transaction.getMessage(messageId)?.forwardInfo, getPeer: transaction.getPeer)
             }.startStandalone(next: { [weak self] id in
@@ -183,6 +201,10 @@ public extension TelegramEngine {
         /// days ago or more, that nothing needs any more are evicted. At most `budget` posts are looked at; `shouldContinue`
         /// is asked before each transaction (the task's time is up, the user is back). Completes when the run ends.
         public func cleanupStoredPosts(budget: Int = 2000, shouldContinue: @escaping () -> Bool = { true }) -> Signal<Never, NoError> {
+            // News switched off: its caches are left as they are.
+            guard newsFeedSwitchIsOn.with({ $0 }) else {
+                return .complete()
+            }
             let account = self.account
             let liveReferences = account.feedLiveReferences
             return _internal_cleanupFeedStoredPosts(postbox: account.postbox, liveMessageIds: {

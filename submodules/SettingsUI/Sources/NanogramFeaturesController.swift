@@ -105,6 +105,7 @@ struct NanogramTranscriptionScreenState: Equatable {
 
 private enum NanogramFeaturesSection: Int32 {
     case search
+    case news
     case links
     case onDevice
     case calls
@@ -132,6 +133,10 @@ enum NanogramFeaturesEntry: ItemListNodeEntry {
     case searchHeader
     case searchOperators(Bool)
     case searchFooter
+
+    case newsHeader
+    case news(Bool)
+    case newsFooter
 
     case linksHeader
     case stripTracking(Bool)
@@ -178,6 +183,8 @@ enum NanogramFeaturesEntry: ItemListNodeEntry {
         switch self {
         case .searchHeader, .searchOperators, .searchFooter:
             return NanogramFeaturesSection.search.rawValue
+        case .newsHeader, .news, .newsFooter:
+            return NanogramFeaturesSection.news.rawValue
         case .linksHeader, .stripTracking, .confirmTelegramLinks, .linksFooter:
             return NanogramFeaturesSection.links.rawValue
         case .onDeviceHeader, .onDeviceTranslation, .onDeviceFooter:
@@ -209,6 +216,12 @@ enum NanogramFeaturesEntry: ItemListNodeEntry {
             return 1
         case .searchFooter:
             return 2
+        case .newsHeader:
+            return 3
+        case .news:
+            return 4
+        case .newsFooter:
+            return 5
         case .linksHeader:
             return 10
         case .stripTracking:
@@ -301,6 +314,18 @@ enum NanogramFeaturesEntry: ItemListNodeEntry {
             })
         case .searchFooter:
             return ItemListTextItem(presentationData: presentationData, text: .plain("Narrow a search inside a chat. Operators: from:@name, before:2026-11-01, after:2026-11-01, date:today, type:photo (also video, file, link, voice, music, gif, round, poll, pinned). Anything else stays ordinary search text."), sectionId: self.section)
+        case .newsHeader:
+            return ItemListSectionHeaderItem(presentationData: presentationData, text: "NEWS", sectionId: self.section)
+        case let .news(value):
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "News", value: value, sectionId: self.section, style: .blocks, updated: { value in
+                arguments.updateFeatures { settings in
+                    var settings = settings
+                    settings.news = value
+                    return settings
+                }
+            })
+        case .newsFooter:
+            return ItemListTextItem(presentationData: presentationData, text: .plain("On by default. Shows the News tab to every account. When off, the News tab and Add to News are hidden, nothing is requested from or reported to Telegram's News, and News does no work in the background. What News already saved on this phone is kept, and comes back when you turn it on."), sectionId: self.section)
         case .linksHeader:
             return ItemListSectionHeaderItem(presentationData: presentationData, text: "LINKS", sectionId: self.section)
         case let .stripTracking(value):
@@ -455,6 +480,10 @@ func nanogramFeaturesControllerEntries(features: NanogramFeaturesSettings, exper
     entries.append(.searchHeader)
     entries.append(.searchOperators(features.searchOperators))
     entries.append(.searchFooter)
+
+    entries.append(.newsHeader)
+    entries.append(.news(features.news))
+    entries.append(.newsFooter)
 
     entries.append(.linksHeader)
     entries.append(.stripTracking(features.stripTrackingParameters))

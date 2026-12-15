@@ -16,10 +16,30 @@ final class NanogramFeaturesControllerTests: XCTestCase {
             case .callsGroupNoiseMode: found.insert("groupNoise")
             case .callsThermalVideoLadder: found.insert("thermal")
             case .glanceables: found.insert("glanceables")
+            case .news: found.insert("news")
             default: break
             }
         }
-        XCTAssertEqual(found, ["transcription", "systemNoise", "ducking", "groupNoise", "thermal", "glanceables"])
+        XCTAssertEqual(found, ["transcription", "systemNoise", "ducking", "groupNoise", "thermal", "glanceables", "news"])
+    }
+
+    /// The News switch (owner decision 2026-12-15) is on the screen with its header and footer, shows the stored choice,
+    /// and is on by default.
+    func testNewsSwitchShowsTheStoredChoice() {
+        func newsValue(_ features: NanogramFeaturesSettings) -> Bool? {
+            for entry in nanogramFeaturesControllerEntries(features: features, experimental: .defaultSettings) {
+                if case let .news(value) = entry {
+                    return value
+                }
+            }
+            return nil
+        }
+        XCTAssertEqual(newsValue(.defaultSettings), true)
+        var off = NanogramFeaturesSettings.defaultSettings
+        off.news = false
+        XCTAssertEqual(newsValue(off), false)
+        let ids = nanogramFeaturesControllerEntries(features: .defaultSettings, experimental: .defaultSettings).map { $0.stableId }
+        XCTAssertEqual(ids.firstIndex(of: 3).map { ids[$0 + 1] }, 4)
     }
 
     func testStableIdsAreUnique() {
