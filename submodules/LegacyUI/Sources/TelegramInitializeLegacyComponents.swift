@@ -50,8 +50,17 @@ private let legacyLocalization = DeferredValue<PresentationStrings, TGLocalizati
     return TGLocalization(version: 0, code: strings.primaryComponent.languageCode, dict: strings.primaryComponent.dict, isActive: true)
 })
 
+/// The legacy camera and editor read the localization on the main thread when they open; building it there cost them the
+/// 24 ms. It is built once on a utility queue shortly after launch instead (a first set only; a read before that builds it).
+private let warmLegacyLocalizationOnce: Void = {
+    DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 3.0, execute: {
+        _ = legacyLocalization.get()
+    })
+}()
+
 public func updateLegacyLocalization(strings: PresentationStrings) {
     legacyLocalization.set(strings)
+    _ = warmLegacyLocalizationOnce
 }
 
 public func updateLegacyTheme() {
