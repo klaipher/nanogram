@@ -400,7 +400,14 @@ final class MessageHistoryTable: Table {
                     var updatedGroupInfos: [MessageId: MessageGroupInfo] = [:]
                     let counterKinds = counterKeys.isEmpty ? [] : self.storedVersionCounterKinds(storeMessage.id, attributes: storeMessage.attributes, media: storeMessage.media, threadId: storeMessage.threadId, keys: counterKeys)
                     let previousCounterKinds = counterKinds.isEmpty ? [] : (self.getMessage(storeMessage.index).map(self.storedCounterKinds) ?? [])
-                    if let (message, previousTags, previousThreadId) = self.justUpdate(storeMessage.index, message: self.keptOutVersion(storeMessage), keepLocalTags: true, sharedKey: sharedKey, sharedBuffer: sharedBuffer, sharedEncoder: sharedEncoder, unsentMessageOperations: &unsentMessageOperations, updatedMessageTagSummaries: &updatedMessageTagSummaries, invalidateMessageTagSummaries: &invalidateMessageTagSummaries, updatedGroupInfos: &updatedGroupInfos, localTagsOperations: &localTagsOperations, timestampBasedMessageAttributesOperations: &timestampBasedMessageAttributesOperations, updatedMedia: &updatedMedia, globalTagsOperations: &globalTagsOperations) {
+                    if let storedMessage = self.getMessage(storeMessage.index), self.isStoredMessageIdentical(storedMessage, to: self.keptOutVersion(storeMessage)) {
+                        // Stored again exactly as it is (an overlapping history fetch, a hole fill): no rewrite, no
+                        // Remove/Insert for the views, no new stable version. The unread counters still learn it
+                        // (a member they did not know yet is counted), as in the rewrite below.
+                        if !counterKeys.isEmpty {
+                            self.counterUpdate(storeMessage.id, kinds: counterKinds, previousKinds: previousCounterKinds, previousThreadId: storedMessage.threadId, threadId: storeMessage.threadId, keys: counterKeys)
+                        }
+                    } else if let (message, previousTags, previousThreadId) = self.justUpdate(storeMessage.index, message: self.keptOutVersion(storeMessage), keepLocalTags: true, sharedKey: sharedKey, sharedBuffer: sharedBuffer, sharedEncoder: sharedEncoder, unsentMessageOperations: &unsentMessageOperations, updatedMessageTagSummaries: &updatedMessageTagSummaries, invalidateMessageTagSummaries: &invalidateMessageTagSummaries, updatedGroupInfos: &updatedGroupInfos, localTagsOperations: &localTagsOperations, timestampBasedMessageAttributesOperations: &timestampBasedMessageAttributesOperations, updatedMedia: &updatedMedia, globalTagsOperations: &globalTagsOperations) {
                         if !counterKeys.isEmpty {
                             self.counterUpdate(storeMessage.id, kinds: counterKinds, previousKinds: previousCounterKinds, previousThreadId: previousThreadId, threadId: storeMessage.threadId, keys: counterKeys)
                         }
@@ -959,6 +966,151 @@ final class MessageHistoryTable: Table {
             }
         }
         return kinds.subtracting(pending)
+    }
+
+    /// Whether the stored message is exactly what `justUpdate(keepLocalTags: true)` would write for `message`, so that
+    /// storing it again changes nothing. Every field is compared (id, timestamp, text, author, forward info, flags,
+    /// tags, global and custom tags, thread, global id, grouping key); local tags are the stored ones either way
+    /// (`keepLocalTags`). Attributes (after the seed's merge with the stored ones) and embedded media are compared by
+    /// their encoded bytes, which are exact: bytes that differ for equal content only mean a rewrite. A media a shared row
+    /// holds is compared with `isEqual(to:)`, as the rewrite does before it updates the row. Anything this cannot tell
+    /// is "not identical", and the message is rewritten as upstream does.
+    private func isStoredMessageIdentical(_ previous: IntermediateMessage, to message: InternalStoreMessage) -> Bool {
+        if message.threadId != nil {
+            // A thread's info (its title, the topic's state) is rendered into the message from the thread index, which a
+            // history view re-reads only when the message is stored again: not provably a no-op.
+            return false
+        }
+        if previous.id != message.id || previous.timestamp != message.timestamp || previous.text != message.text || previous.authorId != message.authorId || previous.threadId != message.threadId || previous.groupingKey != message.groupingKey || previous.globallyUniqueId != message.globallyUniqueId || previous.tags != message.tags || previous.globalTags != message.globalTags || previous.customTags != message.customTags {
+            return false
+        }
+        if previous.flags.rawValue != MessageFlags(message.flags).rawValue {
+            return false
+        }
+        if let forwardInfo = message.forwardInfo {
+            guard let previousInfo = previous.forwardInfo, previousInfo.authorId == forwardInfo.authorId, previousInfo.sourceId == forwardInfo.sourceId, previousInfo.sourceMessageId == forwardInfo.sourceMessageId, previousInfo.date == forwardInfo.date, previousInfo.authorSignature == forwardInfo.authorSignature, previousInfo.psaType == forwardInfo.psaType, previousInfo.flags == forwardInfo.flags else {
+                return false
+            }
+        } else if previous.forwardInfo != nil {
+            return false
+        }
+        
+        let encoder = PostboxEncoder()
+        
+        // Attributes: the merge's result, byte for byte.
+        let attributesData = previous.attributesData.sharedBufferNoCopy()
+        if attributesData.length < 4 {
+            return false
+        }
+        var attributeCount: Int32 = 0
+        attributesData.read(&attributeCount, offset: 0, length: 4)
+        var previousAttributes: [MessageAttribute] = []
+        let attributesStart = attributesData.offset
+        for _ in 0 ..< attributeCount {
+            var attributeLength: Int32 = 0
+            attributesData.read(&attributeLength, offset: 0, length: 4)
+            if let attribute = PostboxDecoder(buffer: MemoryBuffer(memory: attributesData.memory + attributesData.offset, capacity: Int(attributeLength), length: Int(attributeLength), freeWhenDone: false)).decodeRootObject() as? MessageAttribute {
+                previousAttributes.append(attribute)
+            }
+            attributesData.skip(Int(attributeLength))
+        }
+        var updatedAttributes = message.attributes
+        self.seedConfiguration.mergeMessageAttributes(previousAttributes, &updatedAttributes)
+        if updatedAttributes.count != Int(attributeCount) {
+            return false
+        }
+        // What the message renders from outside itself (a reply's target in another chat, associated media and stories):
+        // a fill stores these first and stores the message again to have its views render it with them (TelegramCore,
+        // 2026-10-13; `MessageHistoryViewLateAssociatedMessageTests`), so that store is never a no-op.
+        for attribute in updatedAttributes {
+            if !attribute.associatedMediaIds.isEmpty || !attribute.associatedStoryIds.isEmpty {
+                return false
+            }
+            for associatedId in attribute.associatedMessageIds where associatedId.peerId != message.id.peerId {
+                return false
+            }
+        }
+        for media in message.media where !media.storyIds.isEmpty {
+            return false
+        }
+        attributesData.offset = attributesStart
+        for attribute in updatedAttributes {
+            encoder.reset()
+            encoder.encodeRootObject(attribute)
+            let encoded = encoder.memoryBuffer()
+            var storedLength: Int32 = 0
+            attributesData.read(&storedLength, offset: 0, length: 4)
+            if Int(storedLength) != encoded.length || memcmp(attributesData.memory + attributesData.offset, encoded.memory, encoded.length) != 0 {
+                return false
+            }
+            attributesData.skip(encoded.length)
+        }
+        
+        // Media: the stored embedded media (bytes) and shared references against what a rewrite would produce.
+        var previousEmbedded: [(bytes: MemoryBuffer, media: Media?)] = []
+        let embeddedData = previous.embeddedMediaData.sharedBufferNoCopy()
+        if embeddedData.length >= 4 {
+            var embeddedCount: Int32 = 0
+            embeddedData.read(&embeddedCount, offset: 0, length: 4)
+            for _ in 0 ..< embeddedCount {
+                var mediaLength: Int32 = 0
+                embeddedData.read(&mediaLength, offset: 0, length: 4)
+                let bytes = MemoryBuffer(memory: embeddedData.memory + embeddedData.offset, capacity: Int(mediaLength), length: Int(mediaLength), freeWhenDone: false)
+                previousEmbedded.append((bytes, PostboxDecoder(buffer: bytes).decodeRootObject() as? Media))
+                embeddedData.skip(Int(mediaLength))
+            }
+        }
+        var previousEmbeddedById: [MediaId: Media] = [:]
+        var previousMediaIds: [MediaId: Int] = [:]
+        for (_, media) in previousEmbedded {
+            if let media = media, let mediaId = media.id {
+                previousEmbeddedById[mediaId] = media
+                previousMediaIds[mediaId, default: 0] += 1
+            }
+        }
+        for mediaId in previous.referencedMedia {
+            previousMediaIds[mediaId, default: 0] += 1
+        }
+        var updatedMediaIds: [MediaId: Int] = [:]
+        for media in message.media {
+            if let mediaId = media.id {
+                updatedMediaIds[mediaId, default: 0] += 1
+            }
+        }
+        if previousMediaIds != updatedMediaIds {
+            return false
+        }
+        let previousReferencedSet = Set(previous.referencedMedia)
+        var expectedReferenced: [MediaId] = []
+        var expectedEmbedded: [Media] = []
+        for media in message.media {
+            if let mediaId = media.id {
+                if previousReferencedSet.contains(mediaId) {
+                    guard let sharedMedia = self.messageMediaTable.get(mediaId, embedded: { _, _ in nil })?.1, sharedMedia.isEqual(to: media) else {
+                        return false
+                    }
+                    expectedReferenced.append(mediaId)
+                    continue
+                }
+                // Embedded: its row must point at this very message, or the rewrite repairs it.
+                guard let embeddedMedia = previousEmbeddedById[mediaId], let row = self.messageMediaTable.get(mediaId, embedded: { index, id in index == previous.index ? embeddedMedia : nil }), row.0 == previous.index else {
+                    return false
+                }
+            }
+            expectedEmbedded.append(media)
+        }
+        if expectedReferenced != previous.referencedMedia || expectedEmbedded.count != previousEmbedded.count {
+            return false
+        }
+        for i in 0 ..< expectedEmbedded.count {
+            // The encoder's buffer is shared: compared before the next encode.
+            encoder.reset()
+            encoder.encodeRootObject(expectedEmbedded[i])
+            if encoder.memoryBuffer() != previousEmbedded[i].bytes {
+                return false
+            }
+        }
+        return true
     }
 
     /// A version being stored, as a read here pending for it leaves it: the kinds the read keeps out seen (the seed's
