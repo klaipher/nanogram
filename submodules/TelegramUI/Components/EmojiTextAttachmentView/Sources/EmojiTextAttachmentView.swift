@@ -232,7 +232,8 @@ private func generatePeerNameColorImage(nameColor: PeerNameColors.Colors, isDark
 
 public final class InlineStickerItemLayer: MultiAnimationRenderTarget {
     /// Counted in the memory log (`ASLiveObjectCounters`): a count that only grows after chats close names who keeps it alive.
-    private let liveToken = ASLiveObjectToken(kind: .inlineStickerItemLayer)
+    /// Set only by the main init, so the presentation-layer copies made by `init(layer:)` are not counted.
+    private var liveToken: ASLiveObjectToken?
     private final class Arguments {
         let context: InlineStickerItemLayer.Context
         let userLocation: MediaResourceUserLocation
@@ -539,6 +540,7 @@ public final class InlineStickerItemLayer: MultiAnimationRenderTarget {
         )
         
         self._dynamicColor = dynamicColor
+        self.liveToken = ASLiveObjectToken(kind: .inlineStickerItemLayer)
         
         super.init()
         

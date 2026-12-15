@@ -11,6 +11,10 @@ import Foundation
 public struct HeapCensusBudget: Sendable {
     public static let footprintThreshold: UInt64 = 800 * 1024 * 1024
     public static let interval: Double = 1800.0
+    /// Above this much compressed memory the census is skipped: the 10 s walks of 2026-12-08 were on a heap that was mostly
+    /// compressed (the walk faults it in while holding the zone lock). The ASCGImageBuffer size buckets and the live-object
+    /// counters in the memory detail line name the owner without a walk. A walk that has started cannot be stopped.
+    public static let compressedLimit: UInt64 = 256 * 1024 * 1024
 
     private var lastRun: Double?
     private var warningCensusDone = false
@@ -19,9 +23,13 @@ public struct HeapCensusBudget: Sendable {
     }
 
     /// The census for a memory warning: only the first one of the process, and only while the app is in the foreground
-    /// (`isActive`), so the zone locks never block the background drain. `footprint` in bytes, nil when unknown.
-    public mutating func shouldRunOnMemoryWarning(footprint: UInt64?, now: Double, isActive: Bool) -> Bool {
+    /// (`isActive`), so the zone locks never block the background drain, and only while the compressed memory is within
+    /// `compressedLimit` (nil when unknown: runs). `footprint` in bytes, nil when unknown.
+    public mutating func shouldRunOnMemoryWarning(footprint: UInt64?, compressed: UInt64? = nil, now: Double, isActive: Bool) -> Bool {
         guard isActive, !self.warningCensusDone else {
+            return false
+        }
+        if let compressed, compressed > HeapCensusBudget.compressedLimit {
             return false
         }
         guard self.shouldRun(footprint: footprint, now: now) else {

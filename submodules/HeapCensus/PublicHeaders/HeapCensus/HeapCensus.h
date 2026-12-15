@@ -24,7 +24,7 @@ extern "C" {
 /// census reads no block contents at all and reports only the counts and the size histogram; the app calls it that way.
 ///
 /// Returns a NUL-terminated line the caller frees with `free`, or NULL when the zones cannot be listed. Call it off the
-/// main thread and rarely: every thread that allocates waits while a zone is listed (about 20-60 ms for 2-3 M blocks).
+/// main thread and rarely: every thread that allocates waits while a zone is listed (about 20-60 ms for 2-3 M blocks on an uncompressed heap, up to 10-11 s when much of the heap is compressed, 2026-12-08). Never call it in the background window; see `HeapCensusBudget`.
 char * _Nullable heap_census_line(uint32_t sample_capacity, uint32_t max_types, uint32_t max_sizes);
 
 #ifdef __cplusplus

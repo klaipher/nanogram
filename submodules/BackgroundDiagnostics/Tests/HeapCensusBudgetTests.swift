@@ -44,6 +44,13 @@ final class HeapCensusBudgetTests: XCTestCase {
         XCTAssertTrue(budget.shouldRunOnMemoryWarning(footprint: 2048 * self.megabyte, now: 1.0, isActive: true))
     }
 
+    /// A mostly compressed heap is skipped (the walk stalled for 10 s there) and does not use up the census.
+    func testCompressedHeapSkipsTheCensus() {
+        var budget = HeapCensusBudget()
+        XCTAssertFalse(budget.shouldRunOnMemoryWarning(footprint: 2048 * self.megabyte, compressed: 257 * self.megabyte, now: 0.0, isActive: true))
+        XCTAssertTrue(budget.shouldRunOnMemoryWarning(footprint: 2048 * self.megabyte, compressed: 256 * self.megabyte, now: 1.0, isActive: true))
+    }
+
     /// Only the first warning of the process gets a census, even after the 30 minutes.
     func testOnlyTheFirstWarningRuns() {
         var budget = HeapCensusBudget()
