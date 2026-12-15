@@ -32,7 +32,7 @@ public final class LocalMessageTranscription {
     ///
     /// Nanogram: the `speech_to_text` app config (enabled / premium / disabled) isn't read here (the owner, 2026-12-02:
     /// on the device costs Telegram nothing, so it is everyone's; `NanogramOnDeviceGate`); the killswitch and the rest
-    /// are. The switch is on by default with Premium too (Settings ▸ Nanogram Features ▸ Voice Transcription).
+    /// are. The switch is on by default with Premium too (Settings ▸ Data and Storage ▸ Transcription (languages), Debug Settings (engine)).
     public static func isEnabled(context: AccountContext, peerId: EnginePeer.Id) -> Bool {
         return NanogramOnDeviceGate.isEnabled(
             setting: ChatInputDictationModels.speechSettings.transcribesLocally(isPremium: context.isPremium),
