@@ -2537,6 +2537,11 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         guard Logger.shared.logToFile else {
             return
         }
+        // Not in the background: the report walks every malloc zone under its lock (16 ms of a 67 ms background minute in
+        // the r1215 trace). The "high" short line of the memory timer still covers a background growth above 1 GB.
+        guard self.isInForegroundValue else {
+            return
+        }
         let episodeId = self.episodeId
         DispatchQueue.global(qos: .utility).async {
             let report = MemoryDetailReport.collect()
