@@ -364,6 +364,24 @@ def profile_targets(bundle_id):
             + [(name, bundle_id + suffix, False) for name, suffix in WATCH_TARGETS])
 
 
+def development_profile_bundle_id(profile, team_id):
+    """The bundle id a profile signs, if it is a development profile of the team, else None.
+
+    Xcode's profile folder also holds the App Store profiles `appstore-signing` and Xcode's export create. They
+    usually expire later than the development ones, so picking by expiration date alone embedded the App Store
+    profile in `tg device` builds (iOS refuses them: "Attempted to install a Beta profile without the proper
+    entitlement"). A development profile allows debugging (get-task-allow) and lists devices."""
+    entitlements = profile.get('Entitlements', {})
+    app_id = entitlements.get('application-identifier', '')
+    if team_id not in profile.get('TeamIdentifier', []) or not app_id.startswith(team_id + '.'):
+        return None
+    if entitlements.get('get-task-allow') is not True or not profile.get('ProvisionedDevices'):
+        return None
+    if entitlements.get('beta-reports-active') is True:
+        return None
+    return app_id[len(team_id) + 1:]
+
+
 def cmd_profiles(args):
     config = load_config()
     if args.team:
@@ -411,10 +429,9 @@ def cmd_profiles(args):
     found = {}
     for path in glob.glob(os.path.join(XCODE_PROFILES, '*.mobileprovision')):
         profile = read_profile(path)
-        app_id = profile['Entitlements'].get('application-identifier', '')
-        if team_id not in profile.get('TeamIdentifier', []) or not app_id.startswith(team_id + '.'):
+        target_bundle_id = development_profile_bundle_id(profile, team_id)
+        if target_bundle_id is None:
             continue
-        target_bundle_id = app_id[len(team_id) + 1:]
         if target_bundle_id not in [t[1] for t in targets]:
             continue
         if target_bundle_id not in found or profile['ExpirationDate'] > found[target_bundle_id][1]['ExpirationDate']:

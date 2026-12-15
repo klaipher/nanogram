@@ -518,6 +518,11 @@ profile_has_enhanced_security() {
   [ "$(security cms -D -i "$1" 2>/dev/null | plutil -extract Entitlements.com\\.apple\\.security\\.hardened-process raw -o - - 2>/dev/null)" = "true" ]
 }
 
+# profile_is_development <profile> — the profile allows debugging (get-task-allow), i.e. a development profile.
+profile_is_development() {
+  [ "$(security cms -D -i "$1" 2>/dev/null | plutil -extract Entitlements.get-task-allow raw -o - - 2>/dev/null)" = "true" ]
+}
+
 # profile_has_notification_filtering <profile> — the profile grants com.apple.developer.usernotifications.filtering,
 # which Telegram/BUILD signs the NotificationService extension with (notification_service_filtering_bundle_ids).
 profile_has_notification_filtering() {
@@ -555,6 +560,11 @@ cmd_device() {
   local signing_args=() bazel_args=("$DEVICE_DOWNLOAD_OUTPUTS")
   if ls "$signing/profiles/"*.mobileprovision >/dev/null 2>&1; then
     signing_args=(--codesigningInformationPath="$signing")
+    # Device and TestFlight builds are signed with development profiles first; an App Store profile here (picked by
+    # older device_signing.py profiles for its later expiry) builds an app iOS refuses to install over USB.
+    if [ -f "$signing/profiles/Telegram.mobileprovision" ] && ! profile_is_development "$signing/profiles/Telegram.mobileprovision"; then
+      die "$signing/profiles/Telegram.mobileprovision is not a development profile (no get-task-allow). Regenerate: python3 tools/dev/device_signing.py profiles"
+    fi
   else
     warn "no profiles in $signing/profiles (run: python3 tools/dev/device_signing.py profiles)"
     warn "using free Xcode signing: no push notifications, no app extensions"

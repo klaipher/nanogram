@@ -428,3 +428,31 @@ class WidgetRuntimeProfileTests(unittest.TestCase):
             signed = set(re.findall(r'<key>(com\.apple\.security\.hardened-process[^<]*)</key>', f.read()))
         asked = set(re.findall(r'<key>([^<]+)</key>', ''.join(device_signing.WIDGET_RUNTIME_ENTRIES)))
         self.assertEqual(asked, signed)
+
+
+class DevelopmentProfileSelectionTests(unittest.TestCase):
+    TEAM = 'YGTMYL879P'
+
+    def profile(self, get_task_allow=True, devices=('00008150-001A2D1C34C1401C',), beta=False, team=TEAM,
+                app_id='YGTMYL879P.org.klaipher.Nanogram'):
+        entitlements = {'application-identifier': app_id, 'get-task-allow': get_task_allow}
+        if beta:
+            entitlements['beta-reports-active'] = True
+        profile = {'TeamIdentifier': [team], 'Entitlements': entitlements}
+        if devices:
+            profile['ProvisionedDevices'] = list(devices)
+        return profile
+
+    def test_a_development_profile_is_taken(self):
+        self.assertEqual(device_signing.development_profile_bundle_id(self.profile(), self.TEAM), 'org.klaipher.Nanogram')
+
+    def test_app_store_profiles_are_skipped(self):
+        app_store = self.profile(get_task_allow=False, devices=(), beta=True)
+        self.assertIsNone(device_signing.development_profile_bundle_id(app_store, self.TEAM))
+        self.assertIsNone(device_signing.development_profile_bundle_id(self.profile(devices=()), self.TEAM))
+        self.assertIsNone(device_signing.development_profile_bundle_id(self.profile(get_task_allow=False), self.TEAM))
+        self.assertIsNone(device_signing.development_profile_bundle_id(self.profile(beta=True), self.TEAM))
+
+    def test_other_teams_are_skipped(self):
+        self.assertIsNone(device_signing.development_profile_bundle_id(self.profile(team='OTHER'), self.TEAM))
+        self.assertIsNone(device_signing.development_profile_bundle_id(self.profile(app_id='OTHER.x'), self.TEAM))
