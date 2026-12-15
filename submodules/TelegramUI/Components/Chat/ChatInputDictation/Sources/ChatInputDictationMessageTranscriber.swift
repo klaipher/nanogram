@@ -44,7 +44,7 @@ public extension ChatInputDictationModels {
         // Dictation's settings, else the model's default (the guide of 2026-11-24, §3.2).
         var configuration = MessageTranscriber.Configuration()
         configuration.preferredCodes = ChatInputDictationModels.speechSettings.variants
-        // Nanogram: Voice Transcription's engine and languages (Settings ▸ Nanogram Features): the language from tinylid,
+        // Nanogram: Voice Transcription's engine (Debug Settings) and languages (Settings ▸ Data and Storage ▸ Transcription): the language from tinylid,
         // then tinyasr or Apple's recognizer in it as the engine choice says (`TranscriptionEngineRouting`).
         if nanogramEngines {
             let nanogramSettings = NanogramFeaturesSettings.current.with { $0 }

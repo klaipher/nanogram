@@ -51,6 +51,8 @@ extension SettingsSearchableItemIcon {
                 return PresentationResourcesSettings.tips
             case .chatFolders:
                 return PresentationResourcesSettings.chatFolders
+            case .nanogramFeatures:
+                return PresentationResourcesSettings.aiTools
             case .deleteAccount:
                 return PresentationResourcesSettings.block
             case .devices:

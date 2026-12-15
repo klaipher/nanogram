@@ -72,6 +72,7 @@ final class SpeechToTextSettingsScreenComponent: Component {
         private let languagesSection = ComponentView<Empty>()
         private let deleteSection = ComponentView<Empty>()
         private let voiceMessagesSection = ComponentView<Empty>()
+        private let voiceMessageLanguagesSection = ComponentView<Empty>()
 
         private var isUpdating: Bool = false
 
@@ -80,6 +81,10 @@ final class SpeechToTextSettingsScreenComponent: Component {
         private var environment: EnvironmentType?
 
         private var settings = SpeechRecognitionSettings.defaultSettings
+        /// Nanogram: the languages voice and video messages are written in (`NanogramFeaturesSettings`), and what Apple's
+        /// recognizer has on this phone (read once when the screen opens).
+        private var nanogramSettings = NanogramFeaturesSettings.defaultSettings
+        private var appleLanguages = AppleSpeechLanguages.none
         private var isPremium = false
         private var catalog = ChatInputDictationModels.catalog
         private var downloads: [Int64: Download] = [:]
@@ -88,6 +93,8 @@ final class SpeechToTextSettingsScreenComponent: Component {
         private var nextDownloadToken = 0
 
         private var settingsDisposable: Disposable?
+        private var nanogramSettingsDisposable: Disposable?
+        private var transcriptionDownloadsDisposable: Disposable?
         private var premiumDisposable: Disposable?
         private var modelListDisposable: Disposable?
         private var filesDisposable: Disposable?
@@ -121,6 +128,8 @@ final class SpeechToTextSettingsScreenComponent: Component {
 
         deinit {
             self.settingsDisposable?.dispose()
+            self.nanogramSettingsDisposable?.dispose()
+            self.transcriptionDownloadsDisposable?.dispose()
             self.premiumDisposable?.dispose()
             self.modelListDisposable?.dispose()
             self.filesDisposable?.dispose()
@@ -334,6 +343,38 @@ final class SpeechToTextSettingsScreenComponent: Component {
             controller.push(SpeechToTextInfoScreen(context: component.context))
         }
 
+        /// Nanogram: on-device transcription can run on this phone now: the server's model list, a device that runs tinyasr
+        /// and no dictation killswitch.
+        private var onDeviceTranscriptionRuns: Bool {
+            guard let component = self.component else {
+                return false
+            }
+            return ChatInputDictationModels.isAvailable && DictationDeviceCapability.supportsTinyASR && component.context.getAppConfigValue(ChatInputDictationModels.killswitchKey) == nil
+        }
+
+        /// Nanogram: a language of Languages for Voice Messages tapped: chosen, or no longer. A newly chosen language's
+        /// models download now (an explicit tap, on any network) while On Device is selected.
+        private func toggleMessageLanguage(_ language: String) {
+            guard let component = self.component else {
+                return
+            }
+            let features = NanogramFeaturesSettings.current.with { $0 }
+            let choice = TranscriptionEngineChoice(rawValue: features.transcriptionEngine) ?? .automatic
+            let wasChosen = features.transcriptionLanguages.contains(language)
+            let _ = updateNanogramFeaturesSettingsInteractively(accountManager: component.context.sharedContext.accountManager, { settings in
+                var settings = settings
+                settings.transcriptionLanguages = TranscriptionLanguageList.toggling(language, in: settings.transcriptionLanguages)
+                return settings
+            }).startStandalone()
+            if wasChosen {
+                NanogramTranscriptionDownloads.shared.release(language: language)
+            } else if self.settings.transcribesLocally(isPremium: self.isPremium) && self.onDeviceTranscriptionRuns {
+                NanogramTranscriptionDownloads.shared.prepare(languages: [language], choice: choice)
+                // Apple's install state of the newly chosen row (only chosen rows are read).
+                NanogramTranscriptionDownloads.shared.refresh(choice: choice, languages: TranscriptionLanguageList.toggling(language, in: features.transcriptionLanguages))
+            }
+        }
+
         /// Voice Message Transcription's row tapped. Cloud-based without Premium: "Premium Required", whose Add opens
         /// Premium (the design of 2026-11-27, the toast privacy's locked options show).
         private func chooseVoiceMessageTranscription(onDevice: Bool) {
@@ -346,10 +387,15 @@ final class SpeechToTextSettingsScreenComponent: Component {
             self.updateSettings { current in
                 return current.choosingVoiceMessageTranscription(onDevice: onDevice, isPremium: isPremium, hasServerTrial: hasServerTrial) ?? current
             }
+            if onDevice && self.onDeviceTranscriptionRuns {
+                // Nanogram: turned on, what the chosen languages need downloads now (it was the Nanogram Features switch's job).
+                let features = NanogramFeaturesSettings.current.with { $0 }
+                NanogramTranscriptionDownloads.shared.prepare(languages: features.transcriptionLanguages, choice: TranscriptionEngineChoice(rawValue: features.transcriptionEngine) ?? .automatic)
+            }
         }
 
         /// Nanogram: the weekly free server transcriptions exist (`transcribe_audio_trial_weekly_number`), so Cloud-based
-        /// can be chosen without Premium, as Nanogram Features' On-Device Transcription switch allows.
+        /// can be chosen without Premium.
         private var hasServerTrial: Bool {
             guard let component = self.component else {
                 return false
@@ -507,6 +553,29 @@ final class SpeechToTextSettingsScreenComponent: Component {
                     self.settings = sharedData.entries[ApplicationSpecificSharedDataKeys.speechRecognitionSettings]?.get(SpeechRecognitionSettings.self) ?? SpeechRecognitionSettings.defaultSettings
                     self.update(transition: .easeInOut(duration: 0.2))
                 })
+                self.nanogramSettingsDisposable = (component.context.sharedContext.accountManager.sharedData(keys: [ApplicationSpecificSharedDataKeys.nanogramFeaturesSettings])
+                |> deliverOnMainQueue).startStrict(next: { [weak self] sharedData in
+                    guard let self else {
+                        return
+                    }
+                    self.nanogramSettings = sharedData.entries[ApplicationSpecificSharedDataKeys.nanogramFeaturesSettings]?.get(NanogramFeaturesSettings.self) ?? NanogramFeaturesSettings.defaultSettings
+                    self.update(transition: .easeInOut(duration: 0.2))
+                })
+                // Apple's languages arrive from `refresh` below; the rows list them with the packs' languages.
+                self.transcriptionDownloadsDisposable = (NanogramTranscriptionDownloads.shared.state
+                |> map { state -> AppleSpeechLanguages in
+                    return state.appleLanguages ?? .none
+                }
+                |> distinctUntilChanged
+                |> deliverOnMainQueue).startStrict(next: { [weak self] languages in
+                    guard let self else {
+                        return
+                    }
+                    self.appleLanguages = languages
+                    self.update(transition: .immediate)
+                })
+                let openingNanogramSettings = NanogramFeaturesSettings.current.with { $0 }
+                NanogramTranscriptionDownloads.shared.refresh(choice: TranscriptionEngineChoice(rawValue: openingNanogramSettings.transcriptionEngine) ?? .automatic, languages: openingNanogramSettings.transcriptionLanguages)
                 self.premiumDisposable = (component.context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: component.context.account.peerId))
                 |> map { peer -> Bool in
                     return peer?.isPremium ?? false
@@ -813,6 +882,34 @@ final class SpeechToTextSettingsScreenComponent: Component {
                         accessibility: ComponentAccessibility(traits: !onDevice ? .selected : [])
                     )))
                 ]
+            ))
+
+            // Nanogram: the languages voice and video messages are written in (the list that was Settings ▸ Nanogram
+            // Features ▸ Voice Transcription ▸ Languages, kept under the same stored key). Not the dictation's list above.
+            contentHeight += sectionSpacing
+            let messageLanguages = TranscriptionLanguageList.languages(chosen: self.nanogramSettings.transcriptionLanguages, packLanguages: NanogramTranscriptionDownloads.packLanguages, apple: self.appleLanguages, name: { [weak self] code in
+                return self?.languageTitle(code, locale: locale) ?? code
+            })
+            var messageLanguageItems: [AnyComponentWithIdentity<Empty>] = []
+            for language in messageLanguages {
+                let isChosen = self.nanogramSettings.transcriptionLanguages.contains(language)
+                messageLanguageItems.append(AnyComponentWithIdentity(id: language, component: AnyComponent(ListActionItemComponent(
+                    theme: theme,
+                    style: .glass,
+                    title: textItem(self.languageTitle(language, locale: locale), color: theme.list.itemPrimaryTextColor),
+                    accessory: isChosen ? checkAccessory : nil,
+                    action: { [weak self] _ in
+                        self?.toggleMessageLanguage(language)
+                    },
+                    accessibility: ComponentAccessibility(traits: isChosen ? .selected : [])
+                ))))
+            }
+            place(self.voiceMessageLanguagesSection, component: ListSectionComponent(
+                theme: theme,
+                style: .glass,
+                header: header(strings.SpeechToText_VoiceMessageLanguagesHeader),
+                footer: footer(NSAttributedString(string: strings.SpeechToText_VoiceMessageLanguagesInfo, font: footerFont, textColor: theme.list.freeTextColor)),
+                items: messageLanguageItems
             ))
 
             contentHeight += 24.0

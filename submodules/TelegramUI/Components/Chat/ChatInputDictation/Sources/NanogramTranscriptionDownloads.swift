@@ -2,8 +2,8 @@ import Foundation
 import SwiftSignalKit
 import ChatInputDictationEngine
 
-/// Nanogram: what Voice Transcription's chosen languages need on the device, downloaded when the person turns
-/// On-Device Transcription on, chooses a language or changes the engine (Settings ▸ Nanogram Features), never by itself:
+/// Nanogram: what Voice Transcription's chosen languages need on the device, downloaded when the person chooses On Device,
+/// chooses a language (Settings ▸ Data and Storage ▸ Transcription ▸ Languages for Voice Messages), never by itself:
 /// tinylid (it picks the language whatever the engine), and for each language its first engine's model
 /// (`TranscriptionEngineRouting.preparation`): the VAD and the tinyasr pack, through upstream's `SpeechModelLibrary`
 /// (a missing file downloads on any network, as upstream does for a feature that needs it; the explicit tap also takes a
