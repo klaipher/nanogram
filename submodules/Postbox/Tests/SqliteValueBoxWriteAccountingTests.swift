@@ -237,6 +237,16 @@ final class SqliteValueBoxWriteAccountingTests: XCTestCase {
         XCTAssertEqual(accounting.takeLastCommitAppendedFrames(), 0, "once")
     }
 
+    /// The sum of the commits since the last take is 64-bit: two commits past half of Int32 must not trap.
+    func testFramesOfSeveralLargeCommitsDoNotOverflow() {
+        let accounting = SqliteWalWriteAccounting(databasePath: NSTemporaryDirectory() + "SqliteWalTake-" + UUID().uuidString + "/db_sqlite", handle: nil)
+        accounting.committed(walFrames: 1)
+        accounting.committed(walFrames: Int32.max)
+        accounting.committed(walFrames: 1_500_000_000)
+        accounting.committed(walFrames: Int32.max)
+        XCTAssertEqual(accounting.takeLastCommitAppendedFrames(), (Int(Int32.max) - 1) + 1_500_000_000 + (Int(Int32.max) - 1_500_000_000))
+    }
+
     func testUnreadableWalFallsBackToTheFrameCount() {
         let directory = NSTemporaryDirectory() + "SqliteWalMissing-" + UUID().uuidString
         let accounting = SqliteWalWriteAccounting(databasePath: directory + "/db_sqlite", handle: nil)

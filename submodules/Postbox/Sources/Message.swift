@@ -687,6 +687,8 @@ public final class Message {
     }
     
     public let stableId: UInt32
+    /// Moves when the stored message's content changes. A store of exactly the stored content keeps it (`MessageHistoryTable`
+    /// skips it), so "written since I read it" means "changed since": the same content stored again is not a write.
     public let stableVersion: UInt32
     
     public let id: MessageId

@@ -337,6 +337,8 @@ private func writeAccountReset(postbox: Postbox, network: Network, accountPeerId
             // 2026-11-21: the minors fixed; `testAnAccountResetPastTheAnswerConfirmsTheMessagesKeptAboveATop`,
             // `testAnAccountResetPastTheAnswerKeepsAConfirmedMessageAboveATop`).
             if !keptRegularIds.isEmpty {
+                // `stableVersion` moves when the stored content changes; an identical store keeps it, which is no
+                // newer information for the confirmation (a server deletion is final).
                 var versions: [MessageId: UInt32] = [:]
                 for id in keptRegularIds {
                     if let message = transaction.getMessage(id) {
