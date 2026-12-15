@@ -273,7 +273,7 @@ single_version_override(
     ],
 )
 
-bazel_dep(name = "rules_swift", version = "4.4.0", repo_name = "build_bazel_rules_swift")
+bazel_dep(name = "rules_swift", version = "4.5.0", repo_name = "build_bazel_rules_swift")
 bazel_dep(name = "apple_support", version = "2.13.0", repo_name = "build_bazel_apple_support")
 
 # Must be registered here: only the root module outranks rules_cc's generic

@@ -126,7 +126,7 @@ Compared with upstream 13.1.1 when the table was written; the current pins are i
 | Bazel | 9.2.0 | 9.3.3 (LTS patch release) |
 | Xcode (`versions.json`) | 27.1 | 27.3 |
 | rules_apple | `ali-fareed/rules_apple` fork (submodule) | 5.5.0 + `build-system/patches/rules_apple-accept-any-certificate.patch`, the fork's only change |
-| rules_swift | Sep 2026 commit (submodule) | 4.4.0 |
+| rules_swift | Sep 2026 commit (submodule) | 4.5.0 |
 | apple_support | Aug 2026 commit (submodule) | 2.13.0 (needs rules_cc 0.2.30) |
 | rules_xcodeproj | Aug 2026 commit (submodule) | `main` @ b493ced (newer than the 4.1.0 release) |
 | rules_rust / Rust | 0.74.0 / 1.98.1 + 19 hand-kept checksums | 0.75.0 / 1.100.1 (checksums in MODULE.bazel `sha256s`) |
@@ -140,7 +140,7 @@ the host tests `//submodules/UrlWhitelist:UrlWhitelistTests`, `//submodules/Meta
 its last pins (Bazel 9.3.2, apple_support 2.12.0, rules_cc 0.2.28 and bazel_features 1.55.0) were since verified by
 the TestFlight builds, e.g. 202611302135 and 202611302309. The 2026-12-06 versions in the table above (Bazel 9.3.3, apple_support 2.13.0, rules_shell 0.10.0, Go 1.27.4, CMake
 4.5.1, Meson 1.11.2 and Xcode 27.2) are not verified yet: they wait for that round's combined build.
-The 2026-12-15 versions (rules_apple 5.5.0, rules_swift 4.4.0, rules_cc 0.2.30, rules_go 0.66.0, bazel_features 1.58.0,
+The 2026-12-15 versions (rules_apple 5.5.0, rules_swift 4.5.0, rules_cc 0.2.30, rules_go 0.66.0, bazel_features 1.58.0,
 BoringSSL 0.20261208.0) wait for that round's combined build.
 
 Bundled libraries (`third-party/`, `submodules/ffmpeg`, `submodules/sqlcipher`), each verified with simulator and
