@@ -19,28 +19,6 @@ func audioOutputRequestDecision<Output: Equatable>(requested: Output, lastReques
     return .apply
 }
 
-/// Route requests that arrive in the same main-queue turn collapse into the last one. Two callers asked for "builtin"
-/// and then "speaker" 4 to 8 ms apart (one call, three times); each request is a session call followed by a re-apply
-/// of about 450 ms, so the first one only added a flicker of the wrong route and a second session round trip. The
-/// caller submits, schedules one flush on the main queue when `submit` returns true, and applies `take()` there.
-struct AudioOutputRequestCoalescer<Output> {
-    private(set) var pending: Output?
-    
-    /// Stores the request; true when this is the first one of the turn and the caller must schedule the flush.
-    mutating func submit(_ output: Output) -> Bool {
-        let isFirst = self.pending == nil
-        self.pending = output
-        return isFirst
-    }
-    
-    /// The last request of the turn, once.
-    mutating func take() -> Output? {
-        let output = self.pending
-        self.pending = nil
-        return output
-    }
-}
-
 /// The short-log line for one route request: what was asked, what was stored before, what the session reported.
 func audioOutputRequestLogLine(requested: String, lastRequested: String?, reported: String?, decision: AudioOutputRequestDecision, hasSessionControl: Bool, viaCallKit: Bool) -> String {
     let outcome: String
