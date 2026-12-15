@@ -4367,7 +4367,13 @@ final class PostboxImpl {
         let startCPUTime = postboxThreadCPUTimeNanoseconds()
         let _ = self.runningTransaction.swap(PostboxRunningTransaction(file: file, line: line, startTime: startTime))
 
-        let _ = self.valueBox.takeLastCommitAppendedFrames()
+        // Nanogram: frames a commit outside a transaction left (the cleanup and upgrade commits) were dropped here, so
+        // the ledger's WAL total exceeded its call sites. They are a site of their own now.
+        let strayFrames = self.valueBox.takeLastCommitAppendedFrames()
+        if strayFrames > 0 {
+            self.transactionWriteAttribution.note(site: TransactionWriteAttribution.outsideTransactionSite, frames: strayFrames)
+            DiskWriteAccounting.shared.addSite(TransactionWriteAttribution.outsideTransactionSite, bytes: strayFrames * self.valueBox.walFrameSize)
+        }
         self.valueBox.begin()
         let transaction = Transaction(queue: self.queue, postbox: self)
         self.afterBegin(transaction: transaction)

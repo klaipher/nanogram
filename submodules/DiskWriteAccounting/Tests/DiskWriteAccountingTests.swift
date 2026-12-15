@@ -321,9 +321,15 @@ final class DiskWriteAccountingTests: XCTestCase {
     func testTheLaunchBreakdownListsThisLaunchsPostboxCallSites() {
         let snapshot = DiskWriteSnapshot(bytes: ["sqlite.wal.postbox/db": 8192], writes: ["sqlite.wal.postbox/db": 2], siteBytes: ["A.swift:1": 8192], siteWrites: ["A.swift:1": 2])
         let lines = snapshot.launchBreakdownLines(logicalWriteBytes: 8192)
-        XCTAssertEqual(lines.last, "Postbox WAL by call site, this launch: A.swift:1 8.0 KB (2 commits)")
+        XCTAssertTrue(lines.contains("Postbox WAL by call site, this launch: A.swift:1 8.0 KB (2 commits)"))
+        XCTAssertEqual(lines.last, "Postbox WAL attributed to call sites: 8.0 KB of 8.0 KB, not attributed 0 B")
         XCTAssertEqual(lines.first, "Disk writes by writer, this launch, largest first: writers 8.0 KB of the kernel's 8.0 KB, unattributed 0 B")
         XCTAssertFalse(lines.dropFirst().contains { $0.contains("unattributed") }, "an unattributed part of 0 B gets no entry")
+    }
+
+    func testTheBreakdownSaysHowMuchPostboxWalNoCallSiteReported() {
+        let snapshot = DiskWriteSnapshot(bytes: ["sqlite.wal.postbox/db": 10 * 1048576, "sqlite.wal.other/db": 999], writes: [:], siteBytes: ["A.swift:1": 7 * 1048576], siteWrites: ["A.swift:1": 3])
+        XCTAssertEqual(snapshot.walAttributionLine(), "Postbox WAL attributed to call sites: 7.0 MB of 10.0 MB, not attributed 3.0 MB")
     }
 
     /// The in-memory counters are this process's since it started; the hourly, background and foreground reports

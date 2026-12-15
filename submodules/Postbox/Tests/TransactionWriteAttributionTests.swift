@@ -54,6 +54,24 @@ final class TransactionWriteAttributionTests: XCTestCase {
         XCTAssertFalse(line.contains("S0.swift"), line)
     }
 
+    func testTheLineListsEveryFileWithItsTotalWhenSitesAreCut() {
+        var attribution = TransactionWriteAttribution()
+        for index in 0 ..< 8 {
+            attribution.note(site: "S\(index).swift:1", frames: 10 + index)
+        }
+        attribution.note(site: "S0.swift:2", frames: 5)
+        let line = attribution.takeLogLine(now: 1.0) ?? ""
+        XCTAssertTrue(line.contains("by file: "), line)
+        XCTAssertTrue(line.contains("S0.swift 15/2"), line)
+        XCTAssertTrue(line.contains("S7.swift 17/1"), line)
+    }
+
+    func testNoFileListWhenEverySiteIsShown() {
+        var attribution = TransactionWriteAttribution()
+        attribution.note(site: "A.swift:1", frames: 2)
+        XCTAssertFalse((attribution.takeLogLine(now: 1.0) ?? "").contains("by file"))
+    }
+
     func testAClockGoingBackwardsDoesNotSilenceTheLog() {
         var attribution = TransactionWriteAttribution()
         attribution.note(site: "A.swift:1", frames: 1)
