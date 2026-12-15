@@ -40,6 +40,37 @@ final class SqliteValueBoxWriteAccountingTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(walBytes, 10 * 4096)
     }
 
+    /// A real transaction commits through `tryCommit`, which is where the commit timing is taken (`commitInternal` only
+    /// runs once per open): a writing commit adds one to `wal.commit.<db>.n`, a read-only one adds nothing.
+    func testACommitThroughTryCommitIsTimed() {
+        let queue = Queue(name: "SqliteValueBoxWriteAccountingTests.commitTiming")
+        let basePath = NSTemporaryDirectory() + "SqliteValueBoxWriteAccountingTests-" + UUID().uuidString + "/postbox/db"
+        defer {
+            let _ = try? FileManager.default.removeItem(atPath: basePath)
+        }
+        let counter = "wal.commit.postbox/db.n"
+        queue.sync {
+            guard let valueBox = SqliteValueBox(basePath: basePath, queue: queue, isTemporary: true, isReadOnly: false, useCaches: true, removeDatabaseOnError: true, encryptionParameters: nil, upgradeProgress: { _ in }, inMemory: false) else {
+                XCTFail("could not open the database")
+                return
+            }
+            let key = ValueBoxKey(length: 8)
+            key.setInt64(0, value: 1)
+            let before = DiskWriteAccounting.shared.snapshot().counters[counter] ?? 0
+            valueBox.begin()
+            valueBox.set(self.table, key: key, value: MemoryBuffer(data: Data(repeating: 1, count: 3000)))
+            valueBox.commit()
+            let afterWrite = DiskWriteAccounting.shared.snapshot().counters[counter] ?? 0
+            XCTAssertEqual(afterWrite - before, 1)
+
+            valueBox.begin()
+            let _ = valueBox.get(self.table, key: key)
+            valueBox.commit()
+            XCTAssertEqual((DiskWriteAccounting.shared.snapshot().counters[counter] ?? 0) - afterWrite, 0, "a read-only transaction is not a timed commit")
+            valueBox.internalClose()
+        }
+    }
+
     func testTheFramesOfTheLastCommitAreTakenOnce() {
         let queue = Queue(name: "SqliteValueBoxWriteAccountingTests.lastCommit")
         let basePath = NSTemporaryDirectory() + "SqliteValueBoxWriteAccountingTests-" + UUID().uuidString + "/postbox/db"

@@ -4458,7 +4458,7 @@ final class PostboxImpl {
     private var isCheckpointScheduled = false
 
     /// A commit that crossed the WAL threshold left its passive checkpoint due. It runs as a separate task on this
-    /// queue, behind whatever transactions are already queued (a user's next transaction does not wait for the two
+    /// queue, behind whatever transactions are already queued (a user's next transaction does not wait for the three
     /// full fsyncs), and only while transactions may begin: a checkpoint holds file locks, which a suspended app must
     /// not (0xdead10cc). While they may not, it stays due and runs after the next transaction.
     private func scheduleDueCheckpoint() {

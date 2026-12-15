@@ -43,22 +43,41 @@ final class SqliteWalWriteAccounting {
     let databaseName: String
     /// Frames per sub-window of the 1000-frame predictor (tests shrink it).
     var subWindowFrames = 1000
-    private let estimator = SqliteWalCheckpointEstimator()
+    private let estimator: SqliteWalCheckpointEstimator
     private let checkpointCounterPrefix: String
-    private let commitCounterPrefix: String
-    private let restartCommitCounterPrefix: String
+    /// Counter keys of the commit timings, built once (a commit is hot; no string is made per commit).
+    private struct CommitCounterKeys {
+        let count: String
+        let microseconds: String
+        let buckets: [String]
+
+        init(prefix: String) {
+            self.count = prefix + "n"
+            self.microseconds = prefix + "us"
+            self.buckets = SqliteWalDiagnosticBuckets.latencyNames.map { prefix + $0 }
+        }
+    }
+    private let commitKeys: CommitCounterKeys
+    private let restartCommitKeys: CommitCounterKeys
+    /// The clock of the diagnostic timings (tests replace it).
+    var nowNanoseconds: () -> UInt64 = walDiagnosticNowNanoseconds
+    /// The partial and no-op checkpoint log lines are limited to one per this many nanoseconds; the rest are counted.
+    static let quietLogIntervalNanoseconds: UInt64 = 60 * 1_000_000_000
+    private var lastQuietLogAt: UInt64?
+    private var suppressedQuietLogs = 0
     /// State of the COMMIT in progress, for the commit timings: the hook ran (the transaction wrote), the WAL
     /// restarted in it, and the checkpoint time spent inside it (inline threshold checkpoint) that is not the commit's.
     private var commitHookRan = false
     private var commitRestartedWal = false
     private var checkpointMicrosInCommit = 0
 
-    init(databasePath: String, handle: OpaquePointer?, largeWriteBytes: Int = SqliteWalWriteAccounting.defaultLargeWriteBytes) {
+    init(databasePath: String, handle: OpaquePointer?, largeWriteBytes: Int = SqliteWalWriteAccounting.defaultLargeWriteBytes, thresholdFrames: Int = Int(SqliteValueBox.walAutocheckpointFrames)) {
         let name = DiskWriteCategory.databaseName(path: (databasePath as NSString).deletingLastPathComponent)
         self.databaseName = name
         self.checkpointCounterPrefix = "wal.ckpt.\(name)."
-        self.commitCounterPrefix = "wal.commit.\(name)."
-        self.restartCommitCounterPrefix = "wal.restartCommit.\(name)."
+        self.commitKeys = CommitCounterKeys(prefix: "wal.commit.\(name).")
+        self.restartCommitKeys = CommitCounterKeys(prefix: "wal.restartCommit.\(name).")
+        self.estimator = SqliteWalCheckpointEstimator(thresholdFrames: thresholdFrames)
         self.largeWriteBytes = largeWriteBytes
         self.walCategory = DiskWriteCategory.sqliteWal(database: name)
         self.checkpointCategory = DiskWriteCategory.sqliteCheckpoint(database: name)
@@ -149,6 +168,14 @@ final class SqliteWalWriteAccounting {
         }
     }
 
+    /// Called on the connection's queue right before `COMMIT`: the WAL hook may have run since the last one (a write
+    /// outside a transaction, a deferred checkpoint), so what it left must not be taken for this commit's.
+    func commitWillStart() {
+        self.commitHookRan = false
+        self.commitRestartedWal = false
+        self.checkpointMicrosInCommit = 0
+    }
+
     /// Called on the connection's queue right after `COMMIT` returned, with how long it took. Only commits that
     /// wrote (the WAL hook ran) are timed; the commit that restarted the WAL, which pays the third full fsync (the
     /// WAL header), is kept apart from the others, and a threshold checkpoint run inside the commit is taken out.
@@ -163,35 +190,57 @@ final class SqliteWalWriteAccounting {
             return
         }
         let us = max(0, microseconds - checkpointMicros)
-        let prefix = restarted ? self.restartCommitCounterPrefix : self.commitCounterPrefix
+        let keys = restarted ? self.restartCommitKeys : self.commitKeys
         let accounting = DiskWriteAccounting.shared
-        accounting.addCounter(prefix + "n")
-        accounting.addCounter(prefix + "us", value: Int64(us))
-        accounting.addCounter(prefix + SqliteWalDiagnosticBuckets.latency(microseconds: us))
+        accounting.addCounter(keys.count)
+        accounting.addCounter(keys.microseconds, value: Int64(us))
+        accounting.addCounter(keys.buckets[SqliteWalDiagnosticBuckets.latencyIndex(microseconds: us)])
         if restarted {
-            postboxLog(String(format: "WAL restart commit %@: ms=%.1f", self.databaseName, Double(us) / 1000.0))
+            postboxLog("WAL restart commit \(self.databaseName): ms=\(String(format: "%.1f", Double(us) / 1000.0))")
         }
     }
 
     /// The time of the first read of a database (where SQLite recovers the `-shm` from the WAL) against the frames
-    /// the WAL held at open: the price of recovery. The connection is not set up yet at that point, hence static.
-    static func recordOpen(databaseName: String, walFrames: Int, microseconds: Int) {
+    /// the WAL held at open (`mxFrame` of the `-shm`, nil when unreadable): the price of recovery. The connection is
+    /// not set up yet at that point, hence static. Logged only when it is slow or there was something to recover (the
+    /// notification extension opens a connection per push, and an empty open is the common case).
+    static func recordOpen(databaseName: String, walFrames: Int?, microseconds: Int) {
         let accounting = DiskWriteAccounting.shared
         let prefix = "wal.open.\(databaseName)."
         let bucket = prefix + SqliteWalDiagnosticBuckets.openFrames(walFrames) + "."
         accounting.addCounter(prefix + "n")
         accounting.addCounter(prefix + "us", value: Int64(microseconds))
-        accounting.addCounter(prefix + "frames", value: Int64(walFrames))
+        if let walFrames {
+            accounting.addCounter(prefix + "frames", value: Int64(walFrames))
+        }
         accounting.addCounter(bucket + "n")
         accounting.addCounter(bucket + "us", value: Int64(microseconds))
-        postboxLog(String(format: "WAL open %@: frames=%d ms=%.1f", databaseName, walFrames, Double(microseconds) / 1000.0))
+        if microseconds >= 50_000 || (walFrames ?? 0) > 0 {
+            postboxLog("WAL open \(databaseName): frames=\(walFrames.map { String($0) } ?? "?") ms=\(String(format: "%.1f", Double(microseconds) / 1000.0))")
+        }
+    }
+
+    /// Partial and no-op checkpoints can come in bursts (a reader holds the WAL and every commit past the threshold
+    /// checkpoints again): one log line per minute, the rest counted (`logSuppressed`, and `suppressed=` on the next line).
+    private func quietLogAllowed() -> Int? {
+        let now = self.nowNanoseconds()
+        if let last = self.lastQuietLogAt, now >= last, now - last < SqliteWalWriteAccounting.quietLogIntervalNanoseconds {
+            self.suppressedQuietLogs += 1
+            DiskWriteAccounting.shared.addCounter(self.checkpointCounterPrefix + "logSuppressed")
+            return nil
+        }
+        self.lastQuietLogAt = now
+        let suppressed = self.suppressedQuietLogs
+        self.suppressedQuietLogs = 0
+        return suppressed
     }
 
     /// `backfilledFrames`: the WAL's total backfilled frames after a checkpoint (`sqlite3_wal_checkpoint_v2`'s
     /// `pnCkpt`). The other arguments only feed the diagnostic: `walFrames` is its `pnLog` (0 when unknown),
-    /// `checkpointMicroseconds` the time of the call.
+    /// `checkpointMicroseconds` the time of the call, `deferred` that the owner ran it as its own task after the
+    /// commit that crossed the threshold (not inside that COMMIT).
     @discardableResult
-    func checkpointed(backfilledFrames: Int32, walFrames: Int32 = 0, checkpointMicroseconds: Int = 0, resultCode: Int32 = 0, idle: Bool = false) -> String? {
+    func checkpointed(backfilledFrames: Int32, walFrames: Int32 = 0, checkpointMicroseconds: Int = 0, resultCode: Int32 = 0, deferred: Bool = false) -> String? {
         let restartedUnseen = backfilledFrames < self.lastBackfilledFrames
         let firstFrame = backfilledFrames >= self.lastBackfilledFrames ? self.lastBackfilledFrames : 0
         let copied = backfilledFrames - firstFrame
@@ -200,15 +249,15 @@ final class SqliteWalWriteAccounting {
         self.checkpointMicrosInCommit += checkpointMicroseconds
         if copied <= 0 {
             accounting.addCounter(self.checkpointCounterPrefix + "noop")
-            if resultCode != 0 {
-                postboxLog("WAL ckpt \(self.databaseName): rc=\(resultCode) log=\(walFrames) ckpt=\(backfilledFrames) frames=0 idle=\(idle ? 1 : 0)")
+            if resultCode != 0, let suppressed = self.quietLogAllowed() {
+                postboxLog("WAL ckpt \(self.databaseName): rc=\(resultCode) log=\(walFrames) ckpt=\(backfilledFrames) frames=0 deferred=\(deferred ? 1 : 0) suppressed=\(suppressed)")
             }
             return nil
         }
         let pageSize = self.frameSize - SqliteWalWriteAccounting.frameHeaderSize
-        let scanStart = walDiagnosticNowNanoseconds()
+        let scanStart = self.nowNanoseconds()
         let scan = SqliteWalWriteAccounting.pageScan(walPath: self.walPath, frameSize: self.frameSize, firstFrame: Int(firstFrame), frameCount: Int(copied), subWindowFrames: self.subWindowFrames)
-        let scanMicros = Int((walDiagnosticNowNanoseconds() - scanStart) / 1000)
+        let scanMicros = Int((self.nowNanoseconds() - scanStart) / 1000)
         self.checkpointMicrosInCommit += scanMicros
         let pages = scan?.pages.count ?? Int(copied)
         accounting.add(self.checkpointCategory, bytes: pages * pageSize)
@@ -225,37 +274,46 @@ final class SqliteWalWriteAccounting {
             accounting.addCounter(prefix + "partial")
         }
         if walFrames > SqliteValueBox.walAutocheckpointFrames + 500 {
-            // The WAL could not restart (another connection holds an old read mark) and keeps growing past the threshold.
-            accounting.addCounter(prefix + "overT")
+            // The WAL was more than 500 frames past the threshold when it was checkpointed: a long transaction, or a
+            // reader (an extension) that delayed the checkpoint. It does not say the WAL could not restart.
+            accounting.addCounter(prefix + "walPastT500")
         }
 
         var estimate: SqliteWalCheckpointEstimate?
         if let scan, !partial, !restartedUnseen {
-            let recorded = self.estimator.record(pages: scan.pages, subWindowDistinctSum: scan.subWindowDistinctSum)
+            var saltBroke = false
+            let recorded = self.estimator.record(pages: scan.pages, frames: Int(copied), subWindowDistinctSum: scan.subWindowDistinctSum, salt: scan.salt, didBreak: &saltBroke)
+            if saltBroke {
+                accounting.addCounter(prefix + "brokenGroups")
+            }
             estimate = recorded
             accounting.addCounter(prefix + "pagesAt1k", value: Int64(recorded.pagesAt1k))
             accounting.addCounter(prefix + "basePages1k", value: Int64(recorded.pages))
-            if recorded.closesPair, let union = recorded.unionAt2x, let base = recorded.baseAt2x {
+            if let window = recorded.closed2x {
                 accounting.addCounter(prefix + "n2x")
-                accounting.addCounter(prefix + "pagesAt2x", value: Int64(union))
-                accounting.addCounter(prefix + "basePages2x", value: Int64(base))
+                accounting.addCounter(prefix + "pagesAt2x", value: Int64(window.union))
+                accounting.addCounter(prefix + "basePages2x", value: Int64(window.base))
             }
-            if recorded.closesTriple, let union = recorded.unionAt3x, let base = recorded.baseAt3x {
+            if let window = recorded.closed3x {
                 accounting.addCounter(prefix + "n3x")
-                accounting.addCounter(prefix + "pagesAt3x", value: Int64(union))
-                accounting.addCounter(prefix + "basePages3x", value: Int64(base))
+                accounting.addCounter(prefix + "pagesAt3x", value: Int64(window.union))
+                accounting.addCounter(prefix + "basePages3x", value: Int64(window.base))
             }
         } else {
             self.breakGroup()
         }
 
-        func ratio(_ union: Int?, _ base: Int?) -> String {
-            if let union, let base {
-                return "\(union)/\(base)"
+        func window(_ window: SqliteWalCheckpointEstimate.Window?) -> String {
+            if let window {
+                return "\(window.union)/\(window.base)"
             }
             return "-"
         }
-        postboxLog(String(format: "WAL ckpt %@: rc=%d log=%d ckpt=%d frames=%d pages=%d u1k=%@ u2x=%@ u3x=%@ grp=%d partial=%d ms=%.1f scanMs=%.1f idle=%d", self.databaseName, resultCode, walFrames, backfilledFrames, copied, pages, estimate.map { String($0.pagesAt1k) } ?? "-", ratio(estimate?.unionAt2x, estimate?.baseAt2x), ratio(estimate?.unionAt3x, estimate?.baseAt3x), estimate?.groupIndex ?? 0, partial ? 1 : 0, Double(checkpointMicroseconds) / 1000.0, Double(scanMicros) / 1000.0, idle ? 1 : 0))
+        // A partial checkpoint repeats while a reader holds the WAL: those lines are limited.
+        let suppressed: Int? = partial ? self.quietLogAllowed() : 0
+        if let suppressed {
+            postboxLog("WAL ckpt \(self.databaseName): rc=\(resultCode) log=\(walFrames) ckpt=\(backfilledFrames) frames=\(copied) pages=\(pages) u1k=\(estimate.map { String($0.pagesAt1k) } ?? "-") w2x=\(window(estimate?.closed2x)) w3x=\(window(estimate?.closed3x)) grp=\(estimate?.groupIndex ?? 0) partial=\(partial ? 1 : 0) ms=\(String(format: "%.1f", Double(checkpointMicroseconds) / 1000.0)) scanMs=\(String(format: "%.1f", Double(scanMicros) / 1000.0)) deferred=\(deferred ? 1 : 0) suppressed=\(suppressed)")
+        }
 
         if pages * pageSize >= self.largeWriteBytes {
             return "SQLite \(self.databaseName): a checkpoint copied \(pages) pages (\(SqliteWalWriteAccounting.megabytes(pages * pageSize))) from \(copied) WAL frames into the database file"
@@ -268,9 +326,9 @@ final class SqliteWalWriteAccounting {
 
     /// The distinct page numbers in `frameCount` frames of the WAL file after the first `firstFrame` ones, and the sum
     /// of the distinct counts of each `subWindowFrames`-frame window of them (what checkpoints of that many frames
-    /// would have copied), or nil when the file cannot be read. A frame starts with its page number as a big-endian
-    /// 32-bit integer. One 4-byte `pread` per frame.
-    static func pageScan(walPath: String, frameSize: Int, firstFrame: Int, frameCount: Int, subWindowFrames: Int) -> (pages: Set<UInt32>, subWindowDistinctSum: Int)? {
+    /// would have copied), and the WAL header's salt-1, or nil when the file cannot be read. A frame starts with its
+    /// page number as a big-endian 32-bit integer. One 4-byte `pread` per frame and one for the header salt.
+    static func pageScan(walPath: String, frameSize: Int, firstFrame: Int, frameCount: Int, subWindowFrames: Int) -> (pages: Set<UInt32>, subWindowDistinctSum: Int, salt: UInt32?)? {
         let descriptor = open(walPath, O_RDONLY)
         if descriptor < 0 {
             return nil
@@ -279,6 +337,12 @@ final class SqliteWalWriteAccounting {
             close(descriptor)
         }
         let window = max(1, subWindowFrames)
+        // salt-1 of the WAL header (bytes 16 to 19, big-endian): SQLite adds one at every restart of the WAL.
+        var saltBytes = [UInt8](repeating: 0, count: 4)
+        var salt: UInt32?
+        if pread(descriptor, &saltBytes, 4, 16) == 4 {
+            salt = UInt32(saltBytes[0]) << 24 | UInt32(saltBytes[1]) << 16 | UInt32(saltBytes[2]) << 8 | UInt32(saltBytes[3])
+        }
         var pages = Set<UInt32>()
         pages.reserveCapacity(min(frameCount, 4096))
         var windowPages = Set<UInt32>()
@@ -298,7 +362,7 @@ final class SqliteWalWriteAccounting {
             }
         }
         windowSum += windowPages.count
-        return (pages, windowSum)
+        return (pages, windowSum, salt)
     }
 
     /// The number of distinct page numbers in `frameCount` frames of the WAL file after the first `firstFrame` ones,

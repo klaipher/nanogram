@@ -719,12 +719,14 @@ public final class SqliteValueBox: ValueBox {
 
         // Diagnostic: the first read of the database is where SQLite rebuilds the `-shm` from the WAL, so its time
         // against the WAL's frames at open is the price of recovery (`SqliteWalWriteAccounting.recordOpen`).
-        let walSizeAtOpen = self.inMemory ? 0 : (((try? FileManager.default.attributesOfItem(atPath: path + "-wal"))?[.size] as? NSNumber)?.intValue ?? 0)
-        let walFramesAtOpen = max(0, (walSizeAtOpen - 32) / (24 + 4096))
         let openProbeStart = walDiagnosticNowNanoseconds()
         let initialProbe = self.probeEncryptionWithRetries(database)
         if !self.inMemory {
-            SqliteWalWriteAccounting.recordOpen(databaseName: DiskWriteCategory.databaseName(path: (path as NSString).deletingLastPathComponent), walFrames: walFramesAtOpen, microseconds: Int((walDiagnosticNowNanoseconds() - openProbeStart) / 1000))
+            let openMicroseconds = Int((walDiagnosticNowNanoseconds() - openProbeStart) / 1000)
+            // `mxFrame` of the wal-index header in the `-shm`, valid once the probe's first read has recovered it (the
+            // WAL file itself does not shrink when the WAL restarts, so its size says nothing about its frames).
+            let walFramesAtOpen = SqliteWalIndexHeader.read(shmPath: path + "-shm")?.mxFrame
+            SqliteWalWriteAccounting.recordOpen(databaseName: DiskWriteCategory.databaseName(path: (path as NSString).deletingLastPathComponent), walFrames: walFramesAtOpen, microseconds: openMicroseconds)
         }
         if case let .unavailable(code) = initialProbe {
             return self.failForUnavailableDatabase(code: code)
@@ -953,7 +955,7 @@ public final class SqliteValueBox: ValueBox {
                     return SQLITE_OK
                 }
                 let outcome = passiveWalCheckpoint(handle, schema: schema, idle: false)
-                logLargeWrite(writeAccounting?.checkpointed(backfilledFrames: outcome.checkpointedFrames, walFrames: outcome.walFrames, checkpointMicroseconds: outcome.microseconds, resultCode: outcome.resultCode, idle: false))
+                logLargeWrite(writeAccounting?.checkpointed(backfilledFrames: outcome.checkpointedFrames, walFrames: outcome.walFrames, checkpointMicroseconds: outcome.microseconds, resultCode: outcome.resultCode, deferred: false))
             }
             return SQLITE_OK
         }, writeAccounting)
@@ -1066,7 +1068,12 @@ public final class SqliteValueBox: ValueBox {
     /// `commit()` that reports whether the transaction committed.
     public func tryCommit() -> Bool {
         precondition(self.queue.isCurrent())
+        // The COMMIT is where the WAL hook runs and where the restarting commit pays its fsync: timed here (two clock
+        // reads), not in `commitInternal`, which only runs once per open.
+        self.walWriteAccounting?.commitWillStart()
+        let commitStart = walDiagnosticNowNanoseconds()
         let resultCode = self.runTransactionStatement("COMMIT", cached: &self.commitStatement)
+        self.walWriteAccounting?.commitFinished(microseconds: Int((walDiagnosticNowNanoseconds() - commitStart) / 1000))
         checkTransactionResult(resultCode, database: self.database, operation: "COMMIT", mayTrap: self.mayTrap)
         if !resultCode {
             // Upstream 13.5: a failed COMMIT rolls back the tables it created, which the table caches still list.
@@ -1118,7 +1125,7 @@ public final class SqliteValueBox: ValueBox {
     
     /// Frees the page-cache memory SQLite does not need right now; pages are read back on demand.
     /// Called when the app enters the background or gets a memory warning. It does not
-    /// checkpoint: that takes the database locks and two full syncs, and on entering the
+    /// checkpoint: that takes the database locks and up to three full syncs, and on entering the
     /// background it would run right before suspension, where iOS kills a process still holding a
     /// file lock (0xdead10cc). The autocheckpoint and journal_size_limit keep the WAL bounded.
     public func releaseMemory() {
@@ -1156,14 +1163,18 @@ public final class SqliteValueBox: ValueBox {
     public func runDueCheckpoint() {
         precondition(self.queue.isCurrent())
         if self.database != nil, self.walWriteAccounting?.takeCheckpointDue() == true {
-            self.checkpoint()
+            self.runCheckpoint(deferred: true)
         }
     }
 
     public func checkpoint() {
         precondition(self.queue.isCurrent())
+        self.runCheckpoint(deferred: false)
+    }
+
+    private func runCheckpoint(deferred: Bool) {
         let outcome = passiveWalCheckpoint(self.database.handle, schema: "main", idle: true)
-        logLargeWrite(self.walWriteAccounting?.checkpointed(backfilledFrames: outcome.checkpointedFrames, walFrames: outcome.walFrames, checkpointMicroseconds: outcome.microseconds, resultCode: outcome.resultCode, idle: true))
+        logLargeWrite(self.walWriteAccounting?.checkpointed(backfilledFrames: outcome.checkpointedFrames, walFrames: outcome.walFrames, checkpointMicroseconds: outcome.microseconds, resultCode: outcome.resultCode, deferred: deferred))
     }
     
     @discardableResult
@@ -1178,9 +1189,7 @@ public final class SqliteValueBox: ValueBox {
     @discardableResult
     private func commitInternal(database: Database) -> Bool {
         precondition(self.queue.isCurrent())
-        let commitStart = walDiagnosticNowNanoseconds()
         let resultCode = database.execute("COMMIT")
-        self.walWriteAccounting?.commitFinished(microseconds: Int((walDiagnosticNowNanoseconds() - commitStart) / 1000))
         checkTransactionResult(resultCode, database: database, operation: "COMMIT", mayTrap: self.mayTrap)
         return resultCode
     }
