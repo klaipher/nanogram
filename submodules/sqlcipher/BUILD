@@ -1,7 +1,7 @@
 
 load("@rules_cc//cc:objc_library.bzl", "objc_library")
 
-# The amalgamation comes from the klaipher/sqlcipher-amalgamation submodule (nanogram; SQLCipher 4.21.0 on SQLite 3.54.1):
+# The amalgamation comes from the klaipher/sqlcipher-amalgamation submodule (nanogram; SQLCipher 4.22.0 on SQLite 3.55.0):
 # sqlite3.c in amalgamation/ and the public headers in amalgamation/headers/sqlcipher/, so `<sqlcipher/sqlite3.h>` keeps
 # working. The defines below match Package.swift; keep the two in sync.
 public_headers = glob([

@@ -55,7 +55,7 @@ believing it is live.
 
 `submodules/sqlcipher/amalgamation` is the klaipher/sqlcipher-amalgamation submodule (branch `nanogram`; one `sqlite3.c`
 plus the three public headers; upgrade it in that repository, then move the three pins), not the source tree. Now
-SQLCipher 4.21.0/SQLite 3.54.1 (from 4.4.2/SQLite 3.33.0, first upgraded on 2026-09-22; 4.20.0 → 4.21.0 on 2026-12-06,
+SQLCipher 4.22.0/SQLite 3.55.0 (from 4.4.2/SQLite 3.33.0, first upgraded on 2026-09-22; 4.21.0 → 4.22.0 on 2026-12-16, SQLite 3.54.1 → 3.55.0; 4.20.0 → 4.21.0 on 2026-12-06,
 SQLite unchanged), which picked up the upstream WAL-reset corruption fix (SQLite 3.51.3) that matters because the app
 and the notification extension write and checkpoint the same WAL database.
 
