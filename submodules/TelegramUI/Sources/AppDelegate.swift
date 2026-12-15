@@ -250,6 +250,12 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     private var memoryProbeRegistrations: [MemoryProbeRegistry.Registration] = []
     /// Limits the memory lines in the short log, which is written with "Log to File" off too (main thread only).
     private var memoryShortLogBudget = MemoryShortLogBudget()
+    /// The last known process state, read by the next launch to say why this run ended (r1215 CALL-04). Main queue only.
+    private var runStateStore: RunStateMarkerStore?
+    private var runStatePhase = "launching"
+    private var runStateInCall = false
+    private let runStateBootTime = RunStateMarker.deviceBootTime()
+    private let runStateDisposable = MetaDisposable()
     /// When entering the background writes a heap census to the short log (main thread only).
     private var heapCensusBudget = HeapCensusBudget()
     /// True only while the app is active; cleared as soon as it resigns or enters the background, from any thread. The heap
@@ -1952,12 +1958,20 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         self.registerMemoryProbes()
         Logger.shared.log("App \(self.episodeId)", "Memory headroom at launch: \(ProcessMemory.availableHeadroom().map { "\($0 / (1024 * 1024)) MB" } ?? "unknown"), footprint \(ProcessMemory.current().map { "\($0.footprint / (1024 * 1024)) MB" } ?? "unknown")")
         self.shortLogMemory(reason: "launch")
+        var runStateHasActiveCalls: Signal<Bool, NoError> = .single(false)
+        if CallKitIntegration.isAvailable, let callKitIntegration = CallKitIntegration.shared {
+            runStateHasActiveCalls = callKitIntegration.hasActiveCalls
+        }
+        self.startRunStateMarker(path: appGroupUrl.path + "/run-state.json", hasActiveCalls: runStateHasActiveCalls)
         var memoryDetailTick = 0
         // Every 5 s (was 0.5 s, for the life of the app, background included). The value is only
         // logged on a >1 MB change and shown by a debug overlay; 2 Hz kept the main thread waking.
         let memoryReportTimer = Foundation.Timer.scheduledTimer(withTimeInterval: 5.0, repeats: true, block: { _ in
             // Every 30 s: who holds the memory (heap by zone, live objects, cache sizes), with "Log to File" on.
             memoryDetailTick += 1
+            if self.runStateInCall {
+                self.writeRunState()
+            }
             if memoryDetailTick % 6 == 0 {
                 self.logMemoryDetail()
             }
@@ -2387,6 +2401,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     }
 
     func handleWillResignActive() {
+        self.writeRunState(phase: "inactive")
         let _ = self.censusAppIsActive.swap(false)
         self.isActiveValue = false
         self.isActivePromise.set(false)
@@ -2511,6 +2526,50 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         }
     }
     
+    /// Reads the marker the previous run left and logs one line about how it ended (short log, so it is there with "Log to
+    /// File" off), then starts this run's marker. Called once at launch.
+    private func startRunStateMarker(path: String, hasActiveCalls: Signal<Bool, NoError>) {
+        let store = RunStateMarkerStore(path: path)
+        let line = PreviousRunVerdict.line(previous: store.load(), now: Date().timeIntervalSince1970, bootTime: self.runStateBootTime)
+        Logger.shared.log("App \(self.episodeId)", line)
+        Logger.shared.shortLog("App", line)
+        self.runStateStore = store
+        self.runStatePhase = UIApplication.shared.applicationState == .active ? "active" : (UIApplication.shared.applicationState == .background ? "background" : "inactive")
+        self.writeRunState()
+        self.runStateDisposable.set((hasActiveCalls
+        |> deliverOnMainQueue).start(next: { [weak self] value in
+            guard let self, self.runStateInCall != value else {
+                return
+            }
+            self.runStateInCall = value
+            self.writeRunState()
+        }))
+    }
+    
+    /// Writes the marker: on every phase change, on a call starting or ending, and every 5 s while in a call.
+    private func writeRunState(phase: String? = nil, terminated: Bool = false) {
+        if let phase {
+            self.runStatePhase = phase
+        }
+        guard let store = self.runStateStore else {
+            return
+        }
+        let memory = ProcessMemory.current()
+        store.save(RunStateMarker(
+            launchId: "\(self.episodeId)",
+            build: "\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?") (\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"))",
+            phase: self.runStatePhase,
+            inCall: self.runStateInCall,
+            terminated: terminated,
+            updatedAt: Date().timeIntervalSince1970,
+            bootTime: self.runStateBootTime,
+            footprintMB: memory.map { Int($0.footprint / (1024 * 1024)) },
+            headroomMB: ProcessMemory.availableHeadroom().map { Int($0 / (1024 * 1024)) },
+            lowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled,
+            thermalState: ProcessInfo.processInfo.thermalState.rawValue
+        ))
+    }
+    
     /// One compact memory line in the short log (`MemoryShortLogLine`), which is written with "Log to File" off too, so a
     /// report from a tester who never turned it on still shows the memory before a jetsam. The zones are read off the
     /// main thread.
@@ -2589,6 +2648,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         self.isInForegroundPromise.set(false)
         self.isActiveValue = false
         self.isActivePromise.set(false)
+        self.writeRunState(phase: "background")
         self.chatReadHold.didEnterBackground()
         
         self.reportDiskWrites(reason: "background")
@@ -2739,6 +2799,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     }
 
     func handleDidBecomeActive() {
+        self.writeRunState(phase: "active")
         let _ = self.censusAppIsActive.swap(true)
         self.isInForegroundValue = true
         self.isInForegroundPromise.set(true)
@@ -2792,6 +2853,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
 
     func applicationWillTerminate(_ application: UIApplication) {
         Logger.shared.log("App \(self.episodeId)", "terminating")
+        self.writeRunState(terminated: true)
         // The process ends right after this returns: wait for the write.
         Logger.shared.flushPendingLogsAndWait()
     }
