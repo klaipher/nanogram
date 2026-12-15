@@ -157,6 +157,7 @@ private class VoiceChatCameraPreviewControllerNode: ViewControllerTracingNode, A
     private var containerLayout: (ContainerViewLayout, CGFloat)?
 
     private var applicationStateDisposable: Disposable?
+    private var isAnimatingOut = false
     
     private let hapticFeedback = HapticFeedback()
     
@@ -386,11 +387,24 @@ private class VoiceChatCameraPreviewControllerNode: ViewControllerTracingNode, A
     }
     
     func animateOut(completion: (() -> Void)? = nil) {
+        // The preview leaves once. Cancel, Share, the system picker and the app becoming inactive each end in this
+        // call, and a second one replaced the running animations (whose completions then ran again) and dismissed the
+        // overlay a second time. The app-state observer is only needed until the first exit.
+        self.applicationStateDisposable?.dispose()
+        self.applicationStateDisposable = nil
+        if self.isAnimatingOut {
+            completion?()
+            return
+        }
+        self.isAnimatingOut = true
+        
         var dimCompleted = false
         var offsetCompleted = false
         
+        var didDismiss = false
         let internalCompletion: () -> Void = { [weak self] in
-            if let strongSelf = self, dimCompleted && offsetCompleted {
+            if let strongSelf = self, dimCompleted && offsetCompleted, !didDismiss {
+                didDismiss = true
                 strongSelf.dismiss?()
             }
             completion?()

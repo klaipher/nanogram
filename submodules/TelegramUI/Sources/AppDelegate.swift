@@ -1844,6 +1844,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 let expired = Atomic<Bool>(value: false)
                 var isFinished = false
                 var wakeupManager: SharedWakeupManager?
+                // The release that waits for the running transaction after the task finished normally; the expiration
+                // ends it at once (the task's own deadline), see below.
+                var cleanupDrain: BackgroundTaskRelease.Drain?
                 let disposable = MetaDisposable()
                 
                 // Ends the task after writes are paused: the running transaction commits first (or the drain
@@ -1857,7 +1860,11 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                         task.setTaskCompleted(success: success)
                     }
                     if let wakeupManager {
-                        wakeupManager.endCleanupProcessingTask(end)
+                        // A finished task waits for the running transaction for as long as the background time allows
+                        // (a 3 s cap ended it under a chat-list refresh, 14 Dec 2026); after the expiration there is
+                        // no time to spare.
+                        let maximumWait = (expired.with { $0 }) ? BackgroundTaskRelease.completionMaximumWait : BackgroundTaskRelease.taskMaximumWait
+                        cleanupDrain = wakeupManager.endCleanupProcessingTask(maximumWait: maximumWait, end)
                     } else {
                         end()
                     }
@@ -1868,7 +1875,12 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                     // A VACUUM that is running rolls back now instead of holding the file lock into suspension.
                     self.interruptDatabaseMaintenance()
                     disposable.dispose()
+                    let wasFinished = isFinished
                     finish(false)
+                    if wasFinished {
+                        // The task finished earlier and still waits for a transaction: its expiration is the deadline.
+                        cleanupDrain?.endNow()
+                    }
                 }
                 
                 let _ = (self.sharedContextPromise.get()
@@ -1885,15 +1897,19 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                     let reindex = CacheReindexSchedule.isDueInBackground(lastIndexTimestamp: lastIndexTimestamp, now: Int(CFAbsoluteTimeGetCurrent()))
                     Logger.shared.log("App \(self.episodeId)", "Cleanup task: cache reindex \(reindex ? "due" : "skipped, last \(lastIndexTimestamp.map { "\($0)" } ?? "never")")")
                     disposable.set(self.runCacheReindexTasks(lowImpact: true, reindexCache: reindex, optimizeDatabase: true, maintenanceExpired: expired, completion: {
-                        Logger.shared.log("App \(self.episodeId)", "Completed cleanup task")
+                        // The last signal (the database optimization) completes on the Postbox queue; `finish` ends the
+                        // background task, which is main-queue work, and reads state the expiry handler writes on main.
+                        Queue.mainQueue().async {
+                            Logger.shared.log("App \(self.episodeId)", "Completed cleanup task")
 
-                        // The full reindex finished, so the launch check need not repeat it for two days. Only a run that
-                        // got to the end counts: on expiry the signal is disposed and this closure never runs.
-                        if reindex {
-                            UserDefaults.standard.set(Int(CFAbsoluteTimeGetCurrent()) as NSNumber, forKey: CacheReindexSchedule.timestampKey)
+                            // The full reindex finished, so the launch check need not repeat it for two days. Only a run that
+                            // got to the end counts: on expiry the signal is disposed and this closure never runs.
+                            if reindex {
+                                UserDefaults.standard.set(Int(CFAbsoluteTimeGetCurrent()) as NSNumber, forKey: CacheReindexSchedule.timestampKey)
+                            }
+
+                            finish(true)
                         }
-
-                        finish(true)
                     }))
                 })
             }

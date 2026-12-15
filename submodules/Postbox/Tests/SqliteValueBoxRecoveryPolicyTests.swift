@@ -114,6 +114,26 @@ final class SqliteValueBoxRecoveryPolicyTests: XCTestCase {
         }
     }
 
+    /// A statement that cannot be prepared because of the device (full disk, I/O error, a lock, a database moved under the
+    /// connection) is skipped; a wrong statement or a damaged file still traps (13.2 202611152047, `prepareStatement`).
+    func testPrepareFailuresOfTheDeviceAreSkippedAndTheRestStillTrap() {
+        let skipped: [Int32] = [
+            SQLITE_FULL,
+            SQLITE_IOERR | (2 << 8),
+            SQLITE_BUSY,
+            SQLITE_CANTOPEN,
+            SQLITE_NOMEM,
+            SQLITE_READONLY,
+            SQLITE_READONLY | (4 << 8), // SQLITE_READONLY_DBMOVED
+        ]
+        for code in skipped {
+            XCTAssertTrue(isSkippablePrepareFailureCode(code), "\(code) is not the statement's fault")
+        }
+        for code in [SQLITE_ERROR, SQLITE_CORRUPT, SQLITE_NOTADB, SQLITE_MISUSE] as [Int32] {
+            XCTAssertFalse(isSkippablePrepareFailureCode(code), "\(code) is a defect that must not be hidden")
+        }
+    }
+
     func testOnlyLockContentionIsWorthRetrying() {
         let contention: [Int32] = [
             SQLITE_BUSY,
