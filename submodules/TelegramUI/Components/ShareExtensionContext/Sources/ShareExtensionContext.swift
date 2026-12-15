@@ -46,6 +46,8 @@ private func setupSharedLogger(rootPath: String, path: String) {
         installedSharedLogger = true
         // Holds the lines logged before the stored "Log to File" setting is read, which writes or drops them.
         Logger.setSharedLogger(Logger(rootPath: rootPath, basePath: path, holdsFileLinesUntilConfigured: true))
+        // The short log is written whatever "Log to File" says: a report then shows that the extension ran (r1215 DR-13).
+        Logger.shared.shortLog("ShareExtension", "ShareExtension started, pid \(ProcessInfo.processInfo.processIdentifier)")
     }
 }
 
