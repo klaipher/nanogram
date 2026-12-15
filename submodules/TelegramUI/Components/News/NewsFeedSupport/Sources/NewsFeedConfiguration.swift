@@ -1,9 +1,11 @@
 import Foundation
 import TelegramCore
+import TelegramUIPreferences
 
 public let newsFeedAppConfigurationKey = "news_feed"
 
-/// Who may use the feed, as the app config's `news_feed` says. The server applies the same rule to every `feed.*`
+/// Who may use the feed, as the app config's `news_feed` says (Nanogram does not gate News on it any more, see
+/// `isNewsFeedEnabled`; the value is for diagnostics and tests). The server applies the same rule to every `feed.*`
 /// method: `premium` answers `PREMIUM_ACCOUNT_REQUIRED` to an account without Telegram Premium, `disabled` answers
 /// `ACCESS_DENIED`.
 public enum NewsFeedAccess: Equatable {
@@ -32,20 +34,14 @@ public func newsFeedAccess(appConfiguration: AppConfiguration) -> NewsFeedAccess
     }
 }
 
-/// Whether News is shown (the tab, Add to News) and its feeds (`feed.getFeed`, `feed.getForYou`) are available to this
-/// account. Never while the feed API is parked (`newsFeedApiIsAvailable`); then as `news_feed` says: `enabled` always,
-/// `premium` with Telegram Premium, `disabled` never, and never without a known `news_feed` (missing, another type, an
-/// unknown string). `apiIsAvailable` is a parameter only so tests can pin the app-config rule in either build.
-public func isNewsFeedEnabled(appConfiguration: AppConfiguration, isPremium: Bool, apiIsAvailable: Bool = newsFeedApiIsAvailable) -> Bool {
-    guard apiIsAvailable else {
-        return false
-    }
-    switch newsFeedAccess(appConfiguration: appConfiguration) {
-    case .enabled:
-        return true
-    case .premium:
-        return isPremium
-    case .disabled, nil:
-        return false
-    }
+/// Whether News is shown (the tab, Add to News) and its feeds (`feed.getFeed`, `feed.getForYou`), the events and the
+/// background work are on. Never while the feed API is parked (`newsFeedApiIsAvailable`). Nanogram (owner decision
+/// 2026-12-15): News is for EVERY account, whatever the server's `news_feed` says (`enabled`, `premium`, `disabled`,
+/// missing) and Premium or not; the one switch is Settings ▸ Nanogram Features ▸ News (`NanogramFeaturesSettings.news`,
+/// on by default). Off, the tab is not built, nothing is requested or reported and no background run touches the feed;
+/// the feed's caches stay as they are. A server that does refuse an account (`PREMIUM_ACCOUNT_REQUIRED`,
+/// `ACCESS_DENIED`) is met by News's own error states, not by hiding it. `apiIsAvailable` and `isSwitchedOn` are
+/// parameters only so tests can pin either input.
+public func isNewsFeedEnabled(apiIsAvailable: Bool = newsFeedApiIsAvailable, isSwitchedOn: Bool = NanogramFeaturesSettings.newsIsSwitchedOn) -> Bool {
+    return apiIsAvailable && isSwitchedOn
 }

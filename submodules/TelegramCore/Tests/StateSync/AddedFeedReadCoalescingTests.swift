@@ -39,7 +39,7 @@ final class AddedFeedReadCoalescingTests: StateSyncTestCase {
     /// (`read_max_position`), nil for none.
     private func makeFeed(queue: Queue, interval: Double?, serverReadMark: EngineFeedPosition? = nil) -> AddedFeedContextImpl? {
         self.fixture.seedAccount(state: self.state(pts: 100))
-        let page: ScriptedAnswer = .result(Api.feed.FeedMessages.feedMessages(.init(flags: serverReadMark == nil ? 0 : (1 << 2), maxPosition: nil, minPosition: nil, readMaxPosition: serverReadMark?.apiPosition, messages: [], chats: [], users: [])))
+        let page: ScriptedAnswer = .result(Api.feed.FeedMessages.feedMessages(.init(flags: serverReadMark == nil ? 0 : (1 << 2), settings: .feedSettings(.init(flags: 0, filterIds: [], forYouTranslateToLang: nil, forYouDoNotTranslateLangs: nil)), maxPosition: nil, minPosition: nil, readMaxPosition: serverReadMark?.apiPosition, messages: [], chats: [], users: [])))
         self.server.always("feed.getFeed", { _ in page })
         self.server.always(self.readFeed, { _ in .result(Api.Updates.updatesTooLong) })
         let services = self.services()

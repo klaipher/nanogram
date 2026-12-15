@@ -4564,6 +4564,9 @@ private final class ResaleGiftsContextImpl {
     private let queue: Queue
     private let account: Account
     private let giftId: Int64
+    private var marketGiftIds: [Int64]?
+    private var query: String = ""
+    private var sortDescending = false
     private let forCrafting: Bool
     private let onchainFixedSalesOnly: Bool
     private let ownListingsExcluded: Bool
@@ -4596,6 +4599,7 @@ private final class ResaleGiftsContextImpl {
         queue: Queue,
         account: Account,
         giftId: Int64,
+        marketGiftIds: [Int64]? = nil,
         forCrafting: Bool,
         currencyFilter: ResaleGiftsContext.CurrencyFilter,
         onchainFixedSalesOnly: Bool,
@@ -4604,6 +4608,10 @@ private final class ResaleGiftsContextImpl {
         self.queue = queue
         self.account = account
         self.giftId = giftId
+        self.marketGiftIds = marketGiftIds
+        if marketGiftIds != nil {
+            self.sorting = .date
+        }
         self.forCrafting = forCrafting
         self.onchainFixedSalesOnly = onchainFixedSalesOnly
         self.ownListingsExcluded = ownListingsExcluded
@@ -4624,6 +4632,9 @@ private final class ResaleGiftsContextImpl {
 
     func loadMore(skipLoadingUpdate: Bool = false) {
         let giftId = self.giftId
+        let marketGiftIds = self.marketGiftIds
+        let query = self.query
+        let sortDescending = self.sortDescending
         let accountPeerId = self.account.peerId
         let network = self.account.network
         let postbox = self.account.postbox
@@ -4662,7 +4673,18 @@ private final class ResaleGiftsContextImpl {
                 flags |= (1 << 2)
             }
             
-            flags |= currencyFilter.requestFlags(forCrafting: forCrafting)
+            if marketGiftIds != nil {
+                if sortDescending {
+                    flags |= (1 << 4)
+                }
+                if currencyFilter == .stars {
+                    flags |= (1 << 5)
+                } else if currencyFilter == .ton {
+                    flags |= (1 << 6)
+                }
+            } else {
+                flags |= currencyFilter.requestFlags(forCrafting: forCrafting)
+            }
           
             var apiAttributes: [Api.StarGiftAttributeId]?
             if !filterAttributes.isEmpty {
@@ -4682,7 +4704,16 @@ private final class ResaleGiftsContextImpl {
             let attributesHash = currentAttributesHash ?? 0
             flags |= (1 << 0)
             
-            let signal = network.request(Api.functions.payments.getResaleStarGifts(flags: flags, attributesHash: attributesHash, giftId: giftId, attributes: apiAttributes, offset: initialNextOffset ?? "", limit: 36))
+            let request: Signal<Api.payments.ResaleStarGifts, MTRpcError>
+            if let marketGiftIds {
+                if !query.isEmpty {
+                    flags |= (1 << 7)
+                }
+                request = network.request(Api.functions.payments.getResaleStarGiftsMerged(flags: flags, attributesHash: attributesHash, giftIds: marketGiftIds, attributes: apiAttributes, query: query.isEmpty ? nil : query, offset: initialNextOffset ?? "", limit: 36))
+            } else {
+                request = network.request(Api.functions.payments.getResaleStarGifts(flags: flags, attributesHash: attributesHash, giftId: giftId, attributes: apiAttributes, offset: initialNextOffset ?? "", limit: 36))
+            }
+            let signal = request
             |> map(Optional.init)
             |> `catch` { _ -> Signal<Api.payments.ResaleStarGifts?, NoError> in
                 return .single(nil)
@@ -4840,17 +4871,44 @@ private final class ResaleGiftsContextImpl {
         self.pushState()
     }
     
-    func updateSorting(_ sorting: ResaleGiftsContext.Sorting) {
-        guard self.sorting != sorting else {
+    func updateSorting(_ sorting: ResaleGiftsContext.Sorting, descending: Bool) {
+        guard self.sorting != sorting || self.sortDescending != descending else {
             return
         }
         self.sorting = sorting
+        self.sortDescending = descending
         self.dataState = .ready(canLoadMore: true, nextOffset: nil)
         self.pushState()
         
         self.loadMore()
     }
     
+    func updateQuery(_ query: String) {
+        guard self.marketGiftIds != nil, self.query != query else {
+            return
+        }
+        self.query = query
+        self.gifts = []
+        self.count = nil
+        self.dataState = .ready(canLoadMore: true, nextOffset: nil)
+        self.loadMore()
+    }
+
+    func updateMarketGiftIds(_ giftIds: [Int64]) {
+        guard self.marketGiftIds != nil, self.marketGiftIds != giftIds else {
+            return
+        }
+        self.marketGiftIds = giftIds
+        self.filterAttributes = []
+        self.attributes = []
+        self.attributesHash = nil
+        self.attributeCount = [:]
+        self.gifts = []
+        self.count = nil
+        self.dataState = .ready(canLoadMore: true, nextOffset: nil)
+        self.loadMore()
+    }
+
     func updateCurrencyFilter(_ filter: ResaleGiftsContext.CurrencyFilter) {
         let filter = filter.intersection(ResaleGiftsContext.CurrencyFilter.supported(forCrafting: self.forCrafting, onchainFixedSalesOnly: self.onchainFixedSalesOnly))
         guard self.currencyFilter != filter else {
@@ -4942,6 +5000,9 @@ private final class ResaleGiftsContextImpl {
     private func pushState() {
         let state = ResaleGiftsContext.State(
             sorting: self.sorting,
+            sortDescending: self.sortDescending,
+            query: self.query,
+            marketGiftIds: self.marketGiftIds,
             filterAttributes: self.filterAttributes,
             currencyFilter: self.currencyFilter,
             gifts: self.gifts,
@@ -4995,6 +5056,9 @@ public final class ResaleGiftsContext {
         }
         
         public var sorting: Sorting
+        public var sortDescending: Bool
+        public var query: String
+        public var marketGiftIds: [Int64]?
         public var filterAttributes: [Attribute]
         public var currencyFilter: CurrencyFilter
         public var starsOnly: Bool {
@@ -5045,6 +5109,23 @@ public final class ResaleGiftsContext {
             return ResaleGiftsContextImpl(queue: queue, account: account, giftId: giftId, forCrafting: forCrafting, currencyFilter: currencyFilter, onchainFixedSalesOnly: onchainFixedSalesOnly, ownListingsExcluded: ownListingsExcluded)
         })
     }
+
+    /// The Gift Market: listings of the collections in `giftIds` at once (`payments.getResaleStarGiftsMerged`),
+    /// searchable by `updateQuery`. An empty `giftIds` lists every collection; the server refuses more than 5 ids
+    /// (`STARGIFTS_TOO_MANY`, measured 2026-12-08). Its currency filter is all listings (empty), Stars only or TON only.
+    public init(
+        account: Account,
+        marketGiftIds giftIds: [Int64],
+        currencyFilter: ResaleGiftsContext.CurrencyFilter = [],
+        ownListingsExcluded: Bool = false
+    ) {
+        self.forCrafting = false
+
+        let queue = self.queue
+        self.impl = QueueLocalObject(queue: queue, generate: {
+            return ResaleGiftsContextImpl(queue: queue, account: account, giftId: 0, marketGiftIds: giftIds, forCrafting: false, currencyFilter: currencyFilter, onchainFixedSalesOnly: false, ownListingsExcluded: ownListingsExcluded)
+        })
+    }
     
     public func loadMore() {
         self.impl.with { impl in
@@ -5052,9 +5133,21 @@ public final class ResaleGiftsContext {
         }
     }
     
-    public func updateSorting(_ sorting: ResaleGiftsContext.Sorting) {
+    public func updateSorting(_ sorting: ResaleGiftsContext.Sorting, descending: Bool = false) {
         self.impl.with { impl in
-            impl.updateSorting(sorting)
+            impl.updateSorting(sorting, descending: descending)
+        }
+    }
+
+    public func updateQuery(_ query: String) {
+        self.impl.with { impl in
+            impl.updateQuery(query)
+        }
+    }
+
+    public func updateMarketGiftIds(_ giftIds: [Int64]) {
+        self.impl.with { impl in
+            impl.updateMarketGiftIds(giftIds)
         }
     }
     

@@ -83,6 +83,14 @@ private func FFMpegFileReader_readPacketCallback(userData: UnsafeMutableRawPoint
         } else {
             return FFMPEG_CONSTANT_AVERROR_EOF
         }
+    case let .custom(custom):
+        let count = min(Int64(bufferSize), custom.size - custom.readingPosition)
+        guard count > 0, let data = custom.read(custom.readingPosition ..< (custom.readingPosition + count)), !data.isEmpty, Int64(data.count) <= count else {
+            return FFMPEG_CONSTANT_AVERROR_EOF
+        }
+        data.copyBytes(to: buffer, count: data.count)
+        custom.readingPosition += Int64(data.count)
+        return Int32(data.count)
     }
 }
 
@@ -94,6 +102,8 @@ private func FFMpegFileReader_seekCallback(userData: UnsafeMutableRawPointer?, o
             return file.getSize() ?? 0
         case let .resource(resource):
             return resource.size
+        case let .custom(custom):
+            return custom.size
         }
     }
     switch context.source {
@@ -108,6 +118,12 @@ private func FFMpegFileReader_seekCallback(userData: UnsafeMutableRawPointer?, o
         }
         resource.readingPosition = target
         return target
+    case let .custom(custom):
+        guard let target = ffmpegIOSeekTarget(offset: offset, whence: whence, position: custom.readingPosition, size: custom.size) else {
+            return -Int64(EINVAL)
+        }
+        custom.readingPosition = target
+        return target
     }
 }
 
@@ -115,6 +131,8 @@ public final class FFMpegFileReader {
     public enum SourceDescription {
         case file(String)
         case resource(mediaBox: MediaBox, resource: MediaResource, resourceSize: Int64, mappedRanges: [Range<Int64>])
+        /// `read` gives the bytes of a range, waiting for them; nil when they can't be had.
+        case custom(size: Int64, read: (Range<Int64>) -> Data?)
     }
     
     public final class StreamInfo: Equatable {
@@ -189,8 +207,20 @@ public final class FFMpegFileReader {
             }
         }
         
+        final class Custom {
+            let size: Int64
+            let read: (Range<Int64>) -> Data?
+            var readingPosition: Int64 = 0
+            
+            init(size: Int64, read: @escaping (Range<Int64>) -> Data?) {
+                self.size = size
+                self.read = read
+            }
+        }
+        
         case file(ManagedFile)
         case resource(Resource)
+        case custom(Custom)
     }
     
     private enum Decoder {
@@ -291,7 +321,7 @@ public final class FFMpegFileReader {
     // was handed, so this does not change what is shown. It is a parameter only so tests can compare.
     // `fullStreamInfoProbe` restores FFmpeg's default probe, which decodes frames; only tests use it.
     // `forceHardwareSetupFailure` (tests) makes the VideoToolbox hwaccel setup fail inside FFmpeg.
-    init?(source: SourceDescription, passthroughDecoder: Bool = false, useHardwareAcceleration: Bool, hardwareAccelerationMinimumLongSide: Int = 0, skipLoopFilter: Bool = false, selectedStream: SelectedStream, seek: Seek?, maxReadablePts: (streamIndex: Int, pts: Int64, isEnded: Bool)?, ignoreEditList: Bool, reusesPixelBuffers: Bool = true, fullStreamInfoProbe: Bool = false, forceHardwareSetupFailure: Bool = false, skipNonReferenceFramesBefore: Double? = nil, probeOnlySelectedMediaType: Bool = false) {
+    init?(source: SourceDescription, passthroughDecoder: Bool = false, useHardwareAcceleration: Bool, hardwareAccelerationMinimumLongSide: Int = 0, skipLoopFilter: Bool = false, selectedStream: SelectedStream, seek: Seek?, maxReadablePts: (streamIndex: Int, pts: Int64, isEnded: Bool)?, ignoreEditList: Bool, reusesPixelBuffers: Bool = true, fullStreamInfoProbe: Bool = false, forceHardwareSetupFailure: Bool = false, skipNonReferenceFramesBefore: Double? = nil, probeOnlySelectedMediaType: Bool = false, audioOutput: (sampleRate: Int, channelCount: Int)? = nil) {
         let _ = FFMpegMediaFrameSourceContextHelpers.registerFFMpegGlobals
         
         switch source {
@@ -302,6 +332,8 @@ public final class FFMpegFileReader {
             self.source = .file(file)
         case let .resource(mediaBox, resource, resourceSize, mappedRanges):
             self.source = .resource(Source.Resource(mediaBox: mediaBox, resource: resource, resourceSize: resourceSize, mappedRanges: mappedRanges))
+        case let .custom(size, read):
+            self.source = .custom(Source.Custom(size: size, read: read))
         }
         
         self.maxReadablePts = maxReadablePts
@@ -455,7 +487,7 @@ public final class FFMpegFileReader {
                             if codecContext.open() {
                                 stream = Stream(
                                     info: info,
-                                    decoder: .audio(FFMpegAudioFrameDecoder(codecContext: codecContext, sampleRate: 48000, channelCount: FFMpegAudioFrameDecoder.playbackChannelCount(codecContext: codecContext)))
+                                    decoder: .audio(FFMpegAudioFrameDecoder(codecContext: codecContext, sampleRate: audioOutput?.sampleRate ?? 48000, channelCount: audioOutput?.channelCount ?? FFMpegAudioFrameDecoder.playbackChannelCount(codecContext: codecContext)))
                                 )
                                 break outer
                             }

@@ -30,6 +30,8 @@ structure HChat where
   server : List Nat
   /-- Its fills confirm stored messages their answer leaves out (`historyFillReconciles`). -/
   reconciles : Bool
+  /-- A forum channel: the account reset holes each of its topics from 1 (phase C2's H4). -/
+  forum : Bool := false
   deriving DecidableEq, Repr, Inhabited
 
 /-- A history space: a thread (`none` for the chat's own history) and a tag (`0` for none), as the machine's
@@ -393,26 +395,40 @@ def tooLongHole (synced : Option Nat) (server : List Nat) : Option (Nat × Nat) 
   let hi := ((listMax server).map fun t => min (t - 1) topId).getD topId
   if lo ≤ hi then some (lo, hi) else none
 
-/-- The store after a channel's too-long answer over `server` (the server's ids after it): the newest `hCount` messages
-stored, the hole (what of it no hole covers yet: `addHoleInEverySpace` merges it), every stored message unverified (the channel's `invalidatedPts` moves to the answer's pts), the anchor
-at the server's top, nothing owed. -/
-def tooLongStore (s : HStore) (server : List Nat) : HStore :=
+/-- The store after a channel's too-long answer over `server` (the server's ids after it), before its top's clear: the
+newest `hCount` messages stored, the hole (what of it no hole covers yet: `addHoleInEverySpace` merges it), every stored
+message unverified (the channel's `invalidatedPts` moves to the answer's pts), the anchor raised to the server's top, never
+lowered (the replay's `raiseHistoryAnchor`, phase C2's H2), nothing owed. -/
+def tooLongBase (s : HStore) (server : List Nat) : HStore :=
   { s with stored := s.stored ++ (server.reverse.take hCount).filter fun i => !s.stored.contains i,
            holes := s.holes ++ ((tooLongHole s.synced server).map fun h => uncovered s.holes h.1 h.2).getD [],
            unverified := s.unverified ++ s.stored,
-           synced := (listMax server).or s.synced,
+           synced := match listMax server with
+             | some top => some (max s.anchor top)
+             | none => s.synced,
            behind := [] }
 
+/-- The store after a channel's too-long answer: `tooLongBase`, the top among its messages stored
+`.UpperHistoryBlock`, so the main history's holes from it up go when it lies above the anchor and nothing is stored above
+it (`clearHolesAbove`, phase C2's H1). -/
+def tooLongStore (s : HStore) (server : List Nat) : HStore :=
+  match listMax server with
+  | some top => (tooLongBase s server).clearAboveIf (s.clearsAbove top) top
+  | none => tooLongBase s server
+
 /-- The too-long answer in every space: `tooLongStore`'s; its stored messages' R2 below them in their threads and tags
-(stored `.Random` under the old anchor); its hole in every tag and every thread written down (`addHoleInEverySpace`, a
-thread's from above its fill mark). -/
+(stored `.Random` under the old anchor); every tag's holes from the top up gone with the main history's (H1); its hole in
+every tag and every thread written down (`addHoleInEverySpace`, a thread's from above its fill mark). -/
 def tooLongStoreAll (m : Nat → List Space) (s : HStore) (server : List Nat) : HStore :=
   let fresh := (server.reverse.take hCount).filter fun i => !s.stored.contains i
   let s1 := fresh.foldl (fun t id => t.addAllIn ((m id).filter (· != Space.main)) (s.anchor + 1) (id - 1))
     (tooLongStore s server)
+  let s2 := match listMax server with
+    | some top => s1.clearTagsAboveIf (s.clearsAbove top) top
+    | none => s1
   match tooLongHole s.synced server with
-  | some h => s1.addOthersEvery h.1 h.2
-  | none => s1
+  | some h => s2.addOthersEvery h.1 h.2
+  | none => s2
 
 /-- The account reset's write of a confirming chat (a private chat or basic group; `ResetState.swift`): every space
 holed from 1 (`addHoleInEverySpace`, a thread's from above its fill mark) and the anchor dropped (R4: the account's pts
@@ -508,6 +524,17 @@ def channelResetStoreAll (m : Nat → List Space) (s : HStore) : ChannelResetHow
   | .dropAnchor =>
     let s0 := channelResetHoles s
     { s0 with synced := none, unverified := s0.unverified ++ s0.stored }
+
+/-- A forum's account reset (`ResetState.swift`): after the reset's hole in every space, which holes a thread only from
+above its fill mark, each of its topics written down is holed from 1 (`addHole(threadId:, .everywhere, 1 ... max)`
+for every topic `setMessageHistoryThreads` lists; phase C2's H4). -/
+def HStore.holeThreadsFromOne (s : HStore) : HStore :=
+  let threads := (s.spaceHoles.map (·.1)).filter fun sp => sp.1.isSome && sp.2 == 0
+  threads.foldl (fun t sp => t.addIn sp 1 topId) s
+
+/-- A channel's account reset as written: `channelResetStoreAll`, and for a forum each topic holed from 1. -/
+def channelResetWrite (m : Nat → List Space) (s : HStore) (how : ChannelResetHow) (forum : Bool) : HStore :=
+  if forum then (channelResetStoreAll m s how).holeThreadsFromOne else channelResetStoreAll m s how
 
 /-- Where the store and the server look as the reset's case `how` leaves them: the answer's top a server id, and
 whatever the server made after the answer (above its top) owed by the channel's difference, or for `past` stored by the
@@ -1082,7 +1109,7 @@ def HistoryWorld.next (w : HistoryWorld) : HChoice → Option HistoryWorld
     (w.chat? peer).bind fun c =>
       let s := w.store peer
       if !c.reconciles && channelResetEnabled c.server s how then
-        let w' := w.writeStore peer (channelResetStoreAll w.spacesOf s how)
+        let w' := w.writeStore peer (channelResetWrite w.spacesOf s how c.forum)
         some { w' with gaps := w.gaps + 1 }
       else none
   | .deliverOwed peer more =>

@@ -541,8 +541,17 @@ theorem POther.gap {m : Nat → List Space} {S S' : List Nat} {s : HStore} (hsha
 
 /-! ### A too-long answer -/
 
-theorem tooLongStore_spaceHoles (s : HStore) (server : List Nat) : (tooLongStore s server).spaceHoles = s.spaceHoles :=
-  rfl
+theorem tooLongStore_spaceHoles (s : HStore) (server : List Nat) : (tooLongStore s server).spaceHoles = s.spaceHoles := by
+  rw [tooLongStore_spaceHoles']; rfl
+
+/-- A tag's clear from `x` up keeps every hole below `x`. -/
+theorem holeIn_clearTagsAboveIf_of {s : HStore} {c : Bool} {x : Nat} {sp : Space} {i : Nat} (h : s.holeIn sp i)
+    (hi : i < x) : (s.clearTagsAboveIf c x).holeIn sp i := by
+  unfold HStore.clearTagsAboveIf; split
+  · unfold HStore.clearTagsAbove; split
+    · exact (holeIn_removeTags _ _ _ _ _).mpr ⟨h, fun ⟨_, h1, _⟩ => by omega⟩
+    · exact h
+  · exact h
 
 /-- A too-long answer (`tooLongStoreAll`): every server id above the old anchor is stored or under its hole in every
 space, and below it P held already; so no id of a space is left neither stored nor held there. -/
@@ -553,13 +562,28 @@ theorem cover_tooLong {m : Nat → List Space} {S : List Nat} {s : HStore} (hsha
   intro sp hsp i hiS hspi hs
   have hme := tooLongStoreAll_mainEq m s S
   have hstX : ∀ j, j ∈ (tooLongStoreAll m s S).stored ↔ j ∈ s.stored ∨ (j ∈ S.reverse.take hCount ∧ j ∉ s.stored) :=
-    fun j => by rw [hme.stored]; simp [tooLongStore]
+    fun j => by rw [hme.stored]; simp [tooLongBase]
+  -- the answer stores its top, so an id it leaves unstored lies below it, under the tags' clear (H1)
+  have hlt : ∀ t, listMax S = some t → i < t := fun t ht => by
+    refine Nat.lt_of_le_of_ne (listMax_ge ht i hiS) fun he => hs ((hstX i).mpr ?_)
+    subst he
+    by_cases hts : i ∈ s.stored
+    · exact Or.inl hts
+    · exact Or.inr ⟨listMax_mem_reverse_take hsorted ht (by decide), hts⟩
   have hmono : s.holeIn sp i → (tooLongStoreAll m s S).holeIn sp i := fun h' => by
     have h0 := (holeIn_of_spaceHoles (t := tooLongStore s S) (s := s) hsp (tooLongStore_spaceHoles s S) i).mpr h'
+    have hf := (holeIn_foldl_addAllIn ((S.reverse.take hCount).filter fun i => !s.stored.contains i)
+      (fun id => (m id).filter (· != Space.main)) (s.anchor + 1) (fun id => id - 1) (tooLongStore s S) sp i).mpr
+      (Or.inl h0)
     unfold tooLongStoreAll; dsimp only
     split
-    · exact holeIn_addOthersEvery_of _ _ _ ((holeIn_foldl_addAllIn _ _ _ _ _ _ _).mpr (Or.inl h0))
-    · exact (holeIn_foldl_addAllIn _ _ _ _ _ _ _).mpr (Or.inl h0)
+    · refine holeIn_addOthersEvery_of _ _ _ ?_
+      split
+      · rename_i top htop; exact holeIn_clearTagsAboveIf_of hf (hlt top htop)
+      · exact hf
+    · split
+      · rename_i top htop; exact holeIn_clearTagsAboveIf_of hf (hlt top htop)
+      · exact hf
   by_cases h0 : s.holeIn sp i
   · exact hmono h0
   have hs0 : i ∉ s.stored := fun h' => hs ((hstX i).mpr (Or.inl h'))
@@ -583,7 +607,8 @@ theorem cover_tooLong {m : Nat → List Space} {S : List Nat} {s : HStore} (hsha
           (fun t id => t.addAllIn ((m id).filter (· != Space.main)) (s.anchor + 1) (id - 1))
           (fun t _ => addAllIn_marks t _ _ _) ((S.reverse.take hCount).filter (fun i => !s.stored.contains i))
           (tooLongStore s S)
-        unfold HStore.markOf; rw [hm]; exact this
+        unfold HStore.markOf
+        split <;> (try rw [clearTagsAboveIf_marks]) <;> rw [hm, tooLongStore_marks] <;> exact this
 
 
 /-- A confirming chat's account reset (`accountResetStoreAll`): every space holed from 1 (a thread's above its mark,
@@ -2173,7 +2198,7 @@ theorem SpacesOk.tooLong {w w' : HistoryWorld} (hi : HInv w) (ha' : AnchorOk w')
     refine ⟨POther.raisedOf (fun i h' => hi'.pos _ hc' i h') hFr1 (parts_of_cover (cover_tooLong (spacesShape w)
         (hcs.p.mono hS) (hi'.sorted _ hc') (fun i h' => hi'.pos _ hc' i h') (fun i h' => (ha'.chat _ hc').top i h'))),
       MarkOk.step hcs.marks (by simp [X]) (fun i _ h'' => by
-        rw [raised_stored]; show i ∈ X.stored; rw [hme.stored]; simp [tooLongStore, h''])
+        rw [raised_stored]; show i ∈ X.stored; rw [hme.stored]; simp [tooLongBase, h''])
         (fun i h' => Or.inl (hS i h')), fun hr => ?_⟩
     simp only [Bool.not_eq_true'] at hrec
     exact absurd (hrec.symm.trans hr) (by decide)
@@ -3098,6 +3123,32 @@ theorem SpacesOk.resetPastNoTop {w w' : HistoryWorld} (hi : HInv w) (ha' : Ancho
         rw [holeIn_raised]; exact hcov sp hsp i hiS hspi (by rw [raised_stored, xs] at hs; exact hs)⟩
   · cases hn
 
+/-- A forum's topics holed from 1 (H4) keep every hole. -/
+theorem holeIn_holeThreadsFromOne_of {s : HStore} {sp : Space} {i : Nat} (h : s.holeIn sp i) :
+    s.holeThreadsFromOne.holeIn sp i := by
+  unfold HStore.holeThreadsFromOne
+  generalize ((s.spaceHoles.map (·.1)).filter fun sp => sp.1.isSome && sp.2 == 0) = l
+  induction l generalizing s with
+  | nil => exact h
+  | cons x rest ih =>
+    simp only [List.foldl_cons]
+    exact ih ((holeIn_addIn _ _ _ _ _ _).mpr (Or.inl h))
+
+/-- What a store proves outside the main history carries to one alike in the main history, with its marks and at least
+its holes. -/
+theorem parts_of_more_holes {m : Nat → List Space} {S : List Nat} {X T : HStore} (hme : MainEq X T)
+    (hmk : X.marks = T.marks) (hh : ∀ sp i, T.holeIn sp i → X.holeIn sp i)
+    (hp : ∀ sp, sp ≠ Space.main → ∀ i ∈ S, sp ∈ m i → i ∉ T.stored → ¬ T.holeIn sp i →
+      (∀ j ∈ T.stored, sp ∈ m j → j < i) ∧ T.anchor < i ∧ T.markIn sp < i) :
+    ∀ sp, sp ≠ Space.main → ∀ i ∈ S, sp ∈ m i → i ∉ X.stored → ¬ X.holeIn sp i →
+      (∀ j ∈ X.stored, sp ∈ m j → j < i) ∧ X.anchor < i ∧ X.markIn sp < i := by
+  intro sp hsp i hi hspi hs hh'
+  rw [hme.stored] at hs ⊢
+  have hA : X.anchor = T.anchor := by unfold HStore.anchor; rw [hme.synced]
+  have hM : X.markIn sp = T.markIn sp := by unfold HStore.markIn HStore.markOf; rw [hmk]
+  rw [hA, hM]
+  exact hp sp hsp i hi hspi hs fun h => hh' (hh sp i h)
+
 /-- A channel's account reset (`.channelReset`) keeps P in every space (`channelReset_parts`) and the marks (it keeps
 every stored id); a channel keeps no holes before an anchor for `ConfOk`, which is a confirming chat's. -/
 theorem SpacesOk.channelReset {w w' : HistoryWorld} (hi : HInv w) (ha' : AnchorOk w') (hi' : HInv w')
@@ -3110,7 +3161,7 @@ theorem SpacesOk.channelReset {w w' : HistoryWorld} (hi : HInv w) (ha' : AnchorO
     cases hn
     obtain ⟨hrc, hen⟩ : c.reconciles = false ∧ channelResetEnabled c.server (w.store peer) how = true := by
       simpa using hcond
-    let X := channelResetStoreAll w.spacesOf (w.store peer) how
+    let X := channelResetWrite w.spacesOf (w.store peer) how c.forum
     have hst : ∀ q, ({ w.writeStore peer X with gaps := w.gaps + 1 } : HistoryWorld).store q =
         if q = peer then X.raised else w.store q := fun q => store_setStore _ _ _ _
     refine SpacesOk.write h rfl hst (fun c' hc' _ => hc') (fun c' hc' hp => ?_)
@@ -3123,8 +3174,16 @@ theorem SpacesOk.channelReset {w w' : HistoryWorld} (hi : HInv w) (ha' : AnchorO
     have htopI : ∀ i ∈ c'.server, i ≤ topId := fun i h' => (ha'.chat _ hc').top i h'
     obtain ⟨xk, _, _, _⟩ := channelResetStoreAll_keeps w.spacesOf (w.store peer) how c'.server
       (channelReset_cond hen) (fun i h' => ⟨hpos i h', htopI i h'⟩)
-    refine ⟨POther.raisedOf hpos hFr1 (channelReset_parts (spacesShape w) hcs.p hpos htopI how),
-      MarkOk.step hcs.marks (by simp [X]) (fun i _ h'' => by rw [raised_stored]; exact xk i h'') (fun i h' => Or.inl h'),
+    have hXmk : X.marks = (channelResetStoreAll w.spacesOf (w.store peer) how).marks := by
+      simp only [X, channelResetWrite]; split <;> simp
+    have hXh : ∀ sp i, (channelResetStoreAll w.spacesOf (w.store peer) how).holeIn sp i → X.holeIn sp i := by
+      intro sp i h'; simp only [X, channelResetWrite]; split
+      · exact holeIn_holeThreadsFromOne_of h'
+      · exact h'
+    refine ⟨POther.raisedOf hpos hFr1 (parts_of_more_holes (channelResetWrite_mainEq _ _ _ _) hXmk hXh
+        (channelReset_parts (spacesShape w) hcs.p hpos htopI how)),
+      MarkOk.step hcs.marks (by rw [raised_marks, hXmk]; simp) (fun i _ h'' => by
+        rw [raised_stored, (channelResetWrite_mainEq _ _ _ _).stored]; exact xk i h'') (fun i h' => Or.inl h'),
       fun hr _ => absurd hr (by rw [hrc]; decide)⟩
   · cases hn
 

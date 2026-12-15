@@ -379,7 +379,7 @@ final class AccountTaskManager {
                 confirmed = { configuration in
                     // The Lean sync core's key, true and false, for a store of this account (or a login) that opens
                     // without a configuration (`LeanSyncCoreServerKeys`).
-                    let leanSyncCoreKey = updateLeanSyncCoreServerKey(accountManager: accountManager, accountId: accountId, enabled: leanSyncCoreKeyEnabled(appConfiguration: configuration))
+                    let leanSyncCoreKey = updateLeanSyncCoreServerKey(accountManager: accountManager, accountId: accountId, variant: leanSyncCoreKeyVariant(appConfiguration: configuration))
                     guard let rustDisabled = networkEngineServerFlag(appConfiguration: configuration) else {
                         return leanSyncCoreKey
                     }

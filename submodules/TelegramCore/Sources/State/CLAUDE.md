@@ -74,12 +74,20 @@ None of these shows up as a build error:
   2026-11-20: accepted).
 - `updates.getDifference` carries `pts_total_limit` from the app-config key `pts_total_limit` (default 10000; 0 or less
   sends none, the server's off switch). Debug Settings ▸ "Difference limit" overrides it in every build.
-- The app configuration's `ios_lean_sync_core` (every build; absent or false: the old path) runs the
-  `AccountStateManager` of every account `accountWithId` builds, and the notification extension's
-  `standaloneStateManager`, on the Lean sync core's path (`useLeanSyncCore`; `docs/state-sync.md`, "The core path"),
-  from the next launch. Debug Settings ▸ "Lean sync core [Restart App]" overrides it in every build (Server key, On,
-  Off) for every account: the override is the app's (`LeanSyncCoreSettings`, account manager shared data, as the network
-  engine's switch), so Clear Database keeps it. A store without a configuration (after Clear Database; a login, whose
+- The app configuration's `ios_lean_sync_core` (every build) picks the path of the `AccountStateManager` of every
+  account `accountWithId` builds, and of the notification extension's `standaloneStateManager`, from the next launch
+  (`LeanSyncCoreVariant`): absent or false, the old path; on (true, a non-zero number, "1", "true", "yes"), the Lean
+  sync core's (`SyncCoreHost`, the eleven machines side by side; `docs/state-sync.md`, "The core path"); the number or
+  string `2`, the one machine (`SyncCoreHost2`: the same machines behind one Lean step, `SyncCore/One/`, its glue and
+  timers Lean state; "The one machine's host"). An older build reads the number `2` as on and the string `"2"` as off,
+  so the server sends the number. **Nanogram:** `leanSyncCoreServerKeyMayChooseOneMachine` is false, so the key's number
+  `2` stays the core path and the string `"2"` stays off; the one machine is reached only through `TG_LEAN_SYNC_CORE=2`
+  (simulator) and the test targets (`NANOGRAM-CHANGES.md`). Each manager logs its path at start-up (`AccountStateManager: sync path old|core|one`), the
+  launch timeline's `path=` too: the hosts' own lines share the `SyncCoreHost:` prefix. Debug Settings ▸ "Lean sync core [Restart App]" overrides it in every build (Server
+  key, On, Off; no "One machine" option on iOS) for every account: the override is the app's (`LeanSyncCoreSettings`, account manager
+  shared data, as the network engine's switch), so Clear Database keeps it. A simulator build launched with
+  `TG_LEAN_SYNC_CORE` 0, 1 or 2 takes that path whatever the rest says (the launch A/B; device builds have no such
+  override). A store without a configuration (after Clear Database; a login, whose
   record keeps its id) opens on the key the account's last confirmed configuration had, which the main app keeps in the
   account manager too (`LeanSyncCoreServerKeys`, false as well), else on the newest any account got. A login asks
   `help.getAppConfig` once before authorization (the server answers it unauthenticated) and records its key for the
@@ -131,13 +139,15 @@ None of these shows up as a build error:
   the answer's pts (`aheadPts: messageCounterAheadPts(…)`), and a new path that drops or reorders updates without a pts
   forgets the keys they could move.
 - **Every change to state sync runs `Make.py test --suite sync`** (a change under `Sources/State/`,
-  `TelegramCore/SyncCore/`, `Tests/StateSync/` or `third-party/lean-runtime/`): both TelegramCore targets below, the Lean
-  core's proofs (`ModelProofsTest`; every app build checks them too) and `#guard`s, and the runtime's tests, in one
-  run. No CI job runs the suite.
-- **Behaviour is pinned by `Tests/StateSync`** in `//submodules/TelegramCore:TelegramCoreTests`, and on the core path in
-  `:TelegramCoreTestsLeanSyncCore` (the same tests with `LEAN_SYNC_CORE=1`; a change to either path runs both, the core
-  target by `docs/superpowers/plans/2026-10-27-lean-sync-core-m2a/run-core-tests.sh` and, for an ordering change, 20
-  runs of `run-core-loop.sh` beside it): the real
+  `TelegramCore/SyncCore/`, `Tests/StateSync/` or `third-party/lean-runtime/`): the three TelegramCore targets below,
+  the Lean core's proofs (`ModelProofsTest`; every app build checks them too) and `#guard`s, and the runtime's tests, in
+  one run. No CI job runs the suite.
+- **Behaviour is pinned by `Tests/StateSync`** in `//submodules/TelegramCore:TelegramCoreTests`, on the core path in
+  `:TelegramCoreTestsLeanSyncCore` (the same tests with `LEAN_SYNC_CORE=1`), and on the one machine in
+  `:TelegramCoreTestsOneMachine` (`LEAN_SYNC_CORE=1` with `LEAN_SYNC_ONE_MACHINE=1`); a change to any path runs all
+  three, the core target by `docs/superpowers/plans/2026-10-27-lean-sync-core-m2a/run-core-tests.sh`, the one machine's
+  by `Make.py test --target //submodules/TelegramCore:TelegramCoreTestsOneMachine`, and for an ordering change 20 runs
+  of each in a row (`run-core-loop.sh` for the core target; each target's run is 35–50 minutes): the real
   `AccountStateManager` over a temp Postbox and a `ScriptedServer` fake `NetworkEngine` (via `Network.makeForTesting`),
   with characterization tests named by the audit's ids; no login needed, `STATE_SYNC_LOG=1` shows TelegramCore's log. A
   test whose Postbox is still retained 5 s after `close()` fails (answer what it holds, or set
@@ -191,7 +201,9 @@ TelegramCore around it. Four rules keep the critical path at one `messages.getHi
   too-long hole starts just above the anchor, at 1 without one, never above the newest stored message. Code that
   gives a chat its first anchor from a dialog uses `setHistoryAnchorFromDialogTop` (the top, with the history below
   it holed in every space, also where nothing is stored; a private chat or basic group keeping stored messages above
-  its top takes none, or in-order delivery would clear the hole they wait under), code that moves a channel's pts
+  its top takes none, or in-order delivery would clear the hole they wait under; a channel's anchor above the top, a
+  fill's, stays, or in-order delivery would clear the account reset's hole over the posts above the top:
+  `HistoryAnchorLagTests`), code that moves a channel's pts
   without its difference `setHistoryAnchorForPtsJump`; nothing else but
   in-order delivery, too-long answers, fills to the top, a cleared history (raised to the cleared top) and the account
   reset (a private chat's or basic group's to its top, or to the higher of its newest stored message and its top when it

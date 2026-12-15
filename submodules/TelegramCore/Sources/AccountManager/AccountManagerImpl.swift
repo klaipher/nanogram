@@ -901,7 +901,7 @@ final class AccountManagerImpl<Types: AccountManagerTypes> {
     }
 }
 
-private let sharedQueue = Queue()
+private let accountManagerQueue = Queue()
 
 public final class AccountManager<Types: AccountManagerTypes> {
     public let basePath: String
@@ -909,6 +909,10 @@ public final class AccountManager<Types: AccountManagerTypes> {
     private let queue: Queue
     private let impl: QueueLocalObject<AccountManagerImpl<Types>>
     public let temporarySessionId: Int64
+
+    public static var sharedQueue: Queue {
+        return accountManagerQueue
+    }
     
     /// The app's account records, or nil when they cannot be read (see the implementation).
     public static func getCurrentRecords(basePath: String) -> (records: [AccountRecord<Types.Attribute>], currentId: AccountRecordId?)? {
@@ -916,7 +920,7 @@ public final class AccountManager<Types: AccountManagerTypes> {
     }
     
     public init(basePath: String, isTemporary: Bool, isReadOnly: Bool, useCaches: Bool, removeDatabaseOnError: Bool, accessChallenge: AccountManagerAccessChallenge, encryptionParameters: ValueBoxEncryptionParameters? = nil) {
-        self.queue = sharedQueue
+        self.queue = accountManagerQueue
         self.basePath = basePath
         var temporarySessionId: Int64 = 0
         arc4random_buf(&temporarySessionId, 8)
@@ -992,7 +996,7 @@ public final class AccountManager<Types: AccountManagerTypes> {
     }
     
     public static func openReadOnly(basePath: String, useCaches: Bool, removeDatabaseOnError: Bool, accessChallenge: AccountManagerAccessChallenge, encryptionParameters: ValueBoxEncryptionParameters? = nil) -> AccountManager<Types>? {
-        let queue = sharedQueue
+        let queue = accountManagerQueue
         var temporarySessionId: Int64 = 0
         arc4random_buf(&temporarySessionId, 8)
         var impl: AccountManagerImpl<Types>?

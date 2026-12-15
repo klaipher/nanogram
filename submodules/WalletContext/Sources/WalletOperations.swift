@@ -535,11 +535,30 @@ public extension WalletContext {
         }
     }
 
+    /// Shows a gift's move to the user's Telegram profile in the wallet's history before it is prepared: the server's
+    /// deposit payload, the preview and signing take seconds. The row is a pending transfer that is still preparing,
+    /// with the returned id; `prepareCollectibleDeposit(…, id:)` with that id makes the real transfer take its place.
+    /// A deposit that fails before it is submitted must call `discardCollectibleDepositPlaceholder`.
+    func showCollectibleDepositPlaceholder(collectible: Collectible) -> Signal<String, WalletError> {
+        self.signal(name: "collectible_deposit_placeholder", discardResult: { [impl = self.impl] id in
+            Task { await impl.discardCollectibleDepositPlaceholder(id: id) }
+        }) { impl, _ in
+            try await impl.showCollectibleDepositPlaceholder(collectible: collectible)
+        }
+    }
+
+    func discardCollectibleDepositPlaceholder(id: String) -> Signal<Void, WalletError> {
+        self.signal(name: "discarding_collectible_deposit_placeholder", cancelOnDispose: false) { impl, _ in
+            await impl.discardCollectibleDepositPlaceholder(id: id)
+        }
+    }
+
     func prepareCollectibleDeposit(
         collectible: Collectible,
         address: String,
         payload: Data,
-        amount: Int64
+        amount: Int64,
+        id: String? = nil
     ) -> Signal<PreparedTransfer, WalletError> {
         self.signal(
             name: "preparing_transfer",
@@ -552,6 +571,7 @@ public extension WalletContext {
                 address: address,
                 payload: payload,
                 amount: amount,
+                id: id,
                 operationId: operationId
             )
         }
@@ -1944,11 +1964,56 @@ extension WalletContextImpl {
         }
     }
 
+    func showCollectibleDepositPlaceholder(collectible: Collectible) throws -> String {
+        guard !self.isShutdown, case let .wallet(info) = self.currentState.phase, info.canSign else {
+            throw WalletError.unavailable
+        }
+        let id = UUID().uuidString.lowercased()
+        let createdAt = self.transferSubmissionClock.now()
+        let pending = PendingTransfer(
+            id: id,
+            recipient: collectible.address,
+            amount: 0,
+            comment: nil,
+            collectibleAddress: collectible.address,
+            uiExpiresAt: walletPendingTransferUIExpirationTimestamp(from: createdAt),
+            createdAt: createdAt,
+            status: .broadcasting,
+            isPreparing: true
+        )
+        self.pendingTransferCollectibles[id] = collectible
+        self.pendingGiftDepositIds.insert(id)
+        self.replaceState(
+            phase: self.currentState.phase,
+            balance: self.currentState.balance,
+            transactions: self.currentState.transactions,
+            pendingTransfers: self.currentState.pendingTransfers.filter { $0.id != id } + [pending],
+            activeOperation: self.currentState.activeOperation
+        )
+        return id
+    }
+
+    /// Removes the placeholder only while it is one: once the transfer is submitted its pending transfer is the real one.
+    func discardCollectibleDepositPlaceholder(id: String) {
+        guard self.currentState.pendingTransfers.contains(where: { $0.id == id && $0.isPreparing }) else {
+            return
+        }
+        self.preparedTransfers[id] = nil
+        self.replaceState(
+            phase: self.currentState.phase,
+            balance: self.currentState.balance,
+            transactions: self.currentState.transactions,
+            pendingTransfers: self.currentState.pendingTransfers.filter { $0.id != id || !$0.isPreparing },
+            activeOperation: self.currentState.activeOperation
+        )
+    }
+
     func prepareCollectibleDeposit(
         collectible: Collectible,
         address: String,
         payload: Data,
         amount: Int64,
+        id: String?,
         operationId: UUID
     ) async throws -> PreparedTransfer {
         return try await self.performOperation(.preparingTransfer, operationId: operationId) {
@@ -1973,7 +2038,7 @@ extension WalletContextImpl {
                 throw WalletError.insufficientBalance(required: overflow ? Int64.max : required)
             }
             let transfer = PreparedTransfer(
-                id: UUID().uuidString.lowercased(),
+                id: id ?? UUID().uuidString.lowercased(),
                 recipient: walletNftTransferNewOwner(payload) ?? destination.address,
                 amount: 0,
                 comment: nil,

@@ -45,6 +45,24 @@ final class NanogramFeaturesSettingsTests: XCTestCase {
         XCTAssertEqual(decoded, settings)
     }
 
+    // MARK: - News (owner decision 2026-12-15)
+
+    func testNewsIsOnByDefaultAndWhenTheKeyIsMissing() throws {
+        XCTAssertTrue(NanogramFeaturesSettings.defaultSettings.news)
+        let settings = try JSONDecoder().decode(NanogramFeaturesSettings.self, from: Data("{\"searchOperators\":false}".utf8))
+        XCTAssertTrue(settings.news)
+    }
+
+    func testNewsOffSurvivesARoundTrip() throws {
+        var settings = NanogramFeaturesSettings.defaultSettings
+        settings.news = false
+        let decoded = try JSONDecoder().decode(NanogramFeaturesSettings.self, from: JSONEncoder().encode(settings))
+        XCTAssertFalse(decoded.news)
+        XCTAssertEqual(decoded, settings)
+        let postbox = try EngineDecoder.decode(NanogramFeaturesSettings.self, from: try EngineEncoder.encode(settings))
+        XCTAssertEqual(postbox, settings)
+    }
+
     // MARK: - Voice Transcription (the owner's design of 2026-12-02)
 
     func testVoiceTranscriptionDefaults() {

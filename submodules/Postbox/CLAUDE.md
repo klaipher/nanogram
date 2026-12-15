@@ -154,7 +154,12 @@ for every writer, so a writer added later is safe without knowing it.
   store moves it to its highest id; otherwise only `Transaction.setMessageHistoryAnchor` moves it (TelegramCore's
   `HistoryAnchors.swift`: too-long answers, dialog tops, pts jumps, fills that reach the top, a cleared history, the
   account reset); a caller that raises it on the main history's holes alone adds those it passes to every space first
-  (`addHoleInEverySpace`), as a fill to the top does.
+  (`addHoleInEverySpace`), as a fill to the top does. Every anchor write, and the first read's, raises it at once as
+  well (the Lean history model raises after every write, 2026-12-01): written below stored messages with no main hole
+  between (a chat-list page's pts jump below the stored top, a fill to the top below a newer stored post), it no longer
+  leaves the chat decided by the lower anchor until the next store, where in-order delivery cleared a hole added in
+  between. So a writer adds its holes before it writes the anchor (TelegramCore's replay raises a channel's
+  synchronized-until anchor after its previous-state holes, `applySynchronizedUntilRaises`).
 - **Every `addMessages` names where its messages lie** (`AddMessagesLocation`), and `storeKeepingHistoryAnchor` applies
   it for an anchored chat:
   - `.Random` and `.UpperHistoryBlock`: a new message above the anchor holes `[anchor + 1, id − 1]` in every space it
@@ -186,7 +191,9 @@ for every writer, so a writer added later is safe without knowing it.
     message.
 
   A chat the seed does not anchor stores as before. Tests: `MessageHistoryAnchorTests` (its reopen over the same value
-  box, `PostboxFixture.reopen`, checks what the table wrote), `MessageHistoryThreadsTableTests`.
+  box, `PostboxFixture.reopen`, checks what the table wrote), `MessageHistoryThreadsTableTests`; TelegramCore's
+  differential test 5 (`HistoryIndexDifferentialTests`) runs these rules against the Lean model's history store, one
+  operation at a time.
 - **A thread's fill mark** (`MessageHistoryMetadataTable`, prefix 18, per thread and namespace): the newest id a fill of
   the thread's own space saw with nothing unproven below its page, so every message of the thread made since has a
   higher id. `addHoleInEverySpace` starts the thread's hole just above it (a too-long answer right after a comments open
@@ -194,6 +201,9 @@ for every writer, so a writer added later is safe without knowing it.
   from just above the thread's floor (the higher of the chat's anchor and the mark) to the page's newest is closed by
   the fill or under one of the thread's holes: a page above ids made unseen after the thread was closed to its top
   proves nothing of them. It never lowers; `clearHistory` drops the cleared thread's marks (the chat's: every thread's).
+  A thread's clear leaves the chat's main and tag holes alone (they stand for every other message of the chat); only a
+  chat's clear removes them (until 2026-12-01 a thread's clear removed them too: a deleted forum topic or a cleared
+  thread took the holes off the rest of the chat's history).
   TelegramCore raises it for channels only (`raiseHistoryThreadFillMark`), and counts it in what a fill of the thread
   proves (`historyFillSpaceProvenTop`): raised over comments left under the thread's hole, it outlives its page.
 

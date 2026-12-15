@@ -149,4 +149,89 @@ def accountResetWrite (server : Server) (page : Nat) (pts : Nat) : String :=
         (w.store.channels.state d.1).map fun s => s!"channel c{d.1} {s.pts}"
       "\n".intercalate (s!"pts {w.store.pts}" :: channels ++ resetLines w tops dialogs cl)
 
+/-! ### The account reset over the host's store (phase C2, differential test 2's stored branches)
+
+The host's store just before the reset, as items (its state, each channel's state, each stored message), so the model
+resets the same store: channel states at, past and behind the answer's pts, posts stored above a channel's top, the
+account's stored pts past the answer's. -/
+
+/-- One part of the host's store before an account reset: its account state, a channel's state (`invalidated` false for
+none), a stored message (`peer` its chat; `id` account-wide for a private chat or basic group, the channel's own for a
+channel; `edited` false for no edit date). -/
+inductive StoreItem where
+  | state (pts qts date seq : Nat)
+  | channelState (ch pts : Nat) (invalidated : Bool) (invalidatedPts : Nat)
+  | message (peer : Peer) (id date : Nat) (edited : Bool) (editDate : Nat)
+  deriving Repr, Inhabited
+
+/-- `item` added to the store. -/
+def StoreItem.addTo (s : Store) : StoreItem → Store
+  | .state pts qts date seq => { s with state := some { pts, qts, date, seq } }
+  | .channelState ch pts inv invPts =>
+    { s with channels := { s.channels with
+        states := s.channels.states ++ [(ch, { pts, invalidated := if inv then some invPts else none })] } }
+  | .message peer id date edited editDate =>
+    let m : StoredMessage := { peer := peer.toPeerId, date, editDate := if edited then some editDate else none }
+    match peer with
+    | .channel ch => { s with channels := { s.channels with messages := s.channels.messages ++ [((ch, id), m)] } }
+    | _ => { s with messages := s.messages ++ [(id, m)] }
+
+/-- The store `items` describe, without holes: the host's (each chat's whole-history hole, cut above its stored top)
+are not handed over, since M3's holes only grow and the reset rewrites the holes of the chats it lists, the only ones
+the lines read. -/
+def storeOfItems (items : Array StoreItem) : Store :=
+  items.foldl StoreItem.addTo { state := none, messages := [] }
+
+/-- `ids` ascending, comma-separated. -/
+def idList (ids : List Nat) : String := ",".intercalate ((ids.mergeSort fun a b => decide (a ≤ b)).map toString)
+
+/-- A listed chat's lines over a store that may keep messages above its top: its chat-list top (the newest it stores, or
+the answer's top when higher), what is stored there, its holes up to it, and every id it stores. -/
+def Store.listedLines (store : Store) (t : ResetTop) : List String :=
+  match t.top with
+  | some top =>
+    let name := t.peer.canonical
+    let ids := (store.messages.filter (·.2.peer == t.peer)).map (·.1)
+    let listTop := max top (ids.foldl max 0)
+    let stored := match store.messages.find? (fun m => m.1 == listTop && m.2.peer == t.peer) with
+      | some m => m.2.canonical
+      | none => "-"
+    [s!"top {name} {listTop} {stored}", s!"hole {name} {holeReach store.holes t.peer listTop}", s!"stored {name} {idList ids}"]
+  | none => []
+
+/-- A listed channel's lines, as `Store.listedLines`, with its state's pts and invalidated pts. -/
+def ChannelStore.listedLines (cs : ChannelStore) (ch : Nat) (top : Option Nat) : List String :=
+  match top with
+  | some top =>
+    let name := s!"c{ch}"
+    let ids := (cs.messages.filter (·.1.1 == ch)).map (·.1.2)
+    let listTop := max top (ids.foldl max 0)
+    let stored := match cs.message ch listTop with
+      | some m => m.canonical
+      | none => "-"
+    let state := match cs.state ch with
+      | some s => [s!"channel {name} {s.pts} {canonicalNat? s.invalidated}"]
+      | none => []
+    state ++ [s!"top {name} {listTop} {stored}", s!"hole {name} {holeReach cs.holes ch listTop}", s!"stored {name} {idList ids}"]
+  | none => []
+
+/-- The account reset's write (`commitAccountReset`) with reply pts `pts` over the store `items` describe: the stored pts,
+each listed chat's and channel's lines (`listedLines`), the root list's. -/
+def accountResetWriteOver (server : Server) (page pts : Nat) (items : Array StoreItem) : String :=
+  let token : Token := ⟨0⟩
+  let start := { resetWorld server page (storeOfItems items) with accountResets := [(token, pts)] }
+  match start.next (.answerAccountReset 0) with
+  | none => "no answer"
+  | some answered =>
+    let tops := ((answered.accountResetAnswers.head?).map (·.2.2)).getD []
+    let dialogs := ((answered.chan.resetDialogs.head?).map (·.2)).getD []
+    match answered.next (.commitAccountReset 0) with
+    | none => "no commit"
+    | some w =>
+      let cl := (resetChatList answered).afterMain answered (.commitAccountReset 0)
+      let lines := (tops.filter (·.listed)).flatMap (w.store.listedLines ·) ++
+        (dialogs.filter (·.2.2.listed)).flatMap (fun d => w.store.channels.listedLines d.1 d.2.2.top) ++
+        cl.store.canonical w.server ++ listLines w
+      "\n".intercalate (s!"pts {w.store.pts}" :: lines)
+
 end Model

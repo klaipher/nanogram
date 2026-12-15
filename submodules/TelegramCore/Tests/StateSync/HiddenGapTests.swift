@@ -2274,12 +2274,17 @@ final class HiddenGapTests: StateSyncTestCase {
         let unsent = self.fixture.transaction { $0.getAllUnsentAndFailedMessageIds() } ?? []
         XCTAssertFalse(unsent.contains(localId), "the delivered sending copy would be sent again")
 
-        // Killed with the gap's getDifference in flight (refused once the manager is gone, as the truth session's kills
-        // do), and launched again: the launch's difference delivers what the gap owed.
+        // Killed with the gap's getDifference in flight, and launched again: the launch's difference delivers what the gap
+        // owed. The request is refused once the manager is gone, as the truth session's kills do, unless the manager's
+        // teardown cancelled it first: the core paths dispose what is in flight, and whether that reaches the server
+        // before the refusal is timing. Either way it is never answered.
         self.server.dropUpdateSinks()
         self.fixture.releaseStateManager()
         self.stateManager = nil
-        XCTAssertTrue(self.server.release(Name.getDifference, with: .error(code: 400, text: "APP_KILLED")))
+        let gap = self.server.requests.filter { $0.name == Name.getDifference }[1].index
+        if !self.server.release(Name.getDifference, with: .error(code: 400, text: "APP_KILLED")) {
+            self.fixture.eventually(timeout: 5.0) { self.server.cancelled.contains(gap) }
+        }
         self.server.always(Name.getDifference, { _ in .result(StateSyncApi.difference(
             newMessages: [
                 StateSyncApi.privateMessage(id: 6, peerUserId: 201, fromUserId: 201, date: self.baseDate + 6),

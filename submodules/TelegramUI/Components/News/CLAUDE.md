@@ -9,7 +9,7 @@ run via `Make.py test --target`).
 
 `isNewsFeedEnabled` takes `apiIsAvailable` (default `newsFeedApiIsAvailable`, which is TelegramCore's
 `TELEGRAM_NEWS_FEED_API`; `submodules/TelegramApi/CLAUDE.md`, "Parking an API") and is false while it is, before
-`news_feed` and Premium. With the feed API parked the tab, the channel bar's News states and the title's mute badge are
+the Nanogram Features switch ("Who gets News", below). With the feed API parked the tab, the channel bar's News states and the title's mute badge are
 gone for every account; `NewsScreen` is still created, like the hidden Calls tab, and never loads, so no feed context
 starts. The app's News code has no `#if`: it compiles and its tests run in either build; the parameter exists so the
 tests can pin the app-config rule as it applies with the API.
@@ -454,7 +454,27 @@ holds it; a pull and Reload Feed call `showTop()` before their refresh. Fresh an
 `itemsAbove + items`, and the interests block is not put on top of a window when the feed's block lies outside it
 (`hasInterestsOutsideWindow`).
 
-## Who gets News: `news_feed` and Premium (2026-11-26)
+## Who gets News: every account, and one switch (2026-12-15)
+
+**Owner decision 2026-12-15 (supersedes the `news_feed` / Premium gate of 2026-11-26 below).** News is shown to EVERY
+account, whatever the app config's `news_feed` says (`enabled`, `premium`, `disabled`, missing) and Premium or not. The
+only inputs of the one gate, `isNewsFeedEnabled(apiIsAvailable:isSwitchedOn:)`, are the build's feed API
+(`TELEGRAM_NEWS_FEED_API`, parked: off) and Settings ▸ Nanogram Features ▸ News (`NanogramFeaturesSettings.news`, on by
+default; `NanogramFeaturesSettings.newsIsSwitchedOn` reads the app's current value). `newsFeedAccess` still parses the
+key (tests, diagnostics), nothing gates on it. A server that refuses an account anyway (`PREMIUM_ACCOUNT_REQUIRED`,
+`ACCESS_DENIED`) is met by the feeds' error row with Retry, as any failed request.
+
+- **Switch off** hides the tab (`ApplicationContext.showNewsTabDisposable` follows the setting live; the tab bar is built
+  without it from the start), Add to News, the channel bar's News states, the title's mute badge and Settings' Contacts
+  row swap, and turns the engine's News part off: TelegramCore's `newsFeedSwitchIsOn` (set by the shared context from the
+  setting) makes `TelegramEngine.Feed` send no event (`reportEvent`, `releaseEvent`, `dropEvent`,
+  `reportForwardedPostEvent`, `resumeEventReporting`) and the background stored-post cleanup do nothing. No News screen
+  exists while it is off, so no feed context starts and no feed request leaves; there is no News background refresh to
+  stop. Caches (the feed's cached windows, read state, stored posts, settings) are not touched, so turning it on again
+  shows them. Events queued in the outbox before the switch stay there until it is on again.
+- Mac: Nanogram macOS has its own News UI (NewsUI); this switch is the iOS one.
+
+## (Superseded 2026-12-15) Who gets News: `news_feed` and Premium (2026-11-26)
 
 The app config's `news_feed` (a string) says who may use the feed: `enabled` every account, `premium` accounts with
 Telegram Premium, `disabled` none (`newsFeedAccess`, NewsFeedSupport, tested). The server applies the same rule to every

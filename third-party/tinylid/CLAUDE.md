@@ -7,11 +7,12 @@ and on-device message transcription use it to pick the language, and to correct 
 `submodules/TelegramUI/Components/Chat/ChatInputDictationEngine` (`TinyLIDModel.swift` is the Swift side of
 `tinylid/include/tinylid.h`).
 
-- **Pinned:** klaipher/tinylid `nanogram` `cd5b4ae` (2026-12-03) = upstream `dc720ee` (Telegram-iOS 13.5's pin) + one
-  code commit, `3e258cf`, the cargo feature `accelerate` ("Accelerate" below), + a records commit (`cd5b4ae`: the
-  fork's own `CHANGELOG.md` and `NANOGRAM-CHANGES.md`; owner decision 2026-12-02/03, manifest
-  `shared/shared-libraries.json` `kind: fork`). Upstream has moved on (`5fea3f0`, 32-bit ARM kernels, not taken).
-  `dc720ee` itself (2026-11-23, the guide of 2026-11-24): **59 languages and `other`** (60 classes; the guide
+- **Pinned:** klaipher/tinylid `nanogram` `4dd2ba3f` (branch r1215/core237 until it is on `nanogram`) = upstream `5fea3f0`
+  (Telegram-Android 13.4.4's pin; Telegram-iOS 13.5 pins `dc720ee`) + our Accelerate commit `3e258cf` + one more code
+  commit, the host classifier (`tinylid_predict_with`, Telegram for macOS 13.5.0's one tinylid patch, taken as a commit
+  so the build applies no patch to a copy) + the fork's records commits (own `CHANGELOG.md` and `NANOGRAM-CHANGES.md`;
+  manifest `shared/shared-libraries.json` `kind: fork`). **No patches here:** the build compiles the fork's sources as
+  they are. `dc720ee` itself (2026-11-23, the guide of 2026-11-24): **59 languages and `other`** (60 classes; the guide
   says 58), and **`tinylid_restrict`** (`TinyLIDModel.restricted(_:to:)`: a language outside the list given gives
   its probability to its closest listed one, Ukrainian with only `ru` counting as Russian, else to `other`; for the
   user's own speech only; `TinyLibrariesTests.testRestrictingFoldsUkrainianOntoRussian`). The model ships gzipped

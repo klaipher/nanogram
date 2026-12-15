@@ -31,7 +31,8 @@ final class LeanSyncCoreHostTests: StateSyncTestCase {
             auxiliaryMethods: StateSyncFixture.makeAuxiliaryMethods(),
             ignoresShortSentMessages: false,
             gapWaitTimeout: StateSyncFixture.gapWaitTimeout,
-            useLeanSyncCore: true
+            useLeanSyncCore: true,
+            syncCoreVariant: StateSyncFixture.coreVariant
         )
     }
 

@@ -35,6 +35,7 @@ struct NanogramBotWidgetsScreenState: Equatable {
 
 private enum NanogramFeaturesSection: Int32 {
     case search
+    case news
     case links
     case translation
     case widgets
@@ -51,6 +52,10 @@ enum NanogramFeaturesEntry: ItemListNodeEntry {
     case searchHeader
     case searchOperators(Bool)
     case searchFooter
+
+    case newsHeader
+    case news(Bool)
+    case newsFooter
 
     case linksHeader
     case stripTracking(Bool)
@@ -81,6 +86,8 @@ enum NanogramFeaturesEntry: ItemListNodeEntry {
         switch self {
         case .searchHeader, .searchOperators, .searchFooter:
             return NanogramFeaturesSection.search.rawValue
+        case .newsHeader, .news, .newsFooter:
+            return NanogramFeaturesSection.news.rawValue
         case .linksHeader, .stripTracking, .confirmTelegramLinks, .linksFooter:
             return NanogramFeaturesSection.links.rawValue
         case .translationHeader, .onDeviceTranslation, .translationFooter:
@@ -104,6 +111,12 @@ enum NanogramFeaturesEntry: ItemListNodeEntry {
             return 1
         case .searchFooter:
             return 2
+        case .newsHeader:
+            return 3
+        case .news:
+            return 4
+        case .newsFooter:
+            return 5
         case .linksHeader:
             return 10
         case .stripTracking:
@@ -167,6 +180,18 @@ enum NanogramFeaturesEntry: ItemListNodeEntry {
             })
         case .searchFooter:
             return ItemListTextItem(presentationData: presentationData, text: .plain(strings.NanogramFeatures_Search_Info), sectionId: self.section)
+        case .newsHeader:
+            return ItemListSectionHeaderItem(presentationData: presentationData, text: strings.NanogramFeatures_News_Header, sectionId: self.section)
+        case let .news(value):
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: strings.NanogramFeatures_News_Switch, value: value, sectionId: self.section, style: .blocks, updated: { value in
+                arguments.updateFeatures { settings in
+                    var settings = settings
+                    settings.news = value
+                    return settings
+                }
+            })
+        case .newsFooter:
+            return ItemListTextItem(presentationData: presentationData, text: .plain(strings.NanogramFeatures_News_Info), sectionId: self.section)
         case .linksHeader:
             return ItemListSectionHeaderItem(presentationData: presentationData, text: strings.NanogramFeatures_Links_Header, sectionId: self.section)
         case let .stripTracking(value):
@@ -256,6 +281,10 @@ func nanogramFeaturesControllerEntries(features: NanogramFeaturesSettings, exper
     entries.append(.searchHeader)
     entries.append(.searchOperators(features.searchOperators))
     entries.append(.searchFooter)
+
+    entries.append(.newsHeader)
+    entries.append(.news(features.news))
+    entries.append(.newsFooter)
 
     entries.append(.linksHeader)
     entries.append(.stripTracking(features.stripTrackingParameters))

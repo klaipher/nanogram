@@ -161,7 +161,7 @@ private final class AccountUserInterfaceInUseContext {
 }
 
 /// `premium` is the stored account peer's Premium status with the user limits for it: the context starts with them, so a
-/// decision made as the account opens (the tab bar's News tab, for `news_feed = premium`) sees the account as it is.
+/// decision made as the account opens sees the account as it is.
 typealias AccountInitialData = (limitsConfiguration: LimitsConfiguration?, contentSettings: ContentSettings?, appConfiguration: AppConfiguration?, availableReplyColors: EngineAvailableColorOptions, availableProfileColors: EngineAvailableColorOptions, premium: (isPremium: Bool, userLimits: EngineConfiguration.UserLimits)?)
 
 private struct AccountAttributes: Equatable {
@@ -597,9 +597,16 @@ public final class SharedAccountContextImpl: SharedAccountContext {
         })
         
         self.nanogramFeaturesSettingsDisposable = (self.accountManager.sharedData(keys: [ApplicationSpecificSharedDataKeys.nanogramFeaturesSettings])
-        |> deliverOnMainQueue).start(next: { sharedData in
+        |> map { sharedData -> NanogramFeaturesSettings in
             let settings = sharedData.entries[ApplicationSpecificSharedDataKeys.nanogramFeaturesSettings]?.get(NanogramFeaturesSettings.self) ?? NanogramFeaturesSettings.defaultSettings
+            // Before the hop to the main queue (both are atomics): the first stored value is in place as early as possible,
+            // for the tab bar and the background cleanup built at launch. News off: the engine sends no feed request or
+            // event (the tab is hidden by the application context).
             let _ = NanogramFeaturesSettings.current.swap(settings)
+            let _ = newsFeedSwitchIsOn.swap(settings.news)
+            return settings
+        }
+        |> deliverOnMainQueue).start(next: { settings in
             // Read by the Opus decoders when a playback opens one, so a change applies to the next message played.
             OpusSpeechEnhancement.isEnabled = settings.voiceEnhancement
         })

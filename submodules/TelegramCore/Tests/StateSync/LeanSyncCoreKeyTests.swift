@@ -17,6 +17,15 @@ final class LeanSyncCoreKeyTests: XCTestCase {
         return AppConfiguration(data: JSON(dictionary: dictionary), hash: 1)
     }
 
+    /// Each path's name, as the manager's start-up log line and the launch timeline's `path=` give it (the one machine's
+    /// minor M6: values 1 and 2 logged alike, the debug launch line only whether the core was on); the launch A/B's
+    /// scripts read these names.
+    func testEachPathHasItsLogName() {
+        XCTAssertEqual(LeanSyncCoreVariant.old.pathName, "old")
+        XCTAssertEqual(LeanSyncCoreVariant.core.pathName, "core")
+        XCTAssertEqual(LeanSyncCoreVariant.oneMachine.pathName, "one")
+    }
+
     func testAnAbsentKeyIsOff() {
         XCTAssertFalse(leanSyncCoreKeyEnabled(appConfiguration: self.configuration(nil)))
         XCTAssertFalse(leanSyncCoreKeyEnabled(appConfiguration: .defaultValue))
@@ -193,6 +202,53 @@ final class LeanSyncCoreKeyTests: XCTestCase {
     /// A login has no account record yet (`switchToAuthorizedAccount` makes it, under the login's id): the key it got
     /// before authorization is kept under that id apart from the accounts' keys, decides the new account's first launch
     /// over every other account's key, outlives the other accounts' updates, and gives way to the account's own key.
+    // MARK: - The one machine (`ios_lean_sync_core` 2; the one machine's phase B)
+
+    /// Nanogram: the server key's 2 stays the core path (`leanSyncCoreServerKeyMayChooseOneMachine` is false); upstream's
+    /// reading (2 is the one machine) applies when that flag is on.
+    func testTwoIsTheOneMachine() {
+        // Flag off: the number 2 stays the core path, the string "2" stays off (as in shipped builds).
+        for (value, offVariant): (Any, LeanSyncCoreVariant) in [(2, .core), (2.0, .core), ("2", .old)] {
+            let expected: LeanSyncCoreVariant = leanSyncCoreServerKeyMayChooseOneMachine ? .oneMachine : offVariant
+            XCTAssertEqual(leanSyncCoreKeyVariant(appConfiguration: self.configuration(value)), expected, "\(value)")
+        }
+        for value: Any in [true, 1, "yes", 3] {
+            XCTAssertEqual(leanSyncCoreKeyVariant(appConfiguration: self.configuration(value)), .core, "\(value)")
+        }
+        for value: Any in [false, 0, "no"] {
+            XCTAssertEqual(leanSyncCoreKeyVariant(appConfiguration: self.configuration(value)), .old, "\(value)")
+        }
+        XCTAssertEqual(leanSyncCoreKeyVariant(appConfiguration: self.configuration(nil)), .old)
+    }
+
+    /// A one machine override reads as on (the core path) in a build that knows no `variant`; one written without the
+    /// field reads as it was.
+    func testTheOneMachineOverrideReadsAsOnInAnOlderBuild() throws {
+        struct Older: Decodable {
+            var useLeanSyncCore: Bool?
+        }
+        let encoded = try JSONEncoder().encode(LeanSyncCoreSettings.with(overrideVariant: .oneMachine))
+        XCTAssertEqual(try JSONDecoder().decode(Older.self, from: encoded).useLeanSyncCore, true)
+        XCTAssertEqual(try JSONDecoder().decode(LeanSyncCoreSettings.self, from: encoded).overrideVariant, .oneMachine)
+        let olderOn = try JSONEncoder().encode(LeanSyncCoreSettings(useLeanSyncCore: true))
+        XCTAssertEqual(try JSONDecoder().decode(LeanSyncCoreSettings.self, from: olderOn).overrideVariant, .core)
+        let olderOff = try JSONEncoder().encode(LeanSyncCoreSettings(useLeanSyncCore: false))
+        XCTAssertEqual(try JSONDecoder().decode(LeanSyncCoreSettings.self, from: olderOff).overrideVariant, .old)
+    }
+
+    /// The same for an account's last key (`LeanSyncCoreServerKeys.Key`).
+    func testAOneMachineServerKeyReadsAsOnInAnOlderBuild() throws {
+        struct Older: Decodable {
+            var accountId: Int64
+            var enabled: Bool
+        }
+        let encoded = try JSONEncoder().encode(LeanSyncCoreServerKeys.Key(accountId: 7, variant: .oneMachine))
+        XCTAssertEqual(try JSONDecoder().decode(Older.self, from: encoded).enabled, true)
+        XCTAssertEqual(try JSONDecoder().decode(LeanSyncCoreServerKeys.Key.self, from: encoded).resolvedVariant, .oneMachine)
+        let olderOn = try JSONEncoder().encode(LeanSyncCoreServerKeys.Key(accountId: 7, enabled: true))
+        XCTAssertEqual(try JSONDecoder().decode(LeanSyncCoreServerKeys.Key.self, from: olderOn).resolvedVariant, .core)
+    }
+
     func testALoginsKeyDecidesItsFirstLaunch() throws {
         let fixture = try StateSyncFixture(name: "lean-key-login")
         defer {

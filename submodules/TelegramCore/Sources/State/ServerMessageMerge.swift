@@ -36,10 +36,43 @@ func mergedServerMessageUpdate(previous previousMessage: Message, updated messag
         }
     }
 
+    updatedAttributes = mergedServerReactionAttributes(previous: previousMessage.attributes, updated: updatedAttributes)
+
     var updatedMedia = message.media
     if let previousPaidContent = previousMessage.media.first(where: { $0 is TelegramMediaPaidContent }) as? TelegramMediaPaidContent, case .full = previousPaidContent.extendedMedia.first {
         updatedMedia = previousMessage.media
     }
 
     return message.withUpdatedLocalTags(updatedLocalTags).withUpdatedFlags(updatedFlags).withUpdatedAttributes(updatedAttributes).withUpdatedMedia(updatedMedia)
+}
+
+private func mergedServerReactionAttributes(previous: [MessageAttribute], updated: [MessageAttribute]) -> [MessageAttribute] {
+    var result = updated
+    for attribute in previous {
+        if attribute is PendingReactionsMessageAttribute, !result.contains(where: { $0 is PendingReactionsMessageAttribute }) {
+            result.append(attribute)
+        } else if attribute is PendingStarsReactionsMessageAttribute, !result.contains(where: { $0 is PendingStarsReactionsMessageAttribute }) {
+            result.append(attribute)
+        }
+    }
+    guard let previousReactions = previous.first(where: { $0 is ReactionsMessageAttribute }) as? ReactionsMessageAttribute,
+          previousReactions.reactions.contains(where: { $0.isSelected }),
+          let index = result.firstIndex(where: { $0 is ReactionsMessageAttribute }),
+          let updatedReactions = result[index] as? ReactionsMessageAttribute,
+          !updatedReactions.reactions.contains(where: { $0.isSelected }) else {
+        return result
+    }
+    var reactions = updatedReactions.reactions
+    var changed = false
+    for i in 0 ..< reactions.count {
+        guard let own = previousReactions.reactions.first(where: { $0.value == reactions[i].value }), let chosenOrder = own.chosenOrder, reactions[i].count >= own.count else {
+            continue
+        }
+        reactions[i].chosenOrder = chosenOrder
+        changed = true
+    }
+    if changed {
+        result[index] = ReactionsMessageAttribute(canViewList: updatedReactions.canViewList, isTags: updatedReactions.isTags, reactions: reactions, recentPeers: updatedReactions.recentPeers, topPeers: updatedReactions.topPeers)
+    }
+    return result
 }

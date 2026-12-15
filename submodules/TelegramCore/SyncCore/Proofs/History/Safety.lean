@@ -183,12 +183,20 @@ def validClosed (s : HStore) (page gone found : List Nat) : HStore := { s with s
 
 def staleClosed (s : HStore) (page ids : List Nat) (cl : Bool) (closed : Nat × Nat) : HStore := { s with stored := s.stored ++ page.filter fun i => !s.stored.contains i, holes := if cl then subtractRange s.holes closed.1 closed.2 else s.holes, unverified := s.unverified ++ ids }
 
-def tooLongClosed (s : HStore) (server : List Nat) : HStore :=
+def tooLongClosed0 (s : HStore) (server : List Nat) : HStore :=
   { s with stored := s.stored ++ (server.reverse.take hCount).filter fun i => !s.stored.contains i,
            holes := s.holes ++ (tooLongHole s.synced server).toList,
            unverified := s.unverified ++ s.stored,
-           synced := (listMax server).or s.synced,
+           synced := match listMax server with
+             | some top => some (max s.anchor top)
+             | none => s.synced,
            behind := [] }
+
+/-- `tooLongClosed0` with its top's clear (`tooLongStore`'s, phase C2's H1). -/
+def tooLongClosed (s : HStore) (server : List Nat) : HStore :=
+  match listMax server with
+  | some top => (tooLongClosed0 s server).clearAboveIf (s.clearsAbove top) top
+  | none => tooLongClosed0 s server
 
 /-- The close skipping I-2's window takes the holes outside the closed range, and those inside it within the window. -/
 theorem inHole_closeSkipping (holes : List (Nat × Nat)) (closed : Nat × Nat) (kept : Option (Nat × Nat))
@@ -357,6 +365,21 @@ theorem tagSpaces_ne : ∀ sp ∈ tagSpaces, sp ≠ Space.main := by
 
 theorem filter_ne_main (l : List Space) : ∀ sp ∈ l.filter (· != Space.main), sp ≠ Space.main := by
   intro sp h; simpa using (List.mem_filter.mp h).2
+
+/-- A forum's topics holed from 1 (H4) touch only the topics' spaces. -/
+theorem holeThreadsFromOne_mainEq (s : HStore) : MainEq s.holeThreadsFromOne s := by
+  unfold HStore.holeThreadsFromOne
+  refine foldl_mainEq _ _ (fun t sp hsp => addIn_mainEq t ?_ 1 topId) s
+  intro he
+  have := (List.mem_filter.mp hsp).2
+  rw [he] at this
+  simp [Space.main] at this
+
+theorem channelResetWrite_mainEq (m : Nat → List Space) (s : HStore) (how : ChannelResetHow) (forum : Bool) :
+    MainEq (channelResetWrite m s how forum) (channelResetStoreAll m s how) := by
+  unfold channelResetWrite; split
+  · exact holeThreadsFromOne_mainEq _
+  · exact MainEq.refl _
 
 theorem addOthersEvery_mainEq (s : HStore) (lo hi : Nat) : MainEq (s.addOthersEvery lo hi) s := by
   unfold HStore.addOthersEvery
@@ -558,9 +581,20 @@ theorem gappedAll_mainEq (s : HStore) (lo hi next : Nat) : MainEq (s.gappedAll l
 theorem tooLongStoreAll_mainEq (m : Nat → List Space) (s : HStore) (server : List Nat) :
     MainEq (tooLongStoreAll m s server) (tooLongStore s server) := by
   unfold tooLongStoreAll; dsimp only
+  have h1 := foldl_mainEq (fun t id => t.addAllIn ((m id).filter (· != Space.main)) (s.anchor + 1) (id - 1))
+    ((server.reverse.take hCount).filter fun i => !s.stored.contains i)
+    (fun t _ _ => addAllIn_mainEq t (filter_ne_main _) _ _) (tooLongStore s server)
+  have h2 : ∀ x : HStore, MainEq x (List.foldl (fun t id => t.addAllIn ((m id).filter (· != Space.main)) (s.anchor + 1)
+      (id - 1)) (tooLongStore s server) ((server.reverse.take hCount).filter fun i => !s.stored.contains i)) →
+      MainEq x (tooLongStore s server) := fun x hx => hx.trans h1
   split
-  · exact (addOthersEvery_mainEq _ _ _).trans (foldl_mainEq _ _ (fun t _ _ => addAllIn_mainEq t (filter_ne_main _) _ _) _)
-  · exact foldl_mainEq _ _ (fun t _ _ => addAllIn_mainEq t (filter_ne_main _) _ _) _
+  · refine (addOthersEvery_mainEq _ _ _).trans ?_
+    split
+    · exact h2 _ (clearTagsAboveIf_mainEq _ _ _)
+    · exact h1
+  · split
+    · exact h2 _ (clearTagsAboveIf_mainEq _ _ _)
+    · exact h1
 
 /-- A thread's or a tag's fill in the main history: its page's new ids stored, every hole kept, and R2's hole
 `[a + 1, M − 1]` below each new id `M` (the main history is one of `M`'s other spaces). -/
@@ -650,6 +684,52 @@ theorem clearAboveIf_eq (s : HStore) (c : Bool) (x : Nat) : ∃ h, s.clearAboveI
   obtain ⟨h, e⟩ := clearAboveIf_eq s c x; rw [e]
 @[simp] theorem clearAboveIf_synced (s : HStore) (c : Bool) (x : Nat) : (s.clearAboveIf c x).synced = s.synced := by
   obtain ⟨h, e⟩ := clearAboveIf_eq s c x; rw [e]
+@[simp] theorem clearAboveIf_spaceHoles (s : HStore) (c : Bool) (x : Nat) :
+    (s.clearAboveIf c x).spaceHoles = s.spaceHoles := by
+  obtain ⟨h, e⟩ := clearAboveIf_eq s c x; rw [e]
+
+/-! The too-long store: `tooLongBase` and its top's clear (phase C2's H1), which writes nothing but holes. -/
+
+theorem tooLongStore_eq (s : HStore) (server : List Nat) :
+    ∃ h, tooLongStore s server = { tooLongBase s server with holes := h } := by
+  unfold tooLongStore; split
+  · exact clearAboveIf_eq _ _ _
+  · exact ⟨_, rfl⟩
+@[simp] theorem tooLongStore_stored (s : HStore) (server : List Nat) :
+    (tooLongStore s server).stored = (tooLongBase s server).stored := by
+  obtain ⟨h, e⟩ := tooLongStore_eq s server; rw [e]
+@[simp] theorem tooLongStore_unverified (s : HStore) (server : List Nat) :
+    (tooLongStore s server).unverified = (tooLongBase s server).unverified := by
+  obtain ⟨h, e⟩ := tooLongStore_eq s server; rw [e]
+@[simp] theorem tooLongStore_behind (s : HStore) (server : List Nat) :
+    (tooLongStore s server).behind = (tooLongBase s server).behind := by
+  obtain ⟨h, e⟩ := tooLongStore_eq s server; rw [e]
+@[simp] theorem tooLongStore_synced (s : HStore) (server : List Nat) :
+    (tooLongStore s server).synced = (tooLongBase s server).synced := by
+  obtain ⟨h, e⟩ := tooLongStore_eq s server; rw [e]
+theorem tooLongStore_spaceHoles' (s : HStore) (server : List Nat) :
+    (tooLongStore s server).spaceHoles = (tooLongBase s server).spaceHoles := by
+  obtain ⟨h, e⟩ := tooLongStore_eq s server; rw [e]
+theorem tooLongStore_marks' (s : HStore) (server : List Nat) :
+    (tooLongStore s server).marks = (tooLongBase s server).marks := by
+  obtain ⟨h, e⟩ := tooLongStore_eq s server; rw [e]
+@[simp] theorem tooLongBase_marks (s : HStore) (server : List Nat) : (tooLongBase s server).marks = s.marks := rfl
+@[simp] theorem tooLongBase_spaceHoles (s : HStore) (server : List Nat) :
+    (tooLongBase s server).spaceHoles = s.spaceHoles := rfl
+theorem tooLongClosed_eq (s : HStore) (server : List Nat) :
+    ∃ h, tooLongClosed s server = { tooLongClosed0 s server with holes := h } := by
+  unfold tooLongClosed; split
+  · exact clearAboveIf_eq _ _ _
+  · exact ⟨_, rfl⟩
+@[simp] theorem tooLongClosed_stored (s : HStore) (server : List Nat) :
+    (tooLongClosed s server).stored = (tooLongClosed0 s server).stored := by
+  obtain ⟨h, e⟩ := tooLongClosed_eq s server; rw [e]
+@[simp] theorem tooLongClosed_unverified (s : HStore) (server : List Nat) :
+    (tooLongClosed s server).unverified = (tooLongClosed0 s server).unverified := by
+  obtain ⟨h, e⟩ := tooLongClosed_eq s server; rw [e]
+@[simp] theorem tooLongClosed_behind (s : HStore) (server : List Nat) :
+    (tooLongClosed s server).behind = (tooLongClosed0 s server).behind := by
+  obtain ⟨h, e⟩ := tooLongClosed_eq s server; rw [e]
 
 theorem deliverInOrder_stored {s : HStore} {xs : List Nat} (i : Nat) :
     i ∈ (s.deliverInOrder xs).stored ↔ i ∈ s.stored ∨ i ∈ xs := by
@@ -1851,6 +1931,11 @@ which sets one to its answer's newest id. -/
     (s.withHolesIn sp l).marks = s.marks := by unfold HStore.withHolesIn; split <;> rfl
 @[simp] theorem addIn_marks (s : HStore) (sp : Space) (lo hi : Nat) : (s.addIn sp lo hi).marks = s.marks :=
   withHolesIn_marks _ _ _
+@[simp] theorem holeThreadsFromOne_marks (s : HStore) : s.holeThreadsFromOne.marks = s.marks := by
+  unfold HStore.holeThreadsFromOne; exact foldl_field (·.marks) _ (fun t _ => addIn_marks t _ _ _) _ _
+@[simp] theorem channelResetWrite_marks (m : Nat → List Space) (s : HStore) (how : ChannelResetHow) (forum : Bool) :
+    (channelResetWrite m s how forum).marks = (channelResetStoreAll m s how).marks := by
+  unfold channelResetWrite; split <;> simp
 @[simp] theorem removeIn_marks (s : HStore) (sp : Space) (lo hi : Nat) : (s.removeIn sp lo hi).marks = s.marks :=
   withHolesIn_marks _ _ _
 @[simp] theorem addAllIn_marks (s : HStore) (sps : List Space) (lo hi : Nat) : (s.addAllIn sps lo hi).marks = s.marks :=
@@ -1911,13 +1996,19 @@ which sets one to its answer's newest id. -/
   unfold HStore.gappedAll; simp
 @[simp] theorem storeOutAll_marks (s : HStore) (m : Nat → List Space) (id : Nat) :
     (s.storeOutAll m id).marks = s.marks := by unfold HStore.storeOutAll; simp
-@[simp] theorem tooLongStore_marks (s : HStore) (server : List Nat) : (tooLongStore s server).marks = s.marks := rfl
+@[simp] theorem tooLongStore_marks (s : HStore) (server : List Nat) : (tooLongStore s server).marks = s.marks := by
+  rw [tooLongStore_marks']; rfl
 @[simp] theorem tooLongStoreAll_marks (m : Nat → List Space) (s : HStore) (server : List Nat) :
     (tooLongStoreAll m s server).marks = s.marks := by
   unfold tooLongStoreAll; dsimp only
   split
-  · rw [addOthersEvery_marks, foldl_field (·.marks) _ (fun t _ => addAllIn_marks t _ _ _) _ _, tooLongStore_marks]
-  · rw [foldl_field (·.marks) _ (fun t _ => addAllIn_marks t _ _ _) _ _, tooLongStore_marks]
+  · rw [addOthersEvery_marks]
+    split
+    · rw [clearTagsAboveIf_marks, foldl_field (·.marks) _ (fun t _ => addAllIn_marks t _ _ _) _ _, tooLongStore_marks]
+    · rw [foldl_field (·.marks) _ (fun t _ => addAllIn_marks t _ _ _) _ _, tooLongStore_marks]
+  · split
+    · rw [clearTagsAboveIf_marks, foldl_field (·.marks) _ (fun t _ => addAllIn_marks t _ _ _) _ _, tooLongStore_marks]
+    · rw [foldl_field (·.marks) _ (fun t _ => addAllIn_marks t _ _ _) _ _, tooLongStore_marks]
 @[simp] theorem validateStore_marks (s : HStore) (page gone found : List Nat) :
     (validateStore s page gone found).marks = s.marks := rfl
 @[simp] theorem validateStoreAll_marks (m : Nat → List Space) (s : HStore) (page gone found : List Nat) :
@@ -3028,10 +3119,10 @@ theorem HInv.foreignWrite {w w' : HistoryWorld} (hi : HInv w) {peer id : Nat} (h
 hole from just above its anchor to just below the server's top, every stored message unverified, and owes nothing.
 Every id it owed that the server still has is under the hole or among the newest (`tooLong_covers`), so the store
 agrees. Every record is from before it. -/
-theorem HInv.tooLong {w w' : HistoryWorld} (hi : HInv w) (hgo : GapsOk w) (hao : AnchorOk w) {peer : Nat}
+theorem HInv.tooLong0 {w w' : HistoryWorld} (hi : HInv w) (hgo : GapsOk w) (hao : AnchorOk w) {peer : Nat}
     {drop : List Nat} {c : HChat} (hc : w.chat? peer = some c)
     (hchats : w'.chats = w.chats.map (gapChat peer drop)) (hnext : w'.nextId = w.nextId)
-    (hstores : w'.stores = (w.setStore peer (tooLongClosed (w.store peer) (c.server.filter (!drop.contains ·)))).stores)
+    (hstores : w'.stores = (w.setStore peer (tooLongClosed0 (w.store peer) (c.server.filter (!drop.contains ·)))).stores)
     (hdel : w'.deleted = w.deleted) (hgaps : w'.gaps = w.gaps + 1) (hans : w'.answered = w.answered) (hspW : w'.spaces = w.spaces := by first | rfl | simp) :
     HInv w' := by
   obtain ⟨hcm, hcp⟩ := chat?_mem hc
@@ -3056,21 +3147,21 @@ theorem HInv.tooLong {w w' : HistoryWorld} (hi : HInv w) (hgo : GapsOk w) (hao :
       · have : (d.peer == c.peer) = false := by simp; omega
         simp [gapChat, this, hq]
   have hcs : w.serverIds c.peer = c.server := serverIds_of_mem hi.nodup hcm
-  have hst' : ∀ q, w'.store q = (w.setStore c.peer (tooLongClosed s S)).store q := by
+  have hst' : ∀ q, w'.store q = (w.setStore c.peer (tooLongClosed0 s S)).store q := by
     intro q; simp [HistoryWorld.store, hstores, s, S]
   have hother : ∀ q, q ≠ c.peer → w'.store q = w.store q := fun q h => by
     rw [hst', store_setStore_other _ _ h]
-  have hself : w'.store c.peer = tooLongClosed s S := by rw [hst', store_setStore_same]
+  have hself : w'.store c.peer = tooLongClosed0 s S := by rw [hst', store_setStore_same]
   have hSsub : ∀ i ∈ S, i ∈ c.server ∧ i ∉ drop := fun i h => by
     simp only [S, List.mem_filter, Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not] at h; exact h
   have hnewS : ∀ i ∈ S.reverse.take hCount, i ∈ S := fun i h => List.mem_reverse.mp (List.mem_of_mem_take h)
   have hstP : ∀ i, i ∈ (w'.store c.peer).stored ↔ i ∈ s.stored ∨ (i ∈ S.reverse.take hCount ∧ i ∉ s.stored) := by
-    intro i; rw [hself]; simp [tooLongClosed, List.mem_filter]
+    intro i; rw [hself]; simp [tooLongClosed0, List.mem_filter]
   have hunvP : ∀ i, i ∈ (w'.store c.peer).unverified ↔ i ∈ s.unverified ∨ i ∈ s.stored := by
-    intro i; rw [hself]; simp [tooLongClosed]
+    intro i; rw [hself]; simp [tooLongClosed0]
   have hholeP : ∀ i, (w'.store c.peer).hole i ↔
       s.hole i ∨ ∃ h ∈ (tooLongHole s.synced S).toList, h.1 ≤ i ∧ i ≤ h.2 := by
-    intro i; rw [hself]; simp only [tooLongClosed, HStore.hole, List.mem_append]
+    intro i; rw [hself]; simp only [tooLongClosed0, HStore.hole, List.mem_append]
     constructor
     · rintro ⟨h, hm | hm, h1⟩
       · exact Or.inl ⟨h, hm, h1⟩
@@ -3824,6 +3915,162 @@ theorem clearAboveIf_hole_keep {s : HStore} {c : Bool} {x i : Nat} (h : s.hole i
   unfold HStore.clearAboveIf; split
   · exact clearAbove_hole_keep h hk
   · exact h
+
+/-- `clearAboveIf` only takes holes away. -/
+theorem clearAboveIf_hole_sub {s : HStore} {c : Bool} {x i : Nat} (h : (s.clearAboveIf c x).hole i) : s.hole i := by
+  unfold HStore.clearAboveIf at h; split at h
+  · unfold HStore.clearAbove at h; split at h
+    · simp only [HStore.hole] at h ⊢; exact ((inHole_subtract _ _ _ i).mp h).1
+    · exact h
+  · exact h
+
+/-- Two stores storing the same ids, the second holing at least what the first does, still do after one clear. -/
+theorem clearAboveIf_hole_mono {s t : HStore} (hm : ∀ i, s.hole i → t.hole i) (hst : s.stored = t.stored) (c : Bool)
+    (x i : Nat) (h : (s.clearAboveIf c x).hole i) : (t.clearAboveIf c x).hole i := by
+  unfold HStore.clearAboveIf at h ⊢
+  cases c with
+  | false => rw [if_neg Bool.false_ne_true] at h ⊢; exact hm i h
+  | true =>
+    rw [if_pos rfl] at h ⊢
+    unfold HStore.clearAbove at h ⊢
+    rw [hst] at h
+    split at h
+    · rename_i hall
+      rw [if_pos hall]
+      simp only [HStore.hole] at h ⊢
+      obtain ⟨h1, h2⟩ := (inHole_subtract _ _ _ i).mp h
+      exact (inHole_subtract _ _ _ i).mpr ⟨hm i h1, h2⟩
+    · rename_i hall
+      rw [if_neg hall]; exact hm i h
+
+/-- The too-long store's holes: its base's, but for those its top's clear took (phase C2's H1). -/
+theorem tooLongStore_hole_sub {s : HStore} {server : List Nat} {i : Nat} (h : (tooLongStore s server).hole i) :
+    (tooLongBase s server).hole i := by
+  unfold tooLongStore at h; split at h
+  · exact clearAboveIf_hole_sub h
+  · exact h
+
+theorem tooLongStore_hole_keep {s : HStore} {server : List Nat} {i : Nat} (h : (tooLongBase s server).hole i)
+    (hk : ∀ top, listMax server = some top → s.clearsAbove top = true → i < top) : (tooLongStore s server).hole i := by
+  unfold tooLongStore; split
+  · rename_i top htop
+    unfold HStore.clearAboveIf; split
+    · rename_i hc; exact clearAbove_hole_keep h (Or.inl (hk top htop hc))
+    · exact h
+  · exact h
+
+/-- The closed store's holes lie in the store's: before the clear (`uncovered` merges the same hole), and after it. -/
+theorem tooLongClosed_hole_le {s : HStore} {S : List Nat} {i : Nat} (h : (tooLongClosed s S).hole i) :
+    (tooLongStore s S).hole i := by
+  have base : ∀ j, (tooLongClosed0 s S).hole j → (tooLongBase s S).hole j := fun j hj => by
+    simp only [HStore.hole, tooLongClosed0, tooLongBase] at hj ⊢
+    obtain ⟨x, hx, hxi⟩ := hj
+    rcases List.mem_append.mp hx with hm | hm
+    · exact ⟨x, List.mem_append_left _ hm, hxi⟩
+    · generalize tooLongHole s.synced S = th at hm ⊢
+      cases th with
+      | none => cases hm
+      | some y =>
+        simp at hm; subst hm
+        simp only [Option.map_some, Option.getD_some]
+        exact (inHole_append_uncovered _ _ _ j).mpr (Or.inr hxi)
+  unfold tooLongClosed at h; unfold tooLongStore
+  cases hm : listMax S with
+  | none => rw [hm] at h; exact base i h
+  | some top => rw [hm] at h; exact clearAboveIf_hole_mono base rfl _ _ _ h
+
+/-- A sorted list's newest id is among its last `k` (`k > 0`): a too-long answer stores its top. -/
+theorem listMax_mem_reverse_take {S : List Nat} (hs : S.Pairwise (· < ·)) {top : Nat} (h : listMax S = some top)
+    {k : Nat} (hk : 0 < k) : top ∈ S.reverse.take k := by
+  have hrs : S.reverse.Pairwise (fun a b => b < a) := List.pairwise_reverse.mpr hs
+  cases hr : S.reverse with
+  | nil => rw [List.reverse_eq_nil_iff.mp hr] at h; simp [listMax] at h
+  | cons a rest =>
+    have ha : a ∈ S := by rw [← List.mem_reverse, hr]; exact List.mem_cons_self ..
+    have hle : a ≤ top := listMax_ge h a ha
+    have htop : top ∈ S := listMax_mem h
+    rw [← List.mem_reverse, hr] at htop
+    rcases List.mem_cons.mp htop with h1 | h1
+    · subst h1
+      cases k with
+      | zero => omega
+      | succ k => simp
+    · rw [hr] at hrs
+      have := List.rel_of_pairwise_cons hrs h1
+      omega
+
+/-- Clearing a chat's holes from `x` up keeps the invariant when the chat's server has no id above `x` and holds `x`
+exactly when the store does: above `x` nothing is stored (the clear's condition) and nothing is on the server. -/
+theorem HInv.clearAboveAt {w W' : HistoryWorld} {p : Nat} {s0 : HStore}
+    (hi : HInv { W' with stores := (w.setStore p s0).stores }) (c : Bool) (x : Nat)
+    (hsrv : ∀ i ∈ W'.serverIds p, i ≤ x) (hx : x ∈ s0.stored ↔ x ∈ W'.serverIds p) :
+    HInv { W' with stores := (w.setStore p (s0.clearAboveIf c x)).stores } := by
+  have hst : ∀ (s : HStore) q, ({ W' with stores := (w.setStore p s).stores } : HistoryWorld).store q =
+      if q = p then s else w.store q := fun s q => store_setStore w p q s
+  refine hi.reshape rfl rfl rfl rfl rfl (fun q i h => ?_) (fun q i h => Or.inl ?_) (fun q => ?_) (fun q i h => Or.inl ?_) ?_
+  · rw [hst] at h ⊢; by_cases hq : q = p
+    · rw [if_pos hq] at h ⊢; rw [clearAboveIf_stored]; exact h
+    · rw [if_neg hq] at h ⊢; exact h
+  · rw [hst] at h ⊢; by_cases hq : q = p
+    · rw [if_pos hq] at h ⊢; rw [clearAboveIf_stored] at h; exact h
+    · rw [if_neg hq] at h ⊢; exact h
+  · rw [hst, hst]; by_cases hq : q = p
+    · rw [if_pos hq, if_pos hq, clearAboveIf_unverified]
+    · rw [if_neg hq, if_neg hq]
+  · rw [hst] at h ⊢; by_cases hq : q = p
+    · rw [if_pos hq] at h ⊢; rw [clearAboveIf_behind]; exact h
+    · rw [if_neg hq] at h ⊢; exact h
+  · intro d hd i hh hu hb
+    have hag := hi.agrees d hd i
+    rw [hst] at hh hu hb hag ⊢
+    by_cases hdp : d.peer = p
+    · rw [if_pos hdp] at hh hu hb hag ⊢
+      rw [clearAboveIf_unverified] at hu; rw [clearAboveIf_behind] at hb; rw [clearAboveIf_stored]
+      by_cases hs0 : s0.hole i
+      · have hk : ¬ (i < x ∨ ∃ j ∈ s0.stored, x < j) := fun hk => hh (clearAboveIf_hole_keep hs0 hk)
+        have hds : W'.serverIds p = d.server := by
+          have := serverIds_of_mem hi.nodup hd; rw [hdp] at this; exact this
+        rcases Nat.lt_or_ge x i with hgt | hle
+        · constructor
+          · intro hm; exact absurd (hsrv i (hds ▸ hm)) (by omega)
+          · intro hm; exact absurd hgt (Nat.not_lt.mpr (Nat.not_lt.mp fun hlt => hk (Or.inr ⟨i, hm, hlt⟩)))
+        · have hix : i = x := Nat.le_antisymm hle (Nat.not_lt.mp fun hlt => hk (Or.inl hlt))
+          subst hix; rw [← hds]; exact hx.symm
+      · exact hag hs0 hu hb
+    · rw [if_neg hdp] at hh hu hb hag ⊢; exact hag hh hu hb
+
+/-- A channel's too-long answer (F-1) keeps the invariant: `HInv.tooLong0`'s store, then its top's clear (H1), which
+takes no hole from an id the server has: the server's newest is the answer's top, stored by it. -/
+theorem HInv.tooLong {w w' : HistoryWorld} (hi : HInv w) (hgo : GapsOk w) (hao : AnchorOk w) {peer : Nat}
+    {drop : List Nat} {c : HChat} (hc : w.chat? peer = some c)
+    (hchats : w'.chats = w.chats.map (gapChat peer drop)) (hnext : w'.nextId = w.nextId)
+    (hstores : w'.stores = (w.setStore peer (tooLongClosed (w.store peer) (c.server.filter (!drop.contains ·)))).stores)
+    (hdel : w'.deleted = w.deleted) (hgaps : w'.gaps = w.gaps + 1) (hans : w'.answered = w.answered)
+    (hspW : w'.spaces = w.spaces := by first | rfl | simp) :
+    HInv w' := by
+  have h0 : HInv { w' with stores := (w.setStore peer (tooLongClosed0 (w.store peer) (c.server.filter (!drop.contains ·)))).stores } :=
+    hi.tooLong0 hgo hao hc hchats hnext rfl hdel hgaps hans hspW
+  obtain ⟨hcm, hcp⟩ := chat?_mem hc
+  have hgm : gapChat peer drop c ∈ w'.chats := by rw [hchats]; exact List.mem_map_of_mem hcm
+  have hgc : gapChat peer drop c = { c with server := c.server.filter (!drop.contains ·) } := by simp [gapChat, hcp]
+  have hsv : w'.serverIds peer = c.server.filter (!drop.contains ·) := by
+    have := serverIds_of_mem h0.nodup hgm; rw [hgc] at this; simp only at this; rw [hcp] at this; exact this
+  have hsorted : (c.server.filter (!drop.contains ·)).Pairwise (· < ·) := (hi.sorted c hcm).filter _
+  refine HInv.congr (w := { w' with stores := (w.setStore peer (tooLongClosed (w.store peer)
+    (c.server.filter (!drop.contains ·)))).stores }) ?_ rfl rfl hstores rfl rfl rfl
+  unfold tooLongClosed; split
+  · rename_i top htop
+    refine HInv.clearAboveAt h0 _ top (fun i h => listMax_ge htop i (hsv ▸ h)) ?_
+    rw [hsv]
+    constructor
+    · intro _; exact listMax_mem htop
+    · intro _
+      show top ∈ (w.store peer).stored ++ _
+      by_cases hts : top ∈ (w.store peer).stored
+      · exact List.mem_append_left _ hts
+      · exact List.mem_append_right _ (List.mem_filter.mpr ⟨listMax_mem_reverse_take hsorted htop (by decide),
+          by simpa using hts⟩)
+  · exact h0
 
 /-- The main history of a dialog top's store: the top stored; nothing else stored, unverified or owed changes; every hole
 kept below the top, and every one while something is stored above it; without the top stored, R2's hole below it. -/
@@ -5232,19 +5479,10 @@ theorem HInv.next {w w' : HistoryWorld} (hi : HInv w) (hgo : GapsOk w) (hao : An
     split at h
     · cases h
       exact HInv.widenAtMain (hi.tooLong hgo hao hc rfl rfl rfl rfl rfl rfl) rfl ((tooLongStoreAll_mainEq _ _ _).raised)
-        (fun i => by simp [tooLongStore, tooLongClosed]) (by simp [tooLongStore, tooLongClosed])
-        (by simp [tooLongStore, tooLongClosed]) (fun i h => by
-          simp only [HStore.hole, raised_holes, tooLongStore, tooLongClosed] at h ⊢
-          obtain ⟨x, hx, hxi⟩ := h
-          rcases List.mem_append.mp hx with hm | hm
-          · exact ⟨x, List.mem_append_left _ hm, hxi⟩
-          · generalize tooLongHole (w.store peer).synced (c.server.filter (!drop.contains ·)) = th at hm ⊢
-            cases th with
-            | none => cases hm
-            | some y =>
-              simp at hm; subst hm
-              simp only [Option.map_some, Option.getD_some]
-              exact (inHole_append_uncovered _ _ _ i).mpr (Or.inr hxi))
+        (fun i => by simp [tooLongBase, tooLongClosed0]) (by simp [tooLongBase, tooLongClosed0])
+        (by simp [tooLongBase, tooLongClosed0]) (fun i h => by
+          simp only [HStore.hole, raised_holes] at h ⊢
+          exact tooLongClosed_hole_le h)
     · rename_i hnr
       cases h
       exact hi.accountReset hgo hao hc (by simpa using hnr) rfl rfl rfl rfl rfl rfl
@@ -5273,7 +5511,8 @@ theorem HInv.next {w w' : HistoryWorld} (hi : HInv w) (hgo : GapsOk w) (hao : An
       cases h
       obtain ⟨hrc, hen⟩ : c.reconciles = false ∧ channelResetEnabled c.server (w.store peer) how = true := by
         simpa using hcond
-      exact hi.channelReset hgo hao hc hrc (channelReset_cond hen) rfl rfl rfl rfl rfl rfl
+      exact HInv.mainEqAt (hi.channelReset hgo hao hc hrc (channelReset_cond hen) rfl rfl rfl rfl rfl rfl) rfl
+        ((channelResetWrite_mainEq _ _ _ _).raised)
     · cases h
   | dialogTop peer =>
     simp only [HistoryWorld.next, Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
@@ -5937,8 +6176,8 @@ theorem AnchorOk.tooLong {w w' : HistoryWorld} (hi : HInv w) (hgo : GapsOk w) (h
   have hSsub : ∀ i ∈ S, i ∈ c.server := fun i hi' => (List.mem_filter.mp hi').1
   have hnewS : ∀ i ∈ S.reverse.take hCount, i ∈ S := fun i hi' => List.mem_reverse.mp (List.mem_of_mem_take hi')
   have hXs : ∀ i, i ∈ X.stored ↔ i ∈ s.stored ∨ i ∈ S.reverse.take hCount := fun i => by
-    simp only [X, tooLongStore, List.mem_append, List.mem_filter, Bool.not_eq_true', List.contains_eq_mem,
-      decide_eq_false_iff_not]
+    simp only [X, tooLongStore_stored, tooLongBase, List.mem_append, List.mem_filter, Bool.not_eq_true',
+      List.contains_eq_mem, decide_eq_false_iff_not]
     constructor
     · rintro (h' | ⟨h', _⟩)
       · exact Or.inl h'
@@ -5948,11 +6187,14 @@ theorem AnchorOk.tooLong {w w' : HistoryWorld} (hi : HInv w) (hgo : GapsOk w) (h
       · by_cases hs : i ∈ s.stored
         · exact Or.inl hs
         · exact Or.inr ⟨h', hs⟩
-  have hXu : ∀ i, i ∈ X.unverified ↔ i ∈ s.unverified ∨ i ∈ s.stored := fun i => by simp [X, tooLongStore]
-  have hXb : X.behind = [] := rfl
-  have hXh : ∀ i, s.hole i ∨ (∃ hh ∈ (tooLongHole s.synced S).toList, hh.1 ≤ i ∧ i ≤ hh.2) → X.hole i := by
-    intro i h'
-    simp only [HStore.hole, X, tooLongStore]
+  have hXu : ∀ i, i ∈ X.unverified ↔ i ∈ s.unverified ∨ i ∈ s.stored := fun i => by simp [X, tooLongBase]
+  have hXb : X.behind = [] := by simp [X, tooLongBase]
+  -- the top's clear (H1) takes only holes from the top up, when the anchor lies below the top
+  have hXh : ∀ i, (∀ top, listMax S = some top → s.clearsAbove top = true → i < top) →
+      s.hole i ∨ (∃ hh ∈ (tooLongHole s.synced S).toList, hh.1 ≤ i ∧ i ≤ hh.2) → X.hole i := by
+    intro i hk h'
+    refine tooLongStore_hole_keep ?_ hk
+    simp only [HStore.hole, tooLongBase]
     rcases h' with ⟨x, hx, hxi⟩ | ⟨x, hx, hxi⟩
     · exact ⟨x, List.mem_append_left _ hx, hxi⟩
     · generalize tooLongHole s.synced S = th at hx ⊢
@@ -5966,6 +6208,14 @@ theorem AnchorOk.tooLong {w w' : HistoryWorld} (hi : HInv w) (hgo : GapsOk w) (h
     rcases (hXu i).mp hu with hu | hu
     · exact (hXs i).mpr (Or.inl (h.unverified peer i hu))
     · exact (hXs i).mpr (Or.inl hu)
+  have hholeLt : ∀ i, (∃ hh ∈ (tooLongHole s.synced S).toList, hh.1 ≤ i ∧ i ≤ hh.2) →
+      ∀ top, listMax S = some top → s.clearsAbove top = true → i < top := by
+    intro i ⟨hh, hhm, _, hih⟩ top htop _
+    have hpos : 0 < top := hi.pos c hcm top (hSsub top (listMax_mem htop))
+    simp only [tooLongHole, htop, Option.map_some, Option.getD_some] at hhm
+    split at hhm
+    · simp at hhm; subst hhm; simp only at hih; omega
+    · cases hhm
   have hok := h.chat c hcm
   rw [hcp] at hok
   have hsorted : S.Pairwise (· < ·) := (hi.sorted c hcm).filter _
@@ -5998,22 +6248,27 @@ theorem AnchorOk.tooLong {w w' : HistoryWorld} (hi : HInv w) (hgo : GapsOk w) (h
         cases ht : listMax S with
         | none => rw [listMax_none ht] at hi'; cases hi'
         | some t =>
-          have hXa : X.anchor = t := by simp [X, tooLongStore, HStore.anchor, ht]
+          have hXa : X.anchor = max s.anchor t := by simp [X, tooLongBase, HStore.anchor, ht]
           rw [hXa] at hle
           by_cases hai : i ≤ s.anchor
           · rcases hok.r1 i (hSsub i hi') hai with h' | h'
             · exact Or.inl ((hXs i).mpr (Or.inl h'))
-            · exact Or.inr (hXh i (Or.inl h'))
+            · -- at or below the old anchor, which the clear runs above (`clearsAbove`)
+              refine Or.inr (hXh i (fun top htop hcl => ?_) (Or.inl h'))
+              have hpos : 0 < i := hi.pos _ hcm i (hSsub i hi')
+              cases hsy : s.synced with
+              | none => simp [HStore.anchor, hsy] at hai; omega
+              | some a =>
+                simp [HStore.clearsAbove, hsy] at hcl; simp [HStore.anchor, hsy] at hai; omega
           · rcases tooLong_covers hsorted (s := s) ⟨by simp only [HStore.anchor] at hai; omega,
               hok.top i (hSsub i hi')⟩ hi' with h' | h'
             · exact Or.inl ((hXs i).mpr (Or.inr h'))
-            · exact Or.inr (hXh i (Or.inr h'))
+            · exact Or.inr (hXh i (hholeLt i h') (Or.inr h'))
       · intro a ha i hi' hlt
         cases ht : listMax S with
         | none => rw [listMax_none ht] at hi'; cases hi'
         | some t =>
-          have : a = t := by simp [X, tooLongStore, ht] at ha; omega
-          subst this
+          have : t ≤ a := by simp [X, tooLongBase, ht] at ha; omega
           exact absurd (listMax_ge ht i hi') (by omega)
       · intro a _ i hi' hns
         rcases (hXs i).mp hi' with h' | h'
@@ -6025,10 +6280,13 @@ theorem AnchorOk.tooLong {w w' : HistoryWorld} (hi : HInv w) (hgo : GapsOk w) (h
   · rw [hnext]
     have hXa : X.anchor < w.nextId := by
       cases ht : listMax S with
-      | none => simp [X, tooLongStore, HStore.anchor, ht]; exact h.synced peer
+      | none => simp [X, tooLongBase, HStore.anchor, ht]; exact h.synced peer
       | some t =>
-        simp [X, tooLongStore, HStore.anchor, ht]
-        exact hi.fresh c hcm t (hSsub t (listMax_mem ht))
+        simp only [X, tooLongStore_synced, tooLongBase, HStore.anchor, ht, Option.getD_some]
+        have h1 : s.anchor < w.nextId := h.synced peer
+        have h2 := hi.fresh c hcm t (hSsub t (listMax_mem ht))
+        simp only [HStore.anchor] at h1
+        omega
     exact raised_anchor_lt hXa (fun j hj => by
       rcases (hXs j).mp hj with hj | hj
       · exact hi.storedFresh peer j hj
@@ -6046,7 +6304,7 @@ theorem AnchorOk.tooLong {w w' : HistoryWorld} (hi : HInv w) (hgo : GapsOk w) (h
       have hS : S = [] := by
         cases hm : listMax S with
         | none => exact listMax_none hm
-        | some t => simp [X, tooLongStore, hm] at hX
+        | some t => simp [X, tooLongBase, hm] at hX
       have hi2 := (hsv _ i).mp hi'
       rw [hp] at hi2
       have hcs : w.serverIds peer = c.server := by rw [← hcp]; exact serverIds_of_mem hi.nodup hcm
@@ -9723,7 +9981,8 @@ theorem AnchorOk.next {w w' : HistoryWorld} (hi : HInv w) (hgo : GapsOk w) (h : 
       cases hn
       obtain ⟨hrc, hen⟩ : c.reconciles = false ∧ channelResetEnabled c.server (w.store peer) how = true := by
         simpa using hcond
-      exact AnchorOk.channelReset hi hgo hw'.agrees h hc hrc (channelReset_cond hen) rfl rfl rfl rfl rfl rfl
+      exact AnchorOk.viaMain rfl ((channelResetWrite_mainEq _ _ _ _).raised) hw'.agrees fun hm =>
+        AnchorOk.channelReset hi hgo hm h hc hrc (channelReset_cond hen) rfl rfl rfl rfl rfl rfl
     · cases hn
   | dialogTop peer =>
     have hw' := HInv.next hi hgo h hp hn

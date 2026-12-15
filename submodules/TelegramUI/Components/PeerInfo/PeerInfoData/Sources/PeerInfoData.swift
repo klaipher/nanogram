@@ -298,6 +298,9 @@ public final class TelegramGlobalSettings {
     public let hasWatchApp: Bool
     public let enableQRLogin: Bool
     public let walletBalance: Int64?
+    /// The Nanogram Features switch "News" as the settings data last read it, so the rows that follow the News tab
+    /// (Contacts moves into Settings while News holds the tab) change with the switch.
+    public let newsSwitchedOn: Bool
     
     public init(
         suggestPhoneNumberConfirmation: Bool,
@@ -322,8 +325,10 @@ public final class TelegramGlobalSettings {
         hasPassport: Bool,
         hasWatchApp: Bool,
         enableQRLogin: Bool,
-        walletBalance: Int64?
+        walletBalance: Int64?,
+        newsSwitchedOn: Bool = NanogramFeaturesSettings.newsIsSwitchedOn
     ) {
+        self.newsSwitchedOn = newsSwitchedOn
         self.suggestPhoneNumberConfirmation = suggestPhoneNumberConfirmation
         self.suggestPasswordConfirmation = suggestPasswordConfirmation
         self.suggestPasswordSetup = suggestPasswordSetup
@@ -875,7 +880,8 @@ public func peerInfoScreenSettingsData(context: AccountContext, peerId: EnginePe
     let preferences = context.sharedContext.accountManager.sharedData(keys: [
         SharedDataKeys.proxySettings,
         ApplicationSpecificSharedDataKeys.inAppNotificationSettings,
-        ApplicationSpecificSharedDataKeys.experimentalUISettings
+        ApplicationSpecificSharedDataKeys.experimentalUISettings,
+        ApplicationSpecificSharedDataKeys.nanogramFeaturesSettings
     ])
     
     let notificationsAuthorizationStatus = Promise<AccessType>(.allowed)
@@ -1085,7 +1091,8 @@ public func peerInfoScreenSettingsData(context: AccountContext, peerId: EnginePe
             hasPassport: hasPassport,
             hasWatchApp: false,
             enableQRLogin: enableQRLogin,
-            walletBalance: walletBalance
+            walletBalance: walletBalance,
+            newsSwitchedOn: (sharedPreferences.entries[ApplicationSpecificSharedDataKeys.nanogramFeaturesSettings]?.get(NanogramFeaturesSettings.self) ?? NanogramFeaturesSettings.defaultSettings).news
         )
         
         return PeerInfoScreenData(

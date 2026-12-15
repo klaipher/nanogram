@@ -1349,6 +1349,7 @@ private func nanogramFeaturesSearchableItems(context: AccountContext) -> [Settin
     }
     let options: [(id: String, title: String, alternate: [String])] = [
         ("search-operators", strings.NanogramFeatures_Search_Operators, ["from:", "before:", "after:", "Filter"]),
+        ("news", strings.NanogramFeatures_News_Switch, ["News", "Feed", "Add to News"]),
         ("strip-tracking", strings.NanogramFeatures_Links_StripTracking, ["utm", "fbclid", "Privacy", "Clean Links"]),
         ("confirm-telegram-links", strings.NanogramFeatures_Links_ConfirmTelegram, ["t.me", "tg://", "Confirm"]),
         ("translation", strings.NanogramFeatures_Translation_Switch, ["Translate", "Apple Translation"]),

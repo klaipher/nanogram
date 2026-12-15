@@ -357,6 +357,74 @@ final class MessageHistoryAnchorTests: XCTestCase {
         XCTAssertEqual(self.holes(), self.range(11 ... 24))
     }
 
+    /// A tag's floor is its newest stored message, not its oldest: with messages of the tag stored at 12 and 40 and no
+    /// hole of the tag, a tag fill at 30 adds nothing there (differential test 5: the tag's index was read oldest-first,
+    /// and the fill holed 13...29).
+    func testATagFillBelowTheTagsNewestStoredMessageAddsNothingThere() {
+        let (peer, namespace) = (self.peer, self.namespace)
+        let tag1 = MessageHistoryAnchorTests.tag1
+        self.clean(peer, anchor: .id(10))
+        self.store([12, 40], tags: tag1, location: .Random)
+        // The main history keeps its holes below 40, so the anchor stays at 10; the tag's are gone.
+        self.fixture.transaction { transaction -> Void in
+            transaction.removeHole(peerId: peer, threadId: nil, namespace: namespace, space: .tag(tag1), range: 1 ... (Int32.max - 1))
+        }
+        XCTAssertEqual(self.anchor(peer), .id(10))
+        self.store([30], tags: tag1, location: .Fill(.tag(tag1), threadId: nil, range: 30 ... 30))
+        XCTAssertEqual(self.holes(.tag(tag1)), IndexSet())
+    }
+
+    /// An anchor written takes its derived value at once (phase C2: the Lean history model raises after every write): to
+    /// just below the lowest main hole above it, at most the newest stored message. Until then Postbox raised it only
+    /// around its next store or main hole removal, deciding by the written anchor in between.
+    func testAnAnchorWriteRaisesTheAnchorAtOnce() {
+        let (peer, namespace) = (self.peer, self.namespace)
+        self.clean(peer, anchor: .id(10))
+        self.store([11, 12], location: .InOrder)
+        XCTAssertEqual(self.anchor(peer), .id(12), "precondition")
+
+        self.fixture.transaction { transaction -> Void in
+            transaction.setMessageHistoryAnchor(peerId: peer, namespace: namespace, anchor: .id(5))
+        }
+        XCTAssertEqual(self.anchor(peer), .id(12), "no hole above 5 and 12 stored")
+
+        self.fixture.transaction { transaction -> Void in
+            transaction.addHole(peerId: peer, threadId: nil, namespace: namespace, space: .everywhere, range: 8 ... 8)
+            transaction.setMessageHistoryAnchor(peerId: peer, namespace: namespace, anchor: .id(5))
+        }
+        XCTAssertEqual(self.anchor(peer), .id(7), "a hole at 8")
+
+        self.fixture.transaction { transaction -> Void in
+            transaction.setMessageHistoryAnchor(peerId: peer, namespace: namespace, anchor: .none)
+        }
+        XCTAssertEqual(self.anchor(peer), MessageHistoryAnchor.none, "none stays none")
+    }
+
+    /// Clearing one thread's history leaves the chat's main and tag holes alone: they stand for every other message of
+    /// the chat (a forum topic deleted, a thread cleared). Until the fix every main hole of the chat went, and with them
+    /// every tag's.
+    func testClearingAThreadKeepsTheChatsMainAndTagHoles() {
+        let (peer, namespace) = (self.peer, self.namespace)
+        let tag1 = MessageHistoryAnchorTests.tag1
+        self.clean(peer, anchor: .id(10))
+        self.store([11], threadId: 5, location: .InOrder)
+        self.fixture.transaction { transaction -> Void in
+            transaction.addHole(peerId: peer, threadId: nil, namespace: namespace, space: .everywhere, range: 20 ... 30)
+        }
+        XCTAssertEqual(self.holes(), self.range(20 ... 30), "precondition")
+
+        self.fixture.transaction { transaction -> Void in
+            transaction.clearHistory(peer, threadId: 5, minTimestamp: nil, maxTimestamp: nil, namespaces: .all, forEachMedia: nil)
+        }
+        XCTAssertEqual(self.holes(), self.range(20 ... 30), "the chat's main holes went with one thread's clear")
+        XCTAssertEqual(self.holes(.tag(tag1)), self.range(20 ... 30), "a tag's holes went with one thread's clear")
+
+        self.fixture.transaction { transaction -> Void in
+            transaction.clearHistory(peer, threadId: nil, minTimestamp: nil, maxTimestamp: nil, namespaces: .all, forEachMedia: nil)
+        }
+        XCTAssertEqual(self.holes(), IndexSet(), "the chat's clear removes every hole")
+    }
+
     /// A chat whose namespace the seed anchors not behaves as today: a batch clears from its lowest id, a random store
     /// adds nothing.
     func testANoAnchorChatBehavesAsToday() {

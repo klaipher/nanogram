@@ -380,8 +380,8 @@ func networkUsageStats(basePath: String, reset: ResetNetworkUsageStats) -> Signa
                     wifi: NetworkUsageStatsDirectionsEntry(
                         incoming: dict[UsageCalculationTag(connection: .wifi, direction: .incoming, category: .voiceMessages).key]!,
                         outgoing: dict[UsageCalculationTag(connection: .wifi, direction: .outgoing, category: .voiceMessages).key]!)),
-                resetWifiTimestamp: Int32(dict[UsageCalculationResetKey.wifi.rawValue]!),
-                resetCellularTimestamp: Int32(dict[UsageCalculationResetKey.cellular.rawValue]!)
+                resetWifiTimestamp: Int32(exactly: dict[UsageCalculationResetKey.wifi.rawValue]!) ?? 0,
+                resetCellularTimestamp: Int32(exactly: dict[UsageCalculationResetKey.cellular.rawValue]!) ?? 0
             ))
         })!
         return ActionDisposable {

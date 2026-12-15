@@ -244,7 +244,7 @@ func syncCoreHistoryGapEpoch(peerId: PeerId, resets: Atomic<Int>, gaps: Atomic<[
 
 extension AccountStateManager.Impl {
     /// Whether each user is a bot with a forum (`historyFillReconciles` reads it), for the holes' entries.
-    func syncCoreHistoryReadUserForums(_ host: SyncCoreHost, peerIds: Set<PeerId>) {
+    func syncCoreHistoryReadUserForums(_ host: any SyncCoreHosting, peerIds: Set<PeerId>) {
         let queue = self.queue
         let _ = (self.postbox.transaction { transaction -> [PeerId: Bool] in
             var result: [PeerId: Bool] = [:]
@@ -262,7 +262,7 @@ extension AccountStateManager.Impl {
     /// `send`: the hole's request from the machine's bounds, sent once; its answer parsed and boxed. A request that
     /// cannot be built (no peer, a sub-peer not stored, an unknown filter: the old path's `.never()`) answers
     /// `unavailable`. A preload fill asks through the background download session (`ChatHistoryPreloadManager`'s).
-    func syncCoreHistorySend(_ host: SyncCoreHost, token: SyncCoreToken, viewEntry: MessageHistoryHolesViewEntry, bounds: SyncCoreHistoryBounds, preload: Bool) {
+    func syncCoreHistorySend(_ host: any SyncCoreHosting, token: SyncCoreToken, viewEntry: MessageHistoryHolesViewEntry, bounds: SyncCoreHistoryBounds, preload: Bool) {
         let queue = self.queue
         let postbox = self.postbox
         let accountPeerId = self.accountPeerId
@@ -343,7 +343,7 @@ extension AccountStateManager.Impl {
 
     /// `readCandidates`: the stored messages the page leaves out over what it justifies (`filledRange`), with their
     /// versions and the answer's, kept with the page; those inside the machine's range cross back.
-    func syncCoreHistoryReadCandidates(_ host: SyncCoreHost, token: SyncCoreToken, closed: SyncCoreHistoryIdRange, content: AnyObject?) {
+    func syncCoreHistoryReadCandidates(_ host: any SyncCoreHosting, token: SyncCoreToken, closed: SyncCoreHistoryIdRange, content: AnyObject?) {
         let queue = self.queue
         guard let box = content as? SyncCoreHistoryPageBox else {
             host.feedHistory(.candidates(token: token, ids: []))
@@ -366,7 +366,7 @@ extension AccountStateManager.Impl {
 
     /// `confirm`: the batch's confirmation (`confirmStoredMessagesOnce`, each request sent once), kept with the page;
     /// the ids it found gone cross back, or its error, classified (H-c: a failed confirmation closes nothing).
-    func syncCoreHistoryConfirm(_ host: SyncCoreHost, token: SyncCoreToken, batch: [UInt64], content: AnyObject?) {
+    func syncCoreHistoryConfirm(_ host: any SyncCoreHosting, token: SyncCoreToken, batch: [UInt64], content: AnyObject?) {
         let queue = self.queue
         guard let box = content as? SyncCoreHistoryPageBox else {
             host.feedHistory(.confirmed(token: token, gone: []))
@@ -399,7 +399,7 @@ extension AccountStateManager.Impl {
     /// fails writes nothing: `raced` when a gap came in between (asked again after the backoff: an unjoined channel's first
     /// poll answers too long while the open's fill is in flight), else `guarded`; an answer too old to store writes only its confirmation (`stale`); otherwise
     /// the page is written as the old path writes it, closing the machine's range (`applied`).
-    func syncCoreHistoryCommit(_ host: SyncCoreHost, token: SyncCoreToken, plan: SyncCoreHistoryHostPlan) {
+    func syncCoreHistoryCommit(_ host: any SyncCoreHosting, token: SyncCoreToken, plan: SyncCoreHistoryHostPlan) {
         let queue = self.queue
         let postbox = self.postbox
         let accountPeerId = self.accountPeerId

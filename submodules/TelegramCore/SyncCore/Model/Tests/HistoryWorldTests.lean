@@ -1,4 +1,5 @@
 import Model.HistoryWorld
+import Model.HoleStoreRun
 import Model.Run
 
 /-! History's world (M5 Task 2): a view fills its chat page by page to the bottom; a confirming chat confirms what a
@@ -555,6 +556,39 @@ def tooLongEverySpace := tooLongStoreAll mT synced4 [1, 2, 3, 4, 6, 9]
 #guard [5, 8].all (tooLongEverySpace.inHoleIn tag1) && [5, 8].all (tooLongEverySpace.inHoleIn th5)
 def tooLongMarked := tooLongStoreAll mT { synced4 with stored := [1, 2, 3, 4, 6], marks := [(5, 6)] } [1, 2, 3, 4, 6, 30, 31]
 #guard !tooLongMarked.inHoleIn th5 6 && tooLongMarked.inHoleIn th5 7
+-- Phase C2 (H1, H2): the too-long answer as the host makes it, from its primitive writes (`HoleRunConfig.apply`, which
+-- differential test 5 ties to Postbox): the answer's messages, its top `.UpperHistoryBlock` (the holes from it up cleared
+-- when it lies above the anchor and nothing is stored above it), the hole from just above the anchor to below the top in
+-- every space, then the anchor raised to the top, never lowered (`raiseHistoryAnchor`: `setAnchor` at the higher one).
+def plainRun : HoleRunConfig := { channel := true, threads := #[], msgs := #[] }
+def tooLongAsHost (s : HStore) (server : List Nat) (ops : List HoleOp) : Bool :=
+  plainRun.canonical (tooLongStoreAll plainRun.spacesOf s server).raised 10 == plainRun.canonical (ops.foldl plainRun.apply s) 10
+#guard tooLongAsHost plainRun.initial [1, 2, 3, 5] [.upper 5, .random 3, .holeEvery 1 4, .setAnchor true 5]
+-- A post kept above the top: nothing cleared.
+#guard tooLongAsHost { plainRun.initial with stored := [7] } [1, 2, 3, 5] [.upper 5, .random 3, .holeEvery 1 4, .setAnchor true 5]
+-- The top below the anchor (7 and 8 gone from the server, 7 under a hole): nothing cleared, the anchor stays at 8.
+def anchor8 : HStore :=
+  { stored := [1, 2, 3, 4, 5, 6, 8], holes := [(7, 7)], synced := some 8, spaceHoles := [((none, 1), [(7, 7)]), ((none, 2), [(7, 7)])] }
+#guard tooLongAsHost anchor8 [1, 2, 3, 4, 5, 6] [.upper 6, .random 5, .setAnchor true 8]
+-- Phase C2 (H4): a forum's account reset holes each topic from 1, its fill mark set aside (`ResetState.swift`'s
+-- `addHole(threadId:, .everywhere, 1 ... max)` after `addHoleInEverySpace`, which holes a topic from above its mark); a
+-- plain channel's topic stays holed from above its mark (topic 5, filled to its mark 4).
+def forumRun : HoleRunConfig := { channel := true, threads := #[5], msgs := #[] }
+def forumMarked : HStore :=
+  { stored := [1, 2, 3, 4], holes := [], synced := some 4, spaceHoles := [(th5, []), (tag1, []), (((none, 2) : Space), [])],
+    marks := [(5, 4)] }
+def resetAsHost (forum : Bool) (ops : List HoleOp) : Bool :=
+  forumRun.canonical (channelResetWrite forumRun.spacesOf forumMarked .unlisted forum).raised 10 ==
+    forumRun.canonical (ops.foldl forumRun.apply forumMarked) 10
+#guard resetAsHost true [.holeEvery 1 topId, .addHole 5 0 1 topId]
+#guard resetAsHost false [.holeEvery 1 topId]
+-- Phase C2 (H3): a dialog's top writes no anchor a chat has, so the account reset's hole over what a channel stores
+-- above the top (posts the server may have deleted) stays through in-order delivery; the host's
+-- `setHistoryAnchorFromDialogTop` keeps an anchor above the top since the owner's fix of 2026-12-02
+-- (`HistoryAnchorLagTests.testAStatelessChannelsDialogTopKeepsTheHoleOverWhatItStoresAbove`).
+def ghostsHeld : HStore := { stored := [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], holes := [(1, topId)], synced := some 10 }
+def mainOnly (_ : Nat) : List Space := [Space.main]
+#guard [6, 7, 8, 9, 10].all ((ghostsHeld.dialogTopAll mainOnly false 5).raised.deliverAll mainOnly [11]).raised.inHole
 -- In-order delivery clears what it proves in the delivered message's thread: (4, 6] in thread 5.
 def inOrderClearsItsThread := ({ synced4 with spaceHoles := [(th5, [(5, topId)])] } : HStore).deliverAll mT [6]
 #guard !inOrderClearsItsThread.inHoleIn th5 5 && !inOrderClearsItsThread.inHoleIn th5 6 && inOrderClearsItsThread.inHoleIn th5 7

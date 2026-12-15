@@ -59,7 +59,17 @@ func raiseHistoryAnchorOverMainHoles(transaction: Transaction, peerId: PeerId, t
 /// unknown, so `[1, top - 1]` is holed in every space (each tag, each stored thread), with nothing stored there too: a
 /// history a fill closed earlier says nothing of what came since, and a message the account's difference still owes
 /// below the top must stay under a hole of each of its spaces.
+///
+/// An anchor above the top stays (a fill to the top raised it while the channel had no state; phase C2's H3, owner
+/// 2026-12-02): everything at or below it is stored or holed already, and lowered below posts that wait under a hole (the
+/// account reset's, over posts the server may have deleted) it let in-order delivery from the channel's new state clear
+/// that hole. A channel's callers write its new state first, with the top as the anchor's mirror, which the anchor reads
+/// as the higher of the two: an anchor equal to the top may be that mirror alone, so only one above it is kept.
 func setHistoryAnchorFromDialogTop(transaction: Transaction, peerId: PeerId, topMessageId: MessageId.Id) {
+    if let current = historyAnchorId(transaction: transaction, peerId: peerId), current > topMessageId {
+        syncChannelAnchorMirror(transaction: transaction, peerId: peerId)
+        return
+    }
     if topMessageId > 1 {
         transaction.addHoleInEverySpace(peerId: peerId, namespace: Namespaces.Message.Cloud, range: 1 ... (topMessageId - 1))
     }

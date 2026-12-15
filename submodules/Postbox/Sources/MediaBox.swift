@@ -282,19 +282,9 @@ public final class MediaBox {
             if replacedKey {
                 postboxLog("MediaBoxEncryption: \(basePath) has a new key, files sealed with the previous one are removed")
             }
-            let migratedMarkerPath = self.basePath + "/" + MediaBoxEncryption.migratedMarkerName
-            let keyId = key.id
-            if !replacedKey && MediaBox.migrationSweepIsFresh(markerPath: migratedMarkerPath, keyId: keyId, now: Int(Date().timeIntervalSince1970)) {
-                return
-            }
             Queue.concurrentBackgroundQueue().after(replacedKey ? 0.0 : MediaBox.migrationDelay, { [weak self] in
-                let sweepTime = Int(Date().timeIntervalSince1970)
                 self?.migrateExistingFilesToEncryption(completion: { result in
-                    postboxLog("MediaBoxEncryption: migration of \(basePath): encrypted \(result.encrypted), already \(result.alreadyEncrypted), deferred \(result.deferred), failed \(result.failed), stale partials removed \(result.removedStalePartials), unreadable removed \(result.removedUnreadable)")
-                    // Nothing left for a next sweep to do: not repeated at every launch.
-                    if result.completed && result.deferred == 0 && result.failed == 0 {
-                        MediaBox.recordMigrationSweep(markerPath: migratedMarkerPath, keyId: keyId, now: sweepTime)
-                    }
+                    postboxLog("MediaBoxEncryption: migration of \(basePath): encrypted \(result.encrypted), already \(result.alreadyEncrypted), deferred \(result.deferred), failed \(result.failed), stale partials removed \(result.removedStalePartials), unreadable removed \(result.removedUnreadable), unchanged since the last scan \(result.unchanged), watermark \(result.watermarkLag.map({ "\($0) s behind the scan start" }) ?? "not written")")
                 })
             })
         }
@@ -365,21 +355,21 @@ public final class MediaBox {
         return self.timeBasedCleanup.rescan() |> then(sweep)
     }
     
-    static func removeEncryptionScratchFilesIfConfiguredBefore(basePath: String, olderThan minTimestamp: Int, listDirectory: (String) -> [String]? = { try? FileManager.default.contentsOfDirectory(atPath: $0) }) -> Bool {
+    static func removeEncryptionScratchFilesIfConfiguredBefore(basePath: String, olderThan minTimestamp: Int, enumerateDirectory: (String, (String) -> Void) -> Void = MediaBox.enumerateDirectory) -> Bool {
         var value = stat()
         if lstat(basePath + "/" + MediaBoxEncryption.configuredMarkerName, &value) != 0 {
             return false
         }
-        MediaBox.removeEncryptionScratchFiles(directories: [basePath, basePath + "/cache", basePath + "/short-cache"], olderThan: minTimestamp, listDirectory: listDirectory)
+        MediaBox.removeEncryptionScratchFiles(directories: [basePath, basePath + "/cache", basePath + "/short-cache"], olderThan: minTimestamp, enumerateDirectory: enumerateDirectory)
         return true
     }
     
-    static func removeEncryptionScratchFiles(directories: [String], olderThan minTimestamp: Int, listDirectory: (String) -> [String]? = { try? FileManager.default.contentsOfDirectory(atPath: $0) }) {
+    static func removeEncryptionScratchFiles(directories: [String], olderThan minTimestamp: Int, enumerateDirectory: (String, (String) -> Void) -> Void = MediaBox.enumerateDirectory) {
         for directory in directories {
-            guard let names = listDirectory(directory) else {
-                continue
-            }
-            for name in names where MediaBoxEncryption.isScratchFileName(name) {
+            enumerateDirectory(directory) { name in
+                guard MediaBoxEncryption.isScratchFileName(name) else {
+                    return
+                }
                 let path = directory + "/" + name
                 var value = stat()
                 if lstat(path, &value) == 0, (value.st_mode & S_IFMT) == S_IFREG, value.st_mtimespec.tv_sec < minTimestamp {
@@ -657,7 +647,7 @@ public final class MediaBox {
         }
     }
 
-    private static func enumerateDirectory(_ path: String, _ f: (String) -> Void) {
+    static func enumerateDirectory(_ path: String, _ f: (String) -> Void) {
         guard let directory = opendir(path) else { return }
         defer { closedir(directory) }
         while let entry = readdir(directory) {
@@ -1271,6 +1261,29 @@ public final class MediaBox {
         return Signal { subscriber in
             let disposable = MetaDisposable()
             let isEncryptionConfigured = self.encryption.isConfigured
+
+            let range = max(0, range.lowerBound) ..< max(0, range.upperBound)
+            let rangeLength = range.upperBound - range.lowerBound
+            let maximumReadSize: Int64 = 64 * 1024 * 1024
+
+            func finishRead(offset: Int64, length: Int64, fileSize: Int64, read: (Int64, Int) -> Data) {
+                let start = min(offset, fileSize)
+                let count = min(length, fileSize - start)
+                let data = count > 0 && count <= maximumReadSize ? read(start, Int(count)) : Data()
+                subscriber.putNext((data, true))
+                subscriber.putCompletion()
+            }
+
+            func reportIncomplete() {
+                switch mode {
+                case .complete, .incremental:
+                    if notifyAboutIncomplete {
+                        subscriber.putNext((Data(), false))
+                    }
+                case .partial:
+                    subscriber.putNext((Data(), false))
+                }
+            }
             
             if attemptSynchronously {
                 let paths = self.storePathsForId(id)
@@ -1281,18 +1294,12 @@ public final class MediaBox {
                     ])
                     
                     if let file = ManagedFile(queue: nil, path: paths.complete, mode: .read) {
-                        let clippedLowerBound = min(completeSize, max(0, range.lowerBound))
-                        let clippedUpperBound = min(completeSize, max(0, range.upperBound))
-                        if clippedLowerBound < clippedUpperBound && (clippedUpperBound - clippedLowerBound) <= 64 * 1024 * 1024 {
-                            let _ = file.seek(position: clippedLowerBound)
-                            let data = file.readData(count: Int(clippedUpperBound - clippedLowerBound))
-                            subscriber.putNext((data, true))
-                        } else {
-                            subscriber.putNext((Data(), isComplete: true))
+                        finishRead(offset: range.lowerBound, length: rangeLength, fileSize: completeSize) { offset, count in
+                            let _ = file.seek(position: offset)
+                            return file.readData(count: count)
                         }
-                        subscriber.putCompletion()
                         return EmptyDisposable
-                    } else {
+                    } else if rangeLength <= maximumReadSize {
                         let tempManager = MediaBoxFileManager(queue: nil)
                         let data = withExtendedLifetime(tempManager, {
                             return MediaBoxPartialFile.extractPartialData(manager: tempManager, path: paths.partial, metaPath: paths.partial + ".meta", range: range)
@@ -1309,18 +1316,9 @@ public final class MediaBox {
                     ])
                     
                     if case let .reader(file) = self.encryption.openReader(path: paths.complete) {
-                        let completeSize = file.contentSize
-                        let clippedLowerBound = min(completeSize, max(0, range.lowerBound))
-                        let clippedUpperBound = min(completeSize, max(0, range.upperBound))
-                        if clippedLowerBound < clippedUpperBound && (clippedUpperBound - clippedLowerBound) <= 64 * 1024 * 1024 {
-                            let data = file.readData(offset: clippedLowerBound, count: Int(clippedUpperBound - clippedLowerBound))
-                            subscriber.putNext((data, true))
-                        } else {
-                            subscriber.putNext((Data(), isComplete: true))
-                        }
-                        subscriber.putCompletion()
+                        finishRead(offset: range.lowerBound, length: rangeLength, fileSize: file.contentSize, read: file.readData)
                         return EmptyDisposable
-                    } else {
+                    } else if rangeLength <= maximumReadSize {
                         let tempManager = MediaBoxFileManager(queue: nil)
                         let data = withExtendedLifetime(tempManager, {
                             return MediaBoxPartialFile.extractPartialContent(manager: tempManager, path: paths.partial, metaPath: paths.partial + ".meta", range: range, encryption: self.encryption)
@@ -1341,76 +1339,16 @@ public final class MediaBox {
                 }
                 
                 let dataDisposable = fileContext.data(range: range, incremental: false, waitUntilAfterInitialFetch: false, next: { result in
-                    if !isEncryptionConfigured {
-                        if let file = ManagedFile(queue: self.dataQueue, path: result.storagePath, mode: .read), let fileSize = file.getSize() {
-                            if result.complete {
-                                let clippedLowerBound = min(result.offset, fileSize)
-                                let clippedUpperBound = min(result.offset + result.size, fileSize)
-                                if clippedUpperBound == clippedLowerBound {
-                                    subscriber.putNext((Data(), true))
-                                    subscriber.putCompletion()
-                                } else if clippedUpperBound <= fileSize && (clippedUpperBound - clippedLowerBound) <= 64 * 1024 * 1024 {
-                                    let _ = file.seek(position: Int64(clippedLowerBound))
-                                    let resultData = file.readData(count: Int(clippedUpperBound - clippedLowerBound))
-                                    subscriber.putNext((resultData, true))
-                                    subscriber.putCompletion()
-                                } else {
-                                    assertionFailure()
-                                }
-                            } else {
-                                switch mode {
-                                    case .complete, .incremental:
-                                        if notifyAboutIncomplete {
-                                            subscriber.putNext((Data(), false))
-                                        }
-                                    case .partial:
-                                        subscriber.putNext((Data(), false))
-                                }
-                            }
-                        } else {
-                            switch mode {
-                                case .complete, .incremental:
-                                    if notifyAboutIncomplete {
-                                        subscriber.putNext((Data(), false))
-                                    }
-                                case .partial:
-                                    subscriber.putNext((Data(), false))
-                            }
+                    if result.complete, !isEncryptionConfigured,
+                       let file = ManagedFile(queue: self.dataQueue, path: result.storagePath, mode: .read), let fileSize = file.getSize() {
+                        finishRead(offset: result.offset, length: result.size, fileSize: fileSize) { offset, count in
+                            let _ = file.seek(position: offset)
+                            return file.readData(count: count)
                         }
-                    } else if case let .reader(file) = self.encryption.openReader(path: result.storagePath) {
-                        let fileSize = file.contentSize
-                        if result.complete {
-                            let clippedLowerBound = min(result.offset, fileSize)
-                            let clippedUpperBound = min(result.offset + result.size, fileSize)
-                            if clippedUpperBound == clippedLowerBound {
-                                subscriber.putNext((Data(), true))
-                                subscriber.putCompletion()
-                            } else if clippedUpperBound <= fileSize && (clippedUpperBound - clippedLowerBound) <= 64 * 1024 * 1024 {
-                                let resultData = file.readData(offset: Int64(clippedLowerBound), count: Int(clippedUpperBound - clippedLowerBound))
-                                subscriber.putNext((resultData, true))
-                                subscriber.putCompletion()
-                            } else {
-                                assertionFailure()
-                            }
-                        } else {
-                            switch mode {
-                                case .complete, .incremental:
-                                    if notifyAboutIncomplete {
-                                        subscriber.putNext((Data(), false))
-                                    }
-                                case .partial:
-                                    subscriber.putNext((Data(), false))
-                            }
-                        }
+                    } else if result.complete, isEncryptionConfigured, case let .reader(file) = self.encryption.openReader(path: result.storagePath) {
+                        finishRead(offset: result.offset, length: result.size, fileSize: file.contentSize, read: file.readData)
                     } else {
-                        switch mode {
-                            case .complete, .incremental:
-                                if notifyAboutIncomplete {
-                                    subscriber.putNext((Data(), false))
-                                }
-                            case .partial:
-                                subscriber.putNext((Data(), false))
-                        }
+                        reportIncomplete()
                     }
                 })
                 
@@ -2891,9 +2829,9 @@ func staleEmptyPartialFileCandidateIds(basePath: String, olderThan minTimestamp:
         }
         return candidateIds
     }
-    for name in (try? FileManager.default.contentsOfDirectory(atPath: basePath)) ?? [] {
+    MediaBox.enumerateDirectory(basePath) { name in
         guard let id = partialFileResourceId(name: name), !seenIds.contains(id) else {
-            continue
+            return
         }
         let partialPath = basePath + "/" + id + "_partial"
         if staleEmptyPartialFileState(partialPath: partialPath, metaPath: partialPath + ".meta", olderThan: minTimestamp) != nil {

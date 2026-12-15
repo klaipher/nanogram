@@ -22,6 +22,10 @@ public struct NanogramFeaturesSettings: Codable, Equatable {
     /// Voice Transcription ▸ Show "Transcribe on Server" Button (on by default): under an on-device transcription, a tap
     /// asks Telegram's server for it (Premium, a boosted group, or the free weekly trial).
     public var transcribeOnServerButton: Bool
+    /// News (on by default): the News tab, Add to News and everything behind them. Off, the tab is not built and no feed
+    /// request, event or background run happens; the feed's caches are left as they are. News is for every account,
+    /// whatever the server's `news_feed` says (owner decision 2026-12-15).
+    public var news: Bool
 
     public static let defaultTranscriptionLanguages = ["en", "ru", "uk"]
 
@@ -29,7 +33,7 @@ public struct NanogramFeaturesSettings: Codable, Equatable {
         return NanogramFeaturesSettings(searchOperators: true, stripTrackingParameters: false, confirmTelegramLinks: false, onDeviceTranslation: false, voiceEnhancement: false)
     }
 
-    public init(searchOperators: Bool, stripTrackingParameters: Bool, confirmTelegramLinks: Bool, onDeviceTranslation: Bool = false, voiceEnhancement: Bool = false, transcriptionEngine: Int32 = 0, transcriptionLanguages: [String] = NanogramFeaturesSettings.defaultTranscriptionLanguages, transcribeOnServerButton: Bool = true) {
+    public init(searchOperators: Bool, stripTrackingParameters: Bool, confirmTelegramLinks: Bool, onDeviceTranslation: Bool = false, voiceEnhancement: Bool = false, transcriptionEngine: Int32 = 0, transcriptionLanguages: [String] = NanogramFeaturesSettings.defaultTranscriptionLanguages, transcribeOnServerButton: Bool = true, news: Bool = true) {
         self.searchOperators = searchOperators
         self.stripTrackingParameters = stripTrackingParameters
         self.confirmTelegramLinks = confirmTelegramLinks
@@ -38,6 +42,7 @@ public struct NanogramFeaturesSettings: Codable, Equatable {
         self.transcriptionEngine = transcriptionEngine
         self.transcriptionLanguages = transcriptionLanguages
         self.transcribeOnServerButton = transcribeOnServerButton
+        self.news = news
     }
 
     public init(from decoder: Decoder) throws {
@@ -51,6 +56,7 @@ public struct NanogramFeaturesSettings: Codable, Equatable {
         self.transcriptionEngine = try container.decodeIfPresent(Int32.self, forKey: "transcriptionEngine") ?? defaults.transcriptionEngine
         self.transcriptionLanguages = try container.decodeIfPresent([String].self, forKey: "transcriptionLanguages") ?? defaults.transcriptionLanguages
         self.transcribeOnServerButton = try container.decodeIfPresent(Bool.self, forKey: "transcribeOnServerButton") ?? defaults.transcribeOnServerButton
+        self.news = try container.decodeIfPresent(Bool.self, forKey: "news") ?? defaults.news
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -63,11 +69,17 @@ public struct NanogramFeaturesSettings: Codable, Equatable {
         try container.encode(self.transcriptionEngine, forKey: "transcriptionEngine")
         try container.encode(self.transcriptionLanguages, forKey: "transcriptionLanguages")
         try container.encode(self.transcribeOnServerButton, forKey: "transcribeOnServerButton")
+        try container.encode(self.news, forKey: "news")
     }
 
     /// The value the app last read, for places that cannot wait for a signal (opening and copying a link).
     /// SharedAccountContext keeps it up to date.
     public static let current = Atomic<NanogramFeaturesSettings>(value: NanogramFeaturesSettings.defaultSettings)
+
+    /// `current`'s News switch.
+    public static var newsIsSwitchedOn: Bool {
+        return NanogramFeaturesSettings.current.with { $0.news }
+    }
 }
 
 public func updateNanogramFeaturesSettingsInteractively(accountManager: AccountManager<TelegramAccountManagerTypes>, _ f: @escaping (NanogramFeaturesSettings) -> NanogramFeaturesSettings) -> Signal<Void, NoError> {

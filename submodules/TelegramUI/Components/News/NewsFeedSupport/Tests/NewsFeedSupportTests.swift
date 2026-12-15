@@ -1,6 +1,7 @@
 import XCTest
 import CoreGraphics
 import TelegramCore
+import TelegramUIPreferences
 @testable import NewsFeedSupport
 
 final class NewsFeedSupportTests: XCTestCase {
@@ -161,11 +162,6 @@ final class NewsFeedSupportTests: XCTestCase {
         return configuration
     }
 
-    // The app-config rule, as it applies once the feed API is compiled in.
-    private func isEnabled(_ configuration: AppConfiguration, isPremium: Bool = false) -> Bool {
-        return isNewsFeedEnabled(appConfiguration: configuration, isPremium: isPremium, apiIsAvailable: true)
-    }
-
     private let devValues: [Double?] = [nil, 0.0, 1.0]
 
     func testTheKeyIsNewsFeed() {
@@ -184,68 +180,26 @@ final class NewsFeedSupportTests: XCTestCase {
         XCTAssertNil(newsFeedAccess(appConfiguration: self.configuration(.number(1.0))))
     }
 
-    // `enabled`: every account, Premium or not, dev or not.
-    func testEnabledIsForEveryAccount() {
-        for dev in self.devValues {
-            for isPremium in [false, true] {
-                XCTAssertTrue(self.isEnabled(self.configuration(.string("enabled"), dev: dev), isPremium: isPremium))
-            }
-        }
+    // Owner decision 2026-12-15: News is for every account, whatever `news_feed` says; only the feed API's build and
+    // the Nanogram Features switch decide.
+    // The gate takes no app configuration and no Premium flag: the server's key and the account do not enter into it.
+    func testNewsIsForEveryAccountWhateverTheServerKeySays() {
+        XCTAssertTrue(isNewsFeedEnabled(apiIsAvailable: true, isSwitchedOn: true))
     }
 
-    // `premium`: Premium accounts only, dev ones as any other.
-    func testPremiumIsForPremiumAccounts() {
-        for dev in self.devValues {
-            let configuration = self.configuration(.string("premium"), dev: dev)
-            XCTAssertTrue(self.isEnabled(configuration, isPremium: true))
-            XCTAssertFalse(self.isEnabled(configuration, isPremium: false))
-        }
+    func testTheSwitchTurnsNewsOff() {
+        XCTAssertFalse(isNewsFeedEnabled(apiIsAvailable: true, isSwitchedOn: false))
     }
 
-    // `disabled`: no account, dev ones included.
-    func testDisabledIsForNobody() {
-        for dev in self.devValues {
-            for isPremium in [false, true] {
-                XCTAssertFalse(self.isEnabled(self.configuration(.string("disabled"), dev: dev), isPremium: isPremium))
-            }
-        }
-    }
-
-    // Without a known `news_feed`: no account, dev ones included.
-    func testWithoutTheSwitchItIsOff() {
-        let unknown: [JSON?] = [nil, .string("beta"), .string(""), .bool(true), .number(1.0)]
-        for value in unknown {
-            for dev in self.devValues {
-                for isPremium in [false, true] {
-                    XCTAssertFalse(self.isEnabled(self.configuration(value, dev: dev), isPremium: isPremium))
-                }
-            }
-        }
-        XCTAssertFalse(self.isEnabled(AppConfiguration.defaultValue, isPremium: true))
-    }
-
-    // The old key is not read any more.
-    func testTheOldKeyIsIgnored() {
-        for dev in self.devValues {
-            var data: [String: JSON] = ["news_feed_enabled": .bool(true)]
-            if let dev {
-                data["dev"] = .number(dev)
-            }
-            var configuration = AppConfiguration.defaultValue
-            configuration.data = .dictionary(data)
-            XCTAssertFalse(self.isEnabled(configuration, isPremium: true))
-        }
-    }
-
-    // With the feed API parked News stays off, whatever the app config says.
+    // With the feed API parked News stays off, switch or not.
     func testNewsIsOffWhileTheFeedApiIsParked() {
-        XCTAssertFalse(isNewsFeedEnabled(appConfiguration: self.configuration(.string("enabled"), dev: 1.0), isPremium: true, apiIsAvailable: false))
-        XCTAssertFalse(isNewsFeedEnabled(appConfiguration: self.configuration(.string("premium"), dev: nil), isPremium: true, apiIsAvailable: false))
+        XCTAssertFalse(isNewsFeedEnabled(apiIsAvailable: false, isSwitchedOn: true))
+        XCTAssertFalse(isNewsFeedEnabled(apiIsAvailable: false, isSwitchedOn: false))
     }
 
-    // Call sites pass no `apiIsAvailable`: the gate follows the build's feed API.
+    // Call sites pass nothing: the gate follows the build's feed API and the stored switch (on by default).
     func testTheGateFollowsTheBuildsFeedApi() {
-        XCTAssertEqual(isNewsFeedEnabled(appConfiguration: self.configuration(.string("enabled"), dev: nil), isPremium: false), newsFeedApiIsAvailable)
+        XCTAssertEqual(isNewsFeedEnabled(), newsFeedApiIsAvailable && NanogramFeaturesSettings.newsIsSwitchedOn)
     }
 
     // MARK: preview text

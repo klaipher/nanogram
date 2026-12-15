@@ -414,8 +414,23 @@ final class StateSyncFixture {
 
     // MARK: - The manager
 
-    /// Whether managers take the Lean sync core's path: on `TelegramCoreTestsLeanSyncCore` (`LEAN_SYNC_CORE=1`).
-    static let useLeanSyncCore: Bool = ProcessInfo.processInfo.environment["LEAN_SYNC_CORE"] == "1"
+    /// The path managers take: the target's (`LEAN_SYNC_CORE=1`: the core path; with `LEAN_SYNC_ONE_MACHINE=1`, on
+    /// `TelegramCoreTestsOneMachine`, the one machine's).
+    static let variant: LeanSyncCoreVariant = {
+        let environment = ProcessInfo.processInfo.environment
+        if environment["LEAN_SYNC_CORE"] != "1" {
+            return .old
+        }
+        return environment["LEAN_SYNC_ONE_MACHINE"] == "1" ? .oneMachine : .core
+    }()
+
+    /// Whether managers take a Lean sync core's path: on `TelegramCoreTestsLeanSyncCore` and `TelegramCoreTestsOneMachine`.
+    static let useLeanSyncCore: Bool = StateSyncFixture.variant != .old
+
+    /// The core a test that asks for the core path gets: the one machine on its target, `SyncCoreHost` elsewhere.
+    static var coreVariant: LeanSyncCoreVariant {
+        return StateSyncFixture.variant == .oneMachine ? .oneMachine : .core
+    }
 
     /// Builds the real manager with what `standaloneStateManager` passes to `AccountStateManager(...)` (Account.swift)
     /// but the given network and, unless asked, `ignoresShortSentMessages: false`, as the app's own account has it
@@ -423,10 +438,10 @@ final class StateSyncFixture {
     /// `shouldKeepOnlinePresence: true` makes `reset()` send `messages.receivedQueue` acks
     /// (the applied-qts pipeline in `AccountStateManager.Impl`); the default keeps the request log free of them.
     /// Does not call `reset()`: updates added before it are dropped (Q8), which a test checks. `useLeanSyncCore` picks
-    /// the path (default: the target's, `StateSyncFixture.useLeanSyncCore`); the truth server's flip between launches
-    /// passes it.
+    /// the path (default: the target's, `StateSyncFixture.useLeanSyncCore`; true is the target's core,
+    /// `StateSyncFixture.coreVariant`), `variant` names it outright; the truth server's flip between launches passes them.
     @discardableResult
-    func makeStateManager(network: Network, shouldKeepOnlinePresence: Signal<Bool, NoError> = .single(false), applicationInForeground: Signal<Bool, NoError>? = nil, ignoresShortSentMessages: Bool = false, useLeanSyncCore: Bool = StateSyncFixture.useLeanSyncCore) -> AccountStateManager {
+    func makeStateManager(network: Network, shouldKeepOnlinePresence: Signal<Bool, NoError> = .single(false), applicationInForeground: Signal<Bool, NoError>? = nil, ignoresShortSentMessages: Bool = false, useLeanSyncCore: Bool = StateSyncFixture.useLeanSyncCore, variant: LeanSyncCoreVariant? = nil) -> AccountStateManager {
         precondition(self.stateManager == nil)
         let stateManager = AccountStateManager(
             accountPeerId: StateSyncFixture.accountPeerId,
@@ -440,7 +455,7 @@ final class StateSyncFixture {
             auxiliaryMethods: StateSyncFixture.makeAuxiliaryMethods(),
             ignoresShortSentMessages: ignoresShortSentMessages,
             gapWaitTimeout: StateSyncFixture.gapWaitTimeout,
-            useLeanSyncCore: useLeanSyncCore
+            syncCoreVariant: variant ?? (useLeanSyncCore ? StateSyncFixture.coreVariant : .old)
         )
         self.stateManager = stateManager
         return stateManager

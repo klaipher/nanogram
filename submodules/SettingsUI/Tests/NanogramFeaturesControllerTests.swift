@@ -18,10 +18,11 @@ final class NanogramFeaturesControllerTests: XCTestCase {
             case .botWidgets: found.insert("botWidgets")
             case .glanceables: found.insert("glanceables")
             case .transcriptionServerButton: found.insert("serverButton")
+            case .news: found.insert("news")
             default: break
             }
         }
-        XCTAssertEqual(found, ["searchOperators", "stripTracking", "confirmTelegramLinks", "translation", "voiceEnhancement", "botWidgets", "glanceables", "serverButton"])
+        XCTAssertEqual(found, ["searchOperators", "news", "stripTracking", "confirmTelegramLinks", "translation", "voiceEnhancement", "botWidgets", "glanceables", "serverButton"])
     }
 
     /// Every option has a footer in its own section, and the entries are in strictly increasing order (ItemList traps
@@ -31,7 +32,26 @@ final class NanogramFeaturesControllerTests: XCTestCase {
         for (lhs, rhs) in zip(entries, entries.dropFirst()) {
             XCTAssertTrue(lhs < rhs, "\(lhs.stableId) before \(rhs.stableId)")
         }
-        XCTAssertEqual(entries.count, 22)
+        XCTAssertEqual(entries.count, 25)
+    }
+
+    /// The News switch (owner decision 2026-12-15) is on the screen with its header and footer, shows the stored choice,
+    /// and is on by default.
+    func testNewsSwitchShowsTheStoredChoice() {
+        func newsValue(_ features: NanogramFeaturesSettings) -> Bool? {
+            for entry in nanogramFeaturesControllerEntries(features: features, experimental: .defaultSettings) {
+                if case let .news(value) = entry {
+                    return value
+                }
+            }
+            return nil
+        }
+        XCTAssertEqual(newsValue(.defaultSettings), true)
+        var off = NanogramFeaturesSettings.defaultSettings
+        off.news = false
+        XCTAssertEqual(newsValue(off), false)
+        let ids = nanogramFeaturesControllerEntries(features: .defaultSettings, experimental: .defaultSettings).map { $0.stableId }
+        XCTAssertEqual(ids.firstIndex(of: 3).map { ids[$0 + 1] }, 4)
     }
 
     func testStableIdsAreUnique() {

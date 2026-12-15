@@ -31,6 +31,12 @@ public let newsFeedApiIsAvailable = true
 public let newsFeedApiIsAvailable = false
 #endif
 
+/// Nanogram (owner decision 2026-12-15): Settings ▸ Nanogram Features ▸ News. Off, the engine sends no feed request or
+/// event and starts no feed work of its own (the event reporter, the stored-post cleanup); what News stored stays as it
+/// is. The app sets it from the stored setting (`SharedAccountContext`); it starts on, as the setting does. The News
+/// screens are not built while it is off, so the contexts below are not created then.
+public let newsFeedSwitchIsOn = Atomic<Bool>(value: true)
+
 public extension TelegramEngine {
     final class Feed {
         private let account: Account
@@ -41,6 +47,9 @@ public extension TelegramEngine {
 
         public func resumeEventReporting() {
 #if TELEGRAM_NEWS_FEED_API
+            guard newsFeedSwitchIsOn.with({ $0 }) else {
+                return
+            }
             _ = self.account.feedEventReporter
 #endif
         }
@@ -51,6 +60,9 @@ public extension TelegramEngine {
         @discardableResult
         public func reportEvent(peerId: PeerId, messageId: Int32, action: EngineFeedAction, surface: EngineFeedSurface, attribution: EngineFeedAttribution? = nil, durationMs: Int32? = nil, eventTime: Int32 = Int32(clamping: Int64(Date().timeIntervalSince1970)), held: Bool = false, via: EngineMessage.Id? = nil) -> Int64? {
 #if TELEGRAM_NEWS_FEED_API
+            guard newsFeedSwitchIsOn.with({ $0 }) else {
+                return nil
+            }
             let randomId = Int64.random(in: 1 ... Int64.max)
             if let event = PendingFeedEvent(peerId: peerId, messageId: messageId, action: action, surface: surface, attribution: attribution, durationMs: durationMs, eventTime: eventTime &+ feedTimeOffset(self.account.network), randomId: randomId, held: held, via: via) {
                 self.account.feedEventReporter.enqueue(event)
@@ -68,6 +80,9 @@ public extension TelegramEngine {
         /// A held event is sent, with its duration (nil: untimed).
         public func releaseEvent(id: Int64, durationMs: Int32?) {
 #if TELEGRAM_NEWS_FEED_API
+            guard newsFeedSwitchIsOn.with({ $0 }) else {
+                return
+            }
             self.account.feedEventReporter.release(randomId: id, durationMs: durationMs)
 #endif
         }
@@ -75,6 +90,9 @@ public extension TelegramEngine {
         /// A held event is dropped, never sent.
         public func dropEvent(id: Int64) {
 #if TELEGRAM_NEWS_FEED_API
+            guard newsFeedSwitchIsOn.with({ $0 }) else {
+                return
+            }
             self.account.feedEventReporter.drop(randomId: id)
 #endif
         }
@@ -83,7 +101,7 @@ public extension TelegramEngine {
         /// surface; nothing for a chat's own message or a hidden source.
         public func reportForwardedPostEvent(messageId: MessageId, action: EngineFeedAction, surface: EngineFeedSurface) {
 #if TELEGRAM_NEWS_FEED_API
-            guard [.chat, .bot, .group, .discussion, .saved].contains(surface) else { return }
+            guard newsFeedSwitchIsOn.with({ $0 }), [.chat, .bot, .group, .discussion, .saved].contains(surface) else { return }
             _ = self.account.postbox.transaction { transaction -> MessageId? in
                 return forwardedFeedPostId(transaction.getMessage(messageId)?.forwardInfo, getPeer: transaction.getPeer)
             }.startStandalone(next: { [weak self] id in
@@ -119,8 +137,57 @@ public extension TelegramEngine {
             return _internal_refreshFeedInterestCategories(account: self.account)
         }
 
-        public func setInterestCategories(ids: [Int32]) -> Signal<Never, NoError> {
+        /// Fails when the server did not take the selection; the cache is the server's again by then.
+        public func setInterestCategories(ids: [Int32]) -> Signal<Never, EngineFeedSettingsError> {
             return _internal_setFeedInterestCategories(account: self.account, ids: ids)
+        }
+
+        /// News's saved settings as cached (every answer that carries them is stored, `updateForYouSettings` from other
+        /// sessions too); nil before the first. `refreshSettings()` fetches them (`feed.getSettings`).
+        public func settings() -> Signal<EngineFeedSettings?, NoError> {
+            return _internal_feedSettings(account: self.account)
+        }
+
+        public func refreshSettings() -> Signal<EngineFeedSettings, EngineFeedSettingsError> {
+            return _internal_refreshFeedSettings(account: self.account)
+        }
+
+        /// The tab the user picked (`feed.setSelectedTab`): only on the user's own tap.
+        public func setSelectedTab(openAdded: Bool) -> Signal<EngineFeedSettings, EngineFeedSettingsError> {
+            return _internal_setFeedSelectedTab(account: self.account, openAdded: openAdded)
+        }
+
+        /// For you's translation as a whole: `toLanguage` nil turns it off; `doNotTranslateLanguages` nil keeps the saved
+        /// list, an empty one clears it.
+        public func setForYouTranslation(toLanguage: String?, doNotTranslateLanguages: [String]?) -> Signal<EngineFeedSettings, EngineFeedSettingsError> {
+            return _internal_setForYouTranslation(account: self.account, translateToLanguage: toLanguage, doNotTranslateLanguages: doNotTranslateLanguages)
+        }
+
+        /// Saves Added's sources (through `feed.getFeed`, the only way). The Added feed does not follow: its caller loads
+        /// it anew (its cache holds the old sources' posts).
+        public func saveAddedSources(_ sources: EngineFeedSourcesSettings) -> Signal<EngineFeedSettings, EngineFeedSettingsError> {
+            return _internal_saveFeedSources(account: self.account, sources: sources)
+        }
+
+        /// The broadcast channels Added's sources would take, counted from the chats stored on this device: the archive's
+        /// and each folder's (`EngineFeedChannelCounts`), counted again when the folders change.
+        public func channelCounts() -> Signal<EngineFeedChannelCounts, NoError> {
+            return _internal_feedChannelCounts(account: self.account)
+        }
+
+        /// Translates stored For you posts into `toLanguage` (`feed.translatePosts`), each stored on its post.
+        public func translatePosts(ids: [EngineMessage.Id], toLanguage: String) -> Signal<Never, NoError> {
+            return _internal_translateFeedPosts(account: self.account, messageIds: ids, toLanguage: toLanguage)
+        }
+
+        /// One page of the channels hidden from For you; nil on a network error.
+        public func hiddenChannels(query: String?, offset: String, limit: Int32) -> Signal<EngineFeedHiddenChannelsPage?, NoError> {
+            return _internal_feedHiddenChannels(account: self.account, query: query, offset: offset, limit: limit)
+        }
+
+        /// Hides a channel from For you or shows it again (`feed.setChannelHidden`).
+        public func setChannelHidden(peerId: EnginePeer.Id, hidden: Bool) -> Signal<Never, EngineFeedSettingsError> {
+            return _internal_setFeedChannelHidden(account: self.account, peerId: peerId, hidden: hidden)
         }
 
         /// Server-side search over the For you feed (`feed.getForYou` with a query): one page of posts, nil on a
@@ -134,16 +201,23 @@ public extension TelegramEngine {
         /// days ago or more, that nothing needs any more are evicted. At most `budget` posts are looked at; `shouldContinue`
         /// is asked before each transaction (the task's time is up, the user is back). Completes when the run ends.
         public func cleanupStoredPosts(budget: Int = 2000, shouldContinue: @escaping () -> Bool = { true }) -> Signal<Never, NoError> {
+            // News switched off: its caches are left as they are. Checked when the signal runs, not when it is built.
             let account = self.account
-            let liveReferences = account.feedLiveReferences
-            return _internal_cleanupFeedStoredPosts(postbox: account.postbox, liveMessageIds: {
-                return liveReferences.all
-            }, now: Int64(Date().timeIntervalSince1970), budget: budget, shouldContinue: shouldContinue)
-            |> mapToSignal { result -> Signal<Never, NoError> in
-                if result.examined != 0 {
-                    Logger.shared.log("FeedCleanup", "examined \(result.examined), evicted \(result.evicted), kept for now \(result.keptForNow), forgotten \(result.forgotten)")
+            return Signal<Void, NoError>.single(Void())
+            |> mapToSignal { _ -> Signal<Never, NoError> in
+                guard newsFeedSwitchIsOn.with({ $0 }) else {
+                    return .complete()
                 }
-                return .complete()
+                let liveReferences = account.feedLiveReferences
+                return _internal_cleanupFeedStoredPosts(postbox: account.postbox, liveMessageIds: {
+                    return liveReferences.all
+                }, now: Int64(Date().timeIntervalSince1970), budget: budget, shouldContinue: shouldContinue)
+                |> mapToSignal { result -> Signal<Never, NoError> in
+                    if result.examined != 0 {
+                        Logger.shared.log("FeedCleanup", "examined \(result.examined), evicted \(result.evicted), kept for now \(result.keptForNow), forgotten \(result.forgotten)")
+                    }
+                    return .complete()
+                }
             }
         }
 
