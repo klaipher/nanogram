@@ -276,7 +276,7 @@ extension WalletContextImpl {
 
     var tonConnectNow: Int32 { Int32(clamping: Int64(self.engine.account.network.globalTime)) }
     var canPresentTonConnect: Bool {
-        self.isApplicationInForeground && self.isAccountCurrent && self.authorization.isAvailable && !self.isShutdown
+        WalletConfiguration.buildOffersWallet && self.isApplicationInForeground && self.isAccountCurrent && self.authorization.isAvailable && !self.isShutdown
     }
 
     func publishTonConnectState() {

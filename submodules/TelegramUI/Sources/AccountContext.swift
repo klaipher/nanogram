@@ -375,14 +375,20 @@ public final class AccountContextImpl: AccountContext {
             }
             |> distinctUntilChanged
             let environment = account.testingEnvironment ? "test" : "production"
-            self.walletContext = WalletContext(
-                engine: self.engine,
-                storageNamespace: "telegram.\(environment).\(UInt64(bitPattern: account.peerId.toInt64()))",
-                applicationInForeground: sharedContext.applicationBindings.applicationInForeground,
-                accountIsCurrent: accountIsCurrent,
-                networkAvailable: networkAvailable,
-                applicationIsPasscodeLocked: sharedContext.appLockContext.isPasscodeLocked
-            )
+            // A build without the wallet (the iOS store build, App Review 5.6) creates no WalletContext at all, so it
+            // never starts the TON Connect session refresh or asks the server for `wallet.getState`.
+            if WalletConfiguration.buildOffersWallet {
+                self.walletContext = WalletContext(
+                    engine: self.engine,
+                    storageNamespace: "telegram.\(environment).\(UInt64(bitPattern: account.peerId.toInt64()))",
+                    applicationInForeground: sharedContext.applicationBindings.applicationInForeground,
+                    accountIsCurrent: accountIsCurrent,
+                    networkAvailable: networkAvailable,
+                    applicationIsPasscodeLocked: sharedContext.appLockContext.isPasscodeLocked
+                )
+            } else {
+                self.walletContext = nil
+            }
             self.giftAuctionsManager = GiftAuctionsManager(account: account)
         } else {
             self.prefetchManager = nil
