@@ -219,6 +219,31 @@ def require_enhanced_security(app, check_profiles, stage, entitlements_of=codesi
                  stage, '\n  '.join(problems)))
 
 
+def widget_runtime_problems(app):
+    """Problems with the WidgetRuntime extension in an .app: a store or TestFlight build without it shows the Bot Widgets
+    switch with 'can't run in this version', a visible dead feature (App Review 5.6). The empty list means it is embedded."""
+    with open(os.path.join(app, 'Info.plist'), 'rb') as f:
+        app_id = plistlib.load(f)['CFBundleIdentifier']
+    # WidgetRuntime is an ExtensionKit extension: rules_apple embeds it in Extensions/, not PlugIns/
+    # (docs/release/apple-capabilities.md; MessageWidgetIsolation.platformHasExtension scans the same folder).
+    for appex in sorted(glob.glob(os.path.join(app, 'Extensions', '*.appex'))):
+        with open(os.path.join(appex, 'Info.plist'), 'rb') as f:
+            if plistlib.load(f).get('CFBundleIdentifier') == app_id + '.WidgetRuntime':
+                return []
+    return ['{}.WidgetRuntime: the extension is not in <app>/Extensions (WidgetRuntime.mobileprovision was missing when it was built)'.format(app_id)]
+
+
+def require_widget_runtime(app, stage):
+    problems = widget_runtime_problems(app)
+    if not problems:
+        print('WidgetRuntime extension present ({}).'.format(stage), flush=True)
+        return
+    sys.exit('The WidgetRuntime extension is missing {}:\n  {}\n'
+             'Nothing was uploaded. Register its App ID with Enhanced Security (docs/release/apple-capabilities.md), run '
+             'tools/dev/device_signing.py profiles and build again. To ship without it on purpose: '
+             'TG_TF_WIDGET_RUNTIME=0 tools/dev/tg testflight ...'.format(stage, '\n  '.join(problems)))
+
+
 def wants_time_sensitive(bundle_id, app_bundle_id):
     return any(bundle_id == app_bundle_id + suffix for suffix in ['', '.NotificationService'])
 
@@ -657,6 +682,8 @@ def cmd_testflight(args):
     app = os.path.join(apps_dir, app_name)
     subprocess.run(['ditto', os.path.join(unpacked, 'Payload', app_name), app], check=True)
     adhoc_sign_unsigned_watch_code(app)
+    if os.environ.get('TG_TF_WIDGET_RUNTIME', '1') != '0':
+        require_widget_runtime(app, 'in the built app, before export')
     if args.enhanced_security == 'require':
         require_enhanced_security(app, False, 'in the built app, before export')
     for dsym in glob.glob(os.path.join(os.path.dirname(os.path.realpath(args.ipa)), '*.dSYM')):

@@ -144,12 +144,11 @@ final class NanogramFeaturesControllerTests: XCTestCase {
         XCTAssertEqual(self.botWidgetEntries(NanogramBotWidgetsScreenState(on: true, available: true)).switchValue, true)
     }
 
-    /// Without the runtime extension the switch is still shown (App Review 5.6: every option is visible) and the footer
-    /// says widgets can't run here.
-    func testBotWidgetsSwitchIsShownWithoutTheExtension() {
+    /// Without the runtime extension there is no switch to show (it could only say widgets can't run here).
+    func testBotWidgetsRowIsHiddenWithoutTheExtension() {
         let shown = self.botWidgetEntries(NanogramBotWidgetsScreenState(on: false, available: false))
-        XCTAssertEqual(shown.switchValue, false)
-        XCTAssertEqual(shown.footerAvailable, false)
+        XCTAssertNil(shown.switchValue)
+        XCTAssertNil(shown.footerAvailable)
         let entries = nanogramFeaturesControllerEntries(features: .defaultSettings, experimental: .defaultSettings, botWidgets: NanogramBotWidgetsScreenState(on: true, available: false))
         XCTAssertEqual(Set(entries.map { $0.stableId }).count, entries.count)
     }
