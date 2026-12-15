@@ -13,6 +13,9 @@ private enum FeedCacheKind: UInt8 {
     case storedPosts = 5
     /// Nanogram (B2): the days with such a record (`FeedStoredPostsIndex`).
     case storedPostsIndex = 6
+    /// News's saved settings (`EngineFeedSettings`). Upstream stores this as 5; 5 and 6 are already taken by
+    /// the stored-posts records that shipped in our builds, so the settings use 7 here.
+    case settings = 7
 }
 
 private func feedCacheEntryId(_ kind: FeedCacheKind, filterId: Int32? = nil) -> ItemCacheEntryId {
@@ -55,6 +58,11 @@ func feedStoredPostsDayEntryId(day: Int32) -> ItemCacheEntryId {
 
 func feedStoredPostsIndexEntryId() -> ItemCacheEntryId {
     return feedCacheEntryId(.storedPostsIndex)
+}
+
+/// News's saved settings (`EngineFeedSettings`), from every answer that carries them.
+func feedSettingsEntryId() -> ItemCacheEntryId {
+    return feedCacheEntryId(.settings)
 }
 
 struct CachedAddedFeed: Codable, Equatable {

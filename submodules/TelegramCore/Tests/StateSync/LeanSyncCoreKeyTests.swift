@@ -204,9 +204,12 @@ final class LeanSyncCoreKeyTests: XCTestCase {
     /// over every other account's key, outlives the other accounts' updates, and gives way to the account's own key.
     // MARK: - The one machine (`ios_lean_sync_core` 2; the one machine's phase B)
 
+    /// Nanogram: the server key's 2 stays the core path (`leanSyncCoreServerKeyMayChooseOneMachine` is false); upstream's
+    /// reading (2 is the one machine) applies when that flag is on.
     func testTwoIsTheOneMachine() {
+        let twoVariant: LeanSyncCoreVariant = leanSyncCoreServerKeyMayChooseOneMachine ? .oneMachine : .core
         for value: Any in [2, 2.0, "2"] {
-            XCTAssertEqual(leanSyncCoreKeyVariant(appConfiguration: self.configuration(value)), .oneMachine, "\(value)")
+            XCTAssertEqual(leanSyncCoreKeyVariant(appConfiguration: self.configuration(value)), twoVariant, "\(value)")
         }
         for value: Any in [true, 1, "yes", 3] {
             XCTAssertEqual(leanSyncCoreKeyVariant(appConfiguration: self.configuration(value)), .core, "\(value)")

@@ -344,7 +344,7 @@ public func accountWithId(accountManager: AccountManager<TelegramAccountManagerT
                     return (localizationSettings, transaction.getSharedData(SharedDataKeys.proxySettings)?.get(ProxySettings.self), networkEngineInputs(transaction: transaction), leanSyncCoreSwitchInputs(transaction: transaction))
                 }
                 |> mapToSignal { localizationSettings, proxySettings, networkEngine, leanSyncCoreInputs -> Signal<AccountResult, NoError> in
-                    return postbox.transaction { transaction -> (PostboxCoding?, LocalizationSettings?, ProxySettings?, NetworkSettings?, AppConfiguration, Bool) in
+                    return postbox.transaction { transaction -> (PostboxCoding?, LocalizationSettings?, ProxySettings?, NetworkSettings?, AppConfiguration, LeanSyncCoreVariant) in
                         var state = transaction.getState()
                         if state == nil, let backupData = backupData {
                             let backupState = AuthorizedAccountState(isTestingEnvironment: beginWithTestingEnvironment, masterDatacenterId: backupData.masterDatacenterId, peerId: PeerId(backupData.peerId), state: nil, invalidatedChannels: [])
@@ -370,11 +370,11 @@ public func accountWithId(accountManager: AccountManager<TelegramAccountManagerT
                         
                         let appConfig = transaction.getPreferencesEntry(key: PreferencesKeys.appConfiguration)?.get(AppConfiguration.self) ?? .defaultValue
                         
-                        let useLeanSyncCore = storedUseLeanSyncCore(transaction: transaction, inputs: leanSyncCoreInputs, accountId: id.int64)
+                        let syncCoreVariant = storedLeanSyncCoreVariant(transaction: transaction, inputs: leanSyncCoreInputs, accountId: id.int64)
                         
-                        return (state, localizationSettings, proxySettings, transaction.getPreferencesEntry(key: PreferencesKeys.networkSettings)?.get(NetworkSettings.self), appConfig, useLeanSyncCore)
+                        return (state, localizationSettings, proxySettings, transaction.getPreferencesEntry(key: PreferencesKeys.networkSettings)?.get(NetworkSettings.self), appConfig, syncCoreVariant)
                     }
-                    |> mapToSignal { (accountState, localizationSettings, proxySettings, networkSettings, appConfig, useLeanSyncCore) -> Signal<AccountResult, NoError> in
+                    |> mapToSignal { (accountState, localizationSettings, proxySettings, networkSettings, appConfig, syncCoreVariant) -> Signal<AccountResult, NoError> in
                         let keychain = makeExclusiveKeychain(id: id, postbox: postbox)
                         
                         var useRequestTimeoutTimers: Bool = true
@@ -398,7 +398,7 @@ public func accountWithId(accountManager: AccountManager<TelegramAccountManagerT
                                     |> mapToSignal { phoneNumber in
                                         return initializedNetwork(accountId: id, arguments: networkArguments, supplementary: supplementary, datacenterId: Int(authorizedState.masterDatacenterId), keychain: keychain, basePath: path, testingEnvironment: authorizedState.isTestingEnvironment, languageCode: localizationSettings?.primaryComponent.languageCode, proxySettings: proxySettings, networkSettings: networkSettings, networkEngine: networkEngine, phoneNumber: phoneNumber, useRequestTimeoutTimers: useRequestTimeoutTimers, appConfiguration: appConfig, awaitsLaunchLead: !supplementary)
                                         |> map { network -> AccountResult in
-                                            return .authorized(Account(accountManager: accountManager, id: id, basePath: path, testingEnvironment: authorizedState.isTestingEnvironment, postbox: postbox, network: network, networkArguments: networkArguments, peerId: authorizedState.peerId, auxiliaryMethods: auxiliaryMethods, supplementary: supplementary, isSupportUser: isSupportUser, useLeanSyncCore: useLeanSyncCore))
+                                            return .authorized(Account(accountManager: accountManager, id: id, basePath: path, testingEnvironment: authorizedState.isTestingEnvironment, postbox: postbox, network: network, networkArguments: networkArguments, peerId: authorizedState.peerId, auxiliaryMethods: auxiliaryMethods, supplementary: supplementary, isSupportUser: isSupportUser, syncCoreVariant: syncCoreVariant))
                                         }
                                     }
                                 case _:
@@ -1283,6 +1283,7 @@ public class Account {
     let storyReactionReconciliationContext = StoryReactionReconciliationContext()
     /// Nanogram (B2): the posts the account's live feeds hold in memory; the stored-post cleanup leaves them alone.
     let feedLiveReferences = FeedLiveReferences()
+    let deviceContactLocalIdentifierIndex = DeviceContactLocalIdentifierIndex()
     var storyReactionContext: StoryReactionContext { self.stateManager.storyReactionContext }
     var storyRefreshContext: StoryRefreshContext { self.stateManager.storyRefreshContext }
     private(set) var pendingStoryManager: PendingStoryManager?
@@ -1359,7 +1360,7 @@ public class Account {
     public let filteredStorySubscriptionsContext: StorySubscriptionsContext?
     public let hiddenStorySubscriptionsContext: StorySubscriptionsContext?
     
-    public init(accountManager: AccountManager<TelegramAccountManagerTypes>, id: AccountRecordId, basePath: String, testingEnvironment: Bool, postbox: Postbox, network: Network, networkArguments: NetworkInitializationArguments, peerId: PeerId, auxiliaryMethods: AccountAuxiliaryMethods, supplementary: Bool, isSupportUser: Bool, useLeanSyncCore: Bool = false) {
+    public init(accountManager: AccountManager<TelegramAccountManagerTypes>, id: AccountRecordId, basePath: String, testingEnvironment: Bool, postbox: Postbox, network: Network, networkArguments: NetworkInitializationArguments, peerId: PeerId, auxiliaryMethods: AccountAuxiliaryMethods, supplementary: Bool, isSupportUser: Bool, syncCoreVariant: LeanSyncCoreVariant = .old) {
         self.accountManager = accountManager
         self.id = id
         self.basePath = basePath
@@ -1393,7 +1394,7 @@ public class Account {
         
         self.mediaReferenceRevalidationContext = MediaReferenceRevalidationContext()
         
-        self.stateManager = AccountStateManager(accountPeerId: self.peerId, accountManager: accountManager, postbox: self.postbox, network: self.network, callSessionManager: self.callSessionManager, shouldKeepOnlinePresence: self.shouldKeepOnlinePresence.get(), applicationInForeground: self.applicationInForeground.get(), peerInputActivityManager: self.peerInputActivityManager, auxiliaryMethods: auxiliaryMethods, ignoresShortSentMessages: supplementary, useLeanSyncCore: useLeanSyncCore)
+        self.stateManager = AccountStateManager(accountPeerId: self.peerId, accountManager: accountManager, postbox: self.postbox, network: self.network, callSessionManager: self.callSessionManager, shouldKeepOnlinePresence: self.shouldKeepOnlinePresence.get(), applicationInForeground: self.applicationInForeground.get(), peerInputActivityManager: self.peerInputActivityManager, auxiliaryMethods: auxiliaryMethods, ignoresShortSentMessages: supplementary, syncCoreVariant: syncCoreVariant)
         
         self.viewTracker = AccountViewTracker(account: self)
         // The core path's follow-ups draw their sources as loading from the first commit on (M7b).
@@ -1874,8 +1875,9 @@ public func setupAccount(_ account: Account, fetchCachedResourceRepresentation: 
 }
 
 /// The notification extension's manager. Its `standalonePollDifference` runs on the Lean sync core
-/// (`.notificationExtension`) when `useLeanSyncCore` says so, or, when nil, when the stored switch does (the account's
-/// key, the app's override), as the app's manager reads it.
+/// (`.notificationExtension`) when `syncCoreVariant`, else `useLeanSyncCore`, says so, or, when both are nil, when the
+/// stored switch does (the account's key, the app's override), as the app's manager reads it; the one machine's path
+/// (`.oneMachine`) runs its extension core on the one machine too.
 public func standaloneStateManager(
     accountManager: AccountManager<TelegramAccountManagerTypes>,
     networkArguments: NetworkInitializationArguments,
@@ -1883,7 +1885,8 @@ public func standaloneStateManager(
     encryptionParameters: ValueBoxEncryptionParameters,
     rootPath: String,
     auxiliaryMethods: AccountAuxiliaryMethods,
-    useLeanSyncCore: Bool? = nil
+    useLeanSyncCore: Bool? = nil,
+    syncCoreVariant: LeanSyncCoreVariant? = nil
 ) -> Signal<AccountStateManager?, NoError> {
     let path = "\(rootPath)/\(accountRecordIdPathName(id))"
 
@@ -1926,14 +1929,14 @@ public func standaloneStateManager(
             |> mapToSignal { localizationSettings, proxySettings, networkEngine, leanSyncCoreInputs -> Signal<AccountStateManager?, NoError> in
                 Logger.shared.log("StandaloneStateManager", "Received settings")
                 
-                return postbox.transaction { transaction -> (PostboxCoding?, LocalizationSettings?, ProxySettings?, NetworkSettings?, Bool) in
+                return postbox.transaction { transaction -> (PostboxCoding?, LocalizationSettings?, ProxySettings?, NetworkSettings?, LeanSyncCoreVariant) in
                     Logger.shared.log("StandaloneStateManager", "Getting state")
                     
                     let state = transaction.getState()
 
-                    return (state, localizationSettings, proxySettings, transaction.getPreferencesEntry(key: PreferencesKeys.networkSettings)?.get(NetworkSettings.self), useLeanSyncCore ?? storedUseLeanSyncCore(transaction: transaction, inputs: leanSyncCoreInputs, accountId: id.int64))
+                    return (state, localizationSettings, proxySettings, transaction.getPreferencesEntry(key: PreferencesKeys.networkSettings)?.get(NetworkSettings.self), syncCoreVariant ?? useLeanSyncCore.map { $0 ? LeanSyncCoreVariant.core : .old } ?? storedLeanSyncCoreVariant(transaction: transaction, inputs: leanSyncCoreInputs, accountId: id.int64))
                 }
-                |> mapToSignal { accountState, localizationSettings, proxySettings, networkSettings, useLeanSyncCore -> Signal<AccountStateManager?, NoError> in
+                |> mapToSignal { accountState, localizationSettings, proxySettings, networkSettings, syncCoreVariant -> Signal<AccountStateManager?, NoError> in
                     Logger.shared.log("StandaloneStateManager", "Received state")
                     
                     let keychain = makeExclusiveKeychain(id: id, postbox: postbox)
@@ -2014,7 +2017,7 @@ public func standaloneStateManager(
                                         peerInputActivityManager: nil,
                                         auxiliaryMethods: auxiliaryMethods,
                                         ignoresShortSentMessages: true,
-                                        useLeanSyncCore: useLeanSyncCore
+                                        syncCoreVariant: syncCoreVariant
                                     )
                                 }
                             }

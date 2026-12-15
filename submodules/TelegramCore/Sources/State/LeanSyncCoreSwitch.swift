@@ -126,10 +126,18 @@ func leanSyncCoreKeyEnabled(appConfiguration: AppConfiguration) -> Bool {
     }
 }
 
-/// `ios_lean_sync_core` as a path: the number 2 (an integer or 2.0) or the string "2" is the one machine; whatever
+/// Nanogram: whether the server key may choose the one machine. Upstream (Telegram for macOS 13.5.0) gives
+/// `ios_lean_sync_core` 2 that meaning; in our builds 2 has meant "on" (the core path) since the key shipped, and a
+/// server that sets 2 today means exactly that, so the key keeps that meaning and cannot switch the engine. The one
+/// machine stays reachable through Debug Settings' override and the simulator's `TG_LEAN_SYNC_CORE=2`. Flip this
+/// only on the owner's decision, with the server team told first (`NANOGRAM-CHANGES.md`).
+let leanSyncCoreServerKeyMayChooseOneMachine = false
+
+/// `ios_lean_sync_core` as a path: the number 2 (an integer or 2.0) or the string "2" is the one machine when
+/// `leanSyncCoreServerKeyMayChooseOneMachine` allows it (it does not here, 2 is the core path); whatever
 /// `leanSyncCoreKeyEnabled` reads as on is the core path; the rest the old path.
 func leanSyncCoreKeyVariant(appConfiguration: AppConfiguration) -> LeanSyncCoreVariant {
-    if let data = appConfiguration.data, let value = data["ios_lean_sync_core"] {
+    if leanSyncCoreServerKeyMayChooseOneMachine, let data = appConfiguration.data, let value = data["ios_lean_sync_core"] {
         switch value {
         case is Bool:
             break
