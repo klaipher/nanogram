@@ -13,10 +13,45 @@ import AccountContext
 
 var legacyComponentsApplication: UIApplication?
 
-private var legacyLocalization = TGLocalization(version: 0, code: "en", dict: [:], isActive: true)
+/// Holds what a value is built from and builds it on the first read (build 24 ms of launch for `TGLocalization`, which
+/// copies and scans the whole localization dictionary; only the legacy camera and media picker read it). A newer
+/// input replaces an unread one without building it.
+final class DeferredValue<Input, Output> {
+    private let lock = NSLock()
+    private let build: (Input) -> Output
+    private var input: Input?
+    private var value: Output
+    
+    init(initial: Output, build: @escaping (Input) -> Output) {
+        self.value = initial
+        self.build = build
+    }
+    
+    func set(_ input: Input) {
+        self.lock.lock()
+        self.input = input
+        self.lock.unlock()
+    }
+    
+    func get() -> Output {
+        self.lock.lock()
+        defer {
+            self.lock.unlock()
+        }
+        if let input = self.input {
+            self.input = nil
+            self.value = self.build(input)
+        }
+        return self.value
+    }
+}
+
+private let legacyLocalization = DeferredValue<PresentationStrings, TGLocalization>(initial: TGLocalization(version: 0, code: "en", dict: [:], isActive: true), build: { strings in
+    return TGLocalization(version: 0, code: strings.primaryComponent.languageCode, dict: strings.primaryComponent.dict, isActive: true)
+})
 
 public func updateLegacyLocalization(strings: PresentationStrings) {
-    legacyLocalization = TGLocalization(version: 0, code: strings.primaryComponent.languageCode, dict: strings.primaryComponent.dict, isActive: true)
+    legacyLocalization.set(strings)
 }
 
 public func updateLegacyTheme() {
@@ -89,7 +124,7 @@ private final class LegacyComponentsGlobalsProviderImpl: NSObject, LegacyCompone
     }
 
     public func effectiveLocalization() -> TGLocalization! {
-        return legacyLocalization
+        return legacyLocalization.get()
     }
     
     public func applicationWindows() -> [UIWindow]! {
