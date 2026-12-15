@@ -489,7 +489,7 @@ private func presentNothingToSend(host: DebugLogExportHost, spec: DebugLogExport
 
 /// A native alert with the report's progress (a text bar, the percentage and the file count) and Cancel, shown at
 /// once: the user is waiting for it. Returns what hides it again.
-private func showDebugLogExportProgress(host: DebugLogExportHost, progress: DebugLogExportProgress) -> () -> Void {
+private func showDebugLogExportProgress(host: DebugLogExportHost, progress: DebugLogExportProgress, state: DebugLogExportAlertState) -> () -> Void {
     guard let presenter = topmostPresenter(host) else {
         return {
         }
@@ -505,18 +505,56 @@ private func showDebugLogExportProgress(host: DebugLogExportHost, progress: Debu
     presenter.present(alert, animated: false, completion: nil)
     return { [weak alert] in
         progress.onChange = nil
-        alert?.dismiss(animated: false, completion: nil)
+        guard let alert, alert.presentingViewController != nil else {
+            // Never shown, or already gone because the user tapped Cancel.
+            return
+        }
+        state.isDismissing = true
+        alert.dismiss(animated: false, completion: {
+            state.finishDismissal()
+        })
+    }
+}
+
+/// Whether the progress alert is still leaving the screen. What presents something next (the share sheet, the Mail
+/// composer, the failure alert) waits for it: UIKit refuses a presentation while another one is being dismissed.
+private final class DebugLogExportAlertState {
+    var isDismissing = false
+    private var waiting: [() -> Void] = []
+
+    func whenDismissed(_ action: @escaping () -> Void) {
+        if self.isDismissing {
+            self.waiting.append(action)
+        } else {
+            action()
+        }
+    }
+
+    func finishDismissal() {
+        self.isDismissing = false
+        let actions = self.waiting
+        self.waiting = []
+        for action in actions {
+            action()
+        }
     }
 }
 
 /// Prepares the files off the main queue under the progress alert, then hands them to `deliver` on the main queue.
 /// Does nothing while another export is being prepared or delivered.
 private func prepareDebugLogExport(host: DebugLogExportHost, spec: DebugLogExportSpec, prepare: @escaping (URL, DebugLogExportSpec, DebugLogExportProgress) -> Signal<[DebugLogExportFile], NoError>, deliver: @escaping ([DebugLogExportFile], URL, @escaping () -> Void) -> Void) {
+    let state = DebugLogExportAlertState()
     runDebugLogExport(gate: DebugLogExportGate.shared, spec: spec, prepare: prepare, showProgress: { progress in
-        return showDebugLogExportProgress(host: host, progress: progress)
+        return showDebugLogExportProgress(host: host, progress: progress, state: state)
     }, nothingToSend: {
-        presentNothingToSend(host: host, spec: spec)
-    }, deliver: deliver)
+        state.whenDismissed {
+            presentNothingToSend(host: host, spec: spec)
+        }
+    }, deliver: { files, directory, finish in
+        state.whenDismissed {
+            deliver(files, directory, finish)
+        }
+    })
 }
 
 /// Names the chat and the account the report is sent from, and asks first.

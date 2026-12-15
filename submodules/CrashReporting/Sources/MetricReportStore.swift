@@ -20,7 +20,7 @@ public final class MetricReportStore {
     private let maxBytes: Int
     private let queue = DispatchQueue(label: "org.telegram.metric-reports")
 
-    public init(directory: URL, maxFiles: Int = 30, maxBytes: Int = 4 * 1024 * 1024) {
+    public init(directory: URL, maxFiles: Int = 30, maxBytes: Int = 8 * 1024 * 1024) {
         self.directory = directory
         self.maxFiles = max(1, maxFiles)
         self.maxBytes = max(1, maxBytes)

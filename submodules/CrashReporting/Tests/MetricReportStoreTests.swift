@@ -58,6 +58,18 @@ final class MetricReportStoreTests: XCTestCase {
         XCTAssertEqual(names.filter { $0.hasPrefix("diagnostics-") }.count, 1)
     }
 
+    func testLargeDiagnosticIsKeptAmongManyMetrics() throws {
+        let store = MetricReportStore(directory: self.directory)
+        for value in 0 ..< 30 {
+            try store.store(self.json(value), kind: .metrics, intervalEnd: Date(timeIntervalSince1970: Double(1000 + value)))
+        }
+        let large = Data("{\"callStack\":\"".utf8) + Data(repeating: 0x61, count: 3 * 1024 * 1024) + Data("\"}".utf8)
+        try store.store(large, kind: .diagnostics, intervalEnd: Date(timeIntervalSince1970: 500))
+        let names = store.reports().map(\.name)
+        XCTAssertEqual(names.filter { $0.hasPrefix("metrics-") }.count, 30)
+        XCTAssertEqual(names.filter { $0.hasPrefix("diagnostics-") }.count, 1)
+    }
+
     func testEmptyStore() {
         XCTAssertTrue(MetricReportStore(directory: self.directory).reports().isEmpty)
     }

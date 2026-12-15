@@ -37,6 +37,7 @@ swift_library(
         "//submodules/AppBundle:AppBundle",
         "//submodules/GZip:GZip",
         "//third-party/ZipArchive:ZipArchive",
+        "//submodules/Utils/DarwinDirStat",
         "//submodules/InAppPurchaseManager:InAppPurchaseManager",
         "//submodules/TelegramVoip",
         "//submodules/ComponentFlow",

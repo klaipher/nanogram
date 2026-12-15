@@ -312,7 +312,7 @@ func debugReportManifest(infoLines: [String], logLine: String? = nil, watchLine:
         }
     }
     lines.append("")
-    lines.append("Total: \(totalFiles) files, \(debugReportSizeText(totalRaw)) raw, \(debugReportSizeText(totalCompressed)) zipped (without this README)")
+    lines.append("Total: \(totalFiles) files, \(debugReportSizeText(totalRaw)) raw, \(debugReportSizeText(totalCompressed)) zipped, approximate (without this README)")
     lines.append("")
     return lines.joined(separator: "\n")
 }
@@ -578,7 +578,7 @@ func debugReportWriteArchive(plan: DebugReportPlan, archivePath: String, rootNam
         return result
     }
     let manifest = makeManifest(result)
-    let wroteManifest = archive.writeData(Data(manifest.utf8), filename: rootName + "/README.txt", withPassword: nil)
+    let wroteManifest = archive.write(Data(manifest.utf8), filename: rootName + "/README.txt", withPassword: nil)
     let closed = archive.close()
     guard wroteManifest, closed else {
         let _ = try? FileManager.default.removeItem(atPath: archivePath)
@@ -598,7 +598,7 @@ private func debugReportWriteEntry(_ archive: SSZipArchive, entry: DebugReportEn
         } else {
             bytes = Data(debugReportRedactedBytes(Array(text.utf8)))
         }
-        return archive.writeData(bytes, filename: name, withPassword: nil)
+        return archive.write(bytes, filename: name, withPassword: nil)
     }
     guard let path = source.path else {
         return false
@@ -608,7 +608,7 @@ private func debugReportWriteEntry(_ archive: SSZipArchive, entry: DebugReportEn
         guard let data = debugReportRedactedFileData(at: URL(fileURLWithPath: path)) else {
             return false
         }
-        return archive.writeData(data, filename: name, withPassword: nil)
+        return archive.write(data, filename: name, withPassword: nil)
     case .plainText, .unchanged:
         return archive.writeFile(atPath: path, withFileName: name, withPassword: nil)
     }

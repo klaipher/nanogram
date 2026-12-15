@@ -129,14 +129,17 @@ final class DebugReportTests: XCTestCase {
     func testStorageTextListsTopLevelEntriesWithoutReadingDeep() throws {
         let directory = try self.makeDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
-        let database = directory.appendingPathComponent("account-123/postbox/db", isDirectory: true)
+        let base = directory.appendingPathComponent("telegram-data", isDirectory: true)
+        let database = base.appendingPathComponent("account-123/postbox/db", isDirectory: true)
         try FileManager.default.createDirectory(at: database, withIntermediateDirectories: true)
         try Data(count: 2048).write(to: database.appendingPathComponent("db_sqlite"))
-        try Data(count: 5).write(to: directory.appendingPathComponent("top.bin"))
-        let text = debugReportStorageText(containerPath: directory.path)
+        try Data(count: 5).write(to: base.appendingPathComponent("top.bin"))
+        let text = debugReportStorageText(basePath: base.path, containerPath: directory.path, sandboxPaths: [("Documents", directory.path)])
         XCTAssertTrue(text.contains("top.bin: 5"))
         XCTAssertTrue(text.contains("account-123/"))
-        XCTAssertTrue(text.contains("postbox/ (not read)"), "the second level is listed, the third is not read")
+        XCTAssertTrue(text.contains("postbox/: "), "the second level is listed with a size")
+        XCTAssertFalse(text.contains("db/: "), "the third level is not listed")
+        XCTAssertTrue(text.contains("Documents: "))
         XCTAssertTrue(text.contains("acct1 database files:"))
         XCTAssertTrue(text.contains("db_sqlite: 2048"))
     }

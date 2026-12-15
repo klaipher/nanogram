@@ -10,6 +10,7 @@ import MediaCapabilities
 import DiskWriteAccounting
 import EnergyNumbers
 import WatchReport
+import DarwinDirStat
 import InAppPurchaseManager
 
 /// What the report's info file says about the device and the app.
@@ -193,18 +194,35 @@ func debugReportSettingsText(logToFile: Bool, logToConsole: Bool, redactSensitiv
     return lines.joined(separator: "\n")
 }
 
-/// How much room the device has and what the top-level folders of the container take. Only the first two levels are
-/// listed and directories are not read below that: the media cache can hold millions of files, and walking it would be
-/// slow and add disk reads on a device that is already struggling. The database files are listed by name.
-func debugReportStorageText(containerPath: String) -> String {
+/// The size of a folder in bytes from one `dirstat_np` call, which APFS answers from its own bookkeeping without
+/// walking the files (the same call TelegramCore uses for its cache statistics). 0 when the call fails.
+func debugReportDirectorySize(_ path: String) -> Int64 {
+    var stat = darwin_dirstat()
+    var result = dirstat_np(path, 1, &stat, MemoryLayout<darwin_dirstat>.size)
+    if result == -1 {
+        result = dirstat_np(path, 0, &stat, MemoryLayout<darwin_dirstat>.size)
+    }
+    return result == -1 ? 0 : Int64(stat.total_size)
+}
+
+/// How much room the device has and what the folders of the app data take. `basePath` is the telegram-data folder
+/// (the accounts live in `basePath/account-*`). Folders are listed two levels deep, each with its total size from one
+/// cheap call; nothing is walked below that, because the media cache can hold millions of files. The sandbox Documents
+/// and Caches folders and the database files of every account are listed too.
+func debugReportStorageText(basePath: String, containerPath: String, sandboxPaths: [(String, String)] = debugReportSandboxPaths()) -> String {
     var lines: [String] = []
     if let attributes = try? FileManager.default.attributesOfFileSystem(forPath: NSHomeDirectory()) {
         let total = (attributes[.systemSize] as? NSNumber)?.int64Value ?? 0
         let free = (attributes[.systemFreeSize] as? NSNumber)?.int64Value ?? 0
         lines.append("Device storage: \(debugReportSizeText(total)) total, \(debugReportSizeText(free)) free")
     }
-    lines.append("Sizes are the bytes of the files in each folder; folders are listed two levels deep.")
+    lines.append("Folder sizes are the total bytes under the folder; files show their own size. Folders are listed two levels deep.")
     lines.append("")
+    for (label, path) in sandboxPaths + [("App group container", containerPath)] {
+        lines.append("\(label): \(debugReportSizeText(debugReportDirectorySize(path)))")
+    }
+    lines.append("")
+    lines.append("telegram-data:")
     let keys: [URLResourceKey] = [.fileSizeKey, .isDirectoryKey]
     func list(_ path: String, indent: String, depth: Int) {
         guard let urls = try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: path, isDirectory: true), includingPropertiesForKeys: keys, options: []) else {
@@ -216,19 +234,17 @@ func debugReportStorageText(containerPath: String) -> String {
             }
             let values = try? url.resourceValues(forKeys: Set(keys))
             if values?.isDirectory == true {
+                lines.append("\(indent)\(url.lastPathComponent)/: \(debugReportDirectorySize(url.path))")
                 if depth == 0 {
-                    lines.append("\(indent)\(url.lastPathComponent)/")
                     list(url.path, indent: indent + "  ", depth: depth + 1)
-                } else {
-                    lines.append("\(indent)\(url.lastPathComponent)/ (not read)")
                 }
             } else {
                 lines.append("\(indent)\(url.lastPathComponent): \(Int64(values?.fileSize ?? 0))")
             }
         }
     }
-    list(containerPath, indent: "", depth: 0)
-    for (label, account) in debugReportAccountDirectories(basePath: containerPath) {
+    list(basePath, indent: "  ", depth: 0)
+    for (label, account) in debugReportAccountDirectories(basePath: basePath) {
         let database = account + "/postbox/db"
         if let names = try? FileManager.default.contentsOfDirectory(atPath: database) {
             lines.append("")
@@ -241,6 +257,18 @@ func debugReportStorageText(containerPath: String) -> String {
     }
     lines.append("")
     return lines.joined(separator: "\n")
+}
+
+/// The sandbox Documents and Caches folders, as the old storage statistics listed them.
+func debugReportSandboxPaths() -> [(String, String)] {
+    var result: [(String, String)] = []
+    if let documents = NSSearchPathForDirectoriesInDomains(.documentDirectory, .userDomainMask, true).first {
+        result.append(("Documents", documents))
+    }
+    if let caches = NSSearchPathForDirectoriesInDomains(.cachesDirectory, .userDomainMask, true).first {
+        result.append(("System Cache", caches))
+    }
+    return result
 }
 
 // MARK: - Collecting
@@ -263,12 +291,13 @@ private func debugReportCollectSources(sharedContext: SharedAccountContext, cont
         sources.append(DebugReportSource(section: .info, name: "message-info.txt", text: messageInfo, modified: now))
     }
     sources.append(DebugReportSource(section: .settings, name: "settings.txt", text: inputs.settingsText, modified: now))
-    sources.append(DebugReportSource(section: .storage, name: "storage.txt", text: debugReportStorageText(containerPath: sharedContext.applicationBindings.containerPath), modified: now))
+    sources.append(DebugReportSource(section: .storage, name: "storage.txt", text: debugReportStorageText(basePath: basePath, containerPath: sharedContext.applicationBindings.containerPath), modified: now))
     sources.append(DebugReportSource(section: .energy, name: "energy.txt", text: DebugEnergy.reportText(), modified: now))
 
     if let reports = try? CrashReportStore.shared.reports() {
         for report in reports {
             sources.append(DebugReportSource(section: .crashes, name: "crash-\(report.id.prefix(12)).txt", text: report.text, treatment: .plainText, modified: report.receivedAt))
+            sources.append(DebugReportSource(section: .crashes, name: "crash-\(report.id.prefix(12)).json", text: String(decoding: report.diagnosticJSON, as: UTF8.self), treatment: .plainText, modified: report.receivedAt))
         }
     }
 
