@@ -281,8 +281,13 @@ final class TDClient {
             switch mapped {
             case .waitOtherDeviceConfirmation(let link):
                 qrLinkPublisher.publish(link: link, useTestDc: useTestDc, sessionId: sessionId)
+                // One-tap re-login: the paired iPhone offers to approve this link (production accounts only).
+                if !useTestDc {
+                    WatchLoginRelay.shared.relay(link: link, userId: account.userId)
+                }
             default:
                 qrLinkPublisher.clear()
+                WatchLoginRelay.shared.clear()
             }
 
             if case .waitTdlibParameters = mapped, !hasSentTdlibParameters {

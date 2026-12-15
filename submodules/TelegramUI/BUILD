@@ -283,6 +283,7 @@ swift_library(
         "//submodules/Speak:Speak",
         "//submodules/PeerInfoAvatarListNode:PeerInfoAvatarListNode",
         "//submodules/DebugSettingsUI:DebugSettingsUI",
+        "//submodules/WatchReport:WatchReport",
         "//submodules/CpuProfiler:CpuProfiler",
         "//submodules/HeapCensus:HeapCensus",
         "//submodules/ImportStickerPackUI:ImportStickerPackUI",

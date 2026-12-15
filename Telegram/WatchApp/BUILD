@@ -42,6 +42,7 @@ filegroup(
 exports_files(
     [
         "Shared/EnergyNumbers.swift",
+        "Shared/WatchLoginLink.swift",
         "Shared/WatchReportPayload.swift",
     ],
     visibility = ["//visibility:public"],

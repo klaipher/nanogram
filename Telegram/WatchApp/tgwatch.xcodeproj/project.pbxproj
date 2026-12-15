@@ -29,6 +29,7 @@
 		25F6B3EFED8EDDD9983CB0F7 /* PollVoteView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF0F4F15CB43635717B31B92 /* PollVoteView.swift */; };
 		2A0FDF9EF2B8BE9F4C46FD4C /* TLottieKit in Frameworks */ = {isa = PBXBuildFile; productRef = A76CDED25DEF09BD254BE84B /* TLottieKit */; };
 		2E2B46A1FFFDC24F47FF33D4 /* ChatOpener.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED3696C9BA38845E621A1B67 /* ChatOpener.swift */; };
+		345E99BB3E661FB0102A1548 /* WatchLoginLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8CFD8A87E01A1941ADCD77E0 /* WatchLoginLink.swift */; };
 		34F451218E545FB1769AED85 /* WatchWidgetBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1595881D40556B7FDAFBEC2F /* WatchWidgetBundle.swift */; };
 		3601ADB6F5D6F35446513BA6 /* TdlibSystemInfo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97A1022F7D42972EF8873A1B /* TdlibSystemInfo.swift */; };
 		3679D6EA591522207E69F8A5 /* ChatListTimestamp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0CCDFBD19F9CAA87E938BADC /* ChatListTimestamp.swift */; };
@@ -39,6 +40,7 @@
 		4236CA9B5AA90ACEB17814DC /* BubbleMetrics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 674916153E803CA73D43BE6C /* BubbleMetrics.swift */; };
 		42BC54172987C52A54766E2D /* WatchWidgetExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = CF4B2A845A23993FC5562532 /* WatchWidgetExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		44630BDE4B93AF13B9903093 /* StickerPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2C5B5ED9309BE4DA670469D /* StickerPicker.swift */; };
+		4484FC94A077DFF85876B1D2 /* WatchLoginLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8CFD8A87E01A1941ADCD77E0 /* WatchLoginLink.swift */; };
 		4505C5628AF9258938D623D7 /* CachedChat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C5E645A6F575F72C3B7839D /* CachedChat.swift */; };
 		4546DBC7A3577AA688A7069C /* VideoVisual.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20DF1E1C15EBF3931AC3843C /* VideoVisual.swift */; };
 		488B0EBEDE035351B1E649CB /* PollBubbleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B11F6105ABCE7E74B89A881 /* PollBubbleView.swift */; };
@@ -124,6 +126,7 @@
 		DDB206E2134B52F472D5E9FE /* TDClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB5C5FEFC91B0D5FDF164032 /* TDClient.swift */; };
 		E037E3EA9827C286D724E0C0 /* PhotoViewerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78DB439A3F9A5EA35ECDFB86 /* PhotoViewerView.swift */; };
 		E48523AFA2E23409CC0C2C2C /* ChatRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1932CC94F39BD57A56E59C08 /* ChatRow.swift */; };
+		E5EA021458D6E96237742171 /* WatchLoginRelay.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8CEABA4DDBB0CE70EED09B9 /* WatchLoginRelay.swift */; };
 		E620DB1144D5786820BDD822 /* Logging.swift in Sources */ = {isa = PBXBuildFile; fileRef = 385B17A056C305527B1557BA /* Logging.swift */; };
 		EB1486FA24BEE9E973D9679C /* StickerPickerStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = D02F1B6E53745C3D7900554D /* StickerPickerStore.swift */; };
 		EE2D34F61EAF165651914325 /* FolderPillBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45F5EE457DA36FD2FCDF6562 /* FolderPillBar.swift */; };
@@ -234,6 +237,7 @@
 		7994AE7EE63412CA072968E2 /* TDLibStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TDLibStorage.swift; sourceTree = "<group>"; };
 		7B0F1DD19A57CC68887E4F98 /* ChatListKey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatListKey.swift; sourceTree = "<group>"; };
 		8545CFD4F2B01CDACB225974 /* UnsupportedBubbleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnsupportedBubbleView.swift; sourceTree = "<group>"; };
+		8CFD8A87E01A1941ADCD77E0 /* WatchLoginLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchLoginLink.swift; sourceTree = "<group>"; };
 		8D49A955BB3D23881CE8E150 /* VideoNoteVisual.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoNoteVisual.swift; sourceTree = "<group>"; };
 		8DBFF83F75E278BFD39540CA /* WatchReportBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchReportBuilder.swift; sourceTree = "<group>"; };
 		8F01C7C9A4B9948C0BB710E2 /* MessageRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageRow.swift; sourceTree = "<group>"; };
@@ -259,6 +263,7 @@
 		B0F7533C5A9B419B29727C86 /* PhotoBubbleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoBubbleView.swift; sourceTree = "<group>"; };
 		B3FE50540F5B531E15364E1C /* RecordFeedback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordFeedback.swift; sourceTree = "<group>"; };
 		B605DE4F9A80E15250C5D693 /* MessageBubbleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageBubbleView.swift; sourceTree = "<group>"; };
+		B8CEABA4DDBB0CE70EED09B9 /* WatchLoginRelay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchLoginRelay.swift; sourceTree = "<group>"; };
 		B911148CA1DB07905DA4C779 /* EnergyNumbers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EnergyNumbers.swift; sourceTree = "<group>"; };
 		B942DF79ACBB3B78C72D650C /* PushRegistration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PushRegistration.swift; sourceTree = "<group>"; };
 		BABCBE66AF47816CA3518036 /* Account.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Account.swift; sourceTree = "<group>"; };
@@ -450,6 +455,7 @@
 			isa = PBXGroup;
 			children = (
 				B911148CA1DB07905DA4C779 /* EnergyNumbers.swift */,
+				8CFD8A87E01A1941ADCD77E0 /* WatchLoginLink.swift */,
 				C8EB271AADDE2F8F57EE04E3 /* WatchReportPayload.swift */,
 				132A85C2D054D13A7DE6D90E /* WatchUnreadSnapshot.swift */,
 			);
@@ -542,6 +548,7 @@
 				3E86853697764EDEB0866DA2 /* PasswordEntryView.swift */,
 				CEA96A6FDE6FBC1F2054E82A /* QrLinkPublisher.swift */,
 				5D3A8FBA5EBDBFDE5AA2FFEC /* QrLoginView.swift */,
+				B8CEABA4DDBB0CE70EED09B9 /* WatchLoginRelay.swift */,
 			);
 			path = Auth;
 			sourceTree = "<group>";
@@ -685,6 +692,7 @@
 			files = (
 				7AE8DF65B24B964CF8B59F3E /* EnergyNumbers.swift in Sources */,
 				72FE7779C4DBD140E2A939B9 /* UnreadWidget.swift in Sources */,
+				4484FC94A077DFF85876B1D2 /* WatchLoginLink.swift in Sources */,
 				B56AC651C98FA12F39ACAB74 /* WatchReportPayload.swift in Sources */,
 				608EF4E6AF84CAB9A01124CC /* WatchUnreadSnapshot.swift in Sources */,
 				34F451218E545FB1769AED85 /* WatchWidgetBundle.swift in Sources */,
@@ -809,6 +817,8 @@
 				93A8BCCF8EE61D81215359A9 /* VoiceRecorder.swift in Sources */,
 				0620D52050947D35562C7F00 /* WatchEventJournal.swift in Sources */,
 				87271C9D884F85991ECA499A /* WatchFeatureFlags.swift in Sources */,
+				345E99BB3E661FB0102A1548 /* WatchLoginLink.swift in Sources */,
+				E5EA021458D6E96237742171 /* WatchLoginRelay.swift in Sources */,
 				3BC78ED85505F893FC4E473D /* WatchReportBuilder.swift in Sources */,
 				B63A2B80596DAE9169BE22C7 /* WatchReportPayload.swift in Sources */,
 				AAC2BCBC4F227CDE6B50C465 /* WatchReportSession.swift in Sources */,

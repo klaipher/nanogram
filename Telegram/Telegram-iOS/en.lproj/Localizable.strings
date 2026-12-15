@@ -1777,6 +1777,11 @@
 
 "Group.Management.AddModeratorHelp" = "You can add admins to help you manage your group.";
 
+"WatchLogin.Title" = "Sign in Apple Watch?";
+"WatchLogin.Text" = "Your Apple Watch asks to sign in to %@.";
+"WatchLogin.SignIn" = "Sign In";
+"WatchLogin.NotNow" = "Not Now";
+"WatchLogin.Failed" = "Could not sign in the Apple Watch. Try again from the watch.";
 "Watch.AppName" = "Nanogram";
 "Watch.Compose.AddContact" = "Choose Contact";
 "Watch.Compose.CreateMessage" = "Create Message";

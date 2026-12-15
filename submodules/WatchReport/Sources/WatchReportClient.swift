@@ -16,6 +16,11 @@ public final class WatchReportClient: Sendable {
         self.session.start()
     }
 
+    /// Called (on any queue) with each valid login request the watch sends. Set before `start()` at launch.
+    public func setLoginHandler(_ handler: @escaping @Sendable (WatchLoginRequest) -> Void) {
+        self.session.setLoginHandler(handler)
+    }
+
     /// What "Send Report" adds: the watch's files and a README line about the watch (none when there is no watch).
     public func fetch(timeout: TimeInterval = 6, completion: @escaping @Sendable (WatchReportResult) -> Void) {
         self.session.fetch(timeout: timeout, completion: completion)
@@ -26,6 +31,7 @@ private final class WatchSessionDelegate: NSObject, WCSessionDelegate, @unchecke
     private let store: WatchReportStore
     private let lock = NSLock()
     private var started = false
+    private var loginHandler: (@Sendable (WatchLoginRequest) -> Void)?
 
     override init() {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? URL(fileURLWithPath: NSTemporaryDirectory())
@@ -44,6 +50,24 @@ private final class WatchSessionDelegate: NSObject, WCSessionDelegate, @unchecke
         let session = WCSession.default
         session.delegate = self
         session.activate()
+    }
+
+    func setLoginHandler(_ handler: @escaping @Sendable (WatchLoginRequest) -> Void) {
+        self.lock.lock()
+        self.loginHandler = handler
+        self.lock.unlock()
+    }
+
+    /// Only the paired watch's own session delivers here (WatchConnectivity authenticates the sender); a request
+    /// still has to parse as a login link and goes to the handler, which asks the person before anything happens.
+    private func receiveLogin(_ session: WCSession, _ dictionary: [String: Any]) {
+        guard session.isPaired, let request = WatchLoginRequest(dictionary: dictionary) else {
+            return
+        }
+        self.lock.lock()
+        let handler = self.loginHandler
+        self.lock.unlock()
+        handler?(request)
     }
 
     func fetch(timeout: TimeInterval, completion: @escaping @Sendable (WatchReportResult) -> Void) {
@@ -96,6 +120,19 @@ private final class WatchSessionDelegate: NSObject, WCSessionDelegate, @unchecke
         session.activate()
     }
 
+    func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
+        self.receiveLogin(session, message)
+    }
+
+    func session(_ session: WCSession, didReceiveMessage message: [String: Any], replyHandler: @escaping ([String: Any]) -> Void) {
+        self.receiveLogin(session, message)
+        replyHandler([:])
+    }
+
+    func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
+        self.receiveLogin(session, applicationContext)
+    }
+
     func session(_ session: WCSession, didReceive file: WCSessionFile) {
         guard file.metadata?[WatchReportMessage.fileMarkerKey] != nil, let data = try? Data(contentsOf: file.fileURL) else {
             return
@@ -107,6 +144,7 @@ private final class WatchSessionDelegate: NSObject, WCSessionDelegate, @unchecke
         if let data = userInfo[WatchReportMessage.payloadKey] as? Data {
             self.store.save(data)
         }
+        self.receiveLogin(session, userInfo)
     }
 }
 

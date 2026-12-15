@@ -49,6 +49,7 @@ import UIKitRuntimeUtils
 import ChatPresentationInterfaceState
 import StorageUsageScreen
 import DebugSettingsUI
+import WatchReport
 import MediaPickerUI
 import ChatMediaEditorScreen
 import Photos
@@ -221,6 +222,7 @@ public final class SharedAccountContextImpl: SharedAccountContext {
         return self.authorizationPushConfigurationValue.get()
     }
     
+    private var watchLoginApproval: WatchLoginApproval?
     private var activeAccountsValue: (primary: AccountContext?, accounts: [(AccountRecordId, AccountContext, Int32)], currentAuth: UnauthorizedAccount?)?
     private let activeAccountsPromise = Promise<(primary: AccountContext?, accounts: [(AccountRecordId, AccountContext, Int32)], currentAuth: UnauthorizedAccount?)>()
     public var activeAccountContexts: Signal<(primary: AccountContext?, accounts: [(AccountRecordId, AccountContext, Int32)], currentAuth: UnauthorizedAccount?), NoError> {
@@ -1408,6 +1410,12 @@ public final class SharedAccountContextImpl: SharedAccountContext {
                 eventView.overrideUserInterfaceStyle = userInterfaceStyle
             }
         }*/
+        
+        if applicationBindings.isMainApp && mainWindow != nil {
+            // One-tap sign-in of the Apple Watch from this phone: idle until the watch sends a login link.
+            self.watchLoginApproval = WatchLoginApproval(sharedContext: self)
+            WatchReportClient.shared.start()
+        }
     }
     
     deinit {
