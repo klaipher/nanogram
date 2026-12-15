@@ -597,6 +597,11 @@ Merge d1da73746 of `release-13.5` (91a390571), follow-ups up to 8b64e8b2f; detai
 - Sync: additive; re-apply the backend choice in `updateTopMode` and the `liveUpdatesEnded` fallback. Tests:
   `//submodules/DeviceLocationManager:DeviceLocationManagerTests` (`LiveLocationBackendTests`).
 
+### Feed-only channels get the non-member read state before their posts are stored (2026-12-15, NET-7)
+- What: `storeFeedMessages` installs `nonMemberChannelReadState` for a channel the page's new posts belong to when it is stored as not joined and has no read state, so adding the posts does not invalidate the read state (one `getPeerDialogs` per channel, 58 per `getForYou` refresh).
+- Where: `submodules/TelegramCore/Sources/TelegramEngine/Feed/FeedPageStorage.swift` (`feedPeerIdsNeedingNonMemberReadState`). Ours; the feed is ours.
+- Upstream: no. Sync: none expected.
+
 ### Watch login approval on the phone and the watch session at launch (2026-12-15, branch r1215/watch)
 - What: the main app starts `WatchReportClient` (the WatchConnectivity session) at launch and installs `WatchLoginApproval`, so the paired Apple Watch can ask the phone to approve its QR login ("Sign in Apple Watch?", one tap, `approveAuthTransferToken`); with the app in the background it posts a local notification instead of an alert. New English strings `WatchLogin.*` (Localizable.strings).
 - Where: `submodules/TelegramUI/Sources/SharedAccountContext.swift` (the `watchLoginApproval` property and the two lines that create it in the main app's init), `submodules/TelegramUI/Sources/WatchLoginApproval.swift` (new), `submodules/TelegramUI/BUILD` (dependency `//submodules/WatchReport`), `submodules/WatchReport` (router, client), `Telegram/Telegram-iOS/en.lproj/Localizable.strings`, `Telegram/WatchApp/Shared/WatchLoginLink.swift`. Commits 43d9ae46c, ba9189fb2.
