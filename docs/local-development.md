@@ -164,7 +164,7 @@ device builds plus the library's own checks:
 | ogg | 1.3.4 | 1.3.6 | |
 | rnnoise | 2021 | 0.2 | New model: much stronger noise suppression in group calls, +1.3 MB |
 | Boost.Regex | 1.8x | 1.93.0 (boostorg/regex a640597d, 2026-12-16; was 1.92.0) | |
-| TDLib (`tde2e` only) | 1.8.49 | 1.8.69 | Group-call E2E: schema and API unchanged, upstream tests pass |
+| TDLib (`tde2e` only) | 1.8.49 | 1.8.71 (b04fce43, 2026-12-16; was 1.8.69) | Group-call E2E: `tde2e` sources and API unchanged since 1.8.69 (only `tdutils` moved); not built by the agent |
 
 FlatBuffers is at 25.12.19 (2026-10-31): the generated Swift API now returns `FlatbufferVector<T>` for vector fields
 instead of `xCount`/`x(at:)`, so about 55 read sites were migrated; the wire format is unchanged (buffers written by
