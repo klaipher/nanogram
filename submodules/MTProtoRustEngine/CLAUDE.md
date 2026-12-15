@@ -105,8 +105,9 @@ Load-bearing, and none of it shows up as a build error:
   engine's seeded `rpc/launch_gate_tests.rs` and on real sockets by its explorer (`LeadInterfered`); the engine logs
   `launch gate opened: …`, `salt corrected`, `time corrected`. Don't send anything on a lead-awaiting session that must
   bypass it: there is no bypass.
-- **`rustEngineLogFilter` must keep exactly the levels `rustEngineLogCallback` keeps** (levels 0-1 always, the rest
-  while `MTLogEnabled()`). The engine asks it (`mt_engine_set_log_filter`, installed right after `mt_engine_create`)
+- **`rustEngineLogFilter` must keep exactly the levels `rustEngineLogCallback` keeps** (both use `rustEngineKeepsLevel`:
+  levels 0-1 always, level 2 while `MTLogEnabled()`, level 3 (`Debug`: the engine's routine per-call lines) only with
+  the `NanogramRustEngineDebugLog` default on). The engine asks it (`mt_engine_set_log_filter`, installed right after `mt_engine_create`)
   before formatting its per-call query trace and skips the lines it refuses, so a stricter filter loses lines from the
   network log and a looser one only costs CPU (two formatted lines per call: 31% of the engine's instructions with many
   small calls).

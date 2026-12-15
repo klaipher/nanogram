@@ -17,6 +17,8 @@ final class RustPendingRequest {
     let expectedResponseSize: UInt32
     let control = Atomic<RustRequestControl>(value: RustRequestControl())
     var engineId: UInt64 = 0
+    /// When it first went to the engine (`CFAbsoluteTimeGetCurrent`), 0 before; for the one completion log line.
+    var firstSentAt: CFAbsoluteTime = 0.0
     var isInEngine = false
     var isFinished = false
     var errorState = RustEngineErrorState()
@@ -658,7 +660,12 @@ final class RustNetworkSession: NetworkEngineSession, RustEngineEventHandler {
             request.invoke_after = invokeAfter
             mt_session_send(engine, self.handle, &request)
         }
-        rustEngineLog("\(self.logPrefix) send #\(requestId) \(pending.request.shortMetadata.description)\(invokeAfter != 0 ? " after #\(invokeAfter)" : "")")
+        if pending.firstSentAt == 0.0 {
+            pending.firstSentAt = CFAbsoluteTimeGetCurrent()
+        }
+        if invokeAfter != 0 {
+            rustEngineLog("\(self.logPrefix) send #\(requestId) \(pending.request.shortMetadata.description) after #\(invokeAfter)")
+        }
     }
 
     private func cancel(_ pending: RustPendingRequest) {
@@ -909,7 +916,10 @@ final class RustNetworkSession: NetworkEngineSession, RustEngineEventHandler {
         info.chainedToMessageId = rustEngineCompletedChainedTo(flags: event.flags, messageId: event.integer2)
         let data = event.payload ?? Data()
         if let result = pending.request.parse(data) {
-            rustEngineLog("\(self.logPrefix) completed #\(event.requestId)")
+            // One line per call (the engine's send, msg, result lines and the host's send line were four): the method,
+            // the engine id and the time from the first send.
+            let elapsed = pending.firstSentAt == 0.0 ? 0.0 : (CFAbsoluteTimeGetCurrent() - pending.firstSentAt) * 1000.0
+            rustEngineLog("\(self.logPrefix) completed #\(event.requestId) \(pending.request.shortMetadata.description) in \(Int(max(0.0, min(elapsed, 1.0e9)))) ms")
             self.finish(pending)
             pending.request.completed(.success(NetworkEngineResponse(result: result, info: info)))
         } else {

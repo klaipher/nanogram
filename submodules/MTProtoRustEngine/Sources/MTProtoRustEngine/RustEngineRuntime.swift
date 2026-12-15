@@ -123,12 +123,27 @@ private func rustEngineEventCallback(context: UnsafeMutableRawPointer?, session:
 /// The levels `rustEngineLogCallback` keeps: errors and warnings always, the rest only with network logging on.
 /// The engine asks before formatting its per-call query trace (`mt_engine_set_log_filter`), so with logging off
 /// it no longer formats two lines per call only for them to be dropped here.
+/// Level 3 (`Debug`: the engine's routine per-call lines, a first send and a successful answer, and its HTTP packet
+/// lines) is kept only when this switch is on (`defaults write <bundle id> NanogramRustEngineDebugLog -bool YES`); they
+/// were 42% of an app log and shortened its window to 19 h (A-F10). A resend, an error and the rest stay `Info`.
+private let rustEngineKeepsDebugLines: Bool = UserDefaults.standard.bool(forKey: "NanogramRustEngineDebugLog")
+
+private func rustEngineKeepsLevel(_ level: Int32) -> Bool {
+    if level <= 1 {
+        return true
+    }
+    if !MTLogEnabled() {
+        return false
+    }
+    return level < 3 || rustEngineKeepsDebugLines
+}
+
 private func rustEngineLogFilter(context: UnsafeMutableRawPointer?, level: Int32) -> UInt8 {
-    return (level <= 1 || MTLogEnabled()) ? 1 : 0
+    return rustEngineKeepsLevel(level) ? 1 : 0
 }
 
 private func rustEngineLogCallback(context: UnsafeMutableRawPointer?, level: Int32, message: MTString) {
-    if level > 1 && !MTLogEnabled() {
+    if !rustEngineKeepsLevel(level) {
         return
     }
     let text = rustEngineString(message)
