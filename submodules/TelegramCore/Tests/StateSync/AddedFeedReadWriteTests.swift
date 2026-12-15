@@ -13,7 +13,7 @@ final class AddedFeedReadWriteTests: StateSyncTestCase {
     private let channel = PeerId(namespace: Namespaces.Peer.CloudChannel, id: PeerId.Id._internalFromInt64Value(77))
 
     private func emptyPage() -> ScriptedAnswer {
-        return .result(Api.feed.FeedMessages.feedMessages(.init(flags: 0, maxPosition: nil, minPosition: nil, readMaxPosition: nil, messages: [], chats: [], users: [])))
+        return .result(Api.feed.FeedMessages.feedMessages(.init(flags: 0, settings: .feedSettings(.init(flags: 0, filterIds: [], forYouTranslateToLang: nil, forYouDoNotTranslateLangs: nil)), maxPosition: nil, minPosition: nil, readMaxPosition: nil, messages: [], chats: [], users: [])))
     }
 
     func testAReadCommitStoresTheReadStateButNotTheWindowAgain() {
