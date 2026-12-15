@@ -396,6 +396,9 @@ public final class SharedCallAudioContext {
         self.initialSetupTimer = nil
         self.isInitialOutputPending = false
         
+        // Diagnostics for the 'builtin then speaker 4-8 ms apart' pairs: name the caller frames (a few requests per call).
+        let callerFrames = Thread.callStackSymbols.dropFirst(2).prefix(4).map { frame in String(frame.split(separator: " ", omittingEmptySubsequences: true).dropFirst(3).joined(separator: " ").prefix(90)) }
+        CallDiagnostics.log("audio output request \(audioOutputLogName(output)) callers: \(callerFrames.joined(separator: " <- "))")
         let decision = audioOutputRequestDecision(requested: output, lastRequested: self.didSetCurrentAudioOutputValue ? self.currentAudioOutputValue : nil, reported: self.reportedAudioOutput)
         CallDiagnostics.log(audioOutputRequestLogLine(requested: audioOutputLogName(output), lastRequested: self.didSetCurrentAudioOutputValue ? audioOutputLogName(self.currentAudioOutputValue) : nil, reported: self.reportedAudioOutput.map { audioOutputLogName($0) }, decision: decision, hasSessionControl: self.audioSessionControl != nil, viaCallKit: self.callKitIntegration != nil))
         guard decision == .apply else {

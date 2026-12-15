@@ -1036,6 +1036,13 @@ policy_cc_test(
     headers = ["VideoStartBitratePolicy.h"],
 )
 
+# The compact call-quality line a 1:1 call logs every few seconds and at its end (InstanceV2Impl).
+policy_cc_test(
+    name = "call_stats_line_test",
+    src = "tgcalls/tests/call_stats_line/CallStatsLineTest.cpp",
+    headers = ["CallStatsLine.h"],
+)
+
 # Call log redaction: shortened IP addresses, no ICE passwords or DTLS fingerprints.
 policy_cc_test(
     name = "call_log_redaction_test",
