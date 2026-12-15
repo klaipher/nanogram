@@ -114,3 +114,29 @@ final class FeedStoredMessageTests: XCTestCase {
         XCTAssertFalse(feedMessageShowsAnyPeer(message, of: [self.channelPeer(5, title: "Other").id]))
     }
 }
+
+// NET-7: a feed post of a channel the account is not a member of gets the fixed read state before it is stored, so
+// storing it does not invalidate the read state (one getPeerDialogs per channel).
+final class FeedNonMemberReadStateTests: XCTestCase {
+    private func channel(_ id: Int64, member: Bool, monoforum: Bool = false) -> TelegramChannel {
+        var flags: TelegramChannelFlags = []
+        if monoforum {
+            flags.insert(.isMonoforum)
+        }
+        return TelegramChannel(id: PeerId(namespace: Namespaces.Peer.CloudChannel, id: PeerId.Id._internalFromInt64Value(id)), accessHash: nil, title: "c", username: nil, photo: [], creationDate: 0, version: 0, participationStatus: member ? .member : .left, info: .broadcast(TelegramChannelBroadcastInfo(flags: [])), flags: flags, restrictionInfo: nil, adminRights: nil, bannedRights: nil, defaultBannedRights: nil, usernames: [], storiesHidden: nil, nameColor: nil, backgroundEmojiId: nil, profileColor: nil, profileBackgroundEmojiId: nil, emojiStatus: nil, approximateBoostLevel: nil, subscriptionUntilDate: nil, verificationIconFileId: nil, sendPaidMessageStars: nil, linkedMonoforumId: nil)
+    }
+
+    func testOnlyNonMemberChannelsWithoutAReadStateNeedIt() {
+        let nonMember = self.channel(1, member: false)
+        let member = self.channel(2, member: true)
+        let mono = self.channel(3, member: false, monoforum: true)
+        let hasState = self.channel(4, member: false)
+        let peers: [PeerId: Peer] = [nonMember.id: nonMember, member.id: member, mono.id: mono, hasState.id: hasState]
+        let result = feedPeerIdsNeedingNonMemberReadState(
+            peerIds: [nonMember.id, nonMember.id, member.id, mono.id, hasState.id, PeerId(namespace: Namespaces.Peer.CloudChannel, id: PeerId.Id._internalFromInt64Value(9))],
+            getPeer: { peers[$0] },
+            hasReadState: { $0 == hasState.id }
+        )
+        XCTAssertEqual(result, [nonMember.id])
+    }
+}

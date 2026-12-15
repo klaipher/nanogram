@@ -104,6 +104,23 @@ func feedMessageShowsAnyPeer(_ message: Message, of peerIds: Set<PeerId>) -> Boo
     return false
 }
 
+/// The peers of posts about to be stored that need the fixed non-member read state first (Nanogram, NET-7): a stored
+/// channel the account is not a member of that has no read state yet. Storing an incoming post for a peer without a
+/// read state invalidates it, and the invalidation is a `getPeerDialogs` call; a feed page of 58 such channels made 58
+/// calls. A joined channel, a monoforum and a peer that is not a channel keep today's path (the server's state).
+func feedPeerIdsNeedingNonMemberReadState(peerIds: [PeerId], getPeer: (PeerId) -> Peer?, hasReadState: (PeerId) -> Bool) -> [PeerId] {
+    var seen = Set<PeerId>()
+    var result: [PeerId] = []
+    for peerId in peerIds where peerId.namespace == Namespaces.Peer.CloudChannel && !seen.contains(peerId) {
+        seen.insert(peerId)
+        guard let peer = getPeer(peerId), !peerKeepsReadState(peer), !hasReadState(peerId) else {
+            continue
+        }
+        result.append(peerId)
+    }
+    return result
+}
+
 /// Stores one page of feed posts: peers first, then each message — a stored copy is refreshed the way an edit
 /// update refreshes it (`mergedServerMessageUpdate`, so a translation or unlocked paid media survives), a new one
 /// is added out of history (`.Random`, as `_internal_getMessagesLoadIfNecessary` does). Returns the stored
@@ -159,6 +176,19 @@ func storeFeedMessages(transaction: Transaction, accountPeerId: PeerId, messages
         result.append(FeedPageMessage(id: id, timestamp: storeMessage.timestamp, groupingKey: storeMessage.groupingKey))
     }
     if !addedMessages.isEmpty {
+        let needingState = feedPeerIdsNeedingNonMemberReadState(peerIds: addedMessages.compactMap { message -> PeerId? in
+            if case let .Id(id) = message.id {
+                return id.peerId
+            }
+            return nil
+        }, getPeer: { transaction.getPeer($0) }, hasReadState: { transaction.getCombinedPeerReadState($0) != nil })
+        if !needingState.isEmpty {
+            var states: [PeerId: [MessageId.Namespace: PeerReadState]] = [:]
+            for peerId in needingState {
+                states[peerId] = [Namespaces.Message.Cloud: nonMemberChannelReadState]
+            }
+            resetIncomingReadStatesKeepingLocalMarks(transaction: transaction, states, context: "feed posts of a channel the account is not a member of")
+        }
         let _ = transaction.addMessages(addedMessages, location: .Random)
         var recorded: [MessageId] = []
         for message in addedMessages {
