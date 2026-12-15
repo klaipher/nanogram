@@ -74,6 +74,14 @@ public enum MessageWidgetLocalSettings {
         }
     }
 
+    /// Debug ▸ Reset Debug Settings (r1215 SET-12): both switches back to their defaults, off. The Bot Widgets switch is
+    /// a user switch, but it is the one setting that lets a sandboxed script run on chat layout, so the reset that is
+    /// the way out of a broken state (a tester's chats stopped opening, 2026-11-20) covers it too.
+    public static func resetToDefaults(defaults: UserDefaults = .standard) {
+        self.setWidgetsEnabled(false, defaults: defaults)
+        self.setWalletEnabled(false, defaults: defaults)
+    }
+
     public static func walletEnabled(defaults: UserDefaults = .standard) -> Bool {
         return defaults.bool(forKey: self.walletEnabledKey)
     }

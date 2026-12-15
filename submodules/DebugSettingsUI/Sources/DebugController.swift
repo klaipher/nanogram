@@ -1,3 +1,4 @@
+import MessageWidget
 import Foundation
 import DiskWriteAccounting
 import UIKit
@@ -768,6 +769,8 @@ enum DebugControllerEntry: ItemListNodeEntry {
             return ItemListActionItem(presentationData: presentationData, systemStyle: .glass, title: "Reset Debug Settings", kind: .destructive, alignment: .natural, sectionId: self.section, style: .blocks, action: {
                 // Upstream 13.5's concurrent audio session switch is read at launch from its UserDefaults mirror.
                 UserDefaults.standard.set(ExperimentalUISettings.defaultSettings.concurrentAudioSession, forKey: ExperimentalUISettings.concurrentAudioSessionDefaultsKey)
+                // Bot Widgets (a user switch kept in UserDefaults, not in the shared data) goes back to off too.
+                MessageWidgetLocalSettings.resetToDefaults()
                 // The transcription engine is a Debug row now, so it goes back to Automatic with the others.
                 let _ = updateNanogramFeaturesSettingsInteractively(accountManager: arguments.sharedContext.accountManager, { settings in
                     var settings = settings
@@ -779,7 +782,7 @@ enum DebugControllerEntry: ItemListNodeEntry {
                 })
                 |> deliverOnMainQueue).start(completed: {
                     if let context = arguments.context {
-                        let controller = textAlertController(context: context, title: nil, text: "Debug settings are back to their defaults (Widgets, Live Activities and Shortcuts are kept). Restart the app.", actions: [TextAlertAction(type: .genericAction, title: "OK", action: {})])
+                        let controller = textAlertController(context: context, title: nil, text: "Debug settings are back to their defaults and Bot Widgets are off (Widgets, Live Activities and Shortcuts are kept). Restart the app.", actions: [TextAlertAction(type: .genericAction, title: "OK", action: {})])
                         arguments.presentController(controller, nil)
                     }
                 })
