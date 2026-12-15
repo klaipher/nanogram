@@ -916,6 +916,12 @@ public final class SqliteValueBox: ValueBox {
             let writeAccounting = context.flatMap { Unmanaged<SqliteWalWriteAccounting>.fromOpaque($0).takeUnretainedValue() }
             logLargeWrite(writeAccounting?.committed(walFrames: frames))
             if frames >= SqliteValueBox.walAutocheckpointFrames {
+                if let writeAccounting, writeAccounting.defersThresholdCheckpoint {
+                    // Not inside the COMMIT (which holds the write lock and the Postbox queue with two full fsyncs):
+                    // the owner runs it as its own queue task (`runDueCheckpoint`).
+                    writeAccounting.markCheckpointDue()
+                    return SQLITE_OK
+                }
                 let backfilled = passiveWalCheckpoint(handle, schema: schema, idle: false)
                 logLargeWrite(writeAccounting?.checkpointed(backfilledFrames: backfilled))
             }
@@ -1101,6 +1107,26 @@ public final class SqliteValueBox: ValueBox {
         return Int(current)
     }
     
+    /// Makes the WAL hook leave the threshold checkpoint to `runDueCheckpoint` (see `SqliteWalWriteAccounting`).
+    public func setDefersThresholdCheckpoint(_ defers: Bool) {
+        precondition(self.queue.isCurrent())
+        self.walWriteAccounting?.defersThresholdCheckpoint = defers
+    }
+
+    /// True when a commit crossed the checkpoint threshold and `setDefersThresholdCheckpoint` left the checkpoint to the owner.
+    public var isCheckpointDue: Bool {
+        precondition(self.queue.isCurrent())
+        return self.walWriteAccounting?.isCheckpointDue ?? false
+    }
+
+    /// Runs the checkpoint a commit left due, outside any transaction. Nothing happens when none is due.
+    public func runDueCheckpoint() {
+        precondition(self.queue.isCurrent())
+        if self.database != nil, self.walWriteAccounting?.takeCheckpointDue() == true {
+            self.checkpoint()
+        }
+    }
+
     public func checkpoint() {
         precondition(self.queue.isCurrent())
         let backfilled = passiveWalCheckpoint(self.database.handle, schema: "main", idle: true)

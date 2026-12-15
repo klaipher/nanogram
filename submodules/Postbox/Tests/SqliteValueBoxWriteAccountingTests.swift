@@ -268,4 +268,27 @@ final class SqliteValueBoxWriteAccountingTests: XCTestCase {
         accounting.committed(walFrames: 3010)
         XCTAssertEqual(DiskWriteAccounting.shared.bytesWritten(accounting.walCategory) - before, Int64(10 * accounting.frameSize))
     }
+
+    /// With the checkpoint deferred, the commit that crosses the threshold does not checkpoint; `runDueCheckpoint` does.
+    func testADeferredThresholdCheckpointRunsOnlyWhenAsked() {
+        let queue = Queue(name: "SqliteValueBoxWriteAccountingTests.deferred")
+        let directory = NSTemporaryDirectory() + "SqliteWalDeferred-" + UUID().uuidString
+        let basePath = directory + "/db"
+        defer { let _ = try? FileManager.default.removeItem(atPath: directory) }
+        let checkpointCategory = DiskWriteCategory.sqliteCheckpoint(database: DiskWriteCategory.databaseName(path: basePath))
+        queue.sync {
+            guard let valueBox = SqliteValueBox(basePath: basePath, queue: queue, isTemporary: true, isReadOnly: false, useCaches: true, removeDatabaseOnError: true, encryptionParameters: nil, upgradeProgress: { _ in }, inMemory: false) else {
+                XCTFail("could not open the database")
+                return
+            }
+            valueBox.setDefersThresholdCheckpoint(true)
+            self.commitRows(valueBox, from: 0, count: Int(SqliteValueBox.walAutocheckpointFrames) + 100)
+            XCTAssertTrue(valueBox.isCheckpointDue)
+            XCTAssertEqual(DiskWriteAccounting.shared.bytesWritten(checkpointCategory), 0, "no checkpoint inside the commit")
+            valueBox.runDueCheckpoint()
+            XCTAssertFalse(valueBox.isCheckpointDue)
+            XCTAssertGreaterThan(DiskWriteAccounting.shared.bytesWritten(checkpointCategory), 0)
+            valueBox.internalClose()
+        }
+    }
 }

@@ -2455,6 +2455,9 @@ final class PostboxImpl {
         self.tempDir = tempDir
 
         self.valueBox = valueBox
+        // The WAL checkpoint a commit crosses the threshold for runs as its own queue task after the transaction, not
+        // inside its COMMIT (`scheduleDueCheckpoint`).
+        valueBox.setDefersThresholdCheckpoint(true)
         
         self.isInTransaction = isInTransaction
         self.runningTransaction = runningTransaction
@@ -4383,7 +4386,32 @@ final class PostboxImpl {
             }
         }
         
+        self.scheduleDueCheckpoint()
+        
         return (result, updatedTransactionState, updatedMasterClientId)
+    }
+
+    private var isCheckpointScheduled = false
+
+    /// A commit that crossed the WAL threshold left its passive checkpoint due. It runs as a separate task on this
+    /// queue, behind whatever transactions are already queued (a user's next transaction does not wait for the two
+    /// full fsyncs), and only while transactions may begin: a checkpoint holds file locks, which a suspended app must
+    /// not (0xdead10cc). While they may not, it stays due and runs after the next transaction.
+    private func scheduleDueCheckpoint() {
+        if self.isCheckpointScheduled || !self.valueBox.isCheckpointDue {
+            return
+        }
+        self.isCheckpointScheduled = true
+        // justDispatch: `async` would run it at once when this is the queue.
+        self.queue.justDispatch { [weak self] in
+            guard let self else {
+                return
+            }
+            self.isCheckpointScheduled = false
+            if self.canBeginTransactionsValue.with({ $0 }) && !self.isInTransaction.with({ $0 }) {
+                self.valueBox.runDueCheckpoint()
+            }
+        }
     }
     
     public func transactionSignal<T, E>(userInteractive: Bool = false, _ f: @escaping(Subscriber<T, E>, Transaction) -> Disposable, file: String = #file, line: Int = #line, detail: (() -> String)? = nil) -> Signal<T, E> {

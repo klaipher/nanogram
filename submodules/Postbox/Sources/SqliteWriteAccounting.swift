@@ -26,6 +26,10 @@ final class SqliteWalWriteAccounting {
     private var lastBackfilledFrames: Int32 = 0
     private var lastCommitAppendedFrames: Int32 = 0
     private var hasCommitted = false
+    /// When set, the WAL hook only marks a threshold checkpoint as due (`isCheckpointDue`) instead of running it inside
+    /// the COMMIT that crossed the threshold; the owner runs it right after (`SqliteValueBox.runDueCheckpoint`).
+    var defersThresholdCheckpoint = false
+    private(set) var isCheckpointDue = false
     /// A single commit, or a single checkpoint, that writes at least this many bytes gets a notice for the log.
     static let defaultLargeWriteBytes = 16 * 1024 * 1024
     /// Counter (`<prefix><db>`, in frames) for the frames a connection found in the WAL at its first commit.
@@ -90,6 +94,17 @@ final class SqliteWalWriteAccounting {
         }
         // Another process (an extension) writing to the same WAL between two of our commits is counted here too.
         return "SQLite \(self.databaseName): the WAL grew by \(appended) frames (\(SqliteWalWriteAccounting.megabytes(appendedBytes))) at one commit (another process's writes in between count too), the WAL is now \(walFrames) frames"
+    }
+
+    func markCheckpointDue() {
+        self.isCheckpointDue = true
+    }
+
+    /// True once after `markCheckpointDue`.
+    func takeCheckpointDue() -> Bool {
+        let due = self.isCheckpointDue
+        self.isCheckpointDue = false
+        return due
     }
 
     /// The frames the last commit appended, once: a second call without a commit in between gives 0. Called on the
