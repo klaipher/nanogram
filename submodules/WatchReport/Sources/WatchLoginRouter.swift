@@ -56,6 +56,10 @@ public struct WatchLoginRouter {
         public let account: WatchLoginAccount
     }
 
+    /// How long after its link went stale a prompt stays up, so the refreshed link the watch sends about when the old
+    /// one expires (token refresh plus transfer latency) replaces it silently instead of re-asking.
+    public static let expiryGrace: TimeInterval = 5
+
     private var pending: Approval?
     private var lastToken: Data?
     private var quietUntil: TimeInterval = 0
@@ -67,14 +71,36 @@ public struct WatchLoginRouter {
         return self.pending != nil
     }
 
-    /// A prompt whose link has expired is dropped; true when there was one. The caller takes its alert down.
+    /// When the pending prompt is to be taken down if nothing newer replaced it (its link's end plus the grace).
+    public var expiresAt: TimeInterval? {
+        return self.pending.map { $0.request.issuedAt + WatchLoginMessage.maximumAge + Self.expiryGrace }
+    }
+
+    /// The prompt is dropped once its link is older than the lifetime plus the grace; true when there was one. The
+    /// caller takes its alert down.
     @discardableResult
     public mutating func expire(now: TimeInterval) -> Bool {
+        guard let expiresAt = self.expiresAt, now > expiresAt else {
+            return false
+        }
+        self.pending = nil
+        return true
+    }
+
+    /// Drops the prompt as soon as its link is not fresh (no grace): the app came back to the front and must not
+    /// show a prompt for a dead link.
+    @discardableResult
+    public mutating func dropStale(now: TimeInterval) -> Bool {
         guard let pending = self.pending, !pending.request.isFresh(now: now) else {
             return false
         }
         self.pending = nil
         return true
+    }
+
+    /// The account of the pending prompt.
+    public var pendingAccount: WatchLoginAccount? {
+        return self.pending?.account
     }
 
     /// `activeUserId` is the phone's current account, used when the watch does not know its own. Accounts the
@@ -86,7 +112,7 @@ public struct WatchLoginRouter {
         guard !allAccounts.isEmpty else {
             return .ignore(.noAccount)
         }
-        // A prompt that outlived its link must not block the new one.
+        // A prompt that outlived its link and the grace must not block the new one.
         self.expire(now: now)
         let accounts = allAccounts.filter { !request.watchUserIds.contains($0.userId) }
         guard !accounts.isEmpty else {
@@ -113,9 +139,11 @@ public struct WatchLoginRouter {
         return .prompt(account)
     }
 
-    /// The person tapped "Sign in". `.expired` when the link ran out meanwhile: the watch shows a new one and asks again.
-    public mutating func confirm(now: TimeInterval) -> Confirmation {
-        guard let pending = self.pending else {
+    /// The person tapped "Sign in" on the alert shown for `expectedUserId` (nil: any). A different pending account
+    /// (the alert is not the one on screen any more) approves nothing. `.expired` when the link ran out meanwhile: the
+    /// watch shows a new one and asks again.
+    public mutating func confirm(expectedUserId: Int64? = nil, now: TimeInterval) -> Confirmation {
+        guard let pending = self.pending, expectedUserId.map({ $0 == pending.account.userId }) ?? true else {
             return .nothingPending
         }
         self.pending = nil
@@ -126,10 +154,18 @@ public struct WatchLoginRouter {
         return .approved(pending)
     }
 
-    /// The person tapped "Not now" (or the alert went away): stay quiet for a few minutes.
-    public mutating func decline(now: TimeInterval) {
+    /// The person tapped "Not now" on the alert shown for `expectedUserId` (nil: any): stay quiet for a few minutes.
+    /// False, and nothing changed, when the pending prompt is for another account.
+    @discardableResult
+    public mutating func decline(expectedUserId: Int64? = nil, now: TimeInterval) -> Bool {
+        if let pending = self.pending, let expected = expectedUserId, expected != pending.account.userId {
+            return false
+        }
+        defer {
+            self.quietUntil = now + WatchLoginMessage.declineQuietPeriod
+        }
         self.lastToken = self.pending?.request.token ?? self.lastToken
         self.pending = nil
-        self.quietUntil = now + WatchLoginMessage.declineQuietPeriod
+        return true
     }
 }

@@ -181,7 +181,7 @@ final class TDClient {
         guard let client else { return nil }
         logger.notice("returnToQrCode requested by UI")
         do {
-            _ = try await client.requestQrCodeAuthentication(otherUserIds: [])
+            _ = try await client.requestQrCodeAuthentication(otherUserIds: otherSignedInUserIds())
             return nil
         } catch {
             logger.warning("returnToQrCode failed: \(error.localizedDescription, privacy: .public)")
@@ -199,7 +199,10 @@ final class TDClient {
         } catch {
             logger.warning("logOut failed: \(error.localizedDescription, privacy: .public)")
             // The client stays signed in: a later revoke is Telegram's doing and must be journaled and recovered.
-            teardownRequested = false
+            // Unless TDLib is already ending it (a close or logout in flight): that `closed` is still the app's doing.
+            if !teardownStillApplies(after: authState) {
+                teardownRequested = false
+            }
             lastError = humanMessage(error)
         }
     }
@@ -216,10 +219,7 @@ final class TDClient {
             _ = try await client.close()
         } catch {
             logger.warning("client.close failed: \(error.localizedDescription, privacy: .public)")
-            switch authState {
-            case .closing, .closed:
-                break
-            default:
+            if !teardownStillApplies(after: authState) {
                 teardownRequested = false
             }
         }
@@ -385,13 +385,13 @@ final class TDClient {
         activeStickerPicker?.handle(update)
     }
 
-    /// TDLib closed without the app asking (a database error, a revoke that finished while no watchdog was
-    /// armed): the closed screen would be a dead end until a relaunch. Creates the client again once, after a
-    /// backoff, on the same database. A revoked key then lands on the QR login instead.
     private func otherSignedInUserIds() -> [Int64] {
         delegate?.otherSignedInUserIds(besides: self) ?? []
     }
 
+    /// TDLib closed without the app asking (a database error, a revoke that finished while no watchdog was
+    /// armed): the closed screen would be a dead end until a relaunch. Creates the client again once, after a
+    /// backoff, on the same database. A revoked key then lands on the QR login instead.
     private func scheduleRestartAfterUnexpectedClose(from previous: AuthState) {
         restartAttempts += 1
         let delay = ClientRestartPolicy.backoff(attempt: restartAttempts)
@@ -774,4 +774,15 @@ enum TDLibReadyOptions {
         SetOption(name: "use_storage_optimizer", value: .optionValueBoolean(OptionValueBoolean(value: true))),
         SetOption(name: "disable_persistent_network_statistics", value: .optionValueBoolean(OptionValueBoolean(value: true))),
     ]
+}
+
+/// After a failed `close()` or `logOut()`: true when TDLib is already ending the client (logging out, closing,
+/// closed), so the `closed` that follows is still the app's doing and must not count as an unexpected close.
+func teardownStillApplies(after state: AuthState) -> Bool {
+    switch state {
+    case .loggingOut, .closing, .closed:
+        return true
+    default:
+        return false
+    }
 }

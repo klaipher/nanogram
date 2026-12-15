@@ -23,6 +23,8 @@ struct AccountRegistry {
     let writeData: (Data, Data.WritingOptions) throws -> Void
     /// Keeps the bytes of an undecodable registry (accounts.json.bak) before anything replaces them.
     let backupData: (Data) -> Void
+    /// Copies the registry file as it is to accounts.json.bak, for the moment a rebuild is about to replace it. Failure is ignored.
+    let keepCopyOfCurrent: () -> Void
     /// Accounts whose TDLib database (a non-empty td.binlog) is on disk, for rebuilding a lost registry.
     let orphanedAccounts: () -> [Account]
 
@@ -30,11 +32,13 @@ struct AccountRegistry {
         readData: @escaping () throws -> Data,
         writeData: @escaping (Data, Data.WritingOptions) throws -> Void,
         backupData: @escaping (Data) -> Void = { _ in },
+        keepCopyOfCurrent: @escaping () -> Void = {},
         orphanedAccounts: @escaping () -> [Account] = { [] }
     ) {
         self.readData = readData
         self.writeData = writeData
         self.backupData = backupData
+        self.keepCopyOfCurrent = keepCopyOfCurrent
         self.orphanedAccounts = orphanedAccounts
     }
 
@@ -88,6 +92,10 @@ struct AccountRegistry {
             readData: { try Data(contentsOf: fileURL) },
             writeData: { data, options in try data.write(to: fileURL, options: options) },
             backupData: { try? $0.write(to: backupURL, options: .atomic) },
+            keepCopyOfCurrent: {
+                try? FileManager.default.removeItem(at: backupURL)
+                try? FileManager.default.copyItem(at: fileURL, to: backupURL)
+            },
             orphanedAccounts: { orphanedAccountsOnDisk(in: baseDir) }
         )
     }

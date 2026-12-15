@@ -132,6 +132,16 @@ final class CoreTDClientSceneTests: XCTestCase {
         XCTAssertNil(authLossDetail(previous: .ready, new: .closed, accountHadUser: true, requestedByApp: false))
     }
 
+    /// A failed logOut()/close() while TDLib is already ending the client keeps the teardown flag: the `closed` is not unexpected.
+    func testFailedTeardownCallKeepsTheFlagOnlyWhileTdlibIsEndingTheClient() {
+        for state in [AuthState.loggingOut, .closing, .closed] {
+            XCTAssertTrue(teardownStillApplies(after: state), "\(state)")
+        }
+        for state in [AuthState.ready, .starting, .waitPhoneNumber] {
+            XCTAssertFalse(teardownStillApplies(after: state), "\(state)")
+        }
+    }
+
     /// The id the relay and the "login required again" journal use: the registry copy at creation, then the fetched one.
     func testKnownUserIdStartsFromTheAccountAndFollowsGetMe() {
         var known = KnownUserId(initial: nil)

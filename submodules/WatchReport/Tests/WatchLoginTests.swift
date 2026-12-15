@@ -169,3 +169,155 @@ final class WatchLoginRouterTests: XCTestCase {
         XCTAssertNil(result.approval)
     }
 }
+
+final class WatchLoginGraceTests: XCTestCase {
+    private let alice = WatchLoginAccount(userId: 1, name: "Alice")
+    private let bob = WatchLoginAccount(userId: 2, name: "Bob")
+
+    private func request(_ n: Int, user: Int64? = nil, at: TimeInterval = 1000) throws -> WatchLoginRequest {
+        let bytes = Data((0 ..< 32).map { UInt8(($0 + n) % 250 + 1) })
+        let token = bytes.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+        return try XCTUnwrap(WatchLoginRequest(link: "tg://login?token=" + token, userId: user, issuedAt: at))
+    }
+
+    func testRefreshJustAfterTheOldLinkWentStaleReplacesSilently() throws {
+        var router = WatchLoginRouter()
+        _ = router.receive(try request(1, at: 1000), accounts: [alice], activeUserId: 1, now: 1001)
+        XCTAssertEqual(router.receive(try request(2, at: 1030.3), accounts: [alice], activeUserId: 1, now: 1030.4), .replaced)
+        XCTAssertEqual(router.receive(try request(3, at: 1034), accounts: [alice], activeUserId: 1, now: 1034.5), .replaced)
+    }
+
+    func testPromptIsDroppedOnlyAfterTheGrace() throws {
+        var router = WatchLoginRouter()
+        _ = router.receive(try request(1, at: 1000), accounts: [alice], activeUserId: 1, now: 1001)
+        XCTAssertEqual(router.expiresAt, 1000 + WatchLoginMessage.maximumAge + WatchLoginRouter.expiryGrace)
+        XCTAssertFalse(router.expire(now: 1034))
+        XCTAssertTrue(router.expire(now: 1036))
+    }
+
+    func testConfirmOfADifferentAccountApprovesNothing() throws {
+        var router = WatchLoginRouter()
+        _ = router.receive(try request(1, user: 2), accounts: [alice, bob], activeUserId: 1, now: 1001)
+        XCTAssertEqual(router.confirm(expectedUserId: 1, now: 1002), .nothingPending)
+        XCTAssertTrue(router.hasPrompt, "the mismatched tap left the prompt alone")
+        XCTAssertFalse(router.decline(expectedUserId: 1, now: 1002))
+        XCTAssertTrue(router.hasPrompt)
+        XCTAssertEqual(router.confirm(expectedUserId: 2, now: 1003).approval?.account, bob)
+    }
+
+    func testDropStaleHasNoGrace() throws {
+        var router = WatchLoginRouter()
+        _ = router.receive(try request(1, at: 1000), accounts: [alice], activeUserId: 1, now: 1001)
+        XCTAssertFalse(router.dropStale(now: 1030))
+        XCTAssertTrue(router.dropStale(now: 1032))
+        XCTAssertFalse(router.hasPrompt)
+    }
+}
+
+final class WatchLoginPresenterTests: XCTestCase {
+    private let alice = WatchLoginAccount(userId: 1, name: "Alice")
+    private let bob = WatchLoginAccount(userId: 2, name: "Bob")
+
+    private func request(_ n: Int, user: Int64? = nil, at: TimeInterval = 1000) throws -> WatchLoginRequest {
+        let bytes = Data((0 ..< 32).map { UInt8(($0 + n) % 250 + 1) })
+        let token = bytes.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+        return try XCTUnwrap(WatchLoginRequest(link: "tg://login?token=" + token, userId: user, issuedAt: at))
+    }
+
+    private func deadline(_ issuedAt: TimeInterval) -> TimeInterval {
+        return issuedAt + WatchLoginMessage.maximumAge + WatchLoginRouter.expiryGrace
+    }
+
+    private let expiry1: TimeInterval = 1000 + WatchLoginMessage.maximumAge + WatchLoginRouter.expiryGrace
+
+    func testForegroundPromptPresentsOnce() throws {
+        var p = WatchLoginPresenter(inForeground: true)
+        XCTAssertEqual(p.linkReceived(try request(1), accounts: [alice], activeUserId: 1, now: 1001), [.scheduleExpiry(at: expiry1), .presentAlert(alice)])
+    }
+
+    func testRefreshAroundExpiryKeepsTheAlertWithoutANewOne() throws {
+        var p = WatchLoginPresenter(inForeground: true)
+        _ = p.linkReceived(try request(1), accounts: [alice], activeUserId: 1, now: 1001)
+        let actions = p.linkReceived(try request(2, at: 1030.3), accounts: [alice], activeUserId: 1, now: 1030.4)
+        XCTAssertEqual(actions, [.scheduleExpiry(at: deadline(1030.3))])
+        XCTAssertEqual(p.timerFired(now: 1036), [.scheduleExpiry(at: deadline(1030.3))], "the re-armed deadline is later: nothing taken down")
+    }
+
+    func testBackgroundSoundOnlyOncePerSequence() throws {
+        var p = WatchLoginPresenter(inForeground: false)
+        XCTAssertEqual(p.linkReceived(try request(1), accounts: [alice], activeUserId: 1, now: 1001), [.scheduleExpiry(at: expiry1), .postNotification(alice, sound: true)])
+        XCTAssertEqual(p.linkReceived(try request(2, at: 1030.3), accounts: [alice], activeUserId: 1, now: 1030.4), [.scheduleExpiry(at: deadline(1030.3)), .postNotification(alice, sound: false)])
+        XCTAssertEqual(p.linkReceived(try request(3, at: 1060), accounts: [alice], activeUserId: 1, now: 1060.1), [.scheduleExpiry(at: 1095), .postNotification(alice, sound: false)])
+    }
+
+    func testTimerTakesTheNotificationDownAndTheNextSequenceSoundsAgain() throws {
+        var p = WatchLoginPresenter(inForeground: false)
+        _ = p.linkReceived(try request(1), accounts: [alice], activeUserId: 1, now: 1001)
+        XCTAssertEqual(p.timerFired(now: expiry1 + 0.1), [.removeNotification])
+        XCTAssertEqual(p.timerFired(now: expiry1 + 0.2), [], "nothing left to take down")
+        XCTAssertEqual(p.linkReceived(try request(2, at: 1100), accounts: [alice], activeUserId: 1, now: 1100.1), [.scheduleExpiry(at: 1135), .postNotification(alice, sound: true)])
+    }
+
+    func testForegroundPresentsTheWaitingPromptAndRemovesTheNotification() throws {
+        var p = WatchLoginPresenter(inForeground: false)
+        _ = p.linkReceived(try request(1), accounts: [alice], activeUserId: 1, now: 1001)
+        XCTAssertEqual(p.foregrounded(now: 1010), [.removeNotification, .presentAlert(alice)])
+        XCTAssertEqual(p.foregrounded(now: 1011), [], "already shown")
+    }
+
+    func testForegroundWithAStaleLinkTakesDownInsteadOfPresenting() throws {
+        var p = WatchLoginPresenter(inForeground: false)
+        _ = p.linkReceived(try request(1), accounts: [alice], activeUserId: 1, now: 1001)
+        XCTAssertEqual(p.foregrounded(now: 1032), [.removeNotification])
+        XCTAssertFalse(p.router.hasPrompt)
+    }
+
+    func testSignInApprovesTheShownAccountsNewestLink() throws {
+        var p = WatchLoginPresenter(inForeground: true)
+        _ = p.linkReceived(try request(1), accounts: [alice], activeUserId: 1, now: 1001)
+        _ = p.linkReceived(try request(2, at: 1010), accounts: [alice], activeUserId: 1, now: 1011)
+        let actions = p.signInTapped(shown: alice, now: 1012)
+        XCTAssertEqual(actions.count, 1)
+        guard case let .approve(approval)? = actions.first else {
+            return XCTFail("expected approve")
+        }
+        XCTAssertEqual(approval.request, try request(2, at: 1010))
+        XCTAssertEqual(p.signInTapped(shown: alice, now: 1013), [], "once")
+    }
+
+    func testSignInOfAnAlertForAnotherAccountApprovesNothing() throws {
+        var p = WatchLoginPresenter(inForeground: true)
+        _ = p.linkReceived(try request(1, user: 2), accounts: [alice, bob], activeUserId: 1, now: 1001)
+        XCTAssertEqual(p.signInTapped(shown: alice, now: 1002), [])
+        XCTAssertTrue(p.router.hasPrompt)
+        XCTAssertEqual(p.notNowTapped(shown: alice, now: 1002), [])
+        XCTAssertTrue(p.router.hasPrompt)
+    }
+
+    func testStaleTapSaysExpiredAndApprovesNothing() throws {
+        var p = WatchLoginPresenter(inForeground: true)
+        _ = p.linkReceived(try request(1), accounts: [alice], activeUserId: 1, now: 1001)
+        XCTAssertEqual(p.signInTapped(shown: alice, now: 1033), [.showExpiredMessage])
+        XCTAssertFalse(p.router.hasPrompt)
+    }
+
+    func testNotNowDeclinesAndRemovesTheNotification() throws {
+        var p = WatchLoginPresenter(inForeground: false)
+        _ = p.linkReceived(try request(1), accounts: [alice], activeUserId: 1, now: 1001)
+        XCTAssertEqual(p.notNowTapped(shown: alice, now: 1002), [.removeNotification, .sendDecline])
+        XCTAssertEqual(p.linkReceived(try request(2, at: 1030), accounts: [alice], activeUserId: 1, now: 1031), [])
+    }
+
+    func testIgnoredLinkWithNoPendingPromptTakesStaleUIDown() throws {
+        var p = WatchLoginPresenter(inForeground: true)
+        _ = p.linkReceived(try request(1), accounts: [alice], activeUserId: 1, now: 1001)
+        // The old prompt is past its grace; the new link names an account this phone does not have.
+        XCTAssertEqual(p.linkReceived(try request(2, user: 9, at: 1100), accounts: [alice], activeUserId: 1, now: 1101), [.dismissAlert])
+    }
+
+    func testNewPromptAfterADroppedOneDismissesTheOldAlertFirst() throws {
+        var p = WatchLoginPresenter(inForeground: true)
+        _ = p.linkReceived(try request(1), accounts: [alice], activeUserId: 1, now: 1001)
+        XCTAssertEqual(p.linkReceived(try request(2, at: 1100), accounts: [alice], activeUserId: 1, now: 1101), [.dismissAlert, .scheduleExpiry(at: 1135), .presentAlert(alice)])
+    }
+}

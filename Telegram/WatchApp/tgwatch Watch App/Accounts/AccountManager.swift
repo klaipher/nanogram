@@ -125,6 +125,9 @@ final class AccountManager: TDClientLifecycleDelegate {
     func startOver() {
         guard registryUnavailable, canStartOver else { return }
         WatchEventJournal.shared.record("accounts", "start over", detail: "registry unreadable, rebuilding from the databases")
+        // Keep the unreadable file when it can be copied (the rebuild writes over it). A rebuild brings back production
+        // accounts only: test-DC accounts, saved names and phone numbers are not restored; the copy keeps them.
+        registry.keepCopyOfCurrent()
         registryUnavailable = false
         canStartOver = false
         nonProtectionReadFailures = 0
@@ -278,7 +281,9 @@ final class AccountManager: TDClientLifecycleDelegate {
     }
 
     func otherSignedInUserIds(besides client: TDClient) -> [Int64] {
-        accounts.filter { $0.id != client.account.id }.compactMap(\.userId)
+        // Test-DC user ids are another namespace and must not reach the production phone or server. Accounts rebuilt
+        // from disk have no user id until they are switched to once, so they are not excluded (a known limit).
+        accounts.filter { $0.id != client.account.id && !$0.useTestDc }.compactMap(\.userId)
     }
 
     func tdClient(_ client: TDClient, didDestroyItselfWithReason reason: TDClientDestroyReason) {

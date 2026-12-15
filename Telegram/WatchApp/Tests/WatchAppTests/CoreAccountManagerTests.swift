@@ -140,6 +140,7 @@ final class CoreAccountManagerTests: XCTestCase {
         var readResult: Result<Data, Error>
         var written: [Data] = []
         var backups: [Data] = []
+        var copiesKept = 0
         var orphans: [Account] = []
         init(_ read: Result<Data, Error>) { readResult = read }
 
@@ -148,6 +149,7 @@ final class CoreAccountManagerTests: XCTestCase {
                 readData: { try self.readResult.get() },
                 writeData: { data, _ in self.written.append(data) },
                 backupData: { self.backups.append($0) },
+                keepCopyOfCurrent: { self.copiesKept += 1 },
                 orphanedAccounts: { self.orphans }
             )
         }
@@ -344,6 +346,30 @@ final class CoreAccountManagerTests: XCTestCase {
         XCTAssertEqual(factory.made, [orphan.id], "the database on disk is kept and used")
         let saved = try JSONDecoder().decode(AccountRegistryState.self, from: try XCTUnwrap(double.written.last))
         XCTAssertEqual(saved.accounts.map(\.id), [orphan.id])
+    }
+
+    func testStartOverKeepsACopyOfTheUnreadableRegistryFirst() {
+        let clock = Clock()
+        let double = RegistryDouble(.failure(ioError))
+        let manager = manager(double, factory: RecordingFactory(), clock: clock)
+        manager.bootstrap()
+        clock.date.addTimeInterval(10)
+        manager.ensureAccountExists()
+        manager.startOver()
+        XCTAssertEqual(double.copiesKept, 1)
+    }
+
+    func testOtherSignedInUserIdsLeavesOutTheClientItselfAndTestDcAccounts() throws {
+        var a = CoreAccountFixtures.account(activeAt: 3)
+        a.userId = 1
+        var b = CoreAccountFixtures.account(activeAt: 2)
+        b.userId = 2
+        let test = Account(id: UUID(), useTestDc: true, displayName: nil, phoneNumber: nil, userId: 3, createdAt: Date(timeIntervalSince1970: 0), lastActiveAt: Date(timeIntervalSince1970: 1))
+        let double = RegistryDouble(.success(try JSONEncoder().encode(AccountRegistryState(version: 1, activeAccountId: a.id, accounts: [a, b, test]))))
+        let manager = manager(double, factory: RecordingFactory())
+        manager.bootstrap()
+        let client = try XCTUnwrap(manager.activeClient)
+        XCTAssertEqual(manager.otherSignedInUserIds(besides: client), [2])
     }
 
     func testStartOverWithoutDatabasesCreatesOneAccountAndIsInertBeforeItIsOffered() {
