@@ -6,6 +6,7 @@ import UIKit
 enum PeerInfoAnimationVisibility {
     /// `rowFrame` and `visibleBounds` are in the same (scroll view) coordinate space.
     static func rowMayAnimate(rowFrame: CGRect, visibleBounds: CGRect) -> Bool {
-        return rowFrame.intersects(visibleBounds)
+        // An empty frame is a row that is not laid out; CGRect.zero would intersect bounds that include the origin.
+        return !rowFrame.isEmpty && rowFrame.intersects(visibleBounds)
     }
 }
