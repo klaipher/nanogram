@@ -57,4 +57,22 @@ final class ImageDecodeSizingTests: XCTestCase {
         let source = try XCTUnwrap(CGImageSourceCreateWithData(data as CFData, nil))
         XCTAssertNil(ImageDecodeSizing.downscaledImage(source: source, targetPixelSize: CGSize(width: 600, height: 450)))
     }
+
+    func testDisplayPixelSizeScalesAndSwapsAxesForRotatedSources() {
+        XCTAssertEqual(ImageDecodeSizing.displayPixelSize(fittedSize: CGSize(width: 200, height: 100), scale: 3.0, swapsAxes: false), CGSize(width: 600, height: 300))
+        XCTAssertEqual(ImageDecodeSizing.displayPixelSize(fittedSize: CGSize(width: 200, height: 100), scale: 3.0, swapsAxes: true), CGSize(width: 300, height: 600))
+    }
+
+    func testDisplayImageDownsamplesALargeSourceAndKeepsASmallOne() throws {
+        let large = try XCTUnwrap(makeJPEG(width: 4000, height: 3000))
+        let largeSource = try XCTUnwrap(CGImageSourceCreateWithData(large as CFData, nil))
+        let down = try XCTUnwrap(ImageDecodeSizing.displayImage(source: largeSource, fittedSize: CGSize(width: 200, height: 150), scale: 3.0, swapsAxes: false))
+        XCTAssertGreaterThanOrEqual(down.width, 600)
+        XCTAssertGreaterThanOrEqual(down.height, 450)
+        XCTAssertLessThan(down.width, 4000)
+        let small = try XCTUnwrap(makeJPEG(width: 500, height: 400))
+        let smallSource = try XCTUnwrap(CGImageSourceCreateWithData(small as CFData, nil))
+        let kept = try XCTUnwrap(ImageDecodeSizing.displayImage(source: smallSource, fittedSize: CGSize(width: 200, height: 150), scale: 3.0, swapsAxes: false))
+        XCTAssertEqual(kept.width, 500)
+    }
 }

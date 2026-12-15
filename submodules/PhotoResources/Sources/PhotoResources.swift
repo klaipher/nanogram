@@ -1116,11 +1116,9 @@ public func chatMessagePhotoThumbnail(account: Account, userLocation: MediaResou
             var imageOrientation: UIImage.Orientation = .up
             if let fullSizeData = fullSizeData, !blurred {
                 if fullSizeComplete {
-                    let options = NSMutableDictionary()
-                    options[kCGImageSourceShouldCache as NSString] = false as NSNumber
-                    if let imageSource = CGImageSourceCreateWithData(fullSizeData as CFData, nil), let image = CGImageSourceCreateImageAtIndex(imageSource, 0, options as CFDictionary) {
-                        imageOrientation = imageOrientationFromSource(imageSource)
-                        fullSizeImage = image
+                    if let imageSource = CGImageSourceCreateWithData(fullSizeData as CFData, nil), let decoded = displayDecodedImage(imageSource: imageSource, fittedSize: fittedSize, scale: arguments.scale) {
+                        imageOrientation = decoded.orientation
+                        fullSizeImage = decoded.image
                     }
                 } else {
                     let imageSource = CGImageSourceCreateIncremental(nil)
@@ -1228,11 +1226,9 @@ public func chatMessageVideoThumbnail(account: Account, userLocation: MediaResou
             var imageOrientation: UIImage.Orientation = .up
             if let fullSizeData = fullSizeData?._0, !blurred {
                 if fullSizeComplete {
-                    let options = NSMutableDictionary()
-                    options[kCGImageSourceShouldCache as NSString] = false as NSNumber
-                    if let imageSource = CGImageSourceCreateWithData(fullSizeData as CFData, nil), let image = CGImageSourceCreateImageAtIndex(imageSource, 0, options as CFDictionary) {
-                        imageOrientation = imageOrientationFromSource(imageSource)
-                        fullSizeImage = image
+                    if let imageSource = CGImageSourceCreateWithData(fullSizeData as CFData, nil), let decoded = displayDecodedImage(imageSource: imageSource, fittedSize: fittedSize, scale: arguments.scale) {
+                        imageOrientation = decoded.orientation
+                        fullSizeImage = decoded.image
                     }
                 } else {
                     let imageSource = CGImageSourceCreateIncremental(nil)
@@ -1749,17 +1745,13 @@ public func internalMediaGridMessageVideo(postbox: Postbox, userLocation: MediaR
         let fullSizeData = value._1
         let fullSizeComplete = value._2
         return ({
-            var fullSizeImage: CGImage?
             if let fullSizeData = fullSizeData {
                 if fullSizeComplete {
-                    let options = NSMutableDictionary()
-                    if let imageSource = CGImageSourceCreateWithData(fullSizeData._0 as CFData, nil), let image = CGImageSourceCreateImageAtIndex(imageSource, 0, options as CFDictionary) {
-                        fullSizeImage = image
+                    // Only the pixel size is wanted here: read it from the header, no decode (r1215 CR-3).
+                    if let imageSource = CGImageSourceCreateWithData(fullSizeData._0 as CFData, nil), let size = ImageDecodeSizing.sourcePixelSize(imageSource) {
+                        return CGSize(width: CGFloat(size.width), height: CGFloat(size.height))
                     }
                 }
-            }
-            if let fullSizeImage = fullSizeImage {
-                return CGSize(width: CGFloat(fullSizeImage.width), height: CGFloat(fullSizeImage.height))
             }
             return nil
         }, { arguments in
@@ -1792,10 +1784,9 @@ public func internalMediaGridMessageVideo(postbox: Postbox, userLocation: MediaR
             var imageOrientation: UIImage.Orientation = .up
             if let fullSizeData = fullSizeData {
                 if fullSizeComplete {
-                    let options = NSMutableDictionary()
-                    if let imageSource = CGImageSourceCreateWithData(fullSizeData._0 as CFData, nil), let image = CGImageSourceCreateImageAtIndex(imageSource, 0, options as CFDictionary) {
-                        imageOrientation = imageOrientationFromSource(imageSource)
-                        fullSizeImage = image
+                    if let imageSource = CGImageSourceCreateWithData(fullSizeData._0 as CFData, nil), let decoded = displayDecodedImage(imageSource: imageSource, fittedSize: drawingSize, scale: arguments.scale) {
+                        imageOrientation = decoded.orientation
+                        fullSizeImage = decoded.image
                     }
                 } else {
                     let imageSource = CGImageSourceCreateIncremental(nil)
@@ -2414,6 +2405,22 @@ private func photoTargetPixelSize(fittedSize: CGSize, scale: CGFloat, orientatio
     }
 }
 
+/// Decode for a draw into `fittedSize` points at no more than the screen pixels it fills (r1215 CR-3).
+private func displayDecodedImage(imageSource: CGImageSource, fittedSize: CGSize, scale: CGFloat?) -> (image: CGImage, orientation: UIImage.Orientation)? {
+    let orientation = imageOrientationFromSource(imageSource)
+    var swapsAxes = false
+    switch orientation {
+    case .left, .right, .leftMirrored, .rightMirrored:
+        swapsAxes = true
+    default:
+        break
+    }
+    guard let image = ImageDecodeSizing.displayImage(source: imageSource, fittedSize: fittedSize, scale: scale ?? UIScreenScale, swapsAxes: swapsAxes) else {
+        return nil
+    }
+    return (image, orientation)
+}
+
 public func drawImage(context: CGContext, image: CGImage, orientation: UIImage.Orientation, in rect: CGRect) {
     var restore = true
     var drawRect = rect
@@ -2815,11 +2822,9 @@ public func chatAvatarGalleryPhoto(account: Account, representations: [ImageRepr
             var imageOrientation: UIImage.Orientation = .up
             if let fullSizeData = fullSizeData {
                 if fullSizeComplete {
-                    let options = NSMutableDictionary()
-                    options[kCGImageSourceShouldCache as NSString] = false as NSNumber
-                    if let imageSource = CGImageSourceCreateWithData(fullSizeData as CFData, nil), let image = CGImageSourceCreateImageAtIndex(imageSource, 0, options as CFDictionary) {
-                        imageOrientation = imageOrientationFromSource(imageSource)
-                        fullSizeImage = image
+                    if let imageSource = CGImageSourceCreateWithData(fullSizeData as CFData, nil), let decoded = displayDecodedImage(imageSource: imageSource, fittedSize: fittedSize, scale: arguments.scale) {
+                        imageOrientation = decoded.orientation
+                        fullSizeImage = decoded.image
                     }
                 } else {
                     let imageSource = CGImageSourceCreateIncremental(nil)

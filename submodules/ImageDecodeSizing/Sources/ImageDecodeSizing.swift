@@ -44,4 +44,21 @@ public enum ImageDecodeSizing {
         ]
         return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
     }
+
+    /// The pixel size a picture drawn into `fittedSize` points needs, in the source's own (unrotated) axes.
+    public static func displayPixelSize(fittedSize: CGSize, scale: CGFloat, swapsAxes: Bool) -> CGSize {
+        let pixelSize = CGSize(width: fittedSize.width * scale, height: fittedSize.height * scale)
+        return swapsAxes ? CGSize(width: pixelSize.height, height: pixelSize.width) : pixelSize
+    }
+
+    /// Full-size decode for a draw into `fittedSize` points: a downsampled decode when the source is clearly larger than
+    /// the screen pixels it fills, the plain decode otherwise. Orientation is not applied (the caller draws it).
+    public static func displayImage(source: CGImageSource, fittedSize: CGSize, scale: CGFloat, swapsAxes: Bool) -> CGImage? {
+        let target = ImageDecodeSizing.displayPixelSize(fittedSize: fittedSize, scale: scale, swapsAxes: swapsAxes)
+        if let image = ImageDecodeSizing.downscaledImage(source: source, targetPixelSize: target) {
+            return image
+        }
+        let options: [CFString: Any] = [kCGImageSourceShouldCache: false]
+        return CGImageSourceCreateImageAtIndex(source, 0, options as CFDictionary)
+    }
 }
