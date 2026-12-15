@@ -729,6 +729,10 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
         self.navigationBar = navigationBar
         self.statusBar = statusBar
         self.controller = controller
+        if case .overlay = chatPresentationInterfaceState.mode {
+            // The in-app notification quick reply is never covered and never receives `inFocusUpdated`: it is in focus from the start.
+            self.inputMediaLifecycle = InputDataLifecycle(isInFocus: true)
+        }
         
         self.backgroundNode = backgroundNode
         self.ownsBackgroundNode = ownsBackgroundNode
@@ -2403,6 +2407,8 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
             dismissedInputPanelNode = self.inputPanelNode
             self.inputPanelNode = nil
         }
+        // Evaluated after the panel update, so it sees the text panel the new state shows (not the previous one).
+        self.applyInputMediaLifecycle(self.inputMediaLifecycle.canPostChanged(canSendMessages: canSendMessagesToChat(self.chatPresentationInterfaceState), isTextInputPanelShown: self.inputPanelNode is ChatTextInputPanelNode))
         
         if let secondaryInputPanelNode = inputPanelNodes.secondary, !previewing {
             if secondaryInputPanelNode !== self.secondaryInputPanelNode {
@@ -4392,7 +4398,6 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
             let historyScrollHoldUpdated = (self.chatPresentationInterfaceState.focusedPollAddOptionMessageId != nil) != (chatPresentationInterfaceState.focusedPollAddOptionMessageId != nil)
             let updateInputTextState = self.chatPresentationInterfaceState.interfaceState.effectiveInputState != chatPresentationInterfaceState.interfaceState.effectiveInputState
             self.chatPresentationInterfaceState = chatPresentationInterfaceState
-            self.applyInputMediaLifecycle(self.inputMediaLifecycle.canPostChanged(canSendMessages: canSendMessagesToChat(chatPresentationInterfaceState), isTextInputPanelShown: self.inputPanelNode is ChatTextInputPanelNode))
             if historyScrollHoldUpdated {
                 self.controller?.historyScrollIsHeldUpdated?()
             }
