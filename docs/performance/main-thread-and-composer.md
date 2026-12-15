@@ -28,18 +28,23 @@ Invariants the compiler does not check; each has a test.
 - **Debug Settings** entries are built by `debugControllerEntries(environment:...)`; ids must increase in append
   order or ItemList traps. `//submodules/DebugSettingsUI:DebugSettingsUITests` checks every combination and that
   settings stored by older builds (keys of removed switches) still decode.
-- **Debug log exports** (Send Logs and its kinds, Profile Logs, MetricKit Reports, Crash Logs and the post-crash
-  prompt, the chat menu's Send Logs) all go through `presentDebugLogExport` (`DebugLogExport.swift`): "Via
-  Nanogram…" (a chat the user picks), "Via Email…" (share sheet without a Mail account), "Other Apps…". Each kind
-  only supplies its files. Nothing is sent to a fixed chat or bot (the crash log used to go to
-  `@iOSCrashReportsBot`); `DebugLogExportTests` scans the module's sources for that and pins the Nanogram names.
-  One export runs at a time (`DebugLogExportGate`, under the loading overlay). A chat send references the prepared
-  files by path (`LocalFileReferenceMediaResource`, never read on main) and keeps their directory until the messages
-  have left. MetricKit reports are zipped unchanged, as JSON.
+- **Send Report** is the only log export (Debug Settings, Settings, the post-crash prompt, the chat menu's Send Report with
+  `info/message-info.txt`). It goes through `presentDebugLogExport` (`DebugLogExport.swift`): "Via Nanogram…" (a chat the
+  user picks, with a caption naming build, OS and device), "Via Email…" (share sheet without a Mail account or over 20 MB),
+  "Other Apps…". Nothing is sent to a fixed chat or bot; `DebugLogExportTests` scans the module's sources for that.
+  One export runs at a time (`DebugLogExportGate`), shown as a native alert with a text progress bar and Cancel. The
+  zip (`nanogram-report-ios-<build>-<yyyyMMdd-HHmm>-<model>.zip`) is written as a stream by `debugReportWriteArchive`
+  with the in-tree `SSZipArchive` instance API on a `.userInitiated` serial queue: files go from where they live into
+  the archive (text logs through the byte-level masking of phones, emails and push tokens, one file in memory at a time),
+  no staging copy, no cap on raw bytes. Only the compressed archive is capped (200 MB), newest first (critical logs
+  rank above text logs older than 7 days, old CPU profiles last); the README lists per part the count, raw and zipped
+  size, date range, "Log to File: off, newest text log is <date>" and anything left out. A chat send references the
+  prepared file by path (`LocalFileReferenceMediaResource`, never read on main) and keeps its directory until the
+  message has left. Crash Logs stays as a viewer, Collect CPU Profile as an action that makes data.
 - **MetricKit**: `CrashReportCollector` keeps metric/diagnostic reports in `MetricReportStore`
   (`Library/Application Support/CrashReports/MetricKit`, deduplicated by content, bounded), via `MetricManager` on
   iOS 27+ and the MX payloads on iOS 15-26; crash diagnostics still feed `CrashReportStore` from MX on all
-  versions. Nothing is uploaded; Debug Settings ▸ Send MetricKit Reports is the only way out. Host test:
+  versions. Nothing is uploaded; Send Report is the only way out. Each kind (metrics, diagnostics) has its own quota of 30 files / 4 MB, so daily metrics never evict diagnostics; the crash store keeps 30. Host test:
   `//submodules/CrashReporting:CrashReportingTests`.
 - **Signposts**: `PerformanceSignposts` (Display) intervals `chatHistoryEntriesForView` and `composerKeystroke`.
 - **Chat open: defer non-visible setup** (always on; the Debug Settings switch was removed 2026-11-08, main app only).

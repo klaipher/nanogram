@@ -1599,10 +1599,10 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
         }
         
         if (loggingSettings.logToFile || loggingSettings.logToConsole) && !downloadableMediaResourceInfos.isEmpty {
-            actions.append(.action(ContextMenuActionItem(text: "Send Logs", icon: { theme in
+            actions.append(.action(ContextMenuActionItem(text: "Send Report", icon: { theme in
                 return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Message"), color: theme.actionSheet.primaryTextColor)
             }, action: { _, f in
-                triggerDebugSendLogsUI(context: context, additionalInfo: "User has requested download logs for \(downloadableMediaResourceInfos)", pushController: { c in
+                triggerDebugSendReportUI(context: context, messageInfo: "User has requested download logs for \(downloadableMediaResourceInfos)", pushController: { c in
                     controllerInteraction.navigationController()?.pushViewController(c)
                 })
                 f(.default)

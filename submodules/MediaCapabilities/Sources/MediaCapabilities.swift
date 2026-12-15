@@ -54,7 +54,7 @@ public final class MediaCapabilities: @unchecked Sendable {
         return self.shared.isHardwareDecodeSupported(.av1)
     }
 
-    // For the Send Logs block: lets reports from an A13, an A16 and an A17 Pro be told apart.
+    // For the Send Report info: lets reports from an A13, an A16 and an A17 Pro be told apart.
     public func reportLines() -> [String] {
         func flags(_ probe: (MediaVideoCodec) -> Bool) -> String {
             return MediaVideoCodec.allCases.map { "\($0.rawValue)=\(probe($0) ? "yes" : "no")" }.joined(separator: " ")

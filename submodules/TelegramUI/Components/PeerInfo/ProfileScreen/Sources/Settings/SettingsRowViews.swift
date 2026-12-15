@@ -248,6 +248,10 @@ enum SettingsRowBuilder {
                     cardRows.append(disclosure("faq", icon: PresentationResourcesSettings.faq, title: strings.Settings_FAQ, destination: .faq))
                 case .features:
                     cardRows.append(disclosure("tips", icon: PresentationResourcesSettings.tips, title: strings.Settings_Tips, destination: .tips))
+                case .sendReport:
+                    cardRows.append(disclosure("sendReport", icon: PresentationResourcesSettings.support, title: "Send Report", destination: .sendReport))
+                case .debugSettings:
+                    cardRows.append(disclosure("debugSettings", icon: PresentationResourcesSettings.support, title: "Debug Settings", destination: .debugSettings))
                 }
             }
             if !cardRows.isEmpty {

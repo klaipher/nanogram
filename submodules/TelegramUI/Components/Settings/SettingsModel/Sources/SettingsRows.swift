@@ -132,6 +132,9 @@ public enum SettingsRow: Equatable {
     case askQuestion
     case faq
     case features
+    /// The one Send Report (every log in one zip); visible so there is no hidden entry (App Review 5.6).
+    case sendReport
+    case debugSettings
 }
 
 /// What the Settings list's rows depend on, as plain values (from `PeerInfoScreenData` and its `globalSettings`, the
@@ -240,7 +243,7 @@ public func settingsSections(_ f: SettingsFacts) -> [(section: SettingsSection, 
         extra.append(.watch)
     }
     rows[.extra] = extra
-    rows[.support] = [.askQuestion, .faq, .features]
+    rows[.support] = [.askQuestion, .faq, .features, .sendReport, .debugSettings]
 
     return SettingsSection.allCases.compactMap { section in
         guard let sectionRows = rows[section], !sectionRows.isEmpty else {

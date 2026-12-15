@@ -48,6 +48,8 @@ enum SettingsDestination {
     case support
     case faq
     case tips
+    case sendReport
+    case debugSettings
     case phoneNumber
     case username
     case addAccount
@@ -254,6 +256,14 @@ extension SettingsScreen {
             self.openFaq()
         case .tips:
             self.openTips()
+        case .sendReport:
+            context.sharedContext.presentSendReport(context: context, pushController: { [weak self] controller in
+                self?.push(controller)
+            })
+        case .debugSettings:
+            if let controller = context.sharedContext.makeDebugSettingsController(context: context) {
+                self.push(controller)
+            }
         case .phoneNumber:
             guard !self.presentAccountFrozenInfoIfNeeded() else {
                 return

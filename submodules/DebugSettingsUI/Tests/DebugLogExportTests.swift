@@ -1,201 +1,89 @@
 import XCTest
 import SwiftSignalKit
-import ZipArchive
 @testable import DebugSettingsUI
 
-/// Every log, report and diagnostics export in Debug Settings goes through one flow that lets the user pick the
-/// destination. These pin the names it shows and writes, and that no export is tied to a fixed chat or bot.
+/// "Send Report" is the one export from Debug Settings, Settings and the chat message menu, and it lets the user pick the
+/// destination. These pin the names it shows and writes, the progress it reports, and that no export is tied to a fixed
+/// chat or bot.
 final class DebugLogExportTests: XCTestCase {
     private let version = "13.1.2"
     private let build = "202611031553"
 
-    func testLogsSpec() {
-        let spec = debugLogExportSpec(.logs, appVersion: self.version, buildNumber: self.build)
-        XCTAssertEqual(spec.what, "Logs")
-        XCTAssertEqual(spec.sheetTitle, "Send Logs")
-        XCTAssertEqual(spec.subject, "Nanogram iOS logs (13.1.2 (202611031553))")
-        XCTAssertEqual(spec.fileBaseName, "nanogram-logs-full")
-        XCTAssertNil(spec.note)
+    private func spec(date: Date = Date(timeIntervalSince1970: 1_800_000_000)) -> DebugLogExportSpec {
+        return debugLogExportSpec(appVersion: self.version, buildNumber: self.build, model: "iPhone15,2", osVersion: "iOS 26.1", date: date, timeZone: TimeZone(identifier: "UTC") ?? TimeZone.current)
     }
 
-    func testEveryKindIsNamedNanogram() {
-        var baseNames = Set<String>()
-        for kind in DebugLogExportKind.allCases {
-            let spec = debugLogExportSpec(kind, appVersion: self.version, buildNumber: self.build)
-            XCTAssertEqual(spec.sheetTitle, "Send \(spec.what)", "\(kind)")
-            XCTAssertTrue(spec.subject.hasPrefix("Nanogram iOS "), "\(kind): \(spec.subject)")
-            XCTAssertTrue(spec.subject.hasSuffix(" (13.1.2 (202611031553))"), "\(kind): \(spec.subject)")
-            XCTAssertTrue(spec.fileBaseName.hasPrefix("nanogram-logs-"), "\(kind): \(spec.fileBaseName)")
-            XCTAssertEqual(spec.fileBaseName, spec.fileBaseName.lowercased(), "\(kind)")
-            XCTAssertFalse(spec.fileBaseName.contains(" "), "\(kind)")
-            for text in [spec.what, spec.sheetTitle, spec.subject, spec.fileBaseName, spec.note ?? ""] {
-                XCTAssertFalse(text.lowercased().contains("telegram"), "\(kind): \(text)")
-            }
-            baseNames.insert(spec.fileBaseName)
+    func testReportSpec() {
+        let spec = self.spec()
+        XCTAssertEqual(spec.what, "Report")
+        XCTAssertEqual(spec.sheetTitle, "Send Report")
+        XCTAssertEqual(spec.subject, "Nanogram iOS report (13.1.2 (202611031553))")
+        XCTAssertEqual(spec.note, debugReportPrivacyNote)
+        XCTAssertTrue(spec.confirmsChatSend)
+        XCTAssertEqual(spec.caption, "Nanogram iOS 13.1.2 (202611031553), iOS 26.1, iPhone15,2")
+        for text in [spec.what, spec.sheetTitle, spec.subject, spec.fileBaseName, spec.caption] {
+            XCTAssertFalse(text.lowercased().contains("telegram"), text)
         }
-        XCTAssertEqual(baseNames.count, DebugLogExportKind.allCases.count)
     }
 
-    func testEveryKindOffersEveryDestination() {
+    /// Reports from several devices and builds must not collide: build, time and model are in the name.
+    func testArchiveNameHasBuildTimeAndModel() {
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        let utc = TimeZone(identifier: "UTC") ?? TimeZone.current
+        let name = debugReportArchiveBaseName(buildNumber: "202612080040", model: "iPhone15,2", date: date, timeZone: utc)
+        XCTAssertEqual(name, "nanogram-report-ios-202612080040-20270115-0800-iPhone15-2")
+        XCTAssertEqual(debugReportArchiveBaseName(buildNumber: "", model: "", date: date, timeZone: utc), "nanogram-report-ios-unknown-20270115-0800-unknown")
+        XCTAssertEqual(debugReportArchiveBaseName(buildNumber: "1/2", model: "a b", date: date, timeZone: utc), "nanogram-report-ios-1-2-20270115-0800-a-b")
+        let later = debugReportArchiveBaseName(buildNumber: "202612080040", model: "iPhone15,2", date: date.addingTimeInterval(120), timeZone: utc)
+        XCTAssertNotEqual(name, later)
+    }
+
+    func testEveryDestinationIsOffered() {
         XCTAssertEqual(debugLogExportDestinations(canSendInApp: true), [.nanogram, .email, .otherApps])
         // Without an account (or outside the main app) there is no chat to pick, but the files still leave.
         XCTAssertEqual(debugLogExportDestinations(canSendInApp: false), [.email, .otherApps])
         XCTAssertEqual(DebugLogExportDestination.allCases.map(\.title), ["Via Nanogram…", "Via Email…", "Other Apps…"])
     }
 
-    func testConcatenatedArchive() throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let first = directory.appendingPathComponent("a.log")
-        let second = directory.appendingPathComponent("b.log")
-        try Data("first".utf8).write(to: first)
-        try Data("second".utf8).write(to: second)
-        let logs = [("a.log", first.path), ("b.log", second.path)]
-
-        let text = String(decoding: debugLogConcatenatedData(logs: logs, additionalInfo: "extra"), as: UTF8.self)
-        XCTAssertEqual(text, "------ File: a.log ------\nfirst\n\n------ File: b.log ------\nsecond------ Additional Info ------\nextra")
-
-        let output = directory.appendingPathComponent("out", isDirectory: true)
-        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
-        let archive = try XCTUnwrap(debugLogConcatenatedArchive(logs: logs, baseName: "nanogram-logs-full", in: output))
-        XCTAssertEqual(archive.name, "nanogram-logs-full.zip")
-        XCTAssertEqual(archive.mimeType, "application/zip")
-        XCTAssertTrue(FileManager.default.fileExists(atPath: archive.path))
-        // The joined text is only inside the archive.
-        XCTAssertFalse(FileManager.default.fileExists(atPath: output.appendingPathComponent("nanogram-logs-full.txt").path))
-
-        let copied = debugLogCopiedFiles(logs: logs, baseName: "nanogram-logs-critical", mimeType: "text/plain", in: output)
-        XCTAssertEqual(copied.map(\.name), ["nanogram-logs-critical-a.log", "nanogram-logs-critical-b.log"])
+    func testProgressTextShowsABarThePercentageAndTheFiles() {
+        XCTAssertEqual(debugLogExportProgressText(DebugLogExportProgress.State(fraction: 0.0, filesDone: 0, filesTotal: 0)), "░░░░░░░░░░ 0%")
+        XCTAssertEqual(debugLogExportProgressText(DebugLogExportProgress.State(fraction: 0.4, filesDone: 12, filesTotal: 41)), "████░░░░░░ 40%  (12 of 41 files)")
+        XCTAssertEqual(debugLogExportProgressText(DebugLogExportProgress.State(fraction: 1.5, filesDone: 50, filesTotal: 41)), "██████████ 100%  (41 of 41 files)")
     }
 
-    /// The crash log and Send Report ask first (naming the chat and the account it is sent from); the developer's
-    /// log exports go straight to the picked chat. Only the crash log adds a failure note.
-    func testOnlyTheCrashLogAndTheReportAskBeforeSendingToAChat() {
-        for kind in DebugLogExportKind.allCases {
-            let spec = debugLogExportSpec(kind, appVersion: self.version, buildNumber: self.build)
-            XCTAssertEqual(spec.confirmsChatSend, kind == .crashReport || kind == .report, "\(kind)")
-            XCTAssertEqual(spec.failureNote != nil, kind == .crashReport, "\(kind)")
-        }
-        let crash = debugLogExportSpec(.crashReport, appVersion: self.version, buildNumber: self.build)
-        XCTAssertEqual(crash.failureNote, "The log remains saved on this device.")
-    }
-
-    /// MetricKit reports are JSON; they go into the archive byte for byte, under their own names, not joined into text.
-    func testFilesArchiveKeepsEachJSONReport() throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let reports = directory.appendingPathComponent("reports", isDirectory: true)
-        try FileManager.default.createDirectory(at: reports, withIntermediateDirectories: true)
-        let first = reports.appendingPathComponent("metric-1.json")
-        let second = reports.appendingPathComponent("diagnostic-2.json")
-        let firstData = Data(#"{"cpuMetrics":{"cumulativeCPUTime":"12 sec"}}"#.utf8)
-        let secondData = Data(#"{"crashDiagnostics":[{"exceptionType":1}]}"#.utf8)
-        try firstData.write(to: first)
-        try secondData.write(to: second)
-
-        let output = directory.appendingPathComponent("out", isDirectory: true)
-        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
-        let archive = try XCTUnwrap(debugLogFilesArchive(logs: [("metric-1.json", first.path), ("diagnostic-2.json", second.path)], baseName: "nanogram-logs-metrickit", in: output))
-        XCTAssertEqual(archive.name, "nanogram-logs-metrickit.zip")
-        XCTAssertEqual(archive.mimeType, "application/zip")
-        // Only the archive is left in the export directory; the stored reports are untouched.
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: output.path), ["nanogram-logs-metrickit.zip"])
-        XCTAssertEqual(try Data(contentsOf: first), firstData)
-
-        let unzipped = directory.appendingPathComponent("unzipped", isDirectory: true)
-        XCTAssertTrue(SSZipArchive.unzipFile(atPath: archive.path, toDestination: unzipped.path))
-        XCTAssertEqual(Set(try FileManager.default.contentsOfDirectory(atPath: unzipped.path)), ["metric-1.json", "diagnostic-2.json"])
-        XCTAssertEqual(try Data(contentsOf: unzipped.appendingPathComponent("metric-1.json")), firstData)
-        XCTAssertEqual(try Data(contentsOf: unzipped.appendingPathComponent("diagnostic-2.json")), secondData)
-
-        XCTAssertNil(debugLogFilesArchive(logs: [], baseName: "nanogram-logs-metrickit", in: output))
-    }
-
-    /// The prepared files reach the export before its completion. On a concurrent queue the completion overtook the
-    /// files while they were being zipped, and the export reported "nothing to send" with dozens of MetricKit reports.
-    func testPreparedFilesArriveBeforeTheCompletion() throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        let reports = directory.appendingPathComponent("reports", isDirectory: true)
-        try FileManager.default.createDirectory(at: reports, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        var logs: [(String, String)] = []
-        for index in 0 ..< 40 {
-            let url = reports.appendingPathComponent("metrics-\(index)-0.json")
-            try Data(repeating: UInt8(ascii: "a"), count: 32 * 1024).write(to: url)
-            logs.append((url.lastPathComponent, url.path))
-        }
-        let spec = debugLogExportSpec(.metricKitReports, appVersion: self.version, buildNumber: self.build)
-        for round in 0 ..< 10 {
-            let output = directory.appendingPathComponent("out-\(round)", isDirectory: true)
-            try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
-            let lock = NSLock()
-            var events: [String] = []
-            let done = self.expectation(description: "completed \(round)")
-            let _ = debugLogFilesArchiveSignal(.single(logs))(output, spec).start(next: { files in
-                lock.lock()
-                events.append("files:\(files.count)")
-                lock.unlock()
-            }, completed: {
-                lock.lock()
-                events.append("completed")
-                lock.unlock()
-                done.fulfill()
-            })
-            self.wait(for: [done], timeout: 30.0)
-            Thread.sleep(forTimeInterval: 0.2)
-            lock.lock()
-            XCTAssertEqual(events, ["files:1", "completed"], "round \(round)")
-            lock.unlock()
-        }
-    }
-
-    func testMetricKitExportDeliversTheArchive() throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        var logs: [(String, String)] = []
-        for index in 0 ..< 40 {
-            let url = directory.appendingPathComponent("metrics-\(index)-0.json")
-            try Data(repeating: UInt8(ascii: "b"), count: 32 * 1024).write(to: url)
-            logs.append((url.lastPathComponent, url.path))
-        }
-        let gate = DebugLogExportGate()
-        let spec = debugLogExportSpec(.metricKitReports, appVersion: self.version, buildNumber: self.build)
+    func testProgressIsCoalescedOnTheMainQueueAndCancels() {
+        let progress = DebugLogExportProgress()
+        XCTAssertFalse(progress.isCancelled)
         let delivered = self.expectation(description: "delivered")
-        var deliveredFiles: [DebugLogExportFile] = []
-        XCTAssertTrue(runDebugLogExport(gate: gate, spec: spec, prepare: debugLogFilesArchiveSignal(.single(logs)), showProgress: { {} }, nothingToSend: {
-            XCTFail("nothing to send")
+        delivered.assertForOverFulfill = false
+        var states: [DebugLogExportProgress.State] = []
+        progress.onChange = { state in
+            XCTAssertTrue(Thread.isMainThread)
+            states.append(state)
             delivered.fulfill()
-        }, deliver: { files, exportDirectory, finish in
-            deliveredFiles = files
-            finish()
-            try? FileManager.default.removeItem(at: exportDirectory)
-            delivered.fulfill()
-        }))
-        self.wait(for: [delivered], timeout: 30.0)
-        XCTAssertEqual(deliveredFiles.map(\.name), ["nanogram-logs-metrickit.zip"])
-        XCTAssertFalse(gate.isRunning)
+        }
+        // Written from another queue, as the preparation does; the updates in one go reach the screen as one.
+        DispatchQueue.global().async {
+            for index in 0 ... 50 {
+                progress.update(DebugLogExportProgress.State(fraction: Double(index) / 50.0, filesDone: index, filesTotal: 50))
+            }
+        }
+        self.wait(for: [delivered], timeout: 5.0)
+        XCTAssertFalse(states.isEmpty)
+        XCTAssertLessThanOrEqual(states.count, 51)
+        progress.cancel()
+        XCTAssertTrue(progress.isCancelled)
     }
 
-    /// 1:1 call logs are named "<call id>_<time>.log" (plus a rotated ".log.1" and a ".log.json" stats file), so the
-    /// "log-" collector never saw them. The export takes the logs of the newest calls, the rotated half with its log.
-    func testCallLogFilesAreTheNewestCallsLogs() throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let names = ["1_100.log", "1_100.log.1", "1_100.log.json", "2_200.log", "3_300.log", "notes.txt", "log-2026.txt"]
-        for (index, name) in names.enumerated() {
-            let url = directory.appendingPathComponent(name)
-            try Data("x".utf8).write(to: url)
-            try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_000_000 + Double(index))], ofItemAtPath: url.path)
+    func testMailTakesOnlyAReportItCanCarry() {
+        let small = DebugLogExportFile(name: "a.zip", path: "/small", mimeType: "application/zip")
+        let big = DebugLogExportFile(name: "b.zip", path: "/big", mimeType: "application/zip")
+        let size: (String) -> Int64? = { path in
+            return path == "/big" ? debugLogMailAttachmentLimit + 1 : 5 * 1024 * 1024
         }
-        let all = debugCallLogFiles(in: directory.path, limit: 10)
-        XCTAssertEqual(all.map { $0.0 }, ["3_300.log", "2_200.log", "1_100.log", "1_100.log.1"])
-        let newest = debugCallLogFiles(in: directory.path, limit: 2)
-        XCTAssertEqual(newest.map { $0.0 }, ["3_300.log", "2_200.log"])
-        XCTAssertTrue(debugCallLogFiles(in: directory.appendingPathComponent("missing").path, limit: 10).isEmpty)
+        XCTAssertTrue(debugLogMailCanCarry([small], size: size))
+        XCTAssertFalse(debugLogMailCanCarry([big], size: size))
+        XCTAssertTrue(debugLogMailCanCarry([], size: size))
     }
 
     func testGateLetsOneExportRunAtATime() {
@@ -220,12 +108,12 @@ final class DebugLogExportTests: XCTestCase {
     /// second preparation.
     func testRepeatExportIsIgnoredUntilTheFirstIsDelivered() throws {
         let gate = DebugLogExportGate()
-        let spec = debugLogExportSpec(.allLogs, appVersion: self.version, buildNumber: self.build)
+        let spec = self.spec()
         var preparations = 0
         var progressShown = 0
         var progressHidden = 0
         var subscribers: [Subscriber<[DebugLogExportFile], NoError>] = []
-        let prepare: (URL, DebugLogExportSpec) -> Signal<[DebugLogExportFile], NoError> = { _, _ in
+        let prepare: (URL, DebugLogExportSpec, DebugLogExportProgress) -> Signal<[DebugLogExportFile], NoError> = { _, _, _ in
             preparations += 1
             return Signal { subscriber in
                 subscribers.append(subscriber)
@@ -234,7 +122,7 @@ final class DebugLogExportTests: XCTestCase {
         }
         var delivered: [(files: [DebugLogExportFile], directory: URL, finish: () -> Void)] = []
         let run: () -> Bool = {
-            return runDebugLogExport(gate: gate, spec: spec, prepare: prepare, showProgress: {
+            return runDebugLogExport(gate: gate, spec: spec, prepare: prepare, showProgress: { _ in
                 progressShown += 1
                 return { progressHidden += 1 }
             }, nothingToSend: {
@@ -250,7 +138,7 @@ final class DebugLogExportTests: XCTestCase {
         XCTAssertEqual(progressShown, 1)
         XCTAssertEqual(progressHidden, 0)
 
-        let file = DebugLogExportFile(name: "nanogram-logs-all.zip", path: "/nonexistent/nanogram-logs-all.zip", mimeType: "application/zip")
+        let file = DebugLogExportFile(name: "nanogram-report.zip", path: "/nonexistent/nanogram-report.zip", mimeType: "application/zip")
         subscribers[0].putNext([file])
         subscribers[0].putCompletion()
         XCTAssertEqual(delivered.count, 1)
@@ -269,14 +157,14 @@ final class DebugLogExportTests: XCTestCase {
 
     func testExportWithNoFilesEndsTheRunAndRemovesItsDirectory() {
         let gate = DebugLogExportGate()
-        let spec = debugLogExportSpec(.storageStats, appVersion: self.version, buildNumber: self.build)
+        let spec = self.spec()
         var directory: URL?
         var nothingToSend = 0
         var progressHidden = 0
-        XCTAssertTrue(runDebugLogExport(gate: gate, spec: spec, prepare: { url, _ in
+        XCTAssertTrue(runDebugLogExport(gate: gate, spec: spec, prepare: { url, _, _ in
             directory = url
             return .single([])
-        }, showProgress: {
+        }, showProgress: { _ in
             return { progressHidden += 1 }
         }, nothingToSend: {
             nothingToSend += 1
@@ -290,13 +178,32 @@ final class DebugLogExportTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: directory?.path ?? "/"))
 
         // A preparation that completes without files counts as nothing to send too.
-        XCTAssertTrue(runDebugLogExport(gate: gate, spec: spec, prepare: { _, _ in .complete() }, showProgress: { {} }, nothingToSend: {
+        XCTAssertTrue(runDebugLogExport(gate: gate, spec: spec, prepare: { _, _, _ in .complete() }, showProgress: { _ in {} }, nothingToSend: {
             nothingToSend += 1
         }, deliver: { _, _, _ in
             XCTFail("delivered nothing")
         }))
         XCTAssertEqual(nothingToSend, 2)
         XCTAssertFalse(gate.isRunning)
+    }
+
+    /// Cancel on the progress alert: the run ends without a "nothing to send" alert and without delivering, and its
+    /// directory (with a partial archive) is removed.
+    func testCancelledExportEndsSilently() {
+        let gate = DebugLogExportGate()
+        let spec = self.spec()
+        var directory: URL?
+        XCTAssertTrue(runDebugLogExport(gate: gate, spec: spec, prepare: { url, _, progress in
+            directory = url
+            progress.cancel()
+            return .single([DebugLogExportFile(name: "x.zip", path: url.appendingPathComponent("x.zip").path, mimeType: "application/zip")])
+        }, showProgress: { _ in {} }, nothingToSend: {
+            XCTFail("a cancelled export is not an empty one")
+        }, deliver: { _, _, _ in
+            XCTFail("delivered a cancelled export")
+        }))
+        XCTAssertFalse(gate.isRunning)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory?.path ?? "/"))
     }
 
     /// A share extension cancelled inside the sheet (Mail, Notes…) reports `completed == false` with its activity
@@ -369,7 +276,7 @@ final class DebugLogExportTests: XCTestCase {
     func testMailComposerNeedsAMailAccountAndTheTopmostPresenter() throws {
         let sources = try self.moduleSources()
         let export = try XCTUnwrap(sources["DebugLogExport.swift"])
-        let guardRange = try XCTUnwrap(export.range(of: "guard MFMailComposeViewController.canSendMail() else {"))
+        let guardRange = try XCTUnwrap(export.range(of: "guard MFMailComposeViewController.canSendMail(), debugLogMailCanCarry(files) else {"))
         let composerRange = try XCTUnwrap(export.range(of: "MFMailComposeViewController()"))
         XCTAssertLessThan(guardRange.lowerBound, composerRange.lowerBound, "the composer is made before canSendMail() is checked")
         XCTAssertNil(export.range(of: "MFMailComposeViewController()", range: composerRange.upperBound ..< export.endIndex), "a second composer bypasses the canSendMail() guard")
