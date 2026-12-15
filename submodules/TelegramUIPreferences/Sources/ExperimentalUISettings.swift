@@ -125,18 +125,18 @@ public struct ExperimentalUISettings: Codable, Equatable {
     /// Debug Settings ▸ "Streams & Calls" ▸ "Native camera frames". On by default (owner decision, 2026-11). Camera frames reach the encoder as
     /// NV12 pixel buffers instead of being converted to I420 on the CPU first. Local only.
     public var callsNativeCapturePath: Bool
-    /// Settings ▸ Nanogram Features ▸ Calls ▸ "System Noise Suppression". On by default (owner decision, 2026-11). On iOS the call's microphone
+    /// Debug Settings ▸ Streams & Calls ▸ "System Noise Suppression". On by default (owner decision, 2026-11). On iOS the call's microphone
     /// signal comes from the system voice-processing unit, which already suppresses noise; with this on,
     /// WebRTC's own noise suppression and high-pass filter are dropped from the outgoing audio instead of
     /// running a second time. Kept whenever the system unit is not in use. Local only.
     public var callsSystemNoiseSuppression: Bool
-    /// Settings ▸ Nanogram Features ▸ Calls ▸ "Advanced Ducking". Off by default (no device evidence yet). iOS 17+: the voice-processing unit lowers
+    /// Debug Settings ▸ Streams & Calls ▸ "Advanced Ducking". Off by default (no device evidence yet). iOS 17+: the voice-processing unit lowers
     /// other audio only while someone speaks and by the smallest amount. Local audio-unit setting.
     public var callsAdvancedDucking: Bool
-    /// Settings ▸ Nanogram Features ▸ Calls ▸ "Group Noise Suppression". 0 runs WebRTC's suppressor and
+    /// Debug Settings ▸ Streams & Calls ▸ "Group Noise Suppression". 0 runs WebRTC's suppressor and
     /// RNNoise, 1 only WebRTC's, 2 (default, owner decision 2026-11) only RNNoise. Local only; applies from the next group call.
     public var callsGroupNoiseMode: Int32
-    /// Settings ▸ Nanogram Features ▸ Calls ▸ "Thermal Video Limits". On by default (owner decision, 2026-11). While the device is hot or in Low Power
+    /// Debug Settings ▸ Streams & Calls ▸ "Thermal Video Limits". On by default (owner decision, 2026-11). While the device is hot or in Low Power
     /// Mode the camera picture handed to the encoder gets smaller and slower (a local output-format request;
     /// nothing is negotiated). Applies from the next level change.
     public var callsThermalVideoLadder: Bool
@@ -464,14 +464,11 @@ public struct ExperimentalUISettings: Codable, Equatable {
 
 public extension ExperimentalUISettings {
     /// Debug ▸ Reset Debug Settings: every Debug switch back to its default, keeping the fields Settings ▸ Nanogram
-    /// Features owns (on-device transcription, the four call switches, Widgets/Live Activities/Shortcuts).
+    /// Features owns (the legacy on-device transcription flag, Widgets/Live Activities/Shortcuts). The four call
+    /// switches live in Debug Settings again since 2026-12-15, so they are reset like the others.
     func resettingDebugSwitches() -> ExperimentalUISettings {
         var result = ExperimentalUISettings.defaultSettings
         result.localTranscription = self.localTranscription
-        result.callsSystemNoiseSuppression = self.callsSystemNoiseSuppression
-        result.callsAdvancedDucking = self.callsAdvancedDucking
-        result.callsGroupNoiseMode = self.callsGroupNoiseMode
-        result.callsThermalVideoLadder = self.callsThermalVideoLadder
         result.nanogramGlanceables = self.nanogramGlanceables
         return result
     }

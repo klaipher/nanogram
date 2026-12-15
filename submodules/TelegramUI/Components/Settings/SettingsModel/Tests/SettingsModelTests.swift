@@ -164,8 +164,10 @@ final class SettingsModelTests: XCTestCase {
         f.suggestion = .setupPassword
         f.hasPassport = true
         let sections = settingsSections(f).map(\.section)
-        XCTAssertEqual(sections, [.edit, .phone, .myProfile, .shortcuts, .advanced, .payment, .extra, .support])
+        XCTAssertEqual(sections, [.edit, .phone, .myProfile, .shortcuts, .nanogramFeatures, .advanced, .payment, .extra, .support])
         XCTAssertEqual(self.rows(f, in: .myProfile), [.myProfile])
+        // Nanogram Features sits in its own section right after Chat Folders' one.
+        XCTAssertEqual(self.rows(f, in: .nanogramFeatures), [.nanogramFeatures])
         XCTAssertEqual(self.rows(f, in: .support), [.askQuestion, .faq, .features])
     }
 }

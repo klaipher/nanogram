@@ -25,6 +25,7 @@ enum SettingsSection: Int, CaseIterable {
     case proxy
     case apps
     case shortcuts
+    case nanogramFeatures
     case advanced
     case payment
     case extra
@@ -262,6 +263,11 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
         interaction.openSettings(.chatFolders)
     }))
     
+    // Nanogram Features: its own section right after Chat Folders (owner, 2026-12-15).
+    items[.nanogramFeatures, default: []].append(PeerInfoScreenDisclosureItem(id: 7, text: presentationData.strings.NanogramFeatures_Title, icon: PresentationResourcesSettings.aiTools, action: {
+        interaction.openSettings(.nanogramFeatures)
+    }))
+    
     let notificationsWarning: Bool
     if let settings = data.globalSettings {
         notificationsWarning = shouldDisplayNotificationsPermissionWarning(status: settings.notificationAuthorizationStatus, suppressed:  settings.notificationWarningSuppressed)
@@ -284,10 +290,7 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
     items[.advanced]!.append(PeerInfoScreenDisclosureItem(id: 6, label: .text(data.isPowerSavingEnabled == true ? presentationData.strings.Settings_PowerSavingOn : presentationData.strings.Settings_PowerSavingOff), text: presentationData.strings.Settings_PowerSaving, icon: PresentationResourcesSettings.powerSaving, action: {
         interaction.openSettings(.powerSaving)
     }))
-    items[.advanced, default: []].append(PeerInfoScreenDisclosureItem(id: 7, text: "Nanogram Features", icon: PresentationResourcesSettings.aiTools, action: {
-        interaction.openSettings(.nanogramFeatures)
-    }))
-    
+
     let languageName = presentationData.strings.primaryComponent.localizedName
     items[.advanced]!.append(PeerInfoScreenDisclosureItem(id: 4, label: .text(languageName.isEmpty ? presentationData.strings.Localization_LanguageName : languageName), text: presentationData.strings.Settings_AppLanguage, icon: PresentationResourcesSettings.language, action: {
         interaction.openSettings(.language)

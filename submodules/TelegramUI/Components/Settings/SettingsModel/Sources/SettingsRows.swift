@@ -11,6 +11,7 @@ public enum SettingsSection: Int, CaseIterable {
     case proxy
     case apps
     case shortcuts
+    case nanogramFeatures
     case advanced
     case payment
     case extra
@@ -116,6 +117,8 @@ public enum SettingsRow: Equatable {
     case contacts(warning: Bool)
     case devices(SettingsDevicesLabel)
     case chatFolders
+    /// Nanogram Features: its own section right after Chat Folders (owner, 2026-12-15).
+    case nanogramFeatures
     case notifications(warning: Bool)
     case privacy
     case dataAndStorage
@@ -210,6 +213,7 @@ public func settingsSections(_ f: SettingsFacts) -> [(section: SettingsSection, 
     shortcuts.append(.devices(settingsDevicesLabel(otherSessions: f.otherSessionsCount, qrLoginEnabled: f.qrLoginEnabled)))
     shortcuts.append(.chatFolders)
     rows[.shortcuts] = shortcuts
+    rows[.nanogramFeatures] = [.nanogramFeatures]
 
     rows[.advanced] = [.notifications(warning: f.notificationsWarning), .privacy, .dataAndStorage, .appearance, .powerSaving(isOn: f.powerSavingOn), .language]
 
