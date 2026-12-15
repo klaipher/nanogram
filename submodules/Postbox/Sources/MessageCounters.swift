@@ -31,6 +31,14 @@ public struct MessageCounterKey: Hashable {
     }
 }
 
+extension MessageCounterKey {
+    /// A cheap total order for the places that need a deterministic feed order (chat open, `showMessageCounters`). It replaces sorting by
+    /// `"\(key)"`, which built a reflection string per comparison. A chat (`threadId` nil) sorts before its threads.
+    public var sortKey: (PeerId, Int, Int64, Int32) {
+        return (self.peerId, self.threadId == nil ? 0 : 1, self.threadId ?? 0, self.kind.rawValue)
+    }
+}
+
 /// A counter's stats, written in the same transaction as its ids and holes.
 /// - `count`: the server's count as maintained; `count >= knownMembers`, and equal when the key has no holes.
 /// - `knownMembers`: how many member ids the key holds.

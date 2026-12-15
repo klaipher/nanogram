@@ -9,6 +9,7 @@ import ImageBlur
 import FastBlur
 import TinyThumbnail
 import PhotoResources
+import ImageDecodeSizing
 import LocalMediaResources
 import TelegramPresentationData
 import TelegramUIPreferences
@@ -193,11 +194,11 @@ public func wallpaperImage(account: Account, accountManager: AccountManager<Tele
             var imageOrientation: UIImage.Orientation = .up
             if let fullSizeData = fullSizeData {
                 if fullSizeComplete {
-                    let options = NSMutableDictionary()
-                    options[kCGImageSourceShouldCache as NSString] = false as NSNumber
-                    if let imageSource = CGImageSourceCreateWithData(fullSizeData as CFData, nil), let image = CGImageSourceCreateImageAtIndex(imageSource, 0, options as CFDictionary) {
-                        imageOrientation = imageOrientationFromSource(imageSource)
-                        fullSizeImage = image
+                    // Decode at the screen pixels of the draw rect (r1215 CR-3). The result is drawn into a context of
+                    // arguments.drawingSize, so extra pixels for the parallax scale-up would be thrown away.
+                    if let imageSource = CGImageSourceCreateWithData(fullSizeData as CFData, nil), let decoded = displayDecodedImage(imageSource: imageSource, fittedSize: fittedSize, scale: arguments.scale) {
+                        imageOrientation = decoded.orientation
+                        fullSizeImage = decoded.image
                     }
                 } else {
                     let imageSource = CGImageSourceCreateIncremental(nil)

@@ -1445,7 +1445,7 @@ final class SyncCoreHost2: SyncCoreHosting {
             guard let self, let statsView = view.views[viewKey] as? MessageCounterStatsView else {
                 return
             }
-            for (key, stats) in statsView.stats.sorted(by: { "\($0.key)" < "\($1.key)" }) {
+            for (key, stats) in statsView.stats.sorted(by: { $0.key.sortKey < $1.key.sortKey }) {
                 if self.toldCounterStats[key] != stats.confirmed {
                     self.toldCounterStats[key] = stats.confirmed
                     self.feedCounters(.stats(key: key.syncCoreKey, confirmed: stats.confirmed))

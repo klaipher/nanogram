@@ -15,6 +15,7 @@ swift6_library(
         "//submodules/ImageBlur:ImageBlur",
         "//submodules/MediaResources:MediaResources",
         "//submodules/PhotoResources:PhotoResources",
+        "//submodules/ImageDecodeSizing",
         "//submodules/PersistentStringHash:PersistentStringHash",
         "//submodules/AppBundle:AppBundle",
         "//submodules/Svg/LegacyImpl",

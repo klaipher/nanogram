@@ -8,6 +8,10 @@ History of builds: [CHANGELOG.md](CHANGELOG.md). Last checked against `git diff 
 This file is a first version assembled from docs/local-development.md, CHANGELOG.md and the former CLAUDE.md. Entries
 marked (check) were not re-verified against the code; correct them on the next change in that area.
 
+### Core performance round r1215 (Mac profiling 2026-12-15, shared core)
+- Media box (Telegram-Mac encryption code in our core): the header verdict is cached by file identity (`MediaBoxHeaderVerdictCache`), so a lookup is one `lstat`. A failed or short probe is not a verdict (nil, not cached); a file that changed during the probe is not cached.
+- State sync host: counter-stats and withheld read-state feeds sort by a tuple `sortKey` instead of `"\(key)"` (numeric order, deterministic).
+
 ### Build speed and disk use
 - What: Bazel 9.3 with APFS copy-on-write disk cache, `--watchfs`, extensions skipped by default, host tools at
   `-O0`, parallel native builds (CMake + Ninja `--parallel`; libvpx and FFmpeg `make -jN`), CMake/Ninja/Meson as external repos,
@@ -1130,3 +1134,16 @@ Entries below were in the code and CHANGELOG.md but not here; each was checked a
   `python3 tools/dev/native/check_accelerate.py` (also run by the pre-push hook: the pin's `src/kernels.rs` still
   declares and calls the cfg'd `accelerate` module, its `src/kernels/accelerate.rs` calls `cblas_sgemm`, and both BUILD
   files keep the feature and the framework).
+
+### Display-size photo decode and run-state marker (iOS; r1215 CR-3, CALL-04)
+
+- `submodules/ImageDecodeSizing` (ours) gained `displayPixelSize` and `displayImage`; `PhotoResources.swift` uses them through
+  `displayDecodedImage` in `chatMessagePhotoThumbnail`, `chatMessageVideoThumbnail`, `internalMediaGridMessageVideo` and
+  `chatAvatarGalleryPhoto`, which upstream decodes at full size. The grid-video size closure reads the header instead of decoding. The pixels differ slightly from upstream's full-size draw (HEIC 6016 to 1170 px, `.medium`: mean channel difference 0.9, max 88-97/255, 1-2.7% of channels over 4): the thumbnail is less aliased; same mechanism as e7e423a05.
+- Also display-size decode (r1215 CR-3): `chatWebpageSnippetFile`, `chatWebpageSnippetPhoto`, `chatSecretPhoto` (100 px blur source),
+  `wallpaperImage` (screen pixels of the draw rect, no parallax headroom: the decode is drawn into a context of `drawingSize`, so headroom did nothing) and `PeerAvatar.swift` `peerAvatarRenderedImages` use `ImageDecodeSizing`
+  (`filledSize`, `displayImage`); `displayDecodedImage` is now public for WallpaperResources. Upstream decodes
+  all of these at full size. `AvatarNode` and `WallpaperResources` BUILD files depend on `//submodules/ImageDecodeSizing`.
+- `submodules/BackgroundDiagnostics/Sources/RunStateMarker.swift` (ours) and the `startRunStateMarker` / `writeRunState` hooks in
+  `AppDelegate.swift` (phase changes, call changes from CallKit and `sharedContext.hasOngoingCall`, a 30 s heartbeat on the existing 5 s timer while in a call; the file is written on a serial utility queue, synchronously only in `applicationWillTerminate`) have no
+  upstream counterpart.

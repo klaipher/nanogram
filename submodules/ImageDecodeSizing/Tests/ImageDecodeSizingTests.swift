@@ -57,4 +57,33 @@ final class ImageDecodeSizingTests: XCTestCase {
         let source = try XCTUnwrap(CGImageSourceCreateWithData(data as CFData, nil))
         XCTAssertNil(ImageDecodeSizing.downscaledImage(source: source, targetPixelSize: CGSize(width: 600, height: 450)))
     }
+
+    func testDisplayPixelSizeScalesAndSwapsAxesForRotatedSources() {
+        XCTAssertEqual(ImageDecodeSizing.displayPixelSize(fittedSize: CGSize(width: 200, height: 100), scale: 3.0, swapsAxes: false), CGSize(width: 600, height: 300))
+        XCTAssertEqual(ImageDecodeSizing.displayPixelSize(fittedSize: CGSize(width: 200, height: 100), scale: 3.0, swapsAxes: true), CGSize(width: 300, height: 600))
+    }
+
+    func testDisplayImageDownsamplesALargeSourceAndKeepsASmallOne() throws {
+        let large = try XCTUnwrap(makeJPEG(width: 4000, height: 3000))
+        let largeSource = try XCTUnwrap(CGImageSourceCreateWithData(large as CFData, nil))
+        let down = try XCTUnwrap(ImageDecodeSizing.displayImage(source: largeSource, fittedSize: CGSize(width: 200, height: 150), scale: 3.0, swapsAxes: false))
+        XCTAssertGreaterThanOrEqual(down.width, 600)
+        XCTAssertGreaterThanOrEqual(down.height, 450)
+        XCTAssertLessThan(down.width, 4000)
+        let small = try XCTUnwrap(makeJPEG(width: 500, height: 400))
+        let smallSource = try XCTUnwrap(CGImageSourceCreateWithData(small as CFData, nil))
+        let kept = try XCTUnwrap(ImageDecodeSizing.displayImage(source: smallSource, fittedSize: CGSize(width: 200, height: 150), scale: 3.0, swapsAxes: false))
+        XCTAssertEqual(kept.width, 500)
+    }
+
+    func testFilledSizeCoversTheBoundingBoxAndKeepsTheSourceAspect() throws {
+        let wide = try XCTUnwrap(ImageDecodeSizing.filledSize(sourceWidth: 4000, sourceHeight: 2000, bounding: CGSize(width: 100, height: 100)))
+        XCTAssertEqual(wide.width, 200, accuracy: 0.001)
+        XCTAssertEqual(wide.height, 100, accuracy: 0.001)
+        let tall = try XCTUnwrap(ImageDecodeSizing.filledSize(sourceWidth: 1000, sourceHeight: 3000, bounding: CGSize(width: 90, height: 60)))
+        XCTAssertEqual(tall.width, 90, accuracy: 0.001)
+        XCTAssertEqual(tall.height, 270, accuracy: 0.001)
+        XCTAssertNil(ImageDecodeSizing.filledSize(sourceWidth: 0, sourceHeight: 10, bounding: CGSize(width: 1, height: 1)))
+        XCTAssertNil(ImageDecodeSizing.filledSize(sourceWidth: 10, sourceHeight: 10, bounding: .zero))
+    }
 }
