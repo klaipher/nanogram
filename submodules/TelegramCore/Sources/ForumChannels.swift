@@ -740,8 +740,11 @@ struct LoadMessageHistoryThreadsResult {
 }
 
 enum LoadMessageHistoryThreadsError {
-    /// No server answer to read: the peer is not stored, is not a forum, or has no input peer.
+    /// No server answer to read: the peer is not stored.
     case generic
+    /// The peer is stored but is not a forum (a channel without the forum flag, a user bot without forum mode): no request
+    /// is sent, and asking again with the backoff only reads the same store (`forumTopicListErrorIsPermanent`, A-F11).
+    case notAForum
     /// The server's answer to the page's request (`messages.getForumTopics`, `messages.getSavedDialogs`), which the topic
     /// lists' fill reads to stop asking after a permanent one (`forumTopicListErrorIsPermanent`).
     case server(MTRpcError)
@@ -1260,7 +1263,7 @@ func _internal_requestMessageHistoryThreads(accountPeerId: PeerId, postbox: Post
             |> castError(LoadMessageHistoryThreadsError.self)
             |> mapToSignal { inputPeer -> Signal<LoadMessageHistoryThreadsResult, LoadMessageHistoryThreadsError> in
                 guard let inputPeer else {
-                    return .fail(.generic)
+                    return .fail(.notAForum)
                 }
                 let offset = offsetIndex.map { ForumTopicsPage.Offset(date: $0.timestamp, messageId: $0.messageId, topicId: Int32(clamping: $0.threadId)) }
                 let request = forumTopicsPageRequest(peer: inputPeer, query: query, iconEmojiId: iconEmojiId, isClosed: nil, offset: offset, limit: Int32(limit))

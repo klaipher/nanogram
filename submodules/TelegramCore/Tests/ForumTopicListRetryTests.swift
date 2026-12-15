@@ -42,4 +42,9 @@ final class ForumTopicListRetryTests: XCTestCase {
         // No answer: the peer is not stored, or not a forum yet; read from the store again at the next attempt.
         XCTAssertFalse(forumTopicListErrorIsPermanent(.generic))
     }
+
+    func testNotAForumIsPermanent() {
+        XCTAssertTrue(forumTopicListErrorIsPermanent(.notAForum))
+        XCTAssertEqual(forumTopicListErrorDescription(.notAForum), "not a forum")
+    }
 }
