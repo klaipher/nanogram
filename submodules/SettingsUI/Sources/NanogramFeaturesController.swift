@@ -27,7 +27,7 @@ struct NanogramBotWidgetsScreenState: Equatable {
     /// The user's switch (`MessageWidgetLocalSettings.widgetsEnabled()`), off by default.
     var on: Bool
     /// This build and device have the runtime extension (`MessageWidgetIsolation.extensionAvailable`), the only place
-    /// widgets run. Without it the switch is still shown and works, and the footer says widgets can't run here.
+    /// widgets run. Without it the whole Bot Widgets section is left out (no dead switch, 35aad95dc).
     var available: Bool
 
     static let initial = NanogramBotWidgetsScreenState(on: false, available: true)
