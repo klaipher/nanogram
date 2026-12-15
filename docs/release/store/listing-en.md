@@ -57,11 +57,12 @@ PRIVATE BY DESIGN
 
 NANOGRAM FEATURES
 - Search operators for finding messages quickly
-- Options for calls, links and on-device language tools in one place: Settings > Nanogram Features
+- Options for calls, links, News and on-device language tools in one place: Settings > Nanogram Features
+- On-device voice transcription: Settings > Data and Storage > Transcription
 - Rich text composer and InstantView pages
 
 MADE FOR APPLE DEVICES
-- Apple Watch app with chats, voice messages and an unread widget
+- Apple Watch app with chats, voice messages, an unread widget and one-tap sign-in from your iPhone
 - Home Screen widgets and Lock Screen widgets, Live Activities and Shortcuts: switch them on in Settings > Nanogram Features
 - iPhone and iPad, including resizable windows and Split View on iPad
 
