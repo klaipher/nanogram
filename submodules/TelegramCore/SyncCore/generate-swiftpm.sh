@@ -8,7 +8,7 @@
 # consumers do, TelegramCore/Package.swift (which Telegram-Mac builds) among them. The copy is gitignored, the Lean
 # sources being the source of truth: run this before a SwiftPM build, and again after the Lean sources, the bindings
 # spec or the toolchain change. It runs the same driver as Bazel (build-system/lean/lean_build.py), the proof check
-# included, with the pinned toolchain at $LEAN_TOOLCHAIN (default: elan's v4.34.1; elan's default toolchain is never
+# included, with the pinned toolchain at $LEAN_TOOLCHAIN (default: elan's v4.36.0; elan's default toolchain is never
 # used).
 set -euo pipefail
 

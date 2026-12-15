@@ -207,9 +207,10 @@ final class LeanSyncCoreKeyTests: XCTestCase {
     /// Nanogram: the server key's 2 stays the core path (`leanSyncCoreServerKeyMayChooseOneMachine` is false); upstream's
     /// reading (2 is the one machine) applies when that flag is on.
     func testTwoIsTheOneMachine() {
-        let twoVariant: LeanSyncCoreVariant = leanSyncCoreServerKeyMayChooseOneMachine ? .oneMachine : .core
-        for value: Any in [2, 2.0, "2"] {
-            XCTAssertEqual(leanSyncCoreKeyVariant(appConfiguration: self.configuration(value)), twoVariant, "\(value)")
+        // Flag off: the number 2 stays the core path, the string "2" stays off (as in shipped builds).
+        for (value, offVariant): (Any, LeanSyncCoreVariant) in [(2, .core), (2.0, .core), ("2", .old)] {
+            let expected: LeanSyncCoreVariant = leanSyncCoreServerKeyMayChooseOneMachine ? .oneMachine : offVariant
+            XCTAssertEqual(leanSyncCoreKeyVariant(appConfiguration: self.configuration(value)), expected, "\(value)")
         }
         for value: Any in [true, 1, "yes", 3] {
             XCTAssertEqual(leanSyncCoreKeyVariant(appConfiguration: self.configuration(value)), .core, "\(value)")

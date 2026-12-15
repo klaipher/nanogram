@@ -80,9 +80,11 @@ None of these shows up as a build error:
   sync core's (`SyncCoreHost`, the eleven machines side by side; `docs/state-sync.md`, "The core path"); the number or
   string `2`, the one machine (`SyncCoreHost2`: the same machines behind one Lean step, `SyncCore/One/`, its glue and
   timers Lean state; "The one machine's host"). An older build reads the number `2` as on and the string `"2"` as off,
-  so the server sends the number. Each manager logs its path at start-up (`AccountStateManager: sync path old|core|one`), the
+  so the server sends the number. **Nanogram:** `leanSyncCoreServerKeyMayChooseOneMachine` is false, so the key's number
+  `2` stays the core path and the string `"2"` stays off; the one machine is reached only through `TG_LEAN_SYNC_CORE=2`
+  (simulator) and the test targets (`NANOGRAM-CHANGES.md`). Each manager logs its path at start-up (`AccountStateManager: sync path old|core|one`), the
   launch timeline's `path=` too: the hosts' own lines share the `SyncCoreHost:` prefix. Debug Settings ▸ "Lean sync core [Restart App]" overrides it in every build (Server
-  key, On, Off, One machine) for every account: the override is the app's (`LeanSyncCoreSettings`, account manager
+  key, On, Off; no "One machine" option on iOS) for every account: the override is the app's (`LeanSyncCoreSettings`, account manager
   shared data, as the network engine's switch), so Clear Database keeps it. A simulator build launched with
   `TG_LEAN_SYNC_CORE` 0, 1 or 2 takes that path whatever the rest says (the launch A/B; device builds have no such
   override). A store without a configuration (after Clear Database; a login, whose

@@ -1330,10 +1330,18 @@ enum DebugControllerEntry: ItemListNodeEntry {
                 for option in options {
                     items.append(ActionSheetButtonItem(title: option.title, color: .accent, action: { [weak actionSheet] in
                         actionSheet?.dismissAnimated()
-                        let _ = updateLeanSyncCoreSettings(accountManager: arguments.sharedContext.accountManager, { settings in
-                            var settings = settings
-                            settings.useLeanSyncCore = option.value
-                            return settings
+                        // Writes the whole override (clears a stored `variant`) so no choice keeps forcing the one machine.
+                        let variant: LeanSyncCoreVariant?
+                        switch option.value {
+                        case .none:
+                            variant = nil
+                        case .some(true):
+                            variant = .core
+                        case .some(false):
+                            variant = .old
+                        }
+                        let _ = updateLeanSyncCoreSettings(accountManager: arguments.sharedContext.accountManager, { _ in
+                            return LeanSyncCoreSettings.with(overrideVariant: variant)
                         }).start()
                     }))
                 }
