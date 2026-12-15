@@ -258,4 +258,14 @@ final class SqliteValueBoxWriteAccountingTests: XCTestCase {
         let accounting = SqliteWalWriteAccounting(databasePath: NSTemporaryDirectory() + "x/postbox/db/db_sqlite", handle: nil, largeWriteBytes: 40000)
         XCTAssertNil(accounting.committed(walFrames: 2))
     }
+
+    /// Frames already in the WAL at a connection's first commit were counted by the process that wrote them.
+    func testFramesFoundAtTheFirstCommitAreNotCountedAsWritten() {
+        let accounting = SqliteWalWriteAccounting(databasePath: NSTemporaryDirectory() + "z-" + UUID().uuidString + "/recovered/db/db_sqlite", handle: nil, largeWriteBytes: 40000)
+        let before = DiskWriteAccounting.shared.bytesWritten(accounting.walCategory)
+        accounting.committed(walFrames: 3000)
+        XCTAssertEqual(DiskWriteAccounting.shared.bytesWritten(accounting.walCategory), before, "recovered frames are not new writes")
+        accounting.committed(walFrames: 3010)
+        XCTAssertEqual(DiskWriteAccounting.shared.bytesWritten(accounting.walCategory) - before, Int64(10 * accounting.frameSize))
+    }
 }
