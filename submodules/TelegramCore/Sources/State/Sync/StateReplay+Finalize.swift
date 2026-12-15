@@ -10,7 +10,7 @@ extension ReplayContext {
     /// Adds each previous-state hole (a too-long answer's, a channel reset's), from its start to just below the batch's top
     /// message there (to the end when the batch added none), in every space (each tag, each stored thread: the no-hidden-gap
     /// design's R1), and in the pinned tag from 1. The anchor moves to the answer's top with the channel's
-    /// synchronized-until message (`applyUpdateChannelSynchronizedUntilMessage`).
+    /// synchronized-until message right after (`applySynchronizedUntilRaises`).
     func addHolesFromPreviousState() {
         for messageId in holesFromPreviousStateMessageIds {
             let upperId: MessageId.Id
@@ -31,6 +31,17 @@ extension ReplayContext {
         }
     }
     
+    /// Each channel's synchronized-until message (a too-long answer's top, a channel reset's): the anchor raised to it, only
+    /// raised, Postbox's and the state's mirror together (the no-hidden-gap design). After the previous-state holes: an
+    /// anchor write takes its derived value at once (Postbox's `setMessageHistoryAnchor`), so raised before them it would pass
+    /// the posts stored above the answer's top that the reset's hole then covers (`HistoryAnchorLagTests`).
+    func applySynchronizedUntilRaises() {
+        for (peerId, id) in self.synchronizedUntilRaises.sorted(by: { $0.key < $1.key }) {
+            raiseHistoryAnchor(transaction: transaction, peerId: peerId, to: id)
+            Logger.shared.log("State", "apply channel synchronized until message \(peerId): \(String(describing: transaction.getPeerChatState(peerId)))")
+        }
+    }
+
     /// For each forum whose topic list was reset: re-opens every stored thread's history, then stores the reloaded
     /// topics, or clears the forum's thread state when the reload failed.
     func applyForumTopicListResets() {

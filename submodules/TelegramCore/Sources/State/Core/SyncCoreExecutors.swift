@@ -16,7 +16,7 @@ extension AccountStateManager.Impl {
     /// store owes a reset that another process recorded (another marker: the extension, an earlier launch, the old
     /// path) go to the channel machine, each once (`askOwedChannelResets`), as the old path's poll hands them to the
     /// coordinator; `ios_disable_parallel_channel_reset_v2`, the coordinator's key, has no coordinator here (M3).
-    func syncCoreReadPollInputs(_ host: SyncCoreHost, token: SyncCoreToken) {
+    func syncCoreReadPollInputs(_ host: any SyncCoreHosting, token: SyncCoreToken) {
         if host.kind == .notificationExtension {
             self.syncCoreReadExtensionPollInputs(host, token: token)
             return
@@ -50,7 +50,7 @@ extension AccountStateManager.Impl {
     /// Whether a state is stored, read once for a host that keeps inputs for its other machines before it has read one
     /// (M8a): a core that is never launched (a supplementary account's) never reads its poll inputs, and starts them
     /// here; a first launch finds none and waits for its reset.
-    func syncCoreReadStoredStateForStart(_ host: SyncCoreHost) {
+    func syncCoreReadStoredStateForStart(_ host: any SyncCoreHosting) {
         let _ = (self.postbox.transaction { transaction -> Bool in
             return (transaction.getState() as? AuthorizedAccountState)?.state != nil
         }
@@ -63,7 +63,7 @@ extension AccountStateManager.Impl {
 
     /// The extension's read (`fetchAndApplyDifference(.notificationExtension)`): it waits for an authorized record in
     /// `stateView()` and reads the `pts_total_limit` (read again before every try, in `syncCoreSend`).
-    private func syncCoreReadExtensionPollInputs(_ host: SyncCoreHost, token: SyncCoreToken) {
+    private func syncCoreReadExtensionPollInputs(_ host: any SyncCoreHosting, token: SyncCoreToken) {
         let queue = self.queue
         let postbox = self.postbox
         let read = postbox.stateView()
@@ -91,7 +91,7 @@ extension AccountStateManager.Impl {
     /// `send`: getDifference (`requestDifference`, `.mainApp`, or the extension's `.notificationExtension` with the
     /// limit read again before every try) or the first launch's batch (M8b), once; the core owns the retries (decision
     /// 8), so every getDifference `MTRpcError` is fed as a definite answer.
-    func syncCoreSend(_ host: SyncCoreHost, token: SyncCoreToken, request: SyncCoreRequest) {
+    func syncCoreSend(_ host: any SyncCoreHosting, token: SyncCoreToken, request: SyncCoreRequest) {
         let queue = self.queue
         switch request {
         case let .getDifference(state, ptsTotalLimit):
@@ -141,7 +141,7 @@ extension AccountStateManager.Impl {
     /// A page that may have been computed before the state (`.repeatNeeded`), getState's error and the root page's are a
     /// transient failure: the core sends the whole batch again after its backoff. The archive's error is an empty
     /// archive page (an account without an archive).
-    private func syncCoreSendFirstLaunchBatch(_ host: SyncCoreHost, token: SyncCoreToken, rootLimit: UInt64, archiveLimit: UInt64) {
+    private func syncCoreSendFirstLaunchBatch(_ host: any SyncCoreHosting, token: SyncCoreToken, rootLimit: UInt64, archiveLimit: UInt64) {
         let queue = self.queue
         let network = self.network
         let accountPeerId = self.accountPeerId
@@ -214,7 +214,7 @@ extension AccountStateManager.Impl {
         }))
     }
 
-    func syncCoreCommit(_ host: SyncCoreHost, token: SyncCoreToken, plan: SyncCoreWritePlan) {
+    func syncCoreCommit(_ host: any SyncCoreHosting, token: SyncCoreToken, plan: SyncCoreWritePlan) {
         let plan = AccountStateManager.syncCorePlanForTesting?(plan) ?? plan
         switch plan.origin {
         case .batch:
@@ -230,7 +230,7 @@ extension AccountStateManager.Impl {
     /// follows; the executor reports the final state's own reason to poll (`forcesPoll`) and `discard`. The push's
     /// channel part is the channel machine's (M3 Task 6): its spanned updates and `updateChannelPts` groups are not in
     /// the plan, and the channels the batch would poll go to the channel machine once it is applied.
-    private func syncCoreCommitBatch(_ host: SyncCoreHost, token: SyncCoreToken, plan: SyncCoreWritePlan) {
+    private func syncCoreCommitBatch(_ host: any SyncCoreHosting, token: SyncCoreToken, plan: SyncCoreWritePlan) {
         // The app stores first (M7b); the extension resolves inline, the thread-info stage once (A6, A7).
         let references = host.referencePolicy
         let openPeers = host.refsOpenPeers
@@ -348,7 +348,7 @@ extension AccountStateManager.Impl {
     /// chain's next slice (the owner, 2026-11-02: "Start after first slice", superseding M3 Task 6's chain-end rule); the
     /// extension's at once, on its own core (Task 8). The extension's replay keeps the stored date
     /// (`.verifiedKeepingStoredDate`).
-    private func syncCoreCommitDifference(_ host: SyncCoreHost, token: SyncCoreToken, plan: SyncCoreWritePlan) {
+    private func syncCoreCommitDifference(_ host: any SyncCoreHosting, token: SyncCoreToken, plan: SyncCoreWritePlan) {
         guard case let .state(basis) = plan.`guard`, let box = plan.sources.first as? SyncCoreDifferenceBox else {
             // `differencePlan` always sets both. Answered, so that the poll asks again instead of waiting for an
             // answer that never comes (we never abandon syncing).
@@ -438,7 +438,7 @@ extension AccountStateManager.Impl {
 
     /// `replayPrebuilt`: `runReplayPrebuilt`'s replay; the caller's completion runs after the answer is fed,
     /// whatever the replay came to.
-    func syncCoreReplayPrebuilt(_ host: SyncCoreHost, token: SyncCoreToken, box: SyncCorePrebuiltBox) {
+    func syncCoreReplayPrebuilt(_ host: any SyncCoreHosting, token: SyncCoreToken, box: SyncCorePrebuiltBox) {
         let finalState = box.finalState
         if !finalState.state.preCachedResources.isEmpty {
             for (resource, data) in finalState.state.preCachedResources {
@@ -467,7 +467,7 @@ extension AccountStateManager.Impl {
 
     /// `waitBeforeReset n`: `AccountStateManager.consecutiveResetDelay(n)`, held where the old path holds its delayed
     /// reset (`accountResetDisposable`, disposed only in `deinit`); no wait for the first reset in a row.
-    func syncCoreWaitBeforeReset(_ host: SyncCoreHost, token: SyncCoreToken, n: UInt64) {
+    func syncCoreWaitBeforeReset(_ host: any SyncCoreHosting, token: SyncCoreToken, n: UInt64) {
         let count = Int(clamping: n)
         host.resetCount = count
         let resetDelay = AccountStateManager.consecutiveResetDelay(count)
@@ -485,7 +485,7 @@ extension AccountStateManager.Impl {
     /// `resetAccount pts`: `_internal_resetAccountState`, held in `accountResetDisposable`, never lowering a stored pts
     /// another writer moved past `pts` (D-e); then the stored state is read for the machine's projection, and each
     /// channel the reset's write moved is the channel machine's `storeChanged` (M3's follow-up 4): it polls from there.
-    func syncCoreResetAccount(_ host: SyncCoreHost, token: SyncCoreToken, pts: UInt64) {
+    func syncCoreResetAccount(_ host: any SyncCoreHosting, token: SyncCoreToken, pts: UInt64) {
         let replyPts = syncCoreValue(pts)
         Logger.shared.log("State", "SyncCoreHost: reset \(host.resetCount) to pts \(replyPts)")
         self.syncCoreRunReset(host, token: token, pts: replyPts, keepsHigherStoredPts: true, installing: nil)
@@ -498,7 +498,7 @@ extension AccountStateManager.Impl {
     /// batch's page for this state is always held: the model proves its commit finds it (`first_commit_takes_its_batch`).
     /// Without it (a host bug) the reset fetches the page itself, as M8a's did: correct, but more round trips, so a debug
     /// build stops there.
-    func syncCoreFirstLaunchCommit(_ host: SyncCoreHost, token: SyncCoreToken, batch: SyncCoreToken, state: SyncCoreAccountState) {
+    func syncCoreFirstLaunchCommit(_ host: any SyncCoreHosting, token: SyncCoreToken, batch: SyncCoreToken, state: SyncCoreAccountState) {
         let installing = state.authorized
         let page = host.firstLaunchPages.removeValue(forKey: batch.n)
         var prefetched: (chats: FetchedChatList, fetchStartedAt: Double, pinnedWriteMark: Int64, folders: FirstLaunchFolders?)?
@@ -514,7 +514,7 @@ extension AccountStateManager.Impl {
 
     /// The reset's run on the core path, both kinds: the write, then the stored state read for the machine's projection,
     /// and each channel the write moved as the channel machine's `storeChanged`.
-    private func syncCoreRunReset(_ host: SyncCoreHost, token: SyncCoreToken, pts replyPts: Int32, keepsHigherStoredPts: Bool, installing: AuthorizedAccountState.State?, prefetched: (chats: FetchedChatList, fetchStartedAt: Double, pinnedWriteMark: Int64, folders: FirstLaunchFolders?)? = nil) {
+    private func syncCoreRunReset(_ host: any SyncCoreHosting, token: SyncCoreToken, pts replyPts: Int32, keepsHigherStoredPts: Bool, installing: AuthorizedAccountState.State?, prefetched: (chats: FetchedChatList, fetchStartedAt: Double, pinnedWriteMark: Int64, folders: FirstLaunchFolders?)? = nil) {
         let postbox = self.postbox
         let queue = self.queue
         let moved = Atomic<Set<PeerId>>(value: Set())
@@ -570,7 +570,7 @@ extension AccountStateManager.Impl {
     }
 
     /// `dispatch`: `runDispatchEvents`, with the delivered incoming ids for the barriers.
-    func syncCoreDispatch(_ host: SyncCoreHost, token: SyncCoreToken, events: AccountFinalStateEvents) {
+    func syncCoreDispatch(_ host: any SyncCoreHosting, token: SyncCoreToken, events: AccountFinalStateEvents) {
         let completed: () -> Void = { [weak self, weak host] in
             guard let self else {
                 return
@@ -588,7 +588,7 @@ extension AccountStateManager.Impl {
     /// `endChain`: the resets the chain's slices started (each as its slice committed, `askChannelResets`) that still
     /// run take the chain's end, and the account waits for the channel machine's context to settle (`resetsSettled` →
     /// `channelResetsEnded`); the events stay the machine's until then.
-    func syncCoreEndChain(_ host: SyncCoreHost, token: SyncCoreToken, events: AccountFinalStateEvents) {
+    func syncCoreEndChain(_ host: any SyncCoreHosting, token: SyncCoreToken, events: AccountFinalStateEvents) {
         let taken = host.chainEndTaken()
         let endPts = host.chainEndPts.map { "\($0)" } ?? "none"
         Logger.shared.log("State", "SyncCoreHost: chain ended, pts \(endPts), channel resets running \(taken)")
@@ -597,7 +597,7 @@ extension AccountStateManager.Impl {
     }
 
     /// `probe`: the barrier's `help.test` round trip (`runStateBarrier`); an error passes too.
-    func syncCoreProbe(_ host: SyncCoreHost, token: SyncCoreToken) {
+    func syncCoreProbe(_ host: any SyncCoreHosting, token: SyncCoreToken) {
         let signal = self.network.request(Api.functions.help.test())
         |> deliverOn(self.queue)
         host.inFlight(token).set(signal.start(error: { [weak host] _ in
@@ -633,7 +633,7 @@ extension AccountStateManager.Impl {
     /// whether a chat-list hole lies above the 20th (after a fresh login or an account reset the top is a hole).
     /// `thenChainEnded`: the chain's end, fed after the page (`endChain`), unless a newer chain started (by the host's
     /// count of chains).
-    func syncCorePriorityReadFirstPage(_ host: SyncCoreHost, thenChainEnded: Int? = nil) {
+    func syncCorePriorityReadFirstPage(_ host: any SyncCoreHosting, thenChainEnded: Int? = nil) {
         let queue = self.queue
         let _ = (self.postbox.transaction { transaction -> ([SyncCoreFirstPageEntry], Bool) in
             return syncCoreFirstPage(transaction)
@@ -645,7 +645,7 @@ extension AccountStateManager.Impl {
     }
 
     /// The foreground's read (decision 4): the stored state, for the machine's projection.
-    func syncCoreReadStoredState(_ host: SyncCoreHost) {
+    func syncCoreReadStoredState(_ host: any SyncCoreHosting) {
         let queue = self.queue
         let _ = (self.postbox.transaction { transaction -> AuthorizedAccountState.State? in
             return (transaction.getState() as? AuthorizedAccountState)?.state

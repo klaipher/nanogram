@@ -178,7 +178,8 @@ private func finalStateWithUpdatesAndServerTime(accountPeerId: PeerId, postbox: 
 /// reactions and poll; a channel's deletion) and without one (a reactions or poll update, a channel's read of contents).
 /// `sortedUpdates` puts the batch's pts updates first and arrival order is gone by then, so which state is newer is lost:
 /// their keys are forgotten (unread counters, "confirmed means exact", D7). On the core path a channel's pts updates are
-/// the channel machine's commit, apart from its pts-less ones, and never meet them here.
+/// the channel machine's commit, apart from its pts-less ones, and meet them here only when that commit replays an
+/// edited message's reactions update after the edit (`syncCoreReactionsOfEditedMessages`).
 func messageCounterStateBothWays(_ updates: [Api.Update]) -> [MessageId] {
     var withoutPts = Set<MessageId>()
     var withPts = Set<MessageId>()
@@ -506,6 +507,8 @@ struct UpdateInterpreter {
 #if TELEGRAM_NEWS_FEED_API
             case let .updateReadFeed(updateReadFeedData):
                 self.applyReadFeed(updateReadFeedData)
+            case let .updateForYouSettings(updateForYouSettingsData):
+                self.applyForYouSettings(updateForYouSettingsData)
 #endif
             default:
                 break

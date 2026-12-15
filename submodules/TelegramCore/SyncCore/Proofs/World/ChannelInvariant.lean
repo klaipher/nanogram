@@ -868,42 +868,67 @@ theorem cs_topped_message (cs : ChannelStore) (ch : Nat) (top : Option Nat) (mes
   · split <;> simp [topPuts] <;> rfl
 
 theorem resetChannel_hole (cs : ChannelStore) (ch pts : Nat) (top : Option Nat) (message : Option StoredMessage)
-    {current : Channels.ChannelState} (hst : cs.state ch = some current) (hne : current.pts ≠ pts) :
-    (∀ c, (cs.resetChannel ch pts top message).state c =
+    (touched : Nat → Nat → Nat → Bool)
+    {current : Channels.ChannelState} (hst : cs.state ch = some current) (hlt : current.pts < pts) :
+    (∀ c, (cs.resetChannel ch pts top message touched).state c =
       if c = ch then some { pts, invalidated := some (max (current.invalidated.getD pts) pts) } else cs.state c) ∧
-    (∀ c x, (cs.resetChannel ch pts top message).inHole c x = (cs.writeHole ch top).inHole c x) ∧
-    (∀ c x, (cs.resetChannel ch pts top message).message c x =
+    (∀ c x, (cs.resetChannel ch pts top message touched).inHole c x = (cs.writeHole ch top).inHole c x) ∧
+    (∀ c x, (cs.resetChannel ch pts top message touched).message c x =
       if c = ch then (topPuts top message).foldl (fun acc q => if q.1 = x then some q.2 else acc)
         ((cs.writeHole ch top).message c x)
       else (cs.writeHole ch top).message c x) := by
   unfold ChannelStore.resetChannel
   rw [hst]
-  have hne' : (current.pts == pts) = false := by simpa using hne
-  simp only [hne', Bool.false_eq_true, ↓reduceIte]
+  have hnp : ¬ pts < current.pts := by omega
+  have hne' : (current.pts == pts) = false := by simp; omega
+  simp only [hnp, hne', Bool.false_eq_true, ↓reduceIte]
   refine ⟨fun c => ?_, fun c x => ?_, fun c x => ?_⟩
   · rw [cs_setState_state]
     split
     · rfl
-    · show (match top, message with
-        | some id, some m => { cs.writeHole ch top with messages := ((ch, id), m) :: ((cs.writeHole ch top).erase ch id).messages }
-        | _, _ => cs.writeHole ch top : ChannelStore).state c = _
-      split <;> rfl
-  · show (match top, message with
-        | some id, some m => { cs.writeHole ch top with messages := ((ch, id), m) :: ((cs.writeHole ch top).erase ch id).messages }
-        | _, _ => cs.writeHole ch top : ChannelStore).inHole c x = _
-    split <;> rfl
-  · show (match top, message with
-        | some id, some m => { cs.writeHole ch top with messages := ((ch, id), m) :: ((cs.writeHole ch top).erase ch id).messages }
-        | _, _ => cs.writeHole ch top : ChannelStore).message c x = _
+    · unfold ChannelStore.putTopIn; split <;> rfl
+  · show ((cs.writeHole ch top).putTopIn ch top message).inHole c x = _
+    unfold ChannelStore.putTopIn; split <;> rfl
+  · show ((cs.writeHole ch top).putTopIn ch top message).message c x = _
+    unfold ChannelStore.putTopIn
     exact cs_topped_message _ ch top message c x
 
-/-- The none arm (M8a): a channel without a state gets its top, a hole below it and the dialog's pts. -/
+/-- The at-the-answer arm (phase C2, the core path's host): a channel at its answer's pts gets its top and a hole below
+it, its state unchanged. -/
+theorem resetChannel_at (cs : ChannelStore) (ch pts : Nat) (top : Option Nat) (message : Option StoredMessage)
+    (touched : Nat → Nat → Nat → Bool)
+    {current : Channels.ChannelState} (hst : cs.state ch = some current) (heq : current.pts = pts) :
+    (∀ c, (cs.resetChannel ch pts top message touched).state c =
+      if c = ch then some { pts, invalidated := current.invalidated } else cs.state c) ∧
+    (∀ c x, (cs.resetChannel ch pts top message touched).inHole c x = (cs.writeHole ch top).inHole c x) ∧
+    (∀ c x, (cs.resetChannel ch pts top message touched).message c x =
+      if c = ch then (topPuts top message).foldl (fun acc q => if q.1 = x then some q.2 else acc)
+        ((cs.writeHole ch top).message c x)
+      else (cs.writeHole ch top).message c x) := by
+  unfold ChannelStore.resetChannel
+  rw [hst]
+  have hnp : ¬ pts < current.pts := by omega
+  have he' : (current.pts == pts) = true := by simp; omega
+  simp only [hnp, he', ↓reduceIte]
+  refine ⟨fun c => ?_, fun c x => ?_, fun c x => ?_⟩
+  · have hs : ((cs.writeHole ch top).putTopIn ch top message).state c = cs.state c := by
+      unfold ChannelStore.putTopIn; split <;> rfl
+    rw [hs]
+    split
+    · rename_i hc; subst hc; rw [hst]; cases current; simp only at heq; subst heq; rfl
+    · rfl
+  · unfold ChannelStore.putTopIn; split <;> rfl
+  · unfold ChannelStore.putTopIn
+    exact cs_topped_message _ ch top message c x
+
+/-- The none arm (M8a): a channel without a state gets its top, a hole below it and the dialog's pts; `invalidatedPts`
+the dialog's pts only when it stored posts (phase C2). -/
 theorem resetChannel_none (cs : ChannelStore) (ch pts : Nat) (top : Option Nat) (message : Option StoredMessage)
-    (hst : cs.state ch = none) :
-    (∀ c, (cs.resetChannel ch pts top message).state c =
-      if c = ch then some { pts, invalidated := none } else cs.state c) ∧
-    (∀ c x, (cs.resetChannel ch pts top message).inHole c x = (cs.writeHole ch top).inHole c x) ∧
-    (∀ c x, (cs.resetChannel ch pts top message).message c x =
+    (touched : Nat → Nat → Nat → Bool) (hst : cs.state ch = none) :
+    (∀ c, (cs.resetChannel ch pts top message touched).state c =
+      if c = ch then some { pts, invalidated := if cs.messages.any (·.1.1 == ch) then some pts else none } else cs.state c) ∧
+    (∀ c x, (cs.resetChannel ch pts top message touched).inHole c x = (cs.writeHole ch top).inHole c x) ∧
+    (∀ c x, (cs.resetChannel ch pts top message touched).message c x =
       if c = ch then (topPuts top message).foldl (fun acc q => if q.1 = x then some q.2 else acc)
         ((cs.writeHole ch top).message c x)
       else (cs.writeHole ch top).message c x) := by
@@ -914,17 +939,11 @@ theorem resetChannel_none (cs : ChannelStore) (ch pts : Nat) (top : Option Nat) 
   · rw [cs_setState_state]
     split
     · rfl
-    · show (match top, message with
-        | some id, some m => { cs.writeHole ch top with messages := ((ch, id), m) :: ((cs.writeHole ch top).erase ch id).messages }
-        | _, _ => cs.writeHole ch top : ChannelStore).state c = _
-      split <;> rfl
-  · show (match top, message with
-        | some id, some m => { cs.writeHole ch top with messages := ((ch, id), m) :: ((cs.writeHole ch top).erase ch id).messages }
-        | _, _ => cs.writeHole ch top : ChannelStore).inHole c x = _
-    split <;> rfl
-  · show (match top, message with
-        | some id, some m => { cs.writeHole ch top with messages := ((ch, id), m) :: ((cs.writeHole ch top).erase ch id).messages }
-        | _, _ => cs.writeHole ch top : ChannelStore).message c x = _
+    · unfold ChannelStore.putTopIn; split <;> rfl
+  · show ((cs.writeHole ch top).putTopIn ch top message).inHole c x = _
+    unfold ChannelStore.putTopIn; split <;> rfl
+  · show ((cs.writeHole ch top).putTopIn ch top message).message c x = _
+    unfold ChannelStore.putTopIn
     exact cs_topped_message _ ch top message c x
 
 /-- The reset's write of the channel `d` names, by either arm that writes (its state, the hole below its top, the top),
@@ -985,20 +1004,136 @@ theorem resetChannel_written {s : Server} (hg : GoodChannels s) {cs cs' : Channe
       rw [hholes, hmsgs, if_neg hcid, cs_writeHole_other_inHole cs hcid, cs_writeHole_other_message cs hcid]
       exact hagree id
 
+theorem cs_putTopIn_message (cs : ChannelStore) (ch : Nat) (top : Option Nat) (message : Option StoredMessage) (c x : Nat) :
+    (cs.putTopIn ch top message).message c x =
+      if c = ch then (topPuts top message).foldl (fun acc q => if q.1 = x then some q.2 else acc) (cs.message c x)
+      else cs.message c x := by
+  unfold ChannelStore.putTopIn
+  exact cs_topped_message cs ch top message c x
+
+/-- A write that keeps every channel's state, only adds holes, and changes a message only where the new one meets its
+channel's clause at the stored pts keeps every channel agreeing. -/
+theorem storeOk_of_frame {s : Server} {cs R : ChannelStore} (hs : StoreOk s cs)
+    (hstate : ∀ c, R.state c = cs.state c) (hholes : ∀ c x, cs.inHole c x = true → R.inHole c x = true)
+    (hmsg : ∀ c x, R.message c x = cs.message c x ∨
+      ∃ st, cs.state c = some st ∧ ∀ cc ∈ s.channels, cc.id = c → Clause (R.message c x) cc st.pts x) :
+    StoreOk s R := by
+  intro cc hcc
+  rcases hs cc hcc with ⟨hn, hm⟩ | ⟨st, hst, hle, hag⟩
+  · refine .inl ⟨by rw [hstate]; exact hn, fun id => ?_⟩
+    rcases hmsg cc.id id with h | ⟨st', hst', _⟩
+    · rw [h]; exact hm id
+    · rw [hn] at hst'; cases hst'
+  · refine .inr ⟨st, by rw [hstate]; exact hst, hle, fun id => ?_⟩
+    rcases hag id with hin | hcl
+    · exact .inl (hholes _ _ hin)
+    · rcases hmsg cc.id id with h | ⟨st', hst', hcl'⟩
+      · exact .inr (by rw [h]; exact hcl)
+      · rw [hst] at hst'; cases hst'
+        exact .inr (hcl' cc hcc rfl)
+
+/-- The past arm (phase C2, the core path's host): a channel whose stored pts is past its answer's keeps its state and
+everything it stores, gains a hole, and gets the answer's top unless the store took a newer write of it since the answer
+(`touchedBetween`). Every channel still agrees: the top it stores is one nothing touched since the answer, so it is the
+server's; every other id keeps its message and its state, and gains holes only. -/
+theorem resetChannel_past_storeOk {s : Server} (hg : GoodChannels s) {cs : ChannelStore} (hs : StoreOk s cs)
+    {d : Nat × Nat × ResetTop} (hd : DialogOk s d) {current : Channels.ChannelState} (hst : cs.state d.1 = some current)
+    (hpast : d.2.1 < current.pts) :
+    StoreOk s (cs.resetChannel d.1 d.2.1 d.2.2.top d.2.2.message (s.touchedBetween d.1)) := by
+  unfold ChannelStore.resetChannel
+  rw [hst]
+  simp only [hpast, ↓reduceIte]
+  generalize hH : ({ cs with holes := cs.holes ++ [(d.1, some (if cs.maxStoredId d.1 ≤ d.2.2.top.getD 0 then
+    d.2.2.top.getD 0 else cs.maxStoredId d.1 + 1))] } : ChannelStore) = H
+  have hHstate : ∀ c, H.state c = cs.state c := fun c => by rw [← hH]; rfl
+  have hHmsg : ∀ c x, H.message c x = cs.message c x := fun c x => by rw [← hH]; rfl
+  have hHholes : ∀ c x, cs.inHole c x = true → H.inHole c x = true := by
+    intro c x h; rw [← hH]; unfold ChannelStore.inHole at *; rw [List.any_append, h, Bool.true_or]
+  split
+  · exact storeOk_of_frame hs hHstate hHholes (fun c x => .inl (hHmsg c x))
+  · rename_i huntouched
+    refine storeOk_of_frame hs (fun c => ?_) (fun c x h => ?_) (fun c x => ?_)
+    · rw [← hHstate]; unfold ChannelStore.putTopIn; split <;> rfl
+    · have h' := hHholes c x h
+      unfold ChannelStore.putTopIn; split <;> exact h'
+    · rw [cs_putTopIn_message, hHmsg]
+      by_cases hc : c = d.1
+      · subst hc
+        rw [if_pos rfl]
+        cases htop : d.2.2.top with
+        | none => left; simp [topPuts, htop]
+        | some T =>
+          cases hmsg : d.2.2.message with
+          | none => left; simp [topPuts, htop, hmsg]
+          | some m =>
+            by_cases hTx : T = x
+            · subst hTx
+              right
+              refine ⟨current, hst, fun cc hcc hcid => ?_⟩
+              simp only [topPuts, htop, hmsg, List.foldl_cons, List.foldl_nil, ↓reduceIte]
+              obtain ⟨c₀, ⟨gc₀, _, more, hmore⟩, hpts, htop0, hmsg0⟩ := hd cc hcc hcid
+              have gc := hg.each cc hcc
+              rw [htop] at htop0; rw [hmsg] at hmsg0
+              obtain ⟨lm, hlm, hlmT, hmlm⟩ : ∃ lm, c₀.messages.getLast? = some lm ∧ lm.id = T ∧ m = StoredMessage.ofMessage lm := by
+                cases hl : c₀.messages.getLast? with
+                | none => rw [hl] at htop0; cases htop0
+                | some lm =>
+                  rw [hl] at htop0 hmsg0
+                  simp only [Option.map_some, Option.some.injEq] at htop0 hmsg0
+                  exact ⟨lm, rfl, htop0.symm, hmsg0⟩
+              have hlmem : lm ∈ c₀.messages := List.mem_of_getLast? hlm
+              have hfind0 : c₀.find T = some lm := by
+                rw [← hlmT]
+                unfold ChannelState.find
+                cases h : c₀.messages.find? (·.id == lm.id) with
+                | none => exact absurd (List.find?_eq_none.mp h lm hlmem) (by simp)
+                | some m' =>
+                  have hm' := List.mem_of_find?_eq_some h
+                  have : m'.id = lm.id := by simpa using List.find?_some h
+                  rw [sorted_unique gc₀.sorted hm' hlmem this]
+              have hlog : s.channelLog d.1 = cc.log := by
+                unfold Server.channelLog; rw [← hcid, channel?_of_mem hg hcc]; rfl
+              have hnot : ∀ e ∈ cc.log, d.2.1 < e.pts → e.pts ≤ current.pts → e.touches T = false := by
+                intro e he hlo hhi
+                have hnt := huntouched
+                simp only [htop, Option.any_some, Bool.not_eq_true] at hnt
+                unfold Server.touchedBetween at hnt
+                rw [hlog] at hnt
+                cases ht : e.touches T with
+                | false => rfl
+                | true =>
+                  have : (cc.log.any fun e => decide (d.2.1 < e.pts) && decide (e.pts ≤ current.pts) && e.touches T) = true :=
+                    List.any_eq_true.mpr ⟨e, he, by simp [hlo, hhi, ht]⟩
+                  rw [this] at hnt; cases hnt
+              have above := more_aboveL (lawful_asServer gc₀) (lawful_asServer gc) hmore
+              refine ⟨fun hun => ?_, fun _ _ => rfl⟩
+              have hmoreun : ∀ e ∈ more, e.touches T = false := by
+                intro e he
+                have hgt : c₀.pts < e.pts := above e he
+                have hemem : e ∈ cc.log := by rw [hmore]; exact List.mem_append_right _ he
+                by_cases hle : e.pts ≤ current.pts
+                · exact hnot e hemem (by rw [hpts]; exact hgt) hle
+                · exact hun e hemem (by omega)
+              rw [find_extend_untouched gc₀ gc hmore hmoreun, hfind0, hmlm]; rfl
+            · left
+              simp [topPuts, htop, hmsg, hTx]
+      · left; rw [if_neg hc]
+
 /-- The account reset's write of a channel from a dialog the invariant vouches for keeps every channel agreeing. -/
 theorem resetChannel_storeOk {s : Server} (hg : GoodChannels s) {cs : ChannelStore} (hs : StoreOk s cs)
     {d : Nat × Nat × ResetTop} (hd : DialogOk s d) :
-    StoreOk s (cs.resetChannel d.1 d.2.1 d.2.2.top d.2.2.message) := by
+    StoreOk s (cs.resetChannel d.1 d.2.1 d.2.2.top d.2.2.message (s.touchedBetween d.1)) := by
   cases hst : cs.state d.1 with
   | none =>
-    obtain ⟨h1, h2, h3⟩ := resetChannel_none cs d.1 d.2.1 d.2.2.top d.2.2.message hst
-    exact resetChannel_written hg hs hd none h1 h2 h3
+    obtain ⟨h1, h2, h3⟩ := resetChannel_none cs d.1 d.2.1 d.2.2.top d.2.2.message (s.touchedBetween d.1) hst
+    exact resetChannel_written hg hs hd _ h1 h2 h3
   | some current =>
+    by_cases hpast : d.2.1 < current.pts
+    · exact resetChannel_past_storeOk hg hs hd hst hpast
     by_cases heq : current.pts = d.2.1
-    · have : cs.resetChannel d.1 d.2.1 d.2.2.top d.2.2.message = cs := by
-        unfold ChannelStore.resetChannel; rw [hst]; simp [heq]
-      rw [this]; exact hs
-    · obtain ⟨h1, h2, h3⟩ := resetChannel_hole cs d.1 d.2.1 d.2.2.top d.2.2.message hst heq
+    · obtain ⟨h1, h2, h3⟩ := resetChannel_at cs d.1 d.2.1 d.2.2.top d.2.2.message (s.touchedBetween d.1) hst heq
+      exact resetChannel_written hg hs hd _ h1 h2 h3
+    · obtain ⟨h1, h2, h3⟩ := resetChannel_hole cs d.1 d.2.1 d.2.2.top d.2.2.message (s.touchedBetween d.1) hst (by omega)
       exact resetChannel_written hg hs hd _ h1 h2 h3
 
 /-- The reset's write of a channel its page leaves out (M8a): a hole only, so every channel still agrees. -/
@@ -1017,7 +1152,7 @@ theorem resetUnlisted_storeOk {s : Server} {cs : ChannelStore} (hs : StoreOk s c
 
 theorem resetChannels_storeOk {s : Server} (hg : GoodChannels s) {cs : ChannelStore} (hs : StoreOk s cs)
     (ds : List (Nat × Nat × ResetTop)) (hd : ∀ d ∈ ds, DialogOk s d) :
-    StoreOk s (ds.foldl (fun cs d => cs.resetChannel d.1 d.2.1 d.2.2.top d.2.2.message) cs) := by
+    StoreOk s (ds.foldl (fun cs d => cs.resetChannel d.1 d.2.1 d.2.2.top d.2.2.message (s.touchedBetween d.1)) cs) := by
   induction ds generalizing cs with
   | nil => exact hs
   | cons d rest ih =>
@@ -1025,7 +1160,7 @@ theorem resetChannels_storeOk {s : Server} (hg : GoodChannels s) {cs : ChannelSt
 
 /-- The reset's write of the channels its answer names (M8a: a listed one's state, top and hole; one left out a hole). -/
 theorem resetDialogs_storeOk {s : Server} (hg : GoodChannels s) {cs : ChannelStore} (hs : StoreOk s cs)
-    (ds : List (Nat × Nat × ResetTop)) (hd : ∀ d ∈ ds, DialogOk s d) : StoreOk s (cs.resetDialogs ds) := by
+    (ds : List (Nat × Nat × ResetTop)) (hd : ∀ d ∈ ds, DialogOk s d) : StoreOk s (cs.resetDialogs s ds) := by
   unfold ChannelStore.resetDialogs
   induction ds generalizing cs with
   | nil => exact hs
@@ -1334,6 +1469,14 @@ theorem chInv_step {w w' : World} (inv : Inv w) (cinv : ChInv w) (hlim : 0 < w.l
     simp only [World.next, Option.map_eq_some_iff] at h; obtain ⟨_, _, rfl⟩ := h; exact same _ rfl rfl rfl rfl
   | dropOther i =>
     simp only [World.next, Option.some.injEq] at h; subst h; exact same _ rfl rfl rfl rfl
+  | recordPage c => obtain ⟨rfl, -⟩ := next_recordPage h; exact same _ rfl rfl rfl rfl
+  | observe i =>
+    obtain ⟨p, -, -, -, rfl⟩ := next_observe h
+    refine chInv_chFeed (w := { w with pages := w.pages.eraseIdx i }) hg (same _ rfl rfl rfl rfl) (observeInput p) ?_ (fun t r a hx => by simp [observeInput] at hx)
+    intro g src hx u hu
+    simp only [observeInput, Channels.Input.pushed.injEq] at hx
+    obtain ⟨rfl, _⟩ := hx
+    simp [Channels.ChannelGroup.records] at hu
   | deliverPush i | deliver i =>
     simp only [World.next] at h
     split at h
@@ -1447,7 +1590,7 @@ theorem chInv_step {w w' : World} (inv : Inv w) (cinv : ChInv w) (hlim : 0 < w.l
     simp only [World.next, Option.map_eq_some_iff] at h
     obtain ⟨x, _, rfl⟩ := h
     have hst : StoreOk w.server
-        (w.store.channels.resetDialogs (((w.chan.resetDialogs.find? (·.1 == x.1)).map (·.2)).getD [])) := by
+        (w.store.channels.resetDialogs w.server (((w.chan.resetDialogs.find? (·.1 == x.1)).map (·.2)).getD [])) := by
       apply resetDialogs_storeOk hg cinv.store
       intro d hd
       cases hf : w.chan.resetDialogs.find? (·.1 == x.1) with

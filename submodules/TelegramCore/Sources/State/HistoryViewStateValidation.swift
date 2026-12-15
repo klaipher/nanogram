@@ -1501,7 +1501,7 @@ extension AccountStateManager.Impl {
     /// answers `notModified`), sent once (the machine backs off, V-5); the answer boxed, its posts the page (all the stored
     /// ones on `notModified`). A batch none of whose posts is stored any more, or whose request cannot be built, answers
     /// `unavailable`.
-    func syncCoreHistoryValidationSend(_ host: SyncCoreHost, token: SyncCoreToken, validation: SyncCoreHistoryValidation) {
+    func syncCoreHistoryValidationSend(_ host: any SyncCoreHosting, token: SyncCoreToken, validation: SyncCoreHistoryValidation) {
         let queue = self.queue
         let postbox = self.postbox
         let network = self.network
@@ -1581,7 +1581,7 @@ extension AccountStateManager.Impl {
 
     /// `readCandidates` for a revalidation: the batch's stored posts the answer leaves out; those inside the machine's
     /// range cross back.
-    func syncCoreHistoryValidationReadCandidates(_ host: SyncCoreHost, token: SyncCoreToken, closed: SyncCoreHistoryIdRange, box: SyncCoreHistoryValidationBox) {
+    func syncCoreHistoryValidationReadCandidates(_ host: any SyncCoreHosting, token: SyncCoreToken, closed: SyncCoreHistoryIdRange, box: SyncCoreHistoryValidationBox) {
         let leftOut = box.validation.ids.filter { box.previous[$0] != nil && !box.answerIds.contains($0) }
         let inside = leftOut.map { UInt64(clamping: Int64($0.id)) }.filter { $0 >= closed.lo && $0 <= closed.hi }
         self.queue.justDispatch { [weak host] in
@@ -1592,7 +1592,7 @@ extension AccountStateManager.Impl {
     /// `confirm` for a revalidation: `channels.getMessages` over the batch, sent once; a post it finds (tagged, on a tagged
     /// view) is kept as found with its server copy, one it returns without the tag as untagged, one it does not return as
     /// absent; the last two cross back as gone. Its error is classified as a fill's.
-    func syncCoreHistoryValidationConfirm(_ host: SyncCoreHost, token: SyncCoreToken, batch: [UInt64], box: SyncCoreHistoryValidationBox) {
+    func syncCoreHistoryValidationConfirm(_ host: any SyncCoreHosting, token: SyncCoreToken, batch: [UInt64], box: SyncCoreHistoryValidationBox) {
         let queue = self.queue
         let accountPeerId = self.accountPeerId
         let ids = batch.map { MessageId(peerId: box.validation.peerId, namespace: Namespaces.Message.Cloud, id: Int32(clamping: $0)) }
@@ -1665,7 +1665,7 @@ extension AccountStateManager.Impl {
     /// (the same filters) and stamped current (V-4), and on `notModified` every stored post of the batch (V-3, on threads
     /// too); a post the server no longer has is deleted, and one it returned without a tagged view's tag is untagged (V-1).
     /// It closes no hole.
-    func syncCoreHistoryValidationCommit(_ host: SyncCoreHost, token: SyncCoreToken, box: SyncCoreHistoryValidationBox) {
+    func syncCoreHistoryValidationCommit(_ host: any SyncCoreHosting, token: SyncCoreToken, box: SyncCoreHistoryValidationBox) {
         let queue = self.queue
         let postbox = self.postbox
         let resets = self.chatListResetEpoch

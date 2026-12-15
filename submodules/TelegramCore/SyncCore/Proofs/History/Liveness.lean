@@ -448,11 +448,25 @@ theorem storeOk_gappedAll {s : HStore} (h : StoreOk s) (u b : List Nat) {lo hi :
     · omega
   · exact h1
 
+theorem allWell_foldl_addIn_whole : ∀ (l : List Space) {s : HStore}, AllWell s →
+    AllWell (l.foldl (fun t sp => t.addIn sp 1 topId) s)
+  | [], _, h => h
+  | sp :: rest, _, h => by
+    simp only [List.foldl_cons]
+    exact allWell_foldl_addIn_whole rest (allWell_addIn h sp (Nat.le_refl _) (Nat.le_refl _))
+
+/-- A forum's topics holed from 1 (H4) keep a store well formed. -/
+theorem storeOk_holeThreadsFromOne {s : HStore} (h : StoreOk s) : StoreOk s.holeThreadsFromOne := by
+  have hme := holeThreadsFromOne_mainEq s
+  refine ⟨fun x hx => by rw [hme.holes] at hx; exact h.holes x hx, by rw [hme.stored]; exact h.stored, ?_⟩
+  unfold HStore.holeThreadsFromOne
+  exact allWell_foldl_addIn_whole _ h.all
+
 theorem storeOk_tooLongStoreAll {s : HStore} (h : StoreOk s) (m : Nat → List Space) {S : List Nat}
     (hsorted : S.Pairwise (· < ·)) (htopS : ∀ i ∈ S, i ≤ topId) : StoreOk (tooLongStoreAll m s S) := by
-  have hT : ∀ x ∈ (tooLongStore s S).holes, WellHole x := by
+  have hB : ∀ x ∈ (tooLongBase s S).holes, WellHole x := by
     intro x hx
-    simp only [tooLongStore, List.mem_append] at hx
+    simp only [tooLongBase, List.mem_append] at hx
     rcases hx with hx | hx
     · exact h.holes x hx
     · generalize hth : tooLongHole s.synced S = th at hx
@@ -462,19 +476,42 @@ theorem storeOk_tooLongStoreAll {s : HStore} (h : StoreOk s) (m : Nat → List S
         have hy := tooLongHole_well (x := y) (by rw [hth]; simp)
         simp only [Option.map_some, Option.getD_some] at hx
         exact wellHole_uncovered _ hy.1 hy.2.2 x hx
-  have hTA : AllWell (tooLongStore s S) := allWell_of_main h.all rfl hT
+  -- the top's clear (H1) only cuts holes
+  have hT : ∀ x ∈ (tooLongStore s S).holes, WellHole x := by
+    unfold tooLongStore; split
+    · unfold HStore.clearAboveIf HStore.clearAbove; split
+      · split
+        · exact wellHole_subtract hB _ _
+        · exact hB
+      · exact hB
+    · exact hB
+  have hTA : AllWell (tooLongStore s S) := allWell_of_main h.all (by rw [tooLongStore_spaceHoles']; rfl) hT
   have hnew : ∀ id ∈ (S.reverse.take hCount).filter (fun i => !s.stored.contains i), id - 1 ≤ topId := fun id hid => by
     have := htopS id (List.mem_reverse.mp (List.mem_of_mem_take (List.mem_filter.mp hid).1)); omega
   refine StoreOk.mk2 ?_ ?_
   · unfold tooLongStoreAll; dsimp only
     have hF := allWell_foldl_addAllIn _ (fun id => (m id).filter (· != Space.main)) (lo := s.anchor + 1)
       (fun id => id - 1) hTA (by omega) hnew
+    -- the tags' clear (H1) only cuts holes
+    have hF2 : AllWell (match listMax S with
+        | some top => (List.foldl (fun t id => t.addAllIn ((m id).filter (· != Space.main)) (s.anchor + 1) (id - 1))
+            (tooLongStore s S) ((S.reverse.take hCount).filter fun i => !s.stored.contains i)).clearTagsAboveIf
+            (s.clearsAbove top) top
+        | none => List.foldl (fun t id => t.addAllIn ((m id).filter (· != Space.main)) (s.anchor + 1) (id - 1))
+            (tooLongStore s S) ((S.reverse.take hCount).filter fun i => !s.stored.contains i)) := by
+      split
+      · unfold HStore.clearTagsAboveIf HStore.clearTagsAbove; split
+        · split
+          · exact allWell_removeTags hF _ _
+          · exact hF
+        · exact hF
+      · exact hF
     split
     · rename_i y hy
       have hw := tooLongHole_well (x := y) (by rw [hy]; simp)
-      exact allWell_addOthersEvery hF hw.1 hw.2.2
-    · exact hF
-  · rw [(tooLongStoreAll_mainEq m s S).stored]
+      exact allWell_addOthersEvery hF2 hw.1 hw.2.2
+    · exact hF2
+  · rw [(tooLongStoreAll_mainEq m s S).stored, tooLongStore_stored]
     show (s.stored ++ _).Nodup
     rw [List.nodup_append]
     refine ⟨h.stored, ((List.pairwise_reverse.mpr (hsorted.imp fun hab => (Nat.ne_of_lt hab).symm) :
@@ -1101,8 +1138,12 @@ theorem HolesOk.next {w w' : HistoryWorld} (h : HolesOk w) (hi : HInv w) (hao : 
       have hcm := (chat?_mem hc).1
       obtain ⟨_, hen⟩ : c.reconciles = false ∧ channelResetEnabled c.server (w.store peer) how = true := by
         simpa using hcond
-      exact hw peer _ rfl rfl (storeOk_channelReset (h.store peer) _ (channelReset_cond hen)
-        fun i hi' => (hao.chat c hcm).top i hi')
+      have hok := storeOk_channelReset (h.store peer) w.spacesOf (channelReset_cond hen)
+        fun i hi' => (hao.chat c hcm).top i hi'
+      refine hw peer _ rfl rfl ?_
+      unfold channelResetWrite; split
+      · exact storeOk_holeThreadsFromOne hok
+      · exact hok
     · cases hn
   | dialogTop peer =>
     simp only [HistoryWorld.next, Option.bind_eq_some_iff, Option.map_eq_some_iff] at hn

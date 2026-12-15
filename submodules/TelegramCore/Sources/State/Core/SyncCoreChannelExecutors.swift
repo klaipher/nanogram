@@ -98,6 +98,47 @@ func syncCoreChannelAnswer(_ dialogs: Api.messages.PeerDialogs, peerId: PeerId, 
     return .dialog(pts: nil, top: nil, messages: [], content: content)
 }
 
+/// The `updateMessageReactions` a channel's push commit replays after its edits. `edits` are the channel updates the
+/// commit applies and `pushes` the updates of each pushed container the plan holds. For each message the commit edits,
+/// the reactions update comes from the container of its newest applied edit, if that container has one (the answer to
+/// `messages.sendReaction` carries both). An edit's reactions are the copy every member gets: no chosen order, and
+/// counts that may not have the account's new reaction yet. The old path replayed a container as one batch, the edit
+/// first, so the reactions update decided the account's reactions; the account machine commits it on its own, before
+/// or after the edit.
+func syncCoreReactionsOfEditedMessages(_ pushes: [[Api.Update]], edits: [Api.Update]) -> [Api.Update] {
+    var newestEditPts: [MessageId: Int32] = [:]
+    for update in edits {
+        if case let .updateEditChannelMessage(data) = update, let id = data.message.id() {
+            newestEditPts[id] = max(newestEditPts[id] ?? data.pts, data.pts)
+        }
+    }
+    if newestEditPts.isEmpty {
+        return []
+    }
+    var reactionsById: [MessageId: Api.Update] = [:]
+    var order: [MessageId] = []
+    for push in pushes {
+        var newestEditedByPush = Set<MessageId>()
+        for update in push {
+            if case let .updateEditChannelMessage(data) = update, let id = data.message.id(), newestEditPts[id] == data.pts {
+                newestEditedByPush.insert(id)
+            }
+        }
+        for update in push {
+            if case let .updateMessageReactions(data) = update {
+                let id = MessageId(peerId: data.peer.peerId, namespace: Namespaces.Message.Cloud, id: data.msgId)
+                if newestEditedByPush.contains(id) {
+                    if reactionsById[id] == nil {
+                        order.append(id)
+                    }
+                    reactionsById[id] = update
+                }
+            }
+        }
+    }
+    return order.compactMap { reactionsById[$0] }
+}
+
 /// A channel request's error (the plan's rulings): CHANNEL_PRIVATE and CHANNEL_INVALID exclude the channel; every other
 /// error is definite, and the machine retries it with the backoff.
 func syncCoreChannelFailure(_ error: MTRpcError) -> SyncCoreChannelAnswer {
@@ -111,7 +152,7 @@ func syncCoreChannelFailure(_ error: MTRpcError) -> SyncCoreChannelAnswer {
 
 extension AccountStateManager.Impl {
     /// The first launch: the channels the store still owes a reset (`invalidatedChannels`), reset outside any context.
-    func syncCoreReadOwedChannelResets(_ host: SyncCoreHost) {
+    func syncCoreReadOwedChannelResets(_ host: any SyncCoreHosting) {
         let queue = self.queue
         host.beginChannelRead()
         let _ = (self.postbox.transaction { transaction -> [Int64] in
@@ -139,7 +180,7 @@ extension AccountStateManager.Impl {
 
     /// A push's channel part: each channel's stored state and whether the account can reach it (an access hash in the
     /// store or in the push's chats), read in one transaction, then its groups in push order.
-    func syncCoreClassifyChannelPush(_ host: SyncCoreHost, source: SyncCoreGroupsBox) {
+    func syncCoreClassifyChannelPush(_ host: any SyncCoreHosting, source: SyncCoreGroupsBox) {
         let groups = source.groups
         var channelIds = Set<Int64>()
         var tooLongChannels = Set<PeerId>()
@@ -196,7 +237,7 @@ extension AccountStateManager.Impl {
 
     /// Channels a commit asked to poll (a pushed batch's explicit polls, `updatePinnedForumTopics` without an order):
     /// each crosses as a too-long push without a pts, with what the store holds for it.
-    func syncCoreRequestChannelPolls(_ host: SyncCoreHost, peerIds: Set<PeerId>) {
+    func syncCoreRequestChannelPolls(_ host: any SyncCoreHosting, peerIds: Set<PeerId>) {
         let channelIds = peerIds.filter { $0.namespace == Namespaces.Peer.CloudChannel }.map { $0.id._internalGetInt64Value() }
         if channelIds.isEmpty {
             return
@@ -224,7 +265,7 @@ extension AccountStateManager.Impl {
     }
 
     /// `readState`: the channel's stored state, which the request is decided and guarded against.
-    func syncCoreChannelReadState(_ host: SyncCoreHost, token: SyncCoreToken, channelId: Int64) {
+    func syncCoreChannelReadState(_ host: any SyncCoreHosting, token: SyncCoreToken, channelId: Int64) {
         let queue = self.queue
         let peerId = syncCoreChannelPeerId(channelId)
         let read = self.postbox.transaction { transaction -> SyncCoreChannelState? in
@@ -239,7 +280,7 @@ extension AccountStateManager.Impl {
 
     /// `send`: getChannelDifference (`pollChannel`'s request, sent once) or getPeerDialogs (`resetChannels`'), from the
     /// stored peer; a channel without an access hash cannot be asked, and answers as unavailable.
-    func syncCoreChannelSend(_ host: SyncCoreHost, token: SyncCoreToken, request: SyncCoreChannelRequest) {
+    func syncCoreChannelSend(_ host: any SyncCoreHosting, token: SyncCoreToken, request: SyncCoreChannelRequest) {
         let queue = self.queue
         let network = self.network
         let channelId: Int64
@@ -330,7 +371,7 @@ extension AccountStateManager.Impl {
     /// then one transaction: the guard against the channel's stored state, the `.verified` replay, and for a reset its
     /// `invalidatedChannels` record cleared. The replay's events are delivered at once; the channels the push's
     /// interpretation asked to poll go back to the machine.
-    func syncCoreChannelCommit(_ host: SyncCoreHost, token: SyncCoreToken, plan: SyncCoreChannelWritePlan) {
+    func syncCoreChannelCommit(_ host: any SyncCoreHosting, token: SyncCoreToken, plan: SyncCoreChannelWritePlan) {
         let postbox = self.postbox
         let network = self.network
         let accountPeerId = self.accountPeerId
@@ -353,15 +394,18 @@ extension AccountStateManager.Impl {
         case .push:
             var users: [Api.User] = []
             var chats: [Api.Chat] = []
+            var pushes: [[Api.Update]] = []
             for source in plan.sources {
                 if let box = source as? SyncCoreGroupsBox {
                     for group in box.groups {
                         users.append(contentsOf: group.users)
                         chats.append(contentsOf: group.chats)
                     }
+                    pushes.append(box.groups.flatMap { $0.updates })
                 }
             }
-            let updates = plan.updates.compactMap { ($0.content as? SyncCoreUpdateBox)?.update }
+            let channelUpdates = plan.updates.compactMap { ($0.content as? SyncCoreUpdateBox)?.update }
+            let updates = channelUpdates + syncCoreReactionsOfEditedMessages(pushes, edits: channelUpdates)
             finalState = initialStateWithUpdateGroups(postbox: postbox, groups: [.withPts(updates: updates, users: users, chats: chats)])
             |> mapToSignal { snapshot -> Signal<AccountFinalState?, NoError> in
                 var state = snapshot

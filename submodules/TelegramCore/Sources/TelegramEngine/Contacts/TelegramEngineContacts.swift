@@ -150,5 +150,25 @@ public extension TelegramEngine {
                 }
             }
         }
+
+        /// The device contact each peer was imported from by contact sync (its `CNContact`
+        /// identifier), for the peers that have one: the reverse of `findPeerByLocalContactIdentifier`.
+        /// Read from the account's index, which scans the import records only after they change.
+        public func findLocalContactIdentifiers(peerIds: [EnginePeer.Id]) -> Signal<[EnginePeer.Id: String], NoError> {
+            if peerIds.isEmpty {
+                return .single([:])
+            }
+            let index = self.account.deviceContactLocalIdentifierIndex
+            return self.account.postbox.transaction { transaction -> [EnginePeer.Id: String] in
+                let localIdentifiers = index.localIdentifiers(transaction: transaction)
+                var result: [EnginePeer.Id: String] = [:]
+                for peerId in peerIds {
+                    if let localIdentifier = localIdentifiers[peerId] {
+                        result[peerId] = localIdentifier
+                    }
+                }
+                return result
+            }
+        }
     }
 }

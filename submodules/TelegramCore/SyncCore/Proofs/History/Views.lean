@@ -357,7 +357,7 @@ theorem hkeeps_next {w w' : HistoryWorld} (hi : HInv w) {c : HChoice} (hn : w.ne
     · cases hn
       refine HKeeps.write rfl rfl (fun q i hs => Or.inl ((serverIds_gapChat rfl q i).mp hs).1) fun i _ hst _ => ?_
       rw [raised_stored, (tooLongStoreAll_mainEq _ _ _).stored]
-      simp only [tooLongStore, List.mem_append]
+      simp only [tooLongStore_stored, tooLongBase, List.mem_append]
       exact Or.inl hst
     · cases hn
       -- a confirming chat's account reset keeps every stored id at or below the server's top
@@ -394,7 +394,7 @@ theorem hkeeps_next {w w' : HistoryWorld} (hi : HInv w) {c : HChoice} (hn : w.ne
     split at hn
     · cases hn
       refine HKeeps.writeSame rfl rfl rfl fun i _ hst => ?_
-      rw [raised_stored]
+      rw [raised_stored, (channelResetWrite_mainEq _ _ _ _).stored]
       exact channelResetStoreAll_stored_mem _ _ _ i hst
     · cases hn
   | dialogTop peer =>

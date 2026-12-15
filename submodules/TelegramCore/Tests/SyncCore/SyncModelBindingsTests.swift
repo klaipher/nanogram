@@ -78,4 +78,15 @@ final class SyncModelBindingsTests: XCTestCase {
         XCTAssertEqual(channelPts, [2])
         XCTAssertEqual(userPts, [nil])
     }
+
+    /// Differential test 5's model run (`Model.holeStoreRun`) through the bindings: the canonical text after each op,
+    /// as its `#guard`s give it.
+    func testTheHistoryStoreRunCrossesTheBindings() {
+        let config = SyncModelHoleRunConfig(channel: true, threads: [], msgs: [])
+        let lines = syncModelHoleStoreRun(cfg: config, ops: [.inOrder(ids: [1, 2, 3]), .random(id: 7)], n: 10)
+        XCTAssertEqual(lines, [
+            "stored=[1,2,3] anchor=3 main=[1,2] t1=[1,2] t2=[1,2]",
+            "stored=[1,2,3,7] anchor=3 main=[1,2,4,5,6] t1=[1,2] t2=[1,2]"
+        ])
+    }
 }

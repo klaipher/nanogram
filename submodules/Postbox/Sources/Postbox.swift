@@ -1604,6 +1604,13 @@ public final class Transaction {
         self.postbox?.clearDeviceContactImportInfoIdentifiers()
     }
     
+    /// Changes whenever this process writes the device contact import records, so that an index built
+    /// from them can be kept until then.
+    public func getDeviceContactImportInfoVersion() -> Int {
+        assert(!self.disposed)
+        return self.postbox?.deviceContactImportInfoTable.version ?? 0
+    }
+    
     public func enumerateDeviceContactImportInfoItems(_ f: (ValueBoxKey, PostboxCoding) -> Bool) {
         assert(!self.disposed)
         self.postbox?.deviceContactImportInfoTable.enumerateDeviceContactImportInfoItems(f)
@@ -3230,8 +3237,12 @@ final class PostboxImpl {
             self.messageHistoryTable.clearHistoryInRange(peerId: peerId, threadId: threadId, minTimestamp: minTimestamp, maxTimestamp: maxTimestamp, namespaces: namespaces, operationsByPeerId: &self.currentOperationsByPeerId, updatedMedia: &self.currentUpdatedMedia, unsentMessageOperations: &currentUnsentOperations, updatedPeerReadStateOperations: &self.currentUpdatedSynchronizeReadStateOperations, globalTagsOperations: &self.currentGlobalTagsOperations, pendingActionsOperations: &self.currentPendingMessageActionsOperations, updatedMessageActionsSummaries: &self.currentUpdatedMessageActionsSummaries, updatedMessageTagSummaries: &self.currentUpdatedMessageTagSummaries, invalidateMessageTagSummaries: &self.currentInvalidateMessageTagSummaries, localTagsOperations: &self.currentLocalTagsOperations, timestampBasedMessageAttributesOperations: &self.currentTimestampBasedMessageAttributesOperations, forEachMedia: forEachMedia)
         } else {
             self.messageHistoryTable.clearHistory(peerId: peerId, threadId: threadId, namespaces: namespaces, operationsByPeerId: &self.currentOperationsByPeerId, updatedMedia: &self.currentUpdatedMedia, unsentMessageOperations: &currentUnsentOperations, updatedPeerReadStateOperations: &self.currentUpdatedSynchronizeReadStateOperations, globalTagsOperations: &self.currentGlobalTagsOperations, pendingActionsOperations: &self.currentPendingMessageActionsOperations, updatedMessageActionsSummaries: &self.currentUpdatedMessageActionsSummaries, updatedMessageTagSummaries: &self.currentUpdatedMessageTagSummaries, invalidateMessageTagSummaries: &self.currentInvalidateMessageTagSummaries, localTagsOperations: &self.currentLocalTagsOperations, timestampBasedMessageAttributesOperations: &self.currentTimestampBasedMessageAttributesOperations, forEachMedia: forEachMedia)
-            for namespace in self.messageHistoryHoleIndexTable.existingNamespaces(peerId: peerId, holeSpace: .everywhere) where namespaces.contains(namespace) {
-                self.messageHistoryHoleIndexTable.remove(peerId: peerId, namespace: namespace, space: .everywhere, range: 1 ... Int32.max - 1, operations: &self.currentPeerHoleOperations)
+            // A chat's clear leaves nothing to fetch: its holes go. A thread's leaves the chat's main and tag holes alone, since
+            // they stand for every other message of the chat (a forum topic deleted, a thread cleared).
+            if threadId == nil {
+                for namespace in self.messageHistoryHoleIndexTable.existingNamespaces(peerId: peerId, holeSpace: .everywhere) where namespaces.contains(namespace) {
+                    self.messageHistoryHoleIndexTable.remove(peerId: peerId, namespace: namespace, space: .everywhere, range: 1 ... Int32.max - 1, operations: &self.currentPeerHoleOperations)
+                }
             }
         }
     }
@@ -5628,19 +5639,29 @@ final class PostboxImpl {
             let read = self.seedConfiguration.storedMessageHistoryAnchor(transaction, peerId, namespace, anchor)
             if read != anchor {
                 self.messageHistoryAnchorTable.set(peerId: peerId, namespace: namespace, anchor: read)
+                self.raiseMessageHistoryAnchor(peerId: peerId, namespace: namespace)
+                return self.messageHistoryAnchorTable.get(peerId: peerId, namespace: namespace) ?? read
             }
             return read
         }
         let initial = self.seedConfiguration.initialMessageHistoryAnchor(transaction, peerId, namespace)
         self.messageHistoryAnchorTable.set(peerId: peerId, namespace: namespace, anchor: initial)
-        return initial
+        self.raiseMessageHistoryAnchor(peerId: peerId, namespace: namespace)
+        return self.messageHistoryAnchorTable.get(peerId: peerId, namespace: namespace) ?? initial
     }
 
+    /// Sets the chat's anchor, then raises it to its derived value at once (`raiseMessageHistoryAnchor`: just below the
+    /// lowest main hole above it, at most the newest stored message), as the Lean history model does after every write:
+    /// a writer that sets an anchor below stored messages with no main hole between (a chat-list page's pts jump below the
+    /// stored top, a fill to the top below a newer stored message) must not leave Postbox deciding by the lower anchor until
+    /// its next store (phase C2; `docs/state-sync.md`, "The derived anchor lags an anchor write"). A writer adds its holes
+    /// before it writes the anchor, or the raise passes the ids its hole is to cover.
     func setMessageHistoryAnchor(peerId: PeerId, namespace: MessageId.Namespace, anchor: MessageHistoryAnchor) {
         guard self.keepsMessageHistoryAnchor(peerId: peerId, namespace: namespace) else {
             return
         }
         self.messageHistoryAnchorTable.set(peerId: peerId, namespace: namespace, anchor: anchor)
+        self.raiseMessageHistoryAnchor(peerId: peerId, namespace: namespace)
     }
 
     func getGlobalNotificationSettings(transaction: Transaction) -> PostboxGlobalNotificationSettings {

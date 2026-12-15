@@ -62,6 +62,45 @@ public func deviceContactImportedPeerId(transaction: Transaction, number: Device
     return peerId
 }
 
+/// The device contact (the first `CNContact` identifier) contact sync imported each user from: the
+/// reverse of the import records, which are keyed by the number as the device stores it. One scan of
+/// the records builds it, and it is kept until this process writes them (`getDeviceContactImportInfoVersion`;
+/// only the app's contact sync writes them, so an extension's index can miss a sync the app runs meanwhile), so
+/// that a message donation, made on every send to a contact, does not scan them.
+final class DeviceContactLocalIdentifierIndex {
+    private struct Built {
+        let version: Int
+        let localIdentifiers: [PeerId: String]
+    }
+    
+    private let built = Atomic<Built?>(value: nil)
+    
+    func localIdentifiers(transaction: Transaction) -> [PeerId: String] {
+        let version = transaction.getDeviceContactImportInfoVersion()
+        if let built = self.built.with({ $0 }), built.version == version {
+            return built.localIdentifiers
+        }
+        var localIdentifiers: [PeerId: String] = [:]
+        transaction.enumerateDeviceContactImportInfoItems({ _, value in
+            guard let value = value as? TelegramDeviceContactImportedData else {
+                return true
+            }
+            switch value {
+            case let .imported(data, _, peerId):
+                // A user imported from several numbers keeps the first record's, in key order.
+                if let peerId, localIdentifiers[peerId] == nil, let localIdentifier = data.localIdentifiers.first {
+                    localIdentifiers[peerId] = localIdentifier
+                }
+            case .retryLater:
+                break
+            }
+            return true
+        })
+        let _ = self.built.swap(Built(version: version, localIdentifiers: localIdentifiers))
+        return localIdentifiers
+    }
+}
+
 func _internal_deviceContactsImportedByCount(postbox: Postbox, contacts: [(String, [DeviceContactNormalizedPhoneNumber])]) -> Signal<[String: Int32], NoError> {
     return postbox.transaction { transaction -> [String: Int32] in
         var result: [String: Int32] = [:]

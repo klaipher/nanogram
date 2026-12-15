@@ -249,7 +249,7 @@ theorem linbox_answerReset {w : World} (B : LInbox w) {i : Nat} {x : Token × Na
 /-- The reset's write: its answer is the one item, so no other input waits in the inbox, and the reset's own result is
 the store's state. -/
 theorem linbox_commitReset {w : World} (L : LInv w) (B : LInbox w) {i : Nat} {x : Token × Nat × List ResetTop}
-    (hx : w.accountResetAnswers[i]? = some x) {S : Store} (hS : S.state = (w.store.resetTo x.2.2 x.2.1).state)
+    (hx : w.accountResetAnswers[i]? = some x) {S : Store} (hS : S.state = (w.store.accountResetWrite x.2.2 x.2.1).state)
     (cw : ChannelWorld) : LInbox (commitResetW w i x S cw) := by
   have hlen : (commitResetW w i x S cw).items.length = w.items.length := itemsLen_commitReset hx S S.state
   have hmem : x ∈ w.accountResetAnswers := List.mem_of_getElem? hx
@@ -268,13 +268,23 @@ theorem linbox_commitReset {w : World} (L : LInv w) (B : LInbox w) {i : Nat} {x 
     have hP : 1 ≤ x.2.1 := L.replyPos _ (.inr (.inr (.inr (.inr ⟨x.1, x.2.2, by simpa using hmem⟩))))
     have hp' : S.state = some p := hp
     have hpS : S.pts = p.pts := pts_of_state hp'
-    have hr : (w.store.resetTo x.2.2 x.2.1).state = w.store.state.map fun s => { s with pts := x.2.1 } := rfl
-    rw [hS, hr] at hp'
-    cases hs0 : w.store.state with
-    | none => rw [hs0] at hp'; cases hp'
-    | some s0 =>
-      rw [hs0] at hp'; simp only [Option.map_some, Option.some.injEq] at hp'; subst hp'
-      exact ⟨hP, Nat.le_of_eq hpS.symm⟩
+    rw [hS] at hp'
+    -- The write's pts is the reply's, or past its answer the stored one, above it (phase C2).
+    have hge : x.2.1 ≤ p.pts := by
+      by_cases hpast : x.2.1 < w.store.pts
+      · have he : w.store.accountResetWrite x.2.2 x.2.1 = w.store.resetPastTo x.2.2 := if_pos hpast
+        rw [he] at hp'
+        have hpp : (w.store.resetPastTo x.2.2).pts = w.store.pts := resetPastTo_pts _ _
+        have := pts_of_state hp'
+        omega
+      · have he : w.store.accountResetWrite x.2.2 x.2.1 = w.store.resetTo x.2.2 x.2.1 := if_neg hpast
+        have hr : (w.store.resetTo x.2.2 x.2.1).state = w.store.state.map fun s => { s with pts := x.2.1 } := rfl
+        rw [he, hr] at hp'
+        cases hs0 : w.store.state with
+        | none => rw [hs0] at hp'; cases hp'
+        | some s0 =>
+          rw [hs0] at hp'; simp only [Option.map_some, Option.some.injEq] at hp'; subst hp'; exact Nat.le_refl _
+    exact ⟨by omega, Nat.le_of_eq hpS.symm⟩
 
 theorem itemsLen_answerFirstPages {w : World} {i : Nat} {x : Token × AccountState}
     (hx : w.firstLaunches[i]? = some x) (ps : List (Token × AccountState × List ResetTop × List (Nat × Nat × ResetTop)))

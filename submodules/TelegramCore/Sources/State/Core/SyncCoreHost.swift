@@ -29,7 +29,7 @@ private typealias SignalKitTimer = SwiftSignalKit.Timer
 ///
 /// Owned by `Impl` and held by nothing else: completions hold it weakly, and it holds the Impl weakly (as
 /// `ChannelResetCoordinator.cycleEnded` does), so `Impl.deinit` runs while effects are in flight and tears it down.
-final class SyncCoreHost {
+final class SyncCoreHost: SyncCoreHosting {
     private enum Pending {
         case account(SyncCoreInput)
         case channel(SyncCoreChannelInput)
@@ -103,9 +103,9 @@ final class SyncCoreHost {
     /// What a refresh still runs after its outcome (an entry's downloads), by its token: removed when it ends, disposed
     /// by `tearDown()`. Not in flight: the machine's slot is free and the host settled without it.
     private var refreshTails: [UInt64: MetaDisposable] = [:]
-    /// Each timer with its wall-clock deadline and its length: at the foreground one that passed fires, the others run
-    /// on to their deadline.
-    private var refreshTimers: [UInt64: (timer: SignalKitTimer, deadline: Double, seconds: Double)] = [:]
+    /// Each timer with its wall-clock deadline, its uptime deadline and its length: at the foreground one whose wall-clock
+    /// deadline passed fires, the others run on to the earlier of their two deadlines.
+    private var refreshTimers: [UInt64: (timer: SignalKitTimer, deadline: Double, upDeadline: Double, seconds: Double)] = [:]
     /// The leases that passed while the network was not connected, with their length: armed again, whole, at the
     /// connection (`refreshTimerFired`).
     private var parkedLeases: [UInt64: Double] = [:]
@@ -616,8 +616,11 @@ final class SyncCoreHost {
                     self.refreshTimerFired(n, seconds: entry.seconds)
                 } else {
                     // An uptime timer does not count the time the device slept: what is left runs to the wall-clock
-                    // deadline, or a period could stretch toward twice its length.
-                    self.armRefreshTimer(n, after: entry.deadline - now, length: entry.seconds)
+                    // deadline, or a period could stretch toward twice its length. Never later than its uptime
+                    // deadline: a wall clock set forward when it started and back since would park it for as long as
+                    // the clock was ahead (M3; the owner, 2026-12-01: "we need to fix it").
+                    let upLeft = max(0.0, entry.upDeadline - ProcessInfo.processInfo.systemUptime)
+                    self.armRefreshTimer(n, after: min(entry.deadline - now, upLeft), length: entry.seconds)
                 }
             }
         }
@@ -1416,7 +1419,7 @@ final class SyncCoreHost {
             self.refreshTimers.removeValue(forKey: n)
             self.refreshTimerFired(n, seconds: length)
         }, queue: self.queue)
-        self.refreshTimers[n] = (timer, SyncCoreHost.refreshClock() + delay, length)
+        self.refreshTimers[n] = (timer, SyncCoreHost.refreshClock() + delay, ProcessInfo.processInfo.systemUptime + delay, length)
         timer.start()
     }
 

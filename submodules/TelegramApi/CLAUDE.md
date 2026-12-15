@@ -104,14 +104,15 @@ Compiler-invisible rules:
 ## Parking an API: the news feed, the agent, the bot profile widget, page block groups
 
 Four APIs each sit behind a condition so that it can be parked when a server layer drops it. **The news feed and the
-bot profile widget are on; the agent and page block groups are parked** (layer 236, the server's later schema of
-2026-11-30, which also dropped the unused SIM-binding API): TelegramCore wraps only the lines that name one of their Api
-symbols, and its `BUILD` and `Package.swift` define the conditions that are on for TelegramCore and its tests.
+bot profile widget are on; the agent and page block groups are parked** (layer 237 of 2026-12-05, News's settings; it
+also brings the SIM-binding API back, generated and unused): TelegramCore wraps only the lines that name one of their
+Api symbols, and its `BUILD` and `Package.swift` define the conditions that are on for TelegramCore and its tests.
 
-- **The news feed**, `TELEGRAM_NEWS_FEED_API`: `feed.*` (its ads, `feed.getSponsoredMessages`, included),
-  `feedPosition`, `updateReadFeed`, `channels.editChannelNews`, `channels.joinChannel`'s `for_news`, `inputFeedEvent`,
-  `messages.reportFeedEvents`, and `inputMessageReadMetric`'s recommendation, surface and event-time fields (a read
-  metric is sent without them while parked).
+- **The news feed**, `TELEGRAM_NEWS_FEED_API`: `feed.*` (its ads, `feed.getSponsoredMessages`, and layer 237's
+  settings, translation and hidden channels, `TelegramEngine/Feed/FeedSettings.swift`, included), `feedPosition`,
+  `feedSettings`, `updateReadFeed`, `updateForYouSettings`, `channels.editChannelNews`, `channels.joinChannel`'s
+  `for_news`, `inputFeedEvent`, `messages.reportFeedEvents`, and `inputMessageReadMetric`'s recommendation, surface and
+  event-time fields (a read metric is sent without them while parked).
 - **The agent**, `TELEGRAM_AGENT_API`: `agent.*`, `updateAgentSettings`. Parked 2026-11-27, back 2026-11-30, parked
   again 2026-11-30 (the server's next layer).
 - **The bot profile widget**, `TELEGRAM_BOT_PROFILE_WIDGET_API`: `userFull`'s `bot_profile_widget`,

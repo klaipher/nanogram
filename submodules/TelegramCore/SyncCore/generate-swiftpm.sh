@@ -14,14 +14,14 @@ set -euo pipefail
 
 package="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$package/../../.." && pwd)"
-toolchain="${LEAN_TOOLCHAIN:-$HOME/.elan/toolchains/leanprover--lean4---v4.34.1}"
+toolchain="${LEAN_TOOLCHAIN:-$HOME/.elan/toolchains/leanprover--lean4---v4.36.0}"
 lean="$toolchain/bin/lean"
 
 version="$("$lean" --version 2>/dev/null || true)"
 case "$version" in
-    *"version 4.34.1,"*"commit 5045d00"*) ;;
+    *"version 4.36.0,"*"commit 611c117"*) ;;
     *)
-        echo "Lean v4.34.1 is required at $toolchain" >&2
+        echo "Lean v4.36.0 is required at $toolchain" >&2
         exit 1
         ;;
 esac
@@ -36,14 +36,28 @@ mkdir -p "$work/olean" "$work/c" "$work/gen" "$work/stdlib-c"
 python3 "$driver" closure --sysroot "$toolchain" --roots "$roots" > "$work/stdlib-modules.txt"
 allowed="Init,Std.Data.HashMap,Std.Data.HashSet,SyncCore"
 
-compile() {  # compile <root> <module path> [c]
+compile() {  # compile <root> <module path> [c] [the modules listed after it, comma-separated]
     local root="$1" path="$2"
     local c_args=()
     if [ "${3:-}" = c ]; then
         c_args=(--c "$work/c/${path//\//.}.c" --allowed-imports "$allowed" --stdlib-modules "$work/stdlib-modules.txt")
     fi
+    if [ -n "${4:-}" ]; then
+        c_args+=(--later-modules "$4")
+    fi
     python3 "$driver" compile-module --lean "$lean" --root "$root" --src "$root/$path.lean" \
         --olean "$work/olean/$path.olean" --ilean "$work/olean/$path.ilean" --lean-path "$work/olean" ${c_args[@]+"${c_args[@]}"}
+}
+
+later_than() {  # later_than <index> <module path>...: the modules after <index>, as Lean names, comma-separated
+    local index="$1"
+    shift
+    local names=()
+    local module
+    for module in "${@:$((index + 2))}"; do
+        names+=("${module//\//.}")
+    done
+    (IFS=,; echo "${names[*]}")
 }
 
 # The module lists are BUILD's own (`srcs` of SyncCoreLean, SyncCoreProofsCheck and BindingsLean, in their order), so
@@ -62,11 +76,14 @@ PY
 core_modules=($(srcs_of SyncCoreLean))
 proof_modules=($(srcs_of SyncCoreProofsCheck))
 binding_modules=($(srcs_of BindingsLean))
-for module in "${core_modules[@]}"; do
-    compile "$package" "$module" c
+for index in "${!core_modules[@]}"; do
+    compile "$package" "${core_modules[$index]}" c "$(later_than "$index" "${core_modules[@]}")"
 done
-for module in "${proof_modules[@]}" "${binding_modules[@]}"; do
-    compile "$package" "$module"
+for index in "${!proof_modules[@]}"; do
+    compile "$package" "${proof_modules[$index]}" "" "$(later_than "$index" "${proof_modules[@]}")"
+done
+for index in "${!binding_modules[@]}"; do
+    compile "$package" "${binding_modules[$index]}" "" "$(later_than "$index" "${binding_modules[@]}")"
 done
 proof_names=()
 for module in "${proof_modules[@]}"; do

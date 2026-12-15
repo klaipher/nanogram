@@ -617,6 +617,9 @@ enum ResetWriteForm {
     case firstLaunch
     /// What the account reset writes whatever the store held: the stored pts and the page's channels' pts.
     case accountReset
+    /// The account reset over a store the model was handed (`accountResetWriteOver`): the stored pts, and for each listed
+    /// chat its chat-list top, its holes to it and every id it stores, for each listed channel its pts and invalidated pts.
+    case accountResetOverStore
 }
 
 extension ServerModelCanonical {
@@ -681,7 +684,7 @@ extension ServerModelCanonical {
                     lines.append("channel \(ServerModelCanonical.peerName(chat.peerId)) \(channelState.pts) \(ServerModelCanonical.optional(channelState.invalidatedPts))")
                 }
             }
-        case .accountReset:
+        case .accountReset, .accountResetOverStore:
             lines.append("pts \(ServerModelCanonical.optional(state?.pts))")
         }
         for peerId in transaction.chatListGetAllPeerIds() {
@@ -695,9 +698,22 @@ extension ServerModelCanonical {
                 lines.append("channel \(name) \(channelState.pts)")
             }
             if let top = transaction.getPeerChatListIndex(peerId)?.1.messageIndex.id.id {
+                if form == .accountResetOverStore, let channelState = transaction.getPeerChatState(peerId) as? ChannelState {
+                    lines.append("channel \(name) \(channelState.pts) \(ServerModelCanonical.optional(channelState.invalidatedPts))")
+                }
                 let stored = transaction.getMessage(MessageId(peerId: peerId, namespace: Namespaces.Message.Cloud, id: top)).flatMap(ServerModelCanonical.storedMessage) ?? "-"
                 lines.append("top \(name) \(top) \(stored)")
                 lines.append("hole \(name) \(ServerModelCanonical.holesUpTo(transaction.getHoles(peerId: peerId, namespace: Namespaces.Message.Cloud), top: top))")
+                if form == .accountResetOverStore {
+                    var ids: [Int32] = []
+                    transaction.withAllMessages(peerId: peerId, namespace: Namespaces.Message.Cloud, { message in
+                        if ServerModelCanonical.storedMessage(message) != nil {
+                            ids.append(message.id.id)
+                        }
+                        return true
+                    })
+                    lines.append("stored \(name) \(ids.sorted().map { "\($0)" }.joined(separator: ","))")
+                }
             }
         }
         // The root list's pins, in order (M8b: the reset's page lists every pinned chat first).

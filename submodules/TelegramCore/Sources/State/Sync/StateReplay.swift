@@ -307,6 +307,9 @@ final class ReplayContext {
     var invalidateGroupStats = Set<PeerGroupId>()
     /// Read by `finalize`: each previous-state hole ends below the batch's top message there.
     var topUpperHistoryBlockMessages: [PeerIdAndMessageNamespace: MessageId.Id] = [:]
+    /// Persisted by `finalize`, after the previous-state holes: each channel's synchronized-until message, its anchor
+    /// raised to it (`applyUpdateChannelSynchronizedUntilMessage`).
+    var synchronizedUntilRaises: [PeerId: MessageId.Id] = [:]
     /// Persisted by `finalize`: each thread's reply-count change (`addMessageThreadStatsDifference`).
     var messageThreadStatsDifferences: [MessageThreadKey: MessageThreadStatsRecord] = [:]
     /// Event.
@@ -604,6 +607,8 @@ final class ReplayContext {
                     self.applyUpdateMonoForumNoPaidException(peerId, threadId, isFree)
                 case let .UpdateReadFeed(filterId, maxPosition):
                     self.applyUpdateReadFeed(filterId, maxPosition)
+                case let .UpdateFeedSettings(settings):
+                    self.applyUpdateFeedSettings(settings)
                 case let .UpdateStarGiftAuctionState(giftId, state):
                     self.applyUpdateStarGiftAuctionState(giftId, state)
                 case let .UpdateStarGiftAuctionMyState(giftId, state):
@@ -633,6 +638,7 @@ final class ReplayContext {
         // Likewise one written by a channel's answer ahead of the store and changed before the store caught up.
         forgetMessageCountersMovedBeforeCatchingUp(transaction: transaction)
         self.addHolesFromPreviousState()
+        self.applySynchronizedUntilRaises()
         self.applyForumTopicListResets()
         self.applyMessageThreadStatsDifferences()
         self.applyPeerActivityTimestamps()
