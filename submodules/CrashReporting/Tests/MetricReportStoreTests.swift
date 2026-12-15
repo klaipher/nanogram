@@ -46,6 +46,18 @@ final class MetricReportStoreTests: XCTestCase {
         XCTAssertEqual(small.reports().count, 2)
     }
 
+    func testDiagnosticsHaveTheirOwnQuota() throws {
+        let store = MetricReportStore(directory: self.directory, maxFiles: 3, maxBytes: 1_000_000)
+        try store.store(self.json(1), kind: .diagnostics, intervalEnd: Date(timeIntervalSince1970: 10))
+        for value in 0 ..< 8 {
+            try store.store(self.json(100 + value), kind: .metrics, intervalEnd: Date(timeIntervalSince1970: Double(1000 + value)))
+        }
+        let names = store.reports().map(\.name)
+        XCTAssertEqual(names.filter { $0.hasPrefix("metrics-") }.count, 3)
+        // The old diagnostic stays although eight newer daily metrics arrived.
+        XCTAssertEqual(names.filter { $0.hasPrefix("diagnostics-") }.count, 1)
+    }
+
     func testEmptyStore() {
         XCTAssertTrue(MetricReportStore(directory: self.directory).reports().isEmpty)
     }

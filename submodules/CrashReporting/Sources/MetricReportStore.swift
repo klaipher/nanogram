@@ -5,7 +5,8 @@ import Foundation
 /// Debug Settings ▸ Send MetricKit Reports. Nothing is uploaded automatically.
 ///
 /// MetricKit hands the same diagnostics over again at every launch (`pastDiagnosticPayloads`), so a report is stored
-/// once by content hash. The store keeps the newest `maxFiles` reports and at most `maxBytes` in total.
+/// once by content hash. Each kind (daily metrics, diagnostics) has its own quota of the newest `maxFiles` reports and
+/// at most `maxBytes`, so a month of daily metrics never pushes out the hang, CPU and disk-write diagnostics.
 public final class MetricReportStore {
     public enum Kind: String {
         case metrics
@@ -19,7 +20,7 @@ public final class MetricReportStore {
     private let maxBytes: Int
     private let queue = DispatchQueue(label: "org.telegram.metric-reports")
 
-    public init(directory: URL, maxFiles: Int = 60, maxBytes: Int = 8 * 1024 * 1024) {
+    public init(directory: URL, maxFiles: Int = 30, maxBytes: Int = 4 * 1024 * 1024) {
         self.directory = directory
         self.maxFiles = max(1, maxFiles)
         self.maxBytes = max(1, maxBytes)
@@ -84,10 +85,15 @@ public final class MetricReportStore {
     }
 
     private func prune() throws {
-        var totalBytes = 0
-        for (index, file) in try self.storedFiles().enumerated() {
-            totalBytes += file.size
-            if index >= self.maxFiles || (index > 0 && totalBytes > self.maxBytes) {
+        var counts: [String: Int] = [:]
+        var totalBytes: [String: Int] = [:]
+        for file in try self.storedFiles() {
+            let kind = String(file.url.lastPathComponent.split(separator: "-").first ?? "")
+            let index = counts[kind] ?? 0
+            let bytes = (totalBytes[kind] ?? 0) + file.size
+            counts[kind] = index + 1
+            totalBytes[kind] = bytes
+            if index >= self.maxFiles || (index > 0 && bytes > self.maxBytes) {
                 try? FileManager.default.removeItem(at: file.url)
             }
         }

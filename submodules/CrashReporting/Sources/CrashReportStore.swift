@@ -24,7 +24,7 @@ public final class CrashReportStore {
     private let queue = DispatchQueue(label: "org.telegram.crash-reports")
     private let limit: Int
 
-    public init(directory: URL, limit: Int = 10) {
+    public init(directory: URL, limit: Int = 30) {
         self.directory = directory
         self.limit = max(1, limit)
     }
