@@ -27,6 +27,16 @@ public struct InputDataStartGate {
     /// the main-thread build does not land in the keyboard's frames. A touch-down on the panel button is not delayed.
     public static let focusPrewarmWait: Double = 0.4
 
+    /// How long a covered chat keeps its panel data before releasing it. A covering shorter than this (the gallery, the attach
+    /// menu, a push that is popped, a cancelled swipe-back) returns to the data it had; a longer one frees it.
+    public static let coveredReleaseDelay: Double = 20.0
+
+    /// The idle build is only for chats where the panel can open: a chat where the user cannot post (a read-only channel)
+    /// never shows the emoji and sticker panel. A demand or a prewarm still builds, whatever this says.
+    public static func mayStartIdle(canSendMessages: Bool, isTextInputPanelShown: Bool) -> Bool {
+        return canSendMessages || isTextInputPanelShown
+    }
+
     public enum IdleDecision: Equatable {
         case startNow
         case retry(after: Double)

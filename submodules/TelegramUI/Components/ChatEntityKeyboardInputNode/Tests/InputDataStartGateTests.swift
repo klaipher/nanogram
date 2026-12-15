@@ -82,4 +82,17 @@ final class InputDataStartGateTests: XCTestCase {
         XCTAssertFalse(InputDataStartGate.mayRelease(hasStarted: false, isPanelInUse: false))
         XCTAssertTrue(InputDataStartGate.mayRelease(hasStarted: true, isPanelInUse: false))
     }
+
+    func testTheIdleBuildSkipsChatsWhereNobodyCanPost() {
+        XCTAssertFalse(InputDataStartGate.mayStartIdle(canSendMessages: false, isTextInputPanelShown: false))
+        XCTAssertTrue(InputDataStartGate.mayStartIdle(canSendMessages: true, isTextInputPanelShown: false))
+        XCTAssertTrue(InputDataStartGate.mayStartIdle(canSendMessages: false, isTextInputPanelShown: true))
+        var gate = InputDataStartGate()
+        XCTAssertTrue(gate.shouldStart(.demand), "a skipped idle build leaves the gate open for a demand or a prewarm")
+    }
+
+    func testACoveredChatKeepsItsDataThroughAShortCovering() {
+        XCTAssertGreaterThanOrEqual(InputDataStartGate.coveredReleaseDelay, 10.0, "longer than a gallery or the attach menu")
+        XCTAssertLessThanOrEqual(InputDataStartGate.coveredReleaseDelay, 60.0)
+    }
 }

@@ -344,6 +344,8 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
     private var inputMediaNodeDataIdleDisposable: Disposable?
     private var inputMediaNodeDataDisposable: Disposable?
     private var inputMediaNodeDataIsReleased = false
+    private var inputMediaNodeDataReleaseDisposable: Disposable?
+    private var inputMediaNodeDataIdleWasSkipped = false
     private var inputMediaNodeDataLifecycleObservers: [NSObjectProtocol] = []
     private var inputMediaNodeStateContext = ChatEntityKeyboardInputNode.StateContext()
         
@@ -1381,10 +1383,12 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
     /// Drops the built emoji and sticker panel data (and its Postbox views, which the promise's signal holds) unless a
     /// panel node is shown or animating away. The next trigger of the gate builds it again.
     private func releaseInputMediaNodeData() {
-        let isPanelInUse = self.inputNode is ChatEntityKeyboardInputNode || self.disappearingNode is ChatEntityKeyboardInputNode
+        let isPanelInUse = self.inputNode is ChatEntityKeyboardInputNode || self.disappearingNode is ChatEntityKeyboardInputNode || self.openStickersDisposable != nil
         guard InputDataStartGate.mayRelease(hasStarted: self.inputMediaNodeDataStartGate.hasStarted, isPanelInUse: isPanelInUse) else {
             return
         }
+        self.inputMediaNodeDataReleaseDisposable?.dispose()
+        self.inputMediaNodeDataReleaseDisposable = nil
         self.inputMediaNodeDataStartGate.release()
         self.inputMediaNodeDataIdleDisposable?.dispose()
         self.inputMediaNodeDataIdleDisposable = nil
@@ -1398,6 +1402,25 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
         self.subscribeToInputMediaNodeData()
     }
     
+    /// A short covering (the gallery, the attach menu, a push, a cancelled swipe-back) must not throw the data away and
+    /// rebuild it (about 250 ms of CPU) on return: the release waits while the chat stays covered, and a refocus cancels it.
+    private func scheduleInputMediaNodeDataRelease() {
+        self.inputMediaNodeDataReleaseDisposable?.dispose()
+        guard self.inputMediaNodeDataStartGate.hasStarted else {
+            self.inputMediaNodeDataReleaseDisposable = nil
+            return
+        }
+        self.inputMediaNodeDataReleaseDisposable = (Signal<Void, NoError>.single(Void())
+        |> delay(InputDataStartGate.coveredReleaseDelay, queue: Queue.mainQueue())).startStrict(next: { [weak self] _ in
+            guard let self, !self.isInFocus else {
+                return
+            }
+            self.releaseInputMediaNodeData()
+        })
+    }
+    
+    /// The data is not rebuilt eagerly after a release: a touch-down on the panel button, the input focus or a demand starts
+    /// it (those paths exist for exactly this), and a chat that is already in panel mode needs it at once.
     private func rearmInputMediaNodeDataIfReleased() {
         guard self.inputMediaNodeDataIsReleased, self.isInFocus, self.didInitializeInputMediaNodeDataPromise else {
             return
@@ -1405,8 +1428,6 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
         self.inputMediaNodeDataIsReleased = false
         if case .media = self.chatPresentationInterfaceState.inputMode {
             self.startInputMediaNodeDataIfNeeded(.demand)
-        } else {
-            self.scheduleIdleInputMediaNodeDataStart(after: InputDataStartGate.idleDelay)
         }
     }
     
@@ -1417,6 +1438,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
         self.displayVideoUnmuteTipDisposable?.dispose()
         self.inputMediaNodeDataDisposable?.dispose()
         self.inputMediaNodeDataIdleDisposable?.dispose()
+        self.inputMediaNodeDataReleaseDisposable?.dispose()
         for observer in self.inputMediaNodeDataLifecycleObservers {
             NotificationCenter.default.removeObserver(observer)
         }
@@ -1535,9 +1557,11 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
         self.isInFocus = isInFocus
         self.historyNode.isCoveredByAnotherScreen = !isInFocus
         if isInFocus {
+            self.inputMediaNodeDataReleaseDisposable?.dispose()
+            self.inputMediaNodeDataReleaseDisposable = nil
             self.rearmInputMediaNodeDataIfReleased()
         } else {
-            self.releaseInputMediaNodeData()
+            self.scheduleInputMediaNodeDataRelease()
         }
         
         if let inputNode = self.inputNode as? ChatEntityKeyboardInputNode {
@@ -4361,6 +4385,10 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
             let historyScrollHoldUpdated = (self.chatPresentationInterfaceState.focusedPollAddOptionMessageId != nil) != (chatPresentationInterfaceState.focusedPollAddOptionMessageId != nil)
             let updateInputTextState = self.chatPresentationInterfaceState.interfaceState.effectiveInputState != chatPresentationInterfaceState.interfaceState.effectiveInputState
             self.chatPresentationInterfaceState = chatPresentationInterfaceState
+            if self.inputMediaNodeDataIdleWasSkipped, self.isInFocus, canSendMessagesToChat(chatPresentationInterfaceState) {
+                self.inputMediaNodeDataIdleWasSkipped = false
+                self.scheduleIdleInputMediaNodeDataStart(after: InputDataStartGate.idleDelay)
+            }
             if historyScrollHoldUpdated {
                 self.controller?.historyScrollIsHeldUpdated?()
             }
@@ -4826,7 +4854,15 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
             }
             switch InputDataStartGate.idleDecision(secondsSinceLastScroll: secondsSinceLastScroll, secondsSinceLastTextChange: secondsSinceLastTextChange) {
             case .startNow:
-                self.startInputMediaNodeDataIfNeeded(.idle)
+                // A chat where nobody can post never opens the panel: nothing is built for it. The gate stays unstarted, so
+                // a demand or a prewarm still builds; when the chat becomes able to post the idle path runs again.
+                let canPost = canSendMessagesToChat(self.chatPresentationInterfaceState)
+                if InputDataStartGate.mayStartIdle(canSendMessages: canPost, isTextInputPanelShown: self.inputPanelNode is ChatTextInputPanelNode) {
+                    self.inputMediaNodeDataIdleWasSkipped = false
+                    self.startInputMediaNodeDataIfNeeded(.idle)
+                } else {
+                    self.inputMediaNodeDataIdleWasSkipped = true
+                }
             case let .retry(after):
                 self.scheduleIdleInputMediaNodeDataStart(after: after)
             }
