@@ -275,6 +275,12 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     
     private let isInForegroundPromise = ValuePromise<Bool>(false, ignoreRepeated: true)
     private var isInForegroundValue = false
+    /// For the "Resume first frame" line (`ResumeFirstFrameReport`): wall times of the latest background entry,
+    /// foreground entry and activation, and the time the foreground handler itself took. Main thread only.
+    private var resumeBackgroundEnteredAt: CFAbsoluteTime?
+    private var resumeWillEnterForegroundAt: CFAbsoluteTime?
+    private var resumeBecameActiveAt: CFAbsoluteTime?
+    private var resumeHandlerSeconds: Double?
     private let isActivePromise = ValuePromise<Bool>(false, ignoreRepeated: true)
     private var isActiveValue = false
     /// `isActive` / `isInForeground` as thread-safe flags: the VACUUM gate in the cleanup task asks on the Postbox
@@ -2681,6 +2687,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             })
         })
         
+        self.resumeBackgroundEnteredAt = CFAbsoluteTimeGetCurrent()
         self.isInForegroundValue = false
         self.isInForegroundPromise.set(false)
         self.isActiveValue = false
@@ -2787,11 +2794,16 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         // Foreground until the first committed frame (what the user waits for after the app comes back).
         let resumeSignpost = PerformanceSignposts.OneShot(PerformanceSignpostName.resumeToFirstFrame)
         let resumeStartTime = CFAbsoluteTimeGetCurrent()
+        self.resumeWillEnterForegroundAt = resumeStartTime
+        self.resumeBecameActiveAt = nil
+        self.resumeHandlerSeconds = nil
         self.resumeSignpost?.end()
         self.resumeSignpost = resumeSignpost
         SignpostCommit.afterNextCommit { [weak self] in
             resumeSignpost.end()
-            LaunchHistogram.record("resume.firstFrame", seconds: CFAbsoluteTimeGetCurrent() - resumeStartTime)
+            let resumeSeconds = CFAbsoluteTimeGetCurrent() - resumeStartTime
+            LaunchHistogram.record("resume.firstFrame", seconds: resumeSeconds)
+            self?.logResumeFirstFrame(totalSeconds: resumeSeconds, startedAt: resumeStartTime)
             if self?.resumeSignpost === resumeSignpost {
                 self?.resumeSignpost = nil
             }
@@ -2819,6 +2831,51 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         self.runForegroundTasks()
         
         SharedDisplayLinkDriver.shared.updateForegroundState(self.isActiveValue)
+        self.resumeHandlerSeconds = CFAbsoluteTimeGetCurrent() - resumeStartTime
+    }
+    
+    /// What the first frame after a resume waited for, one line in the short log (written with "Log to File" off too): the
+    /// A-F3 / E8 doubling of the resume time on one build had no cause in the logs (r1215).
+    private func logResumeFirstFrame(totalSeconds: Double, startedAt: CFAbsoluteTime) {
+        guard self.resumeWillEnterForegroundAt == startedAt else {
+            return
+        }
+        let handlerSeconds = self.resumeHandlerSeconds
+        let secondsUntilActive = self.resumeBecameActiveAt.map { $0 - startedAt }
+        let secondsInBackground = self.resumeBackgroundEnteredAt.map { startedAt - $0 }
+        let thermalState = Self.thermalStateName(ProcessInfo.processInfo.thermalState)
+        let lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
+        let logToFile = Logger.shared.logToFile
+        let tag = "App \(self.episodeId)"
+        // The footprint is read off the main thread, after the frame.
+        DispatchQueue.global(qos: .utility).async {
+            let report = ResumeFirstFrameReport(
+                totalSeconds: totalSeconds,
+                handlerSeconds: handlerSeconds,
+                secondsUntilActive: secondsUntilActive,
+                secondsInBackground: secondsInBackground,
+                thermalState: thermalState,
+                lowPowerMode: lowPowerMode,
+                logToFile: logToFile,
+                footprintBytes: ProcessMemory.current()?.footprint
+            )
+            Logger.shared.shortLog(tag, report.logLine)
+        }
+    }
+    
+    private static func thermalStateName(_ state: ProcessInfo.ThermalState) -> String {
+        switch state {
+        case .nominal:
+            return "nominal"
+        case .fair:
+            return "fair"
+        case .serious:
+            return "serious"
+        case .critical:
+            return "critical"
+        @unknown default:
+            return "unknown"
+        }
     }
     
     func runForegroundTasks() {
@@ -2836,6 +2893,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     }
 
     func handleDidBecomeActive() {
+        if self.resumeBecameActiveAt == nil {
+            self.resumeBecameActiveAt = CFAbsoluteTimeGetCurrent()
+        }
         self.writeRunState(phase: "active")
         let _ = self.censusAppIsActive.swap(true)
         self.isInForegroundValue = true
