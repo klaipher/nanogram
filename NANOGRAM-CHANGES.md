@@ -9,6 +9,7 @@ This file is a first version assembled from docs/local-development.md, CHANGELOG
 marked (check) were not re-verified against the code; correct them on the next change in that area.
 
 ### Core performance round r1215 (Mac profiling 2026-12-15, shared core)
+- Media box (Telegram-Mac encryption code in our core): the header verdict is cached by file identity (`MediaBoxHeaderVerdictCache`), so a lookup is one `lstat`.
 - State sync host: counter-stats and withheld read-state feeds sort by a tuple `sortKey` instead of `"\(key)"` (numeric order, deterministic).
 
 ### Build speed and disk use

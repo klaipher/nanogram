@@ -368,14 +368,80 @@ func mediaBoxFileHasHeader(path: String) -> Bool {
     return mediaBoxFileHasHeader(fd: fd)
 }
 
-func mediaBoxContentSize(_ path: String) -> Int64? {
-    guard let size = fileSize(path) else {
+/// What identifies one version of a file for the header verdict. A rewrite changes the inode (atomic replace), the size, the modification time
+/// or the change time, so a rewritten file never matches the identity recorded before.
+struct MediaBoxFileIdentity: Hashable {
+    let device: Int32
+    let inode: UInt64
+    let size: Int64
+    let modifiedSeconds: Int
+    let modifiedNanoseconds: Int
+    let changedSeconds: Int
+    let changedNanoseconds: Int
+
+    init(_ value: stat) {
+        self.device = value.st_dev
+        self.inode = value.st_ino
+        self.size = value.st_size
+        self.modifiedSeconds = value.st_mtimespec.tv_sec
+        self.modifiedNanoseconds = value.st_mtimespec.tv_nsec
+        self.changedSeconds = value.st_ctimespec.tv_sec
+        self.changedNanoseconds = value.st_ctimespec.tv_nsec
+    }
+}
+
+/// Remembers "does this file version start with the encryption header", so a lookup does not open, read and close the file every time
+/// (the top self-time syscall in the Mac scroll and chat-open traces). Bounded: when `capacity` is reached the map is cleared, which only
+/// costs one more probe per file. Thread-safe; the probe runs outside the lock.
+final class MediaBoxHeaderVerdictCache {
+    private let lock = NSLock()
+    private let capacity: Int
+    private var verdicts: [MediaBoxFileIdentity: Bool] = [:]
+
+    init(capacity: Int = 4096) {
+        self.capacity = max(1, capacity)
+    }
+
+    var count: Int {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        return self.verdicts.count
+    }
+
+    func hasHeader(identity: MediaBoxFileIdentity, probe: () -> Bool) -> Bool {
+        self.lock.lock()
+        let known = self.verdicts[identity]
+        self.lock.unlock()
+        if let known {
+            return known
+        }
+        let verdict = probe()
+        self.lock.lock()
+        if self.verdicts.count >= self.capacity {
+            self.verdicts.removeAll(keepingCapacity: true)
+        }
+        self.verdicts[identity] = verdict
+        self.lock.unlock()
+        return verdict
+    }
+}
+
+private let mediaBoxHeaderVerdicts = MediaBoxHeaderVerdictCache()
+
+func mediaBoxContentSize(_ path: String, cache: MediaBoxHeaderVerdictCache = mediaBoxHeaderVerdicts) -> Int64? {
+    var value = stat()
+    guard lstat(path, &value) == 0 else {
         return nil
     }
+    // Same as `fileSize`: a symbolic link counts as empty.
+    if (value.st_mode & S_IFMT) == S_IFLNK {
+        return 0
+    }
+    let size = value.st_size
     if size < MediaBoxFileCipher.headerLength {
         return size
     }
-    if mediaBoxFileHasHeader(path: path) {
+    if cache.hasHeader(identity: MediaBoxFileIdentity(value), probe: { mediaBoxFileHasHeader(path: path) }) {
         return size - MediaBoxFileCipher.headerLength
     }
     return size
