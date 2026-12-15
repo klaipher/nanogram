@@ -32,7 +32,7 @@ public class ChatMessageMediaBubbleContentNode: ChatMessageBubbleContentNode {
     
     override public var visibility: ListViewItemNodeVisibility {
         didSet {
-            self.interactiveImageNode.visibility = self.visibility != .none
+            self.interactiveImageNode.visibility = MediaPlaybackVisibility.mayPlay(self.visibility)
         }
     }
     
