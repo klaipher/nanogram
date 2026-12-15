@@ -31,9 +31,31 @@ struct TransactionWriteAttribution: Equatable {
         return "Postbox large transaction: \(site): the WAL grew by \(frames) frames during it (\(String(format: "%.1f", Double(bytes) / 1048576.0)) MB; another process's writes in between count too)"
     }
 
+    /// Frames committed outside `internalTransaction` (the time-based cleanup, upgrades), found at the next transaction.
+    static let outsideTransactionSite = "outside-transaction:0"
+
     static func siteName(file: String, line: Int) -> String {
         let name = file.split(separator: "/").last.map(String.init) ?? file
         return "\(name):\(line)"
+    }
+
+    /// Every file's frames and commits, largest first: "A.swift 120/12, B.swift 40/9". The site name is "File.swift:line".
+    static func fileTotals(sites: [(String, Site)]) -> String {
+        var files: [String: Site] = [:]
+        for (name, site) in sites {
+            let file = name.lastIndex(of: ":").map { String(name[name.startIndex ..< $0]) } ?? name
+            var entry = files[file] ?? Site()
+            entry.commits += site.commits
+            entry.frames += site.frames
+            files[file] = entry
+        }
+        let ranked = files.sorted { lhs, rhs in
+            if lhs.value.frames != rhs.value.frames {
+                return lhs.value.frames > rhs.value.frames
+            }
+            return lhs.key < rhs.key
+        }
+        return ranked.map { "\($0.key) \($0.value.frames)/\($0.value.commits)" }.joined(separator: ", ")
     }
 
     mutating func note(site: String, frames: Int) {
@@ -73,7 +95,12 @@ struct TransactionWriteAttribution: Equatable {
         if others > 0 {
             parts.append("others \(others) frames")
         }
-        let line = "Postbox WAL writes by transaction: \(self.totalFrames) frames in \(self.totalCommits) commits; \(parts.joined(separator: ", "))"
+        var line = "Postbox WAL writes by transaction: \(self.totalFrames) frames in \(self.totalCommits) commits; \(parts.joined(separator: ", "))"
+        if ranked.count > TransactionWriteAttribution.maxReportedSites {
+            // Nanogram: the top sites hide the tail ("others"). The per-file totals are complete (every file that
+            // appended a frame, frames/commits), so the tail can still be traced to a file in the next device log.
+            line += "; by file: \(TransactionWriteAttribution.fileTotals(sites: ranked.map { ($0.key, $0.value) }))"
+        }
         self.sites.removeAll()
         self.totalCommits = 0
         self.totalFrames = 0

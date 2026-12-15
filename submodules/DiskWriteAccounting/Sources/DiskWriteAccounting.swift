@@ -238,6 +238,17 @@ public struct DiskWriteSnapshot: Sendable, Equatable {
         return self.topSites(limit: limit).map { "\($0.site) \(DiskWriteSnapshot.formatBytes($0.bytes)) (\($0.commits) commits)" }.joined(separator: ", ")
     }
 
+    /// How much of the Postbox WAL bytes the call sites account for, so a gap (frames no transaction reported) shows.
+    public func walAttributionLine() -> String {
+        var walBytes: Int64 = 0
+        for (key, value) in self.bytes where key.hasPrefix("sqlite.wal.postbox") {
+            walBytes += value
+        }
+        let siteTotal = self.siteBytes.values.reduce(0, +)
+        let missing = max(0, walBytes - siteTotal)
+        return "Postbox WAL attributed to call sites: \(DiskWriteSnapshot.formatBytes(siteTotal)) of \(DiskWriteSnapshot.formatBytes(walBytes)), not attributed \(DiskWriteSnapshot.formatBytes(missing))"
+    }
+
     /// Categories by bytes written, largest first; ties by name.
     public var sortedCategories: [String] {
         let keys = Set(self.bytes.keys).union(self.writes.keys)
@@ -335,6 +346,7 @@ public struct DiskWriteSnapshot: Sendable, Equatable {
         var lines = [header] + entries
         if !self.siteBytes.isEmpty {
             lines.append("Postbox WAL by call site, this launch: \(self.formattedSites(limit: 10))")
+            lines.append(self.walAttributionLine())
         }
         return lines
     }

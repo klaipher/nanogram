@@ -3,13 +3,14 @@ import Postbox
 @testable import TelegramCore
 
 /// Validation stores a message again when the server's copy has the same edit date. When
-/// that copy is what is already stored, the message is left alone (`.skip`) instead of being
-/// rewritten with a new stable version, which re-renders it in every view.
+/// that copy is what is already stored (a batch of another view stamped the post first), the message is left alone
+/// (`.skip`) instead of being rewritten with a new stable version, which re-renders it in every view. Not on every
+/// open of a quiet channel: the first of the batches that stamp a post still writes it.
 final class HistoryValidationRestoreTests: XCTestCase {
     private let messageId = MessageId(peerId: PeerId(namespace: Namespaces.Peer.CloudChannel, id: PeerId.Id._internalFromInt64Value(77)), namespace: Namespaces.Message.Cloud, id: 10)
 
-    private func message(attributes: [MessageAttribute], media: [Media] = []) -> Message {
-        return Message(stableId: 1, stableVersion: 3, id: self.messageId, globallyUniqueId: nil, groupingKey: nil, groupInfo: nil, threadId: nil, timestamp: 100, flags: [.Incoming], tags: [], globalTags: [], localTags: [], customTags: [], forwardInfo: nil, author: nil, text: "text", attributes: attributes, media: media, peers: SimpleDictionary(), associatedMessages: SimpleDictionary(), associatedMessageIds: [], associatedMedia: [:], associatedThreadInfo: nil, associatedStories: [:])
+    private func message(attributes: [MessageAttribute], media: [Media] = [], tags: MessageTags = []) -> Message {
+        return Message(stableId: 1, stableVersion: 3, id: self.messageId, globallyUniqueId: nil, groupingKey: nil, groupInfo: nil, threadId: nil, timestamp: 100, flags: [.Incoming], tags: tags, globalTags: [], localTags: [], customTags: [], forwardInfo: nil, author: nil, text: "text", attributes: attributes, media: media, peers: SimpleDictionary(), associatedMessages: SimpleDictionary(), associatedMessageIds: [], associatedMedia: [:], associatedThreadInfo: nil, associatedStories: [:])
     }
 
     private func pts(_ message: StoreMessage?) -> [Int32] {
@@ -65,5 +66,33 @@ final class HistoryValidationRestoreTests: XCTestCase {
         for value in [Int32.min, 0, Int32.max] {
             XCTAssertNil(historyValidationRestoredMessage(self.message(attributes: [ChannelMessageStateVersionAttribute(pts: value)]), id: self.messageId, channelPts: value))
         }
+    }
+
+    // MARK: - The `notModified` answers and the core path's stamp
+
+    /// The `notModified` answers stamp every stored post of the batch with the channel's version. Those that carry it
+    /// already are left alone (`testTheSameChannelVersionLeavesTheMessageAlone`, `testNoChannelVersionLeavesTheMessageAlone`
+    /// and `testANewChannelVersionIsStored` cover the helper); at the answers, that is the second of two concurrent
+    /// batches of different views, the first having stamped the posts (`HistoryRulingsM5bTests`).
+
+    /// The core path stamps and untags: the tag is a change of its own, with or without a current version.
+    func testTheCoreStampTakesTheTagOffAPostThatCarriesTheVersion() {
+        let current = self.message(attributes: [ChannelMessageStateVersionAttribute(pts: 9)], tags: [.photoOrVideo])
+        let untagged = historyValidationRestoredMessage(current, id: self.messageId, channelPts: 9, removingTag: .photoOrVideo)
+        XCTAssertNotNil(untagged)
+        XCTAssertEqual(untagged?.tags, [])
+        XCTAssertEqual(self.pts(untagged), [9])
+    }
+
+    func testTheCoreStampLeavesAPostWithoutTheTagAndWithTheVersionAlone() {
+        let current = self.message(attributes: [ChannelMessageStateVersionAttribute(pts: 9)], tags: [.music])
+        XCTAssertNil(historyValidationRestoredMessage(current, id: self.messageId, channelPts: 9, removingTag: .photoOrVideo))
+    }
+
+    func testTheCoreStampKeepsTheOtherTags() {
+        let current = self.message(attributes: [ChannelMessageStateVersionAttribute(pts: 4)], tags: [.photoOrVideo, .music])
+        let stamped = historyValidationRestoredMessage(current, id: self.messageId, channelPts: 9, removingTag: .photoOrVideo)
+        XCTAssertEqual(stamped?.tags, [.music])
+        XCTAssertEqual(self.pts(stamped), [9])
     }
 }

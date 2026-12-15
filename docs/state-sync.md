@@ -1492,7 +1492,7 @@ pending join the context and replay it once (`testPollsQueuedWhileAChannelResetI
     over the batch's run by any writer) writes nothing and is asked again after the backoff (`raced`, V-7); an answer
     too old to store writes nothing (`stale`); otherwise the answer is written as above, the posts the confirmation found
     still there are written from the confirmation's copies (the same filters) and stamped current (the channel's pts on
-    them, V-4), on `notModified` every stored post of the batch, threads too (V-3); a post the server no longer has is
+    them, V-4), on `notModified` every stored post of the batch, threads too (V-3); a post already carrying the channel's version is left alone, and the old path's `notModified` branch does the same (`historyValidationRestoredMessage`: nil when the version is current and no tag is to come off; unseen reactions and poll votes are stored again), so the second of two views' concurrent batches writes nothing; a post the server no longer has is
     deleted, whatever the view's tag, and one it returned without a tagged view's tag is untagged. It closes no hole. A failure backs
     off on the machine's timer, with no emission of the view needed (V-5). The Lean model's `validate` choice and
     `history_revalidated_reachable` (`Proofs/History/Revalidation.lean`) cover it (`LeanSyncCoreValidationTests`).

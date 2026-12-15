@@ -21,12 +21,12 @@ final class HistoryRulingsM5bTests: StateSyncTestCase {
     private let chats = [StateSyncApi.broadcastChannel(id: 301, title: "C301")]
 
     /// A channel with posts 10 and 11 stored, both below its `invalidatedPts`, and no hole.
-    private func seedStaleChannel(threadId: Int64? = nil) -> PeerId {
+    private func seedStaleChannel(threadId: Int64? = nil, tags: MessageTags = []) -> PeerId {
         let channel = self.seedChannel(301, pts: 60, storedMessageId: nil)
         self.fixture.transaction { transaction -> Void in
             transaction.setPeerChatState(channel, state: ChannelState(pts: 60, invalidatedPts: 60, synchronizedUntilMessageId: nil))
             let messages = [10, 11].map { id -> StoreMessage in
-                return StoreMessage(id: MessageId(peerId: channel, namespace: Namespaces.Message.Cloud, id: Int32(id)), customStableId: nil, globallyUniqueId: nil, groupingKey: nil, threadId: threadId, timestamp: self.baseDate + Int32(id) - 10, flags: [.Incoming], tags: [], globalTags: [], localTags: [], forwardInfo: nil, authorId: nil, text: "post", attributes: [], media: [])
+                return StoreMessage(id: MessageId(peerId: channel, namespace: Namespaces.Message.Cloud, id: Int32(id)), customStableId: nil, globallyUniqueId: nil, groupingKey: nil, threadId: threadId, timestamp: self.baseDate + Int32(id) - 10, flags: [.Incoming], tags: tags, globalTags: [], localTags: [], forwardInfo: nil, authorId: nil, text: "post", attributes: [], media: [])
             }
             let _ = transaction.addMessages(messages, location: .UpperHistoryBlock)
         }
@@ -52,13 +52,13 @@ final class HistoryRulingsM5bTests: StateSyncTestCase {
 
     /// Views of the channel (or its thread), each validated as `AccountViewTracker` validates it on this target, kept until
     /// `until` holds or `timeout` passes.
-    private func validate(_ peerId: PeerId, threadId: Int64? = nil, views: Int = 1, timeout: Double = 5.0, until: () -> Bool) {
+    private func validate(_ peerId: PeerId, threadId: Int64? = nil, tag: MessageTags? = nil, views: Int = 1, timeout: Double = 5.0, until: () -> Bool) {
         let queue = Queue(name: "HistoryRulingsM5bTests")
         let contexts = HistoryViewStateValidationContexts(queue: queue, postbox: self.fixture.postbox, network: self.network, accountPeerId: StateSyncFixture.accountPeerId, stateManager: self.stateManager)
         let location = ChatLocationInput.peer(peerId: peerId, threadId: threadId)
         var disposables: [Disposable] = []
         for viewId in 1 ... views {
-            disposables.append(self.fixture.postbox.aroundMessageHistoryViewForLocation(location, anchor: .upperBound, ignoreMessagesInTimestampRange: nil, ignoreMessageIds: Set(), count: 50, fixedCombinedReadStates: nil, topTaggedMessageIdNamespaces: [], tag: nil, appendMessagesFromTheSameGroup: false, namespaces: .not(Namespaces.Message.allNonRegular), orderStatistics: [], additionalData: [.peerChatState(peerId)]).start(next: { view, _, _ in
+            disposables.append(self.fixture.postbox.aroundMessageHistoryViewForLocation(location, anchor: .upperBound, ignoreMessagesInTimestampRange: nil, ignoreMessageIds: Set(), count: 50, fixedCombinedReadStates: nil, topTaggedMessageIdNamespaces: [], tag: tag.map { .tag($0) }, appendMessagesFromTheSameGroup: false, namespaces: .not(Namespaces.Message.allNonRegular), orderStatistics: [], additionalData: [.peerChatState(peerId)]).start(next: { view, _, _ in
                 queue.async {
                     contexts.updateView(id: Int32(viewId), view: view, location: location)
                 }
@@ -146,6 +146,61 @@ final class HistoryRulingsM5bTests: StateSyncTestCase {
 
         XCTAssertTrue(self.server.requestNames.contains(getReplies), "no thread validation was sent: \(self.server.requestNames)")
         XCTAssertEqual(self.isCurrent(self.messageId(channel, 10)), self.corePath)
+    }
+
+    /// Two views of the channel answered `notModified`: the post is stamped once. The first answer stamps it (a new stable
+    /// version), the second finds the channel's version on it and writes nothing (`historyValidationRestoredMessage`).
+    /// Stamped for each answer, a post's stable version moved twice and every view that shows it rendered it twice.
+    func testTwoViewsNotModifiedStampAPostOnce() {
+        let channel = self.seedStaleChannel()
+        self.launchIdle()
+        self.server.always(getHistory, { _ in .result(Api.messages.Messages.messagesNotModified(.init(count: 2))) })
+        let before = self.fixture.message(self.messageId(channel, 10))?.stableVersion
+
+        self.validate(channel, views: 2, until: { self.isCurrent(self.messageId(channel, 10)) && self.server.requestNames.filter { $0 == getHistory }.count >= (self.corePath ? 1 : 2) })
+        Thread.sleep(forTimeInterval: 0.5)
+        self.server.flush()
+        self.fixture.transaction { _ in }
+
+        XCTAssertTrue(self.isCurrent(self.messageId(channel, 10)))
+        XCTAssertNotNil(before)
+        XCTAssertEqual(self.fixture.message(self.messageId(channel, 10))?.stableVersion, before.map { $0 + 1 }, "the second notModified answer rewrote a post that already carried the version")
+    }
+
+    /// The core path's untag of a post the server returned without the pinned view's tag, when the version is already on
+    /// it (another view's batch stamped it while this request was out): the tag still comes off. Untagging only with a
+    /// stale version left a ghost pinned entry.
+    func testACorePinnedUntagStillTakesTheTagOffAPostAnotherViewStamped() throws {
+        try XCTSkipUnless(self.corePath, "the core path's untag")
+        let channel = self.seedStaleChannel(tags: [.pinned])
+        self.launchIdle()
+        self.server.on("messages.search", .hold)
+        self.server.always(Name.channelsGetMessages, { _ in .result(StateSyncApi.channelMessages(pts: 60, [StateSyncApi.channelPost(id: 11, channelId: 301, date: self.baseDate + 1)], chats: self.chats)) })
+        let id = self.messageId(channel, 11)
+
+        var released = false
+        self.validate(channel, tag: .pinned, timeout: 8.0, until: {
+            if !released && self.server.requestNames.contains("messages.search") {
+                // The main view's batch stamps the post while the pinned view's request is out.
+                self.fixture.transaction { transaction -> Void in
+                    transaction.updateMessage(id, update: { current in
+                        if let stamped = historyValidationRestoredMessage(current, id: id, channelPts: 60) {
+                            return .update(stamped)
+                        }
+                        return .skip
+                    })
+                }
+                released = true
+                let _ = self.server.release("messages.search", with: .result(StateSyncApi.channelMessages(pts: 60, [StateSyncApi.channelPost(id: 10, channelId: 301, date: self.baseDate, pinned: true)], chats: self.chats)))
+                return false
+            }
+            return released && self.fixture.message(id).map { !$0.tags.contains(.pinned) } ?? false
+        })
+        self.server.dropHeld()
+
+        XCTAssertTrue(released, "no pinned validation was sent: \(self.server.requestNames)")
+        XCTAssertTrue(self.isCurrent(id), "the post was not stamped")
+        XCTAssertEqual(self.fixture.message(id)?.tags.contains(.pinned), false, "a pinned post the server returned unpinned kept its tag")
     }
 
     /// Ruling V-5: a failed batch is asked again after a backoff with no emission of the view. Today a quiet view never

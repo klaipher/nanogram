@@ -1041,30 +1041,19 @@ private func validateBatch(postbox: Postbox, network: Network, transaction: Tran
                 }
             case .notModified:
                 return postbox.transaction { transaction -> Void in
+                    let channelPts: Int32?
+                    switch historyState {
+                        case let .channel(_, channelState):
+                            channelPts = channelState.pts
+                        default:
+                            channelPts = nil
+                    }
                     for id in previous.keys {
                         transaction.updateMessage(id, update: { currentMessage in
-                            var storeForwardInfo: StoreMessageForwardInfo?
-                            if let forwardInfo = currentMessage.forwardInfo {
-                                storeForwardInfo = StoreMessageForwardInfo(authorId: forwardInfo.author?.id, sourceId: forwardInfo.source?.id, sourceMessageId: forwardInfo.sourceMessageId, date: forwardInfo.date, authorSignature: forwardInfo.authorSignature, psaType: forwardInfo.psaType, flags: forwardInfo.flags)
+                            if let restored = historyValidationRestoredMessage(currentMessage, id: currentMessage.id, channelPts: channelPts) {
+                                return .update(restored)
                             }
-                            var attributes = currentMessage.attributes
-                            for i in (0 ..< attributes.count).reversed() {
-                                switch historyState {
-                                    case .channel:
-                                        if let _ = attributes[i] as? ChannelMessageStateVersionAttribute {
-                                            attributes.remove(at: i)
-                                        }
-                                    default:
-                                        break
-                                }
-                            }
-                            switch historyState {
-                                case let .channel(_, channelState):
-                                    attributes.append(ChannelMessageStateVersionAttribute(pts: channelState.pts))
-                                default:
-                                    break
-                            }
-                            return .update(StoreMessage(id: currentMessage.id, customStableId: nil, globallyUniqueId: currentMessage.globallyUniqueId, groupingKey: currentMessage.groupingKey, threadId: currentMessage.threadId, timestamp: currentMessage.timestamp, flags: StoreMessageFlags(currentMessage.flags), tags: currentMessage.tags, globalTags: currentMessage.globalTags, localTags: currentMessage.localTags, forwardInfo: storeForwardInfo, authorId: currentMessage.author?.id, text: currentMessage.text, attributes: attributes, media: currentMessage.media))
+                            return .skip
                         })
                     }
                 }
@@ -1239,9 +1228,17 @@ private func validateReplyThreadBatch(postbox: Postbox, network: Network, transa
 /// so every view that shows the message renders it again for no change.
 /// A message with unseen reactions or poll votes is always stored again: storing it is
 /// what marks them seen while it is on screen (`InstallInteractiveReadMessagesAction`).
-func historyValidationRestoredMessage(_ currentMessage: Message, id: MessageId, channelPts: Int32?) -> StoreMessage? {
+/// `removingTag` (the core path's untagging) is a change of its own when the message has the tag.
+/// Both `notModified` answers use it too: stamping every stored post of a batch with the channel's version it
+/// already carries rewrote each of them (message row, indexes, a new stable version) on every chat open.
+func historyValidationRestoredMessage(_ currentMessage: Message, id: MessageId, channelPts: Int32?, removingTag tag: MessageTags? = nil) -> StoreMessage? {
     var attributes = currentMessage.attributes
     var attributesChanged = false
+    var tags = currentMessage.tags
+    if let tag, tags.contains(tag) {
+        tags.remove(tag)
+        attributesChanged = true
+    }
     if let channelPts = channelPts {
         let versionIsCurrent: Bool
         if let last = attributes.last as? ChannelMessageStateVersionAttribute, last.pts == channelPts, !attributes.dropLast().contains(where: { $0 is ChannelMessageStateVersionAttribute }) {
@@ -1255,7 +1252,7 @@ func historyValidationRestoredMessage(_ currentMessage: Message, id: MessageId, 
             }
         }
         attributes.append(ChannelMessageStateVersionAttribute(pts: channelPts))
-        attributesChanged = !versionIsCurrent
+        attributesChanged = attributesChanged || !versionIsCurrent
     }
     // Upstream 13.5 dropped the unseenReaction/unseenPollVote tags; the unseen state lives on the attribute and the poll.
     if !attributesChanged && !currentMessage.attributes.contains(where: { ($0 as? ReactionsMessageAttribute)?.hasUnseen == true }) && !currentMessage.media.contains(where: { ($0 as? TelegramMediaPoll)?.results.hasUnseenVotes == true }) {
@@ -1267,7 +1264,7 @@ func historyValidationRestoredMessage(_ currentMessage: Message, id: MessageId, 
         storeForwardInfo = StoreMessageForwardInfo(authorId: forwardInfo.author?.id, sourceId: forwardInfo.source?.id, sourceMessageId: forwardInfo.sourceMessageId, date: forwardInfo.date, authorSignature: forwardInfo.authorSignature, psaType: forwardInfo.psaType, flags: forwardInfo.flags)
     }
     let updatedFlags = StoreMessageFlags(currentMessage.flags)
-    return StoreMessage(id: id, customStableId: nil, globallyUniqueId: currentMessage.globallyUniqueId, groupingKey: currentMessage.groupingKey, threadId: currentMessage.threadId, timestamp: currentMessage.timestamp, flags: updatedFlags, tags: currentMessage.tags, globalTags: currentMessage.globalTags, localTags: currentMessage.localTags, forwardInfo: storeForwardInfo, authorId: currentMessage.author?.id, text: currentMessage.text, attributes: attributes, media: currentMessage.media)
+    return StoreMessage(id: id, customStableId: nil, globallyUniqueId: currentMessage.globallyUniqueId, groupingKey: currentMessage.groupingKey, threadId: currentMessage.threadId, timestamp: currentMessage.timestamp, flags: updatedFlags, tags: tags, globalTags: currentMessage.globalTags, localTags: currentMessage.localTags, forwardInfo: storeForwardInfo, authorId: currentMessage.author?.id, text: currentMessage.text, attributes: attributes, media: currentMessage.media)
 }
 
 // MARK: - The core path (M5b's decision 3)
@@ -1481,18 +1478,11 @@ private func syncCoreHistoryValidationStoreAnswer(transaction: Transaction, stor
 /// Stamps a stored post as current (the channel's pts on it), and takes `tag` off it when given.
 private func syncCoreHistoryValidationStamp(transaction: Transaction, id: MessageId, pts: Int32, removingTag tag: MessageTags?) {
     transaction.updateMessage(id, update: { currentMessage in
-        var storeForwardInfo: StoreMessageForwardInfo?
-        if let forwardInfo = currentMessage.forwardInfo {
-            storeForwardInfo = StoreMessageForwardInfo(authorId: forwardInfo.author?.id, sourceId: forwardInfo.source?.id, sourceMessageId: forwardInfo.sourceMessageId, date: forwardInfo.date, authorSignature: forwardInfo.authorSignature, psaType: forwardInfo.psaType, flags: forwardInfo.flags)
+        // Nothing to change (the post carries this version and has no tag to lose): nothing is written.
+        if let restored = historyValidationRestoredMessage(currentMessage, id: currentMessage.id, channelPts: pts, removingTag: tag) {
+            return .update(restored)
         }
-        var attributes = currentMessage.attributes
-        attributes.removeAll(where: { $0 is ChannelMessageStateVersionAttribute })
-        attributes.append(ChannelMessageStateVersionAttribute(pts: pts))
-        var tags = currentMessage.tags
-        if let tag {
-            tags.remove(tag)
-        }
-        return .update(StoreMessage(id: currentMessage.id, customStableId: nil, globallyUniqueId: currentMessage.globallyUniqueId, groupingKey: currentMessage.groupingKey, threadId: currentMessage.threadId, timestamp: currentMessage.timestamp, flags: StoreMessageFlags(currentMessage.flags), tags: tags, globalTags: currentMessage.globalTags, localTags: currentMessage.localTags, forwardInfo: storeForwardInfo, authorId: currentMessage.author?.id, text: currentMessage.text, attributes: attributes, media: currentMessage.media))
+        return .skip
     })
 }
 

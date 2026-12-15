@@ -68,6 +68,42 @@ final class SqliteValueBoxWriteAccountingTests: XCTestCase {
         }
     }
 
+    /// Measured on the owner's trace (2026-12-15): storing a row with the bytes it already has appends no WAL frame,
+    /// because SQLite overwrites a same-sized payload in place and dirties the page only when a byte differs
+    /// (`btreeOverwriteContent`). So the value box needs no compare-before-write of its own; the rewrites that cost
+    /// pages are the ones above it that change a byte (a stable version, a timestamp) or delete and insert rows.
+    /// This pins that, so a change of the SQLite build or of the upsert statement that loses it is seen.
+    func testStoringIdenticalBytesAppendsNoWalFrame() {
+        let queue = Queue(name: "SqliteValueBoxWriteAccountingTests.identical")
+        let basePath = NSTemporaryDirectory() + "SqliteValueBoxWriteAccountingTests-" + UUID().uuidString + "/postbox/db"
+        defer {
+            let _ = try? FileManager.default.removeItem(atPath: basePath)
+        }
+        queue.sync {
+            guard let valueBox = SqliteValueBox(basePath: basePath, queue: queue, isTemporary: true, isReadOnly: false, useCaches: true, removeDatabaseOnError: true, encryptionParameters: nil, upgradeProgress: { _ in }, inMemory: false) else {
+                XCTFail("could not open the database")
+                return
+            }
+            let key = ValueBoxKey(length: 8)
+            key.setInt64(0, value: 1)
+            valueBox.begin()
+            valueBox.set(self.table, key: key, value: MemoryBuffer(data: Data(repeating: 7, count: 200)))
+            valueBox.commit()
+            XCTAssertGreaterThanOrEqual(valueBox.takeLastCommitAppendedFrames(), 1)
+
+            valueBox.begin()
+            valueBox.set(self.table, key: key, value: MemoryBuffer(data: Data(repeating: 7, count: 200)))
+            valueBox.commit()
+            XCTAssertEqual(valueBox.takeLastCommitAppendedFrames(), 0, "identical bytes must not dirty a page")
+
+            valueBox.begin()
+            valueBox.set(self.table, key: key, value: MemoryBuffer(data: Data(repeating: 8, count: 200)))
+            valueBox.commit()
+            XCTAssertGreaterThanOrEqual(valueBox.takeLastCommitAppendedFrames(), 1, "a changed byte is written")
+            valueBox.internalClose()
+        }
+    }
+
     private func commitRows(_ valueBox: SqliteValueBox, from start: Int, count: Int) {
         for i in start ..< start + count {
             valueBox.begin()
@@ -188,6 +224,17 @@ final class SqliteValueBoxWriteAccountingTests: XCTestCase {
         XCTAssertEqual(DiskWriteAccounting.shared.bytesWritten(category) - before, Int64(5 * 4096))
         accounting.checkpointed(backfilledFrames: 7)
         XCTAssertEqual(DiskWriteAccounting.shared.bytesWritten(category) - before, Int64(5 * 4096), "nothing new to copy")
+    }
+
+    /// Two commits outside a transaction (the time-based cleanup, an upgrade) before the next transaction: the frames
+    /// of both are handed over, not only the last one's.
+    func testFramesOfSeveralCommitsBeforeTheNextTakeAddUp() {
+        let accounting = SqliteWalWriteAccounting(databasePath: NSTemporaryDirectory() + "SqliteWalTake-" + UUID().uuidString + "/db_sqlite", handle: nil)
+        accounting.committed(walFrames: 5)
+        accounting.committed(walFrames: 8)
+        accounting.committed(walFrames: 12)
+        XCTAssertEqual(accounting.takeLastCommitAppendedFrames(), 7, "the frames after the first commit (3 + 4), the first commit's own are not attributed")
+        XCTAssertEqual(accounting.takeLastCommitAppendedFrames(), 0, "once")
     }
 
     func testUnreadableWalFallsBackToTheFrameCount() {
