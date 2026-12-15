@@ -1893,15 +1893,19 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                     let reindex = CacheReindexSchedule.isDueInBackground(lastIndexTimestamp: lastIndexTimestamp, now: Int(CFAbsoluteTimeGetCurrent()))
                     Logger.shared.log("App \(self.episodeId)", "Cleanup task: cache reindex \(reindex ? "due" : "skipped, last \(lastIndexTimestamp.map { "\($0)" } ?? "never")")")
                     disposable.set(self.runCacheReindexTasks(lowImpact: true, reindexCache: reindex, optimizeDatabase: true, maintenanceExpired: expired, completion: {
-                        Logger.shared.log("App \(self.episodeId)", "Completed cleanup task")
+                        // The last signal (the database optimization) completes on the Postbox queue; `finish` ends the
+                        // background task, which is main-queue work, and reads state the expiry handler writes on main.
+                        Queue.mainQueue().async {
+                            Logger.shared.log("App \(self.episodeId)", "Completed cleanup task")
 
-                        // The full reindex finished, so the launch check need not repeat it for two days. Only a run that
-                        // got to the end counts: on expiry the signal is disposed and this closure never runs.
-                        if reindex {
-                            UserDefaults.standard.set(Int(CFAbsoluteTimeGetCurrent()) as NSNumber, forKey: CacheReindexSchedule.timestampKey)
+                            // The full reindex finished, so the launch check need not repeat it for two days. Only a run that
+                            // got to the end counts: on expiry the signal is disposed and this closure never runs.
+                            if reindex {
+                                UserDefaults.standard.set(Int(CFAbsoluteTimeGetCurrent()) as NSNumber, forKey: CacheReindexSchedule.timestampKey)
+                            }
+
+                            finish(true)
                         }
-
-                        finish(true)
                     }))
                 })
             }

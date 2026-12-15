@@ -4313,7 +4313,9 @@ final class PostboxImpl {
         next()
         if self.queuedInternalTransactions.with({ !$0.isEmpty }) {
             self.isQueuedDrainScheduled = true
-            self.queue.async { [weak self] in
+            // `justDispatch`, not `async`: `Queue.async` runs inline when already on the queue, which would run the whole
+            // flush in this block again and keep a pause enqueued from another thread waiting behind it.
+            self.queue.justDispatch { [weak self] in
                 guard let self else {
                     return
                 }

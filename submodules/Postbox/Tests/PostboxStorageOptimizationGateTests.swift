@@ -66,23 +66,22 @@ final class PostboxStorageOptimizationGateTests: XCTestCase {
 
     /// 14 Dec 2026, 0xdead10cc: the transactions queued while writes were paused (each can be a chat-list refresh
     /// reading cold pages) used to run in one queue block, so a pause that came during the flush waited for all of them
-    /// and the app was suspended inside one. The flush now runs one per queue turn: a pause stops it after the current
-    /// transaction, and the rest runs, in order, once writes are enabled again.
-    func testAPauseDuringTheFlushOfQueuedTransactionsStopsAfterTheRunningOne() {
+    /// and the app was suspended inside one. The flush now runs one per queue turn: a pause enqueued from another
+    /// thread while the first one runs stops the flush after it, and the rest runs, in order, once writes are enabled.
+    func testAPauseFromAnotherThreadDuringTheFlushStopsAfterTheRunningTransaction() {
         self.setCanBeginTransactions(false)
 
         let postbox: Postbox = self.fixture.postbox
         let ran = Atomic<[Int]>(value: [])
-        let pausedAgain = DispatchSemaphore(value: 0)
+        let firstStarted = DispatchSemaphore(value: 0)
+        let releaseFirst = DispatchSemaphore(value: 0)
         var disposables: [Disposable] = []
         for index in 0 ..< 3 {
             disposables.append(postbox.transaction({ _ in
                 let _ = ran.modify { $0 + [index] }
                 if index == 0 {
-                    // The app is about to be suspended: the pause arrives while the first queued transaction runs.
-                    postbox.setCanBeginTransactions(false, afterTransactionIfRunning: {
-                        pausedAgain.signal()
-                    })
+                    firstStarted.signal()
+                    let _ = releaseFirst.wait(timeout: .now() + 10.0)
                 }
             }).start())
         }
@@ -91,7 +90,16 @@ final class PostboxStorageOptimizationGateTests: XCTestCase {
         }
         XCTAssertEqual(ran.with { $0 }, [])
 
-        self.setCanBeginTransactions(true)
+        // Enable from another thread; the flush starts and blocks inside the first transaction.
+        postbox.setCanBeginTransactions(true)
+        XCTAssertEqual(firstStarted.wait(timeout: .now() + 10.0), .success)
+
+        // The pause arrives from this thread as its own queue block behind the running transaction.
+        let pausedAgain = DispatchSemaphore(value: 0)
+        postbox.setCanBeginTransactions(false, afterTransactionIfRunning: {
+            pausedAgain.signal()
+        })
+        releaseFirst.signal()
         XCTAssertEqual(pausedAgain.wait(timeout: .now() + 10.0), .success)
         self.fixture.queue.sync {
         }
