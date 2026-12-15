@@ -219,6 +219,10 @@ public class ShareRootControllerImpl {
         self.passcodeDisposable.dispose()
         self.currentPasscodeController?.dismiss()
         self.currentPasscodeController = nil
+        // BCD-10: the share screen holds the account contexts (and through them the network); once the UI has
+        // ended nothing may keep them alive, so a resumed extension does not reconnect or write to the shared
+        // database. The subscriptions that built it were disposed above.
+        self.currentShareController = nil
     }
     
     public func viewDidLayoutSubviews(view: UIView, traitCollection: UITraitCollection) {
