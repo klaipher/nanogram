@@ -66,4 +66,20 @@ final class InputDataStartGateTests: XCTestCase {
         let decision = InputDataStartGate.idleDecision(secondsSinceLastScroll: 0.25, secondsSinceLastTextChange: 0.1)
         XCTAssertEqual(decision, .retry(after: max(InputDataStartGate.scrollQuietPeriod - 0.25, InputDataStartGate.typingQuietPeriod - 0.1)))
     }
+
+    func testReleaseLetsTheNextTriggerBuildOnceAgain() {
+        var gate = InputDataStartGate()
+        XCTAssertFalse(gate.release(), "nothing built, nothing to release")
+        XCTAssertTrue(gate.shouldStart(.idle))
+        XCTAssertTrue(gate.release())
+        XCTAssertFalse(gate.hasStarted)
+        XCTAssertTrue(gate.shouldStart(.demand), "the panel opened after a release must build the data again")
+        XCTAssertFalse(gate.shouldStart(.idle), "and still only once")
+    }
+
+    func testDataIsNeverReleasedUnderAShownPanel() {
+        XCTAssertFalse(InputDataStartGate.mayRelease(hasStarted: true, isPanelInUse: true))
+        XCTAssertFalse(InputDataStartGate.mayRelease(hasStarted: false, isPanelInUse: false))
+        XCTAssertTrue(InputDataStartGate.mayRelease(hasStarted: true, isPanelInUse: false))
+    }
 }

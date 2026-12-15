@@ -343,6 +343,8 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
     private var lastInputTextChangeTimestamp: Double?
     private var inputMediaNodeDataIdleDisposable: Disposable?
     private var inputMediaNodeDataDisposable: Disposable?
+    private var inputMediaNodeDataIsReleased = false
+    private var inputMediaNodeDataLifecycleObservers: [NSObjectProtocol] = []
     private var inputMediaNodeStateContext = ChatEntityKeyboardInputNode.StateContext()
         
     let navigateButtons: ChatHistoryNavigationButtons
@@ -1342,6 +1344,26 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
             })
         }
         
+        self.subscribeToInputMediaNodeData()
+        
+        // The panel data is ~25 MB per chat (thousands of items); a chat that is not on screen, or an app that is in the
+        // background or short of memory, must not keep it. It is rebuilt through the same gate when the chat is seen again.
+        let center = NotificationCenter.default
+        self.inputMediaNodeDataLifecycleObservers = [
+            center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main, using: { [weak self] _ in
+                self?.releaseInputMediaNodeData()
+            }),
+            center.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main, using: { [weak self] _ in
+                self?.releaseInputMediaNodeData()
+            }),
+            center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main, using: { [weak self] _ in
+                self?.rearmInputMediaNodeDataIfReleased()
+            })
+        ]
+    }
+    
+    private func subscribeToInputMediaNodeData() {
+        self.inputMediaNodeDataDisposable?.dispose()
         self.inputMediaNodeDataDisposable = (self.inputMediaNodeDataPromise.get()
         |> deliverOnMainQueue).startStrict(next: { [weak self] value in
             guard let strongSelf = self else {
@@ -1356,6 +1378,38 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
         })
     }
     
+    /// Drops the built emoji and sticker panel data (and its Postbox views, which the promise's signal holds) unless a
+    /// panel node is shown or animating away. The next trigger of the gate builds it again.
+    private func releaseInputMediaNodeData() {
+        let isPanelInUse = self.inputNode is ChatEntityKeyboardInputNode || self.disappearingNode is ChatEntityKeyboardInputNode
+        guard InputDataStartGate.mayRelease(hasStarted: self.inputMediaNodeDataStartGate.hasStarted, isPanelInUse: isPanelInUse) else {
+            return
+        }
+        self.inputMediaNodeDataStartGate.release()
+        self.inputMediaNodeDataIdleDisposable?.dispose()
+        self.inputMediaNodeDataIdleDisposable = nil
+        self.inputMediaNodeDataIsReleased = true
+        if let inputMediaNodeData = self.inputMediaNodeData {
+            OffMainRelease.release(inputMediaNodeData.itemGroupsForOffMainRelease)
+        }
+        self.inputMediaNodeData = nil
+        // A new promise: the old one drops its signal subscription (and the data it last held) when it goes.
+        self.inputMediaNodeDataPromise = Promise<ChatEntityKeyboardInputNode.InputData>()
+        self.subscribeToInputMediaNodeData()
+    }
+    
+    private func rearmInputMediaNodeDataIfReleased() {
+        guard self.inputMediaNodeDataIsReleased, self.isInFocus, self.didInitializeInputMediaNodeDataPromise else {
+            return
+        }
+        self.inputMediaNodeDataIsReleased = false
+        if case .media = self.chatPresentationInterfaceState.inputMode {
+            self.startInputMediaNodeDataIfNeeded(.demand)
+        } else {
+            self.scheduleIdleInputMediaNodeDataStart(after: InputDataStartGate.idleDelay)
+        }
+    }
+    
     deinit {
         self.companionSettingsDisposable?.dispose()
         self.interactiveEmojisDisposable?.dispose()
@@ -1363,6 +1417,9 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
         self.displayVideoUnmuteTipDisposable?.dispose()
         self.inputMediaNodeDataDisposable?.dispose()
         self.inputMediaNodeDataIdleDisposable?.dispose()
+        for observer in self.inputMediaNodeDataLifecycleObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
         self.inlineSearchResultsReadyDisposable?.dispose()
         self.loadMoreSearchResultsDisposable?.dispose()
         // The panel data holds thousands of items; freeing it here cost ~75 ms of the close. Hand the item groups
@@ -1477,6 +1534,11 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
     func inFocusUpdated(isInFocus: Bool) {
         self.isInFocus = isInFocus
         self.historyNode.isCoveredByAnotherScreen = !isInFocus
+        if isInFocus {
+            self.rearmInputMediaNodeDataIfReleased()
+        } else {
+            self.releaseInputMediaNodeData()
+        }
         
         if let inputNode = self.inputNode as? ChatEntityKeyboardInputNode {
             inputNode.simulateUpdateLayout(isVisible: isInFocus)

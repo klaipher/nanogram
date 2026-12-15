@@ -58,6 +58,21 @@ public struct InputDataStartGate {
     public init() {
     }
 
+    /// Whether a chat may drop its built panel data now: never while a panel node is shown or still animating away
+    /// (it holds the data and listens to the promise), and only when a build has started at all.
+    public static func mayRelease(hasStarted: Bool, isPanelInUse: Bool) -> Bool {
+        return hasStarted && !isPanelInUse
+    }
+
+    /// Forget the build: the chat released its data (it was covered, the app went to the background or got a memory
+    /// warning), so the next trigger builds it once again. Returns whether there was anything to release.
+    @discardableResult
+    public mutating func release() -> Bool {
+        let wasStarted = self.hasStarted
+        self.hasStarted = false
+        return wasStarted
+    }
+
     /// True exactly once: for the first trigger.
     public mutating func shouldStart(_ trigger: Trigger) -> Bool {
         if self.hasStarted {
