@@ -1859,7 +1859,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                         // A finished task waits for the running transaction for as long as the background time allows
                         // (a 3 s cap ended it under a chat-list refresh, 14 Dec 2026); after the expiration there is
                         // no time to spare.
-                        let maximumWait = expired.with { $0 } ? BackgroundTaskRelease.completionMaximumWait : BackgroundTaskRelease.taskMaximumWait
+                        let maximumWait = (expired.with { $0 }) ? BackgroundTaskRelease.completionMaximumWait : BackgroundTaskRelease.taskMaximumWait
                         cleanupDrain = wakeupManager.endCleanupProcessingTask(maximumWait: maximumWait, end)
                     } else {
                         end()
