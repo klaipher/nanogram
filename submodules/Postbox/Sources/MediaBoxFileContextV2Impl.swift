@@ -518,7 +518,7 @@ public final class MediaBoxFileContextV2Impl: MediaBoxFileContext {
             
             switch result {
             case let .dataPart(resourceOffset, data, dataRange, complete):
-                if !self.processWrite(resourceOffset: resourceOffset, data: data, dataRange: dataRange) {
+                if !self.processWrite(resourceOffset: resourceOffset, data: data, dataRange: dataRange, skipsFilledRanges: fetch != nil) {
                     self.handleWriteFailure(from: fetch)
                     return
                 }
@@ -642,7 +642,12 @@ public final class MediaBoxFileContextV2Impl: MediaBoxFileContext {
         /// Writes `dataRange` of `data` at `resourceOffset` and records it in the map.
         /// Returns false when the bytes are not known to be on disk; the caller decides
         /// what that means (a fetch fails, a local store is merely logged).
-        private func processWrite(resourceOffset: Int64, data: Data, dataRange: Range<Int64>) -> Bool {
+        ///
+        /// `skipsFilledRanges` (a fetch's part, never a local store or a header replacement, which overwrite on purpose):
+        /// the bytes the map already lists are not written again. A ranged fetch that overlaps what an earlier one
+        /// stored (a player's range next to the autoplay prefetch, a retry) carried the same resource bytes, so writing
+        /// them again only costs disk writes. The encrypted partial does this already (`processEncryptedWrite`).
+        private func processWrite(resourceOffset: Int64, data: Data, dataRange: Range<Int64>, skipsFilledRanges: Bool = false) -> Bool {
             guard let destinationFile = self.destinationFile else {
                 postboxLog("MediaBoxFileContextV2Impl: no destination file for \(self.partialPath)")
                 return false
@@ -682,27 +687,43 @@ public final class MediaBoxFileContextV2Impl: MediaBoxFileContext {
                 return self.processEncryptedWrite(destinationFile: destinationFile, keystream: keystream, resourceOffset: resourceOffset, data: data, dataRange: dataRange)
             }
             
+            // The pieces of this part the map does not list yet (all of it, unless `skipsFilledRanges`).
+            let wholePart: Range<Int64> = resourceOffset ..< (resourceOffset + Int64(dataRange.count))
+            var piecesToWrite: [Range<Int64>] = [wholePart]
+            if skipsFilledRanges && !wholePart.isEmpty {
+                piecesToWrite = RangeSet<Int64>(wholePart).subtracting(self.fileMap.ranges).ranges.map { $0 }
+                if piecesToWrite.isEmpty {
+                    return true
+                }
+            }
+            
             var failure: String?
             do {
                 try destinationFile.access { fd in
-                    if fd.seek(position: resourceOffset) {
-                        let written = data.withUnsafeBytes { rawBytes -> Int in
-                            let bytes = rawBytes.baseAddress!.assumingMemoryBound(to: UInt8.self)
-                            
-                            return fd.write(bytes.advanced(by: Int(dataRange.lowerBound)), count: dataRange.count)
+                    for piece in piecesToWrite {
+                        let pieceOffsetInData = Int(piece.lowerBound - resourceOffset) + Int(dataRange.lowerBound)
+                        let pieceCount = Int(piece.upperBound - piece.lowerBound)
+                        if fd.seek(position: piece.lowerBound) {
+                            let written = data.withUnsafeBytes { rawBytes -> Int in
+                                let bytes = rawBytes.baseAddress!.assumingMemoryBound(to: UInt8.self)
+                                
+                                return fd.write(bytes.advanced(by: pieceOffsetInData), count: pieceCount)
+                            }
+                            if written > 0 {
+                                DiskWriteAccounting.shared.add(self.writeAccountingCategory, bytes: written)
+                            }
+                            // `write(2)` may return short (disk full, file-size limit) or -1.
+                            // Only a full write may be recorded in the map: the map is the
+                            // authority for what is on disk, and once `sum == truncationSize`
+                            // the partial is linked as the complete file with no way back.
+                            if written != pieceCount {
+                                failure = "short write: \(written) of \(pieceCount) bytes at \(piece.lowerBound)"
+                                return
+                            }
+                        } else {
+                            failure = "error seeking to \(piece.lowerBound)"
+                            return
                         }
-                        if written > 0 {
-                            DiskWriteAccounting.shared.add(self.writeAccountingCategory, bytes: written)
-                        }
-                        // `write(2)` may return short (disk full, file-size limit) or -1.
-                        // Only a full write may be recorded in the map: the map is the
-                        // authority for what is on disk, and once `sum == truncationSize`
-                        // the partial is linked as the complete file with no way back.
-                        if written != dataRange.count {
-                            failure = "short write: \(written) of \(dataRange.count) bytes at \(resourceOffset)"
-                        }
-                    } else {
-                        failure = "error seeking to \(resourceOffset)"
                     }
                 }
             } catch let e {

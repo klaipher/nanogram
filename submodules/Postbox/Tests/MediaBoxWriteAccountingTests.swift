@@ -102,6 +102,52 @@ final class MediaBoxWriteAccountingTests: XCTestCase {
         self.mediaBox.dataQueue.sync {}
     }
 
+    /// A fetcher that serves the fixed `window` of `data` in 16 KB parts whatever is asked, as a ranged fetch that
+    /// overlaps what an earlier one stored does.
+    private func installWindowFetcher(data: Data, window: Range<Int>) {
+        self.mediaBox.fetchResource = { _, ranges, _ in
+            return ranges
+            |> castError(MediaResourceDataFetchError.self)
+            |> take(1)
+            |> mapToSignal { _ -> Signal<MediaResourceDataFetchResult, MediaResourceDataFetchError> in
+                return Signal { subscriber in
+                    var offset = window.lowerBound
+                    while offset < window.upperBound {
+                        let end = min(offset + 16 * 1024, window.upperBound)
+                        subscriber.putNext(.dataPart(resourceOffset: Int64(offset), data: data.subdata(in: offset ..< end), range: 0 ..< Int64(end - offset), complete: false))
+                        offset = end
+                    }
+                    return EmptyDisposable
+                }
+            }
+        }
+    }
+
+    func testAFetchPartOverRangesAlreadyStoredIsNotWrittenAgain() throws {
+        let data = self.payload(100_000)
+        let resource = TestResource("video-overlap", size: Int64(data.count))
+        let before = DiskWriteAccounting.shared.bytesWritten("mediaBox.video")
+        self.installWindowFetcher(data: data, window: 0 ..< 32_768)
+        self.fetchRange(resource, 0 ..< 30_000, contentType: 2)
+        XCTAssertEqual(DiskWriteAccounting.shared.bytesWritten("mediaBox.video") - before, 32_768)
+
+        // The second fetch's parts cover 16,384 ..< 49,152, half of it stored already.
+        self.installWindowFetcher(data: data, window: 16_384 ..< 49_152)
+        self.fetchRange(resource, 30_000 ..< 49_152, contentType: 2)
+        XCTAssertEqual(DiskWriteAccounting.shared.bytesWritten("mediaBox.video") - before, 49_152, "only the 16,384 new bytes are written")
+
+        // What is read back is still the resource's bytes.
+        let read = self.expectation(description: "read")
+        var result: Data?
+        let disposable = self.mediaBox.resourceData(resource, size: Int64(data.count), in: 0 ..< 49_152, mode: .partial).start(next: { value, _ in
+            result = value
+            read.fulfill()
+        })
+        self.wait(for: [read], timeout: 10.0)
+        disposable.dispose()
+        XCTAssertEqual(result, data.subdata(in: 0 ..< 49_152))
+    }
+
     func testDownloadedBytesAreCountedOnceUnderTheirMediaType() {
         let data = self.payload(100_000)
         self.installFetcher(data: data, partSize: 16 * 1024)
