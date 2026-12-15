@@ -7,11 +7,21 @@ Source: Telegram-iOS release-13.5's `submodules/TgVoipWebrtc/CLAUDE.md`, moved h
 What AV1 in `InstanceV2ReferenceImpl` needs at build time. Its behaviour is in `tgcalls/CLAUDE.md`, "AV1 in
 InstanceV2ReferenceImpl".
 
-- **SVT-AV1** is vendored at v4.2.0 (upstream commit `9292ec8e32bce26f781f277ec8739b53426c4300`) in
+- **SVT-AV1** is vendored at v4.3.1 (upstream commit `462771f87694e959cc1d3f9addde23d7015662e3`, github.com/AOMediaCodec/SVT-AV1; 4.2.0 was `9292ec8e`) in
   `third-party/svt-av1/SVT-AV1/`. The tree holds the CMake files, `Source/API`, `Source/Lib`, the `fastfeat` and
   `safestringlib` third-party directories it builds, and the licences.
   - The genrule `svt_av1_build` runs `build-svt-av1-bazel.sh` (CMake with Unix Makefiles, webp's pattern) and produces
     `libSvtAv1Enc.a`. `cc_library svt_av1` exports the header as `svt-av1/EbSvtAv1Enc.h`.
+  - The tree is upstream's, unmodified (diff against the tag is empty for the vendored directories). An update replaces
+    `Source/API`, `Source/Lib`, `third_party/{fastfeat,safestringlib}`, `cmake/toolchains`, `CMakeLists.txt` and the licences
+    from the new tag. Check `EbSvtAv1EncConfiguration` for new fields (`svt_av1_enc_init_handle` sets their defaults; the
+    struct size does not change, new bytes come out of the padding) and the `OFF` CMake options (`MINIMAL_BUILD`,
+    `MOBILE_BUILD` excludes `RTC_BUILD`, `ENABLE_FAST_DECODE_3`): none is passed. `tests/SvtAv1ApiTest.cpp` pins the
+    defaults of the opt-in fields (frame skipping, runtime mini-GOP, fast-decode bits).
+  - 4.3.x RTC changes that are on without an option, so they need the on-device AV1 call check against 4.2.0 (picture
+    quality and CPU): retuned presets, low-delay tile parallelism inside the encoder, screen-content tools in RTC
+    (`RTC_INTRABC`, `FTR_RTC_INTER_PALETTE` in `EbDebugMacros.h`, content-gated), faster CBR recovery after key frames and
+    64-byte aligned picture rows (4.3.1: 8-11% fewer cycles at presets 7-12).
   - It always builds `CMAKE_BUILD_TYPE=Release` with `RTC_BUILD=ON`, in debug configurations too: an unoptimised
     encoder cannot keep up in real time.
   - The script gives the deployment target to the assembler as well (`ASMFLAGS`). CMake builds the NEON `.S` files as

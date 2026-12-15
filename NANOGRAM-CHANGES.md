@@ -950,7 +950,7 @@ Entries below were in the code and CHANGELOG.md but not here; each was checked a
   td at our own pins (libvpx follows a main commit after v1.17.0, since 2026-12-06 7455465e, 20 commits past 13.5's 83cecfe8 (below), with our arm64-simulator patch for iOS 26.0, not 13.5's ios7.0 variant; following a main commit instead of a tag is an open owner decision); one test simulator (`build-system/bazel-utils/test_simulator.bzl`, kept by `tools/dev/set-test-simulator.py`); xctestrunner carries only our `xctestrunner-xcresult-expected-failures.patch` (upstream 13.5's `xctestrunner-expected-failures.patch` covers less and is deleted, a165bf9a8).
 - Ahead of Telegram-iOS 13.5 since 2026-12-06 (a014a48bb, 7aaed302e): Bazel 9.3.3 (13.5: 9.2.0), Xcode 27.2 in
   `versions.json` (13.5: 27.1, `xcode` and `deploy_xcode`), bazel_features 1.57.0, rules_cc 0.2.29, rules_shell 0.10.0, Go
-  SDK 1.27.4, CMake 4.5.1 and Meson 1.11.2 (13.5: 4.1.2 and 1.6.0; Meson stays below 1.12 for Xcode's Python 3.9);
+  SDK 1.27.4, CMake 4.5.1 and Meson 1.12.1 (13.5: 4.1.2 and 1.6.0; since 2026-12-16 Meson runs on a pinned standalone CPython 3.13, `build-system/python/meson_python.bzl`, because Xcode's Python 3.9 is too old for 1.12); SVT-AV1 4.3.1 (13.5: 4.2.0, unmodified);
   dav1d 1.5.5 from code.videolan.org (13.5: ali-fareed/dav1d 330e2067, 1.5.0+); libvpx main 7455465e, 20 commits past
   13.5's 83cecfe8 (VP9 fixes 61cd13437 and a533e17b3); WAMR 2.4.6 as a submodule (13.5 vendors 2.4.5); libwebp at
   991170bb on upstream's 1.6.0 branch (13.5 vendors 1.3.2); tlottie 59164037, v1.0.7 plus the Cargo.lock and AVX-kernel
