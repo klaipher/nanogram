@@ -377,9 +377,33 @@ void TestPacketsAreLowOverheadObus() {
     }
 }
 
+// 4.3.0 and 4.3.1 added opt-in options. The call encoder never sets them, so they must stay at their library defaults:
+// CBR frame skipping off (send_picture would return EB_NoErrorFrameSkipped, which tgcalls treats as a failure), no
+// runtime mini-GOP growth, no fast-decode override bits, 64 pixel ROI blocks, no ROI map, no managed references, and
+// no bitstream tiles. The struct keeps its 4.2.0 size (the new bytes come out of the padding).
+void TestNewOptionsStayAtDefaults() {
+    EbSvtAv1EncConfiguration config;
+    std::memset(&config, 0, sizeof(config));
+    EbComponentType *handle = nullptr;
+    CHECK_TRUE(svt_av1_enc_init_handle(&handle, &config) == EB_ErrorNone);
+    CHECK_TRUE(config.max_allowed_consecutive_frames_skips == 0);
+    CHECK_TRUE(config.max_hierarchical_levels == 0);
+    CHECK_TRUE(config.fast_decode_user_opts == 0);
+    CHECK_TRUE(config.roi_map_block_size == 64);
+    CHECK_TRUE(config.enable_roi_map == 0);
+    CHECK_TRUE(config.max_managed_refs == 0);
+    CHECK_TRUE(config.tile_rows == -1 && config.tile_columns == -1);
+    CHECK_TRUE(config.fast_decode == 0);
+    CHECK_TRUE(config.tier == 0);
+    if (handle) {
+        svt_av1_enc_deinit_handle(handle);
+    }
+}
+
 } // namespace
 
 int main() {
+    TestNewOptionsStayAtDefaults();
     TestRtcLowDelayEncodes();
     TestRateChangeWithoutReinit();
     TestForcedKeyframe();
