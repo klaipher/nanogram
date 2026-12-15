@@ -209,6 +209,11 @@ public class ShareRootControllerImpl {
     }
     
     public func viewWillDisappear() {
+        if !self.isDismissed {
+            // BCD-10: the share log kept cycling sockets for 44 minutes after one upload; this line marks where the
+            // extension's UI ended, so the log shows what ran after it.
+            Logger.shared.log("ShareExtension", "dismissed")
+        }
         self.isDismissed = true
         self.disposable.dispose()
         self.passcodeDisposable.dispose()
