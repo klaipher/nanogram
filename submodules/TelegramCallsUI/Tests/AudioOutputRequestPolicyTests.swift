@@ -54,4 +54,19 @@ final class AudioOutputRequestPolicyTests: XCTestCase {
         enforcement.reset()
         XCTAssertTrue(enforcement.shouldAttempt())
     }
+
+    func testCoalescerKeepsOnlyTheLastRequestOfATurn() {
+        var coalescer = AudioOutputRequestCoalescer<String>()
+        XCTAssertTrue(coalescer.submit("builtin"))
+        XCTAssertFalse(coalescer.submit("speaker"))
+        XCTAssertEqual(coalescer.take(), "speaker")
+        XCTAssertNil(coalescer.take())
+    }
+
+    func testCoalescerSchedulesAgainForTheNextTurn() {
+        var coalescer = AudioOutputRequestCoalescer<String>()
+        XCTAssertTrue(coalescer.submit("speaker"))
+        _ = coalescer.take()
+        XCTAssertTrue(coalescer.submit("builtin"))
+    }
 }

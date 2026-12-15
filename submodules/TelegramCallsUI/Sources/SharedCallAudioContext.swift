@@ -38,6 +38,7 @@ public final class SharedCallAudioContext {
     private var reportedAudioOutput: AudioSessionOutput?
     public private(set) var currentAudioOutputValue: AudioSessionOutput = .builtin
     private var didSetCurrentAudioOutputValue: Bool = false
+    private var audioOutputRequestCoalescer = AudioOutputRequestCoalescer<AudioSessionOutput>()
     var audioOutputState: Signal<([AudioSessionOutput], AudioSessionOutput?), NoError> {
         return self.audioOutputStatePromise.get()
     }
@@ -396,6 +397,20 @@ public final class SharedCallAudioContext {
         self.initialSetupTimer = nil
         self.isInitialOutputPending = false
         
+        // Requests of one main-queue turn collapse into the last one (AudioOutputRequestCoalescer).
+        if self.audioOutputRequestCoalescer.submit(output) {
+            Queue.mainQueue().async { [weak self] in
+                guard let self, let output = self.audioOutputRequestCoalescer.take() else {
+                    return
+                }
+                self.applyAudioOutputRequest(output)
+            }
+        } else {
+            CallDiagnostics.log("audio output request \(audioOutputLogName(output)) replaces the one queued in the same turn")
+        }
+    }
+    
+    private func applyAudioOutputRequest(_ output: AudioSessionOutput) {
         let decision = audioOutputRequestDecision(requested: output, lastRequested: self.didSetCurrentAudioOutputValue ? self.currentAudioOutputValue : nil, reported: self.reportedAudioOutput)
         CallDiagnostics.log(audioOutputRequestLogLine(requested: audioOutputLogName(output), lastRequested: self.didSetCurrentAudioOutputValue ? audioOutputLogName(self.currentAudioOutputValue) : nil, reported: self.reportedAudioOutput.map { audioOutputLogName($0) }, decision: decision, hasSessionControl: self.audioSessionControl != nil, viaCallKit: self.callKitIntegration != nil))
         guard decision == .apply else {
