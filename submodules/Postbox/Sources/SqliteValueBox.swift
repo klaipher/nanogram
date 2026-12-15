@@ -250,6 +250,15 @@ func isTransientSqliteResultCode(_ code: Int32) -> Bool {
     }
 }
 
+/// Whether a failed prepare, or a failed CREATE TABLE, with this result code is explained by the state of the device
+/// (a full disk, an I/O error, a lock held elsewhere, memory pressure, a database file that was moved or removed under
+/// the connection) and not by the statement or the file's content. The statement is then skipped, like a disposable
+/// database's: a read finds nothing, a write is dropped, and the next one tries again (13.2 202611152047 trapped in
+/// `prepareStatement` on the table of a CREATE that had failed).
+func isSkippablePrepareFailureCode(_ code: Int32) -> Bool {
+    return isTransientSqliteResultCode(code) || code & 0xff == SQLITE_READONLY
+}
+
 /// Whether a failed `sqlite3_open_v2` with this errno counts toward the open-failure valve.
 /// EPERM (and, to be safe, EACCES) is what data protection returns while the device is
 /// locked (a background launch before the first unlock), and the resource errnos clear on
@@ -1132,8 +1141,9 @@ public final class SqliteValueBox: ValueBox {
     }
 
     /// Prepares `sql` on this connection. A statement that cannot be prepared traps with
-    /// SQLite's message, unless the database is disposable: then it is logged and nil returned,
-    /// and the caller skips its read or write.
+    /// SQLite's message, unless the database is disposable or the failure is a device condition
+    /// (`isSkippablePrepareFailureCode`): then it is logged and nil returned, and the caller
+    /// skips its read or write.
     private func prepareStatement(_ sql: String, database: Database? = nil, persistent: Bool = true) -> SqlitePreparedStatement? {
         let handle = (database ?? self.database).handle
         var statement: OpaquePointer? = nil
@@ -1148,8 +1158,9 @@ public final class SqliteValueBox: ValueBox {
         } else {
             errorText = "SQL error \(status)"
         }
-        postboxLog("SqliteValueBox: could not prepare (\(status)) \(sql): \(errorText)")
-        if self.mayTrap {
+        postboxLog("SqliteValueBox: could not prepare (\(status), extended \(sqlite3_extended_errcode(handle))) \(sql): \(errorText)")
+        // Only a statement that is wrong, or a damaged file, traps; a device condition skips the statement.
+        if self.mayTrap && !isSkippablePrepareFailureCode(status) && !isSkippablePrepareFailureCode(sqlite3_extended_errcode(handle)) {
             postboxLogSync()
             preconditionFailure(errorText)
         }
@@ -1332,17 +1343,22 @@ public final class SqliteValueBox: ValueBox {
         return tables
     }
     
-    /// The table, created if needed. Nil only for a disposable database whose table could not be
-    /// created; it is not recorded, so the next write tries again.
+    /// The table, created if needed. Nil only for a disposable database, or a CREATE that failed for a device
+    /// condition (`isSkippablePrepareFailureCode`); it is not recorded, so the next write tries again.
     private func checkTable(_ table: ValueBoxTable) -> SqliteValueBoxTable? {
         precondition(self.queue.isCurrent())
         if let currentTable = self.tables[table.id] {
             precondition(currentTable.table.keyType == table.keyType)
             return currentTable
         } else {
-            if !self.createTable(database: self.database, table: table) && self.isDisposable {
-                postboxLog("SqliteValueBox: could not create t\(table.id) in a disposable database, skipping [\(self.databasePath)]")
-                return nil
+            if !self.createTable(database: self.database, table: table) {
+                // A CREATE that failed for a device condition is not recorded either: recording it made the next
+                // statement on the table trap on "no such table" (SQLITE_ERROR, which no longer says why).
+                let code = sqlite3_extended_errcode(self.database.handle)
+                if self.isDisposable || isSkippablePrepareFailureCode(code) {
+                    postboxLog("SqliteValueBox: could not create t\(table.id) (\(code)), skipping [\(self.databasePath)]")
+                    return nil
+                }
             }
             let resultTable = SqliteValueBoxTable(table: table, hasPrimaryKey: true)
             self.tables[table.id] = resultTable
@@ -1386,7 +1402,7 @@ public final class SqliteValueBox: ValueBox {
             case .int64:
                 resultCode = database.execute("CREATE TABLE IF NOT EXISTS t\(table.id) (key INTEGER PRIMARY KEY, value BLOB)")
         }
-        assert(resultCode || self.isDisposable || mayFail)
+        assert(resultCode || self.isDisposable || mayFail || isSkippablePrepareFailureCode(sqlite3_extended_errcode(database.handle)))
         return resultCode
     }
     
@@ -1954,8 +1970,9 @@ public final class SqliteValueBox: ValueBox {
     
     private func copyStatement(fromTable: ValueBoxTable, fromKey: ValueBoxKey, toTable: ValueBoxTable, toKey: ValueBoxKey) -> SqlitePreparedStatement? {
         precondition(self.queue.isCurrent())
-        let _ = checkTable(fromTable)
-        let _ = checkTable(toTable)
+        guard self.checkTable(fromTable) != nil, self.checkTable(toTable) != nil else {
+            return nil
+        }
         checkTableKey(fromTable, fromKey)
         checkTableKey(toTable, toKey)
         
