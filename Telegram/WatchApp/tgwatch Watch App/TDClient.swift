@@ -99,6 +99,10 @@ final class TDClient {
     /// closed itself. Reset by `start()`.
     private var teardownRequested = false
 
+    /// Recreations of the TDLib client after a close the app did not ask for; reset on `.ready`.
+    private var restartAttempts = 0
+    private var restartTask: Task<Void, Never>?
+
     private var hasSentTdlibParameters = false
     private var hasFetchedMe = false
 
@@ -191,6 +195,7 @@ final class TDClient {
     func close() async {
         guard let client else { return }
         teardownRequested = true
+        restartTask?.cancel()
         do {
             _ = try await client.close()
         } catch {
@@ -288,6 +293,7 @@ final class TDClient {
                 requestQrCodeAuthenticationIfNeeded()
             }
             if case .ready = mapped {
+                restartAttempts = 0
                 if !hasFetchedMe {
                     hasFetchedMe = true
                     fetchMe()
@@ -334,6 +340,11 @@ final class TDClient {
                 activeHistory = nil
                 activeStickerPicker = nil
                 resumeClosingIfPending()
+                if ClientRestartPolicy.shouldRestart(requestedByApp: requestedByApp, attemptsMade: restartAttempts) {
+                    scheduleRestartAfterUnexpectedClose(from: previousState)
+                } else if !requestedByApp {
+                    WatchEventJournal.shared.record("tdlib", "unexpected close", detail: "from \(previousState.logDescription), not recreated again")
+                }
             }
             return
         }
@@ -342,6 +353,36 @@ final class TDClient {
         chatList?.handle(update)
         activeHistory?.handle(update)
         activeStickerPicker?.handle(update)
+    }
+
+    /// TDLib closed without the app asking (a database error, a revoke that finished while no watchdog was
+    /// armed): the closed screen would be a dead end until a relaunch. Creates the client again once, after a
+    /// backoff, on the same database. A revoked key then lands on the QR login instead.
+    private func scheduleRestartAfterUnexpectedClose(from previous: AuthState) {
+        restartAttempts += 1
+        let delay = ClientRestartPolicy.backoff(attempt: restartAttempts)
+        logger.notice("unexpected close from \(previous.logDescription, privacy: .public); recreating the client")
+        WatchEventJournal.shared.record("tdlib", "unexpected close", detail: "from \(previous.logDescription), recreating the client (attempt \(restartAttempts))")
+        restartTask?.cancel()
+        restartTask = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled, let self else { return }
+            self.restartAfterUnexpectedClose()
+        }
+    }
+
+    private func restartAfterUnexpectedClose() {
+        // The app asked to end this client while we waited (account switch, removal): leave it closed.
+        guard !teardownRequested, client != nil, case .closed = authState else { return }
+        client = nil
+        me = nil
+        hasSentTdlibParameters = false
+        hasFetchedMe = false
+        pushObserver = nil
+        registeredPushToken = nil
+        authState = .starting
+        start()
+        WatchEventJournal.shared.record("tdlib", "client recreated", detail: authState.logDescription)
     }
 
     /// Fired on every `waitPhoneNumber` transition. TDLib advances to
@@ -605,6 +646,21 @@ final class TDClient {
         for c in waiters {
             c.resume()
         }
+    }
+}
+
+/// When and how fast to recreate a TDLib client that closed without the app asking.
+enum ClientRestartPolicy {
+    static let maximumAttempts = 1
+
+    static func shouldRestart(requestedByApp: Bool, attemptsMade: Int) -> Bool {
+        !requestedByApp && attemptsMade < maximumAttempts
+    }
+
+    /// 2 s, doubling, at most 30 s.
+    static func backoff(attempt: Int) -> Duration {
+        let exponent = min(max(attempt - 1, 0), 4)
+        return .seconds(min(2 << exponent, 30))
     }
 }
 

@@ -141,4 +141,21 @@ final class CoreTDClientSceneTests: XCTestCase {
         XCTAssertNil(authLossDetail(previous: .waitTdlibParameters, new: .ready, accountHadUser: true, requestedByApp: false))
         XCTAssertNil(authLossDetail(previous: .ready, new: .ready, accountHadUser: true, requestedByApp: false))
     }
+
+    // MARK: Unexpected close recovery
+
+    func testUnexpectedCloseRecreatesTheClientOnce() {
+        XCTAssertTrue(ClientRestartPolicy.shouldRestart(requestedByApp: false, attemptsMade: 0))
+        XCTAssertFalse(ClientRestartPolicy.shouldRestart(requestedByApp: false, attemptsMade: 1), "one retry, then the closed screen")
+    }
+
+    func testClosesTheAppAskedForNeverRestart() {
+        XCTAssertFalse(ClientRestartPolicy.shouldRestart(requestedByApp: true, attemptsMade: 0))
+    }
+
+    func testRestartBackoffGrowsAndIsBounded() {
+        XCTAssertEqual(ClientRestartPolicy.backoff(attempt: 1), .seconds(2))
+        XCTAssertGreaterThan(ClientRestartPolicy.backoff(attempt: 2), ClientRestartPolicy.backoff(attempt: 1))
+        XCTAssertLessThanOrEqual(ClientRestartPolicy.backoff(attempt: 50), .seconds(30))
+    }
 }
