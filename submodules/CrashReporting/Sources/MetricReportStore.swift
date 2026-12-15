@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 
 /// MetricKit metric and diagnostic reports, kept on the device next to the crash reports so they can be sent from
-/// Debug Settings ▸ Send MetricKit Reports. Nothing is uploaded automatically.
+/// Send Report. Nothing is uploaded automatically.
 ///
 /// MetricKit hands the same diagnostics over again at every launch (`pastDiagnosticPayloads`), so a report is stored
 /// once by content hash. Each kind (daily metrics, diagnostics) has its own quota of the newest `maxFiles` reports and

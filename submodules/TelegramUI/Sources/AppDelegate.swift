@@ -2570,7 +2570,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     }
     
     /// Who wrote how much to disk (DiskWriteAccounting): one log line an hour while the app runs, one on entering the
-    /// background and one on returning to the foreground, and the per-day totals in `logs/disk-writes.json`, which Send MetricKit Reports includes. The
+    /// background and one on returning to the foreground, and the per-day totals in `logs/disk-writes.json`, which Send Report includes. The
     /// counters are always on; the log line reaches the file only with "Log to File" on. The launch and resume
     /// histograms in that ledger are filed under this build, so a day with an update keeps the builds apart.
     private func startDiskWriteReports(ledgerPath: String) {

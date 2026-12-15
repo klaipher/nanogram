@@ -7,37 +7,18 @@ import TelegramCore
 import TelegramPresentationData
 import PresentationDataUtils
 import AccountContext
-import OverlayStatusController
 import UndoUI
-import ZipArchive
 
-// Every way logs, reports and diagnostics leave the device from Debug Settings goes through
-// `presentDebugLogExport`: the user picks where they go (a chat of their choice, an email, or another app),
-// and nothing is sent to a fixed chat or bot. Each kind keeps its own file collection (`prepare`); only the
-// destination step is shared.
-
-/// Everything Debug Settings (and the chat "Send Logs" action) can export.
-enum DebugLogExportKind: CaseIterable, Equatable {
-    case logs
-    case shareLogs
-    case groupCallLogs
-    case callLogs
-    case notificationLogs
-    case criticalLogs
-    case allLogs
-    case storageStats
-    case profileLogs
-    case metricKitReports
-    case crashReport
-    case mediaDownloadLogs
-    case report
-}
+// "Send Report" is the one way logs, reports and diagnostics leave the device from Debug Settings, Settings and the chat
+// message menu. It goes through `presentDebugLogExport`: the user picks where the report goes (a chat of their choice,
+// an email, or another app), and nothing is sent to a fixed chat or bot. `DebugReportSources.swift` collects the files;
+// only the destination step is shared.
 
 /// Where an export can go. There is deliberately no case that carries a fixed peer or username.
 enum DebugLogExportDestination: CaseIterable, Equatable {
     /// A chat the user picks in the peer selection controller.
     case nanogram
-    /// Mail with the files attached; the share sheet when no Mail account is set up.
+    /// Mail with the files attached; the share sheet when no Mail account is set up or the report is too big for Mail.
     case email
     /// The share sheet: Files, AirDrop, other apps.
     case otherApps
@@ -51,99 +32,56 @@ enum DebugLogExportDestination: CaseIterable, Equatable {
     }
 }
 
-/// The user-visible texts and file names of one export.
+/// The user-visible texts and file names of the export.
 struct DebugLogExportSpec: Equatable {
-    /// What is sent, title case: "Logs", "Crash Log".
+    /// What is sent, title case.
     var what: String
-    /// The action sheet title: "Send Logs".
+    /// The action sheet title.
     var sheetTitle: String
-    /// An optional line under the title describing what the files contain.
+    /// A line under the title describing what the files contain.
     var note: String?
-    /// The email subject: "Nanogram iOS logs (13.1.2 (202611031553))".
+    /// The email subject: "Nanogram iOS report (13.1.2 (202611031553))".
     var subject: String
-    /// The base of every attachment / archive name: "nanogram-logs-full".
+    /// The archive's name and its root folder: "nanogram-report-ios-202611031553-20261203-1042-iPhone15-2".
     var fileBaseName: String
+    /// The chat message under the archive: app version, OS and device, so reports from several devices tell apart.
+    var caption: String
     /// Sending to a chat asks first, naming the chat and the account it is sent from.
-    var confirmsChatSend: Bool = false
-    /// A line added to the alert shown when the files could not be prepared or sent.
-    var failureNote: String?
+    var confirmsChatSend: Bool
 }
 
-func debugLogExportSpec(_ kind: DebugLogExportKind, appVersion: String, buildNumber: String) -> DebugLogExportSpec {
-    let what: String
-    let lowercased: String
-    let base: String
-    var note: String?
-    var confirmsChatSend = false
-    var failureNote: String?
-    switch kind {
-    case .logs:
-        what = "Logs"
-        lowercased = "logs"
-        base = "full"
-    case .shareLogs:
-        what = "Share Logs"
-        lowercased = "share extension logs"
-        base = "share"
-    case .groupCallLogs:
-        what = "Group Call Logs"
-        lowercased = "group call logs"
-        base = "group-calls"
-    case .callLogs:
-        what = "Call Logs"
-        lowercased = "call logs"
-        base = "calls"
-    case .notificationLogs:
-        what = "Notification Logs"
-        lowercased = "notification logs"
-        base = "notifications"
-    case .criticalLogs:
-        what = "Critical Logs"
-        lowercased = "critical logs"
-        base = "critical"
-    case .allLogs:
-        what = "All Logs"
-        lowercased = "all logs"
-        base = "all"
-    case .storageStats:
-        what = "Storage Stats"
-        lowercased = "storage stats"
-        base = "storage-stats"
-    case .profileLogs:
-        what = "Profile Logs"
-        lowercased = "CPU profiles"
-        base = "cpu-profiles"
-    case .metricKitReports:
-        what = "MetricKit Reports"
-        lowercased = "MetricKit reports"
-        base = "metrickit"
-    case .crashReport:
-        what = "Crash Log"
-        lowercased = "crash log"
-        base = "crash"
-        note = "The archive includes the crash diagnostic, app and device details, and stack addresses. You can review these in View Log."
-        confirmsChatSend = true
-        failureNote = "The log remains saved on this device."
-    case .mediaDownloadLogs:
-        what = "Logs"
-        lowercased = "media download logs"
-        base = "media-download"
-    case .report:
-        what = "Report"
-        lowercased = "report"
-        base = "report"
-        note = debugReportPrivacyNote
-        confirmsChatSend = true
+/// `nanogram-report-ios-<build>-<yyyyMMdd-HHmm>-<model>`: reports from several devices and builds never collide.
+func debugReportArchiveBaseName(buildNumber: String, model: String, date: Date, timeZone: TimeZone = TimeZone.current) -> String {
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.timeZone = timeZone
+    formatter.dateFormat = "yyyyMMdd-HHmm"
+    let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-")
+    func safe(_ text: String, fallback: String) -> String {
+        let result = text.unicodeScalars.map { allowed.contains($0) ? String($0) : "-" }.joined()
+        return result.isEmpty ? fallback : result
     }
+    return "nanogram-report-ios-\(safe(buildNumber, fallback: "unknown"))-\(formatter.string(from: date))-\(safe(model, fallback: "unknown"))"
+}
+
+func debugLogExportSpec(appVersion: String, buildNumber: String, model: String, osVersion: String, date: Date = Date(), timeZone: TimeZone = TimeZone.current) -> DebugLogExportSpec {
     return DebugLogExportSpec(
-        what: what,
-        sheetTitle: "Send \(what)",
-        note: note,
-        subject: "Nanogram iOS \(lowercased) (\(appVersion) (\(buildNumber)))",
-        fileBaseName: "nanogram-logs-\(base)",
-        confirmsChatSend: confirmsChatSend,
-        failureNote: failureNote
+        what: "Report",
+        sheetTitle: "Send Report",
+        note: debugReportPrivacyNote,
+        subject: "Nanogram iOS report (\(appVersion) (\(buildNumber)))",
+        fileBaseName: debugReportArchiveBaseName(buildNumber: buildNumber, model: model, date: date, timeZone: timeZone),
+        caption: "Nanogram iOS \(appVersion) (\(buildNumber)), \(osVersion), \(model.isEmpty ? "unknown device" : model)",
+        confirmsChatSend: true
     )
+}
+
+/// The current app's spec for a report started now.
+func debugLogExportSpecForNow() -> DebugLogExportSpec {
+    let info = Bundle.main.infoDictionary
+    let version = info?["CFBundleShortVersionString"] as? String ?? "?"
+    let build = info?[kCFBundleVersionKey as String] as? String ?? "?"
+    return debugLogExportSpec(appVersion: version, buildNumber: build, model: debugDeviceModelIdentifier(), osVersion: "\(UIDevice.current.systemName) \(UIDevice.current.systemVersion)")
 }
 
 /// The destinations offered for an export. A chat can only be picked in the main app with an account.
@@ -166,7 +104,7 @@ struct DebugLogExportHost {
     var present: (ViewController) -> Void
     /// Pushes the chat picker.
     var push: (ViewController) -> Void
-    /// The UIKit root the Mail composer and the share sheet are presented from.
+    /// The UIKit root the Mail composer, the progress alert and the share sheet are presented from.
     var rootViewController: () -> UIViewController?
 
     var canSendInApp: Bool {
@@ -174,11 +112,77 @@ struct DebugLogExportHost {
     }
 }
 
-private func debugAppVersion() -> (String, String) {
-    let info = Bundle.main.infoDictionary
-    let version = info?["CFBundleShortVersionString"] as? String ?? "?"
-    let build = info?[kCFBundleVersionKey as String] as? String ?? "?"
-    return (version, build)
+/// How far preparing the report is, written from the preparation queue and shown on the main queue; the user can
+/// cancel while it runs.
+final class DebugLogExportProgress {
+    struct State: Equatable {
+        var fraction: Double = 0.0
+        var filesDone: Int = 0
+        var filesTotal: Int = 0
+    }
+
+    private let lock = NSLock()
+    private var cancelledValue = false
+    private var state = State()
+    private var isDeliveryScheduled = false
+
+    /// Called on the main queue with the latest state; updates arriving faster are merged. Set on the main queue.
+    var onChange: ((State) -> Void)?
+
+    var isCancelled: Bool {
+        self.lock.lock()
+        defer {
+            self.lock.unlock()
+        }
+        return self.cancelledValue
+    }
+
+    var currentState: State {
+        self.lock.lock()
+        defer {
+            self.lock.unlock()
+        }
+        return self.state
+    }
+
+    func cancel() {
+        self.lock.lock()
+        self.cancelledValue = true
+        self.lock.unlock()
+    }
+
+    func update(_ state: State) {
+        self.lock.lock()
+        self.state = state
+        let schedule = !self.isDeliveryScheduled
+        self.isDeliveryScheduled = true
+        self.lock.unlock()
+        if schedule {
+            Queue.mainQueue().async { [weak self] in
+                self?.deliver()
+            }
+        }
+    }
+
+    private func deliver() {
+        self.lock.lock()
+        let state = self.state
+        self.isDeliveryScheduled = false
+        self.lock.unlock()
+        self.onChange?(state)
+    }
+}
+
+/// "Preparing report", a text bar and the percentage: "██████░░░░ 60%  (25 of 41 files)".
+func debugLogExportProgressText(_ state: DebugLogExportProgress.State) -> String {
+    let fraction = min(1.0, max(0.0, state.fraction))
+    let filled = Int((fraction * 10.0).rounded(.down))
+    let bar = String(repeating: "█", count: filled) + String(repeating: "░", count: 10 - filled)
+    var text = "\(bar) \(Int((fraction * 100.0).rounded(.down)))%"
+    if state.filesTotal > 0 {
+        text += "  (\(min(state.filesDone, state.filesTotal)) of \(state.filesTotal) files)"
+    }
+    return text
 }
 
 /// A fresh directory for one export's files; removed when the export is delivered.
@@ -223,14 +227,16 @@ final class DebugLogExportGate {
 /// Prepares an export's files under `gate` and returns false, doing nothing, while another export runs.
 /// `showProgress` is called when preparation starts and returns what hides it again. On the main queue, `deliver`
 /// gets the files, their directory and `finish`, which it calls once the files are handed over (it ends the run).
-/// Without files the directory is removed, the run ends and `nothingToSend` is called.
+/// Without files the directory is removed, the run ends and `nothingToSend` is called; when the user cancelled the
+/// progress the run ends silently.
 @discardableResult
-func runDebugLogExport(gate: DebugLogExportGate, spec: DebugLogExportSpec, prepare: @escaping (URL, DebugLogExportSpec) -> Signal<[DebugLogExportFile], NoError>, showProgress: () -> (() -> Void), nothingToSend: @escaping () -> Void, deliver: @escaping ([DebugLogExportFile], URL, @escaping () -> Void) -> Void) -> Bool {
+func runDebugLogExport(gate: DebugLogExportGate, spec: DebugLogExportSpec, prepare: @escaping (URL, DebugLogExportSpec, DebugLogExportProgress) -> Signal<[DebugLogExportFile], NoError>, showProgress: (DebugLogExportProgress) -> (() -> Void), nothingToSend: @escaping () -> Void, deliver: @escaping ([DebugLogExportFile], URL, @escaping () -> Void) -> Void) -> Bool {
     guard let token = gate.begin() else {
         return false
     }
     let directory = makeDebugLogExportDirectory()
-    let hideProgress = showProgress()
+    let progress = DebugLogExportProgress()
+    let hideProgress = showProgress(progress)
     var handled = false
     let handle: ([DebugLogExportFile]) -> Void = { files in
         if handled {
@@ -238,7 +244,10 @@ func runDebugLogExport(gate: DebugLogExportGate, spec: DebugLogExportSpec, prepa
         }
         handled = true
         hideProgress()
-        if files.isEmpty {
+        if progress.isCancelled {
+            removeDebugLogExportDirectory(directory)
+            gate.end(token)
+        } else if files.isEmpty {
             removeDebugLogExportDirectory(directory)
             gate.end(token)
             nothingToSend()
@@ -248,7 +257,7 @@ func runDebugLogExport(gate: DebugLogExportGate, spec: DebugLogExportSpec, prepa
             })
         }
     }
-    let _ = (prepare(directory, spec)
+    let _ = (prepare(directory, spec, progress)
     |> take(1)
     |> deliverOnMainQueue).start(next: { files in
         handle(files)
@@ -262,83 +271,6 @@ private func removeDebugLogExportDirectory(_ directory: URL) {
     let _ = try? FileManager.default.removeItem(at: directory)
 }
 
-/// Log files joined into one text, each preceded by a "------ File: name ------" line.
-func debugLogConcatenatedData(logs: [(String, String)], additionalInfo: String? = nil) -> Data {
-    let lineFeed = Data("\n".utf8)
-    var rawLogData = Data()
-    for (name, path) in logs {
-        if !rawLogData.isEmpty {
-            rawLogData.append(lineFeed)
-            rawLogData.append(lineFeed)
-        }
-        rawLogData.append(Data("------ File: \(name) ------\n".utf8))
-        if let data = try? Data(contentsOf: URL(fileURLWithPath: path)) {
-            rawLogData.append(data)
-        }
-    }
-    if let additionalInfo, !additionalInfo.isEmpty {
-        rawLogData.append(Data("------ Additional Info ------\n".utf8))
-        rawLogData.append(Data(additionalInfo.utf8))
-    }
-    return rawLogData
-}
-
-/// Joins log files into "<baseName>.txt" and zips it into "<baseName>.zip".
-func debugLogConcatenatedArchive(logs: [(String, String)], additionalInfo: String? = nil, baseName: String, in directory: URL) -> DebugLogExportFile? {
-    let source = directory.appendingPathComponent("\(baseName).txt")
-    guard let _ = try? debugLogConcatenatedData(logs: logs, additionalInfo: additionalInfo).write(to: source) else {
-        return nil
-    }
-    return debugLogZip(sources: [source], baseName: baseName, in: directory)
-}
-
-/// Zips files already in the export directory into "<baseName>.zip".
-func debugLogZip(sources: [URL], baseName: String, in directory: URL) -> DebugLogExportFile? {
-    let archive = directory.appendingPathComponent("\(baseName).zip")
-    guard SSZipArchive.createZipFile(atPath: archive.path, withFilesAtPaths: sources.map(\.path)) else {
-        return nil
-    }
-    for source in sources {
-        let _ = try? FileManager.default.removeItem(at: source)
-    }
-    return DebugLogExportFile(name: archive.lastPathComponent, path: archive.path, mimeType: "application/zip")
-}
-
-/// Zips files unchanged, under their own names, into "<baseName>.zip" in the export directory.
-func debugLogFilesArchive(logs: [(String, String)], baseName: String, in directory: URL) -> DebugLogExportFile? {
-    let staging = directory.appendingPathComponent(baseName, isDirectory: true)
-    guard let _ = try? FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true) else {
-        return nil
-    }
-    defer {
-        let _ = try? FileManager.default.removeItem(at: staging)
-    }
-    var sources: [URL] = []
-    for (name, path) in logs {
-        let target = staging.appendingPathComponent((name as NSString).lastPathComponent)
-        if let _ = try? FileManager.default.copyItem(at: URL(fileURLWithPath: path), to: target) {
-            sources.append(target)
-        }
-    }
-    if sources.isEmpty {
-        return nil
-    }
-    return debugLogZip(sources: sources, baseName: baseName, in: directory)
-}
-
-/// Copies files into the export directory under "<baseName>-<original name>", one attachment each.
-func debugLogCopiedFiles(logs: [(String, String)], baseName: String, mimeType: String, in directory: URL) -> [DebugLogExportFile] {
-    var result: [DebugLogExportFile] = []
-    for (name, path) in logs {
-        let target = directory.appendingPathComponent("\(baseName)-\(name)")
-        do {
-            try FileManager.default.copyItem(at: URL(fileURLWithPath: path), to: target)
-            result.append(DebugLogExportFile(name: target.lastPathComponent, path: target.path, mimeType: mimeType))
-        } catch {
-        }
-    }
-    return result
-}
 
 private final class DebugLogMailComposeDelegate: NSObject, MFMailComposeViewControllerDelegate {
     static let shared = DebugLogMailComposeDelegate()
@@ -413,12 +345,23 @@ func loadDebugLogMailAttachments(files: [DebugLogExportFile], read: @escaping (S
     }
 }
 
-/// Opens Mail with the files attached when a Mail account is set up, and the share sheet otherwise.
+/// The most a Mail attachment is offered with: above it the share sheet is used.
+let debugLogMailAttachmentLimit: Int64 = 20 * 1024 * 1024
+
+func debugLogMailCanCarry(_ files: [DebugLogExportFile], size: (String) -> Int64? = { path in
+    return ((try? FileManager.default.attributesOfItem(atPath: path))?[.size] as? NSNumber)?.int64Value
+}) -> Bool {
+    let total = files.reduce(Int64(0)) { $0 + (size($1.path) ?? 0) }
+    return total <= debugLogMailAttachmentLimit
+}
+
+/// Opens Mail with the files attached when a Mail account is set up (and they are small enough), and the share sheet otherwise.
 /// Presenting MFMailComposeViewController without a Mail account raises an exception (TestFlight crash
-/// report: SIGABRT in -[UIViewController presentViewController:] from DebugLogAction.perform). It is
+/// report: SIGABRT in -[UIViewController presentViewController:] from the old Send Logs menu). It is
 /// presented from the topmost controller, so a sheet still on screen cannot reject the presentation.
 private func presentMailOrShareSheet(host: DebugLogExportHost, subject: String, files: [DebugLogExportFile], directory: URL, finish: @escaping () -> Void) {
-    guard MFMailComposeViewController.canSendMail() else {
+    // Mail providers refuse attachments over about 20 MB, and the composer would hold them all in memory.
+    guard MFMailComposeViewController.canSendMail(), debugLogMailCanCarry(files) else {
         presentShareSheet(host: host, files: files, directory: directory)
         finish()
         return
@@ -505,12 +448,12 @@ private func debugLogFileSize(_ path: String) -> Int64? {
 /// Sends the files as documents. They are read from disk by the upload (as Critical Logs always did), never on the
 /// main queue, and the directory stays until the messages have left.
 private func sendToChat(host: DebugLogExportHost, context: AccountContext, peer: EnginePeer, spec: DebugLogExportSpec, files: [DebugLogExportFile], directory: URL, finish: @escaping () -> Void) {
-    let messages: [EnqueueMessage] = files.map { file in
+    let messages: [EnqueueMessage] = files.enumerated().map { index, file in
         let id = Int64.random(in: Int64.min ... Int64.max)
         let size = debugLogFileSize(file.path)
         let resource = LocalFileReferenceMediaResource(localFilePath: file.path, randomId: id, isUniquelyReferencedTemporaryFile: true, size: size)
         let media = TelegramMediaFile(fileId: EngineMedia.Id(namespace: Namespaces.Media.LocalFile, id: id), partialReference: nil, resource: resource, previewRepresentations: [], videoThumbnails: [], immediateThumbnailData: nil, mimeType: file.mimeType, size: size, attributes: [.FileName(fileName: file.name)], alternativeRepresentations: [])
-        return .message(text: "", attributes: [], inlineStickers: [:], mediaReference: .standalone(media: media), threadId: nil, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: [])
+        return .message(text: index == 0 ? spec.caption : "", attributes: [], inlineStickers: [:], mediaReference: .standalone(media: media), threadId: nil, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: [])
     }
     let _ = (enqueueMessages(account: context.account, peerId: peer.id, messages: messages)
     |> deliverOnMainQueue).start(next: { ids in
@@ -521,7 +464,7 @@ private func sendToChat(host: DebugLogExportHost, context: AccountContext, peer:
         }
         if queued.isEmpty {
             removeDebugLogExportDirectory(directory)
-            presentDebugLogExportFailure(host: host, title: "Could Not Send \(spec.what)", text: "Please try again.", spec: spec)
+            presentDebugLogExportFailure(host: host, title: "Could Not Send \(spec.what)", text: "Please try again.")
             return
         }
         DebugLogChatUploads.shared.keep(directory, until: queued, context: context)
@@ -533,52 +476,50 @@ private func sendToChat(host: DebugLogExportHost, context: AccountContext, peer:
     })
 }
 
-private func presentDebugLogExportFailure(host: DebugLogExportHost, title: String, text: String, spec: DebugLogExportSpec) {
+private func presentDebugLogExportFailure(host: DebugLogExportHost, title: String, text: String) {
     let presentationData = host.sharedContext.currentPresentationData.with { $0 }
-    var text = text
-    if let failureNote = spec.failureNote {
-        text += " " + failureNote
-    }
     host.present(textAlertController(sharedContext: host.sharedContext, title: title, text: text, actions: [
         TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})
     ]))
 }
 
 private func presentNothingToSend(host: DebugLogExportHost, spec: DebugLogExportSpec) {
-    presentDebugLogExportFailure(host: host, title: "Could Not Prepare \(spec.what)", text: "There was nothing to send, or the files could not be written. Please try again.", spec: spec)
+    presentDebugLogExportFailure(host: host, title: "Could Not Prepare \(spec.what)", text: "There was nothing to send, or the files could not be written. Please try again.")
 }
 
-/// The standard loading overlay, shown only if preparing takes longer than a moment.
-private func showDebugLogExportProgress(host: DebugLogExportHost) -> () -> Void {
-    var hidden = false
-    var controller: ViewController?
-    Queue.mainQueue().after(0.15, {
-        if hidden {
-            return
+/// A native alert with the report's progress (a text bar, the percentage and the file count) and Cancel, shown at
+/// once: the user is waiting for it. Returns what hides it again.
+private func showDebugLogExportProgress(host: DebugLogExportHost, progress: DebugLogExportProgress) -> () -> Void {
+    guard let presenter = topmostPresenter(host) else {
+        return {
         }
-        let presentationData = host.sharedContext.currentPresentationData.with { $0 }
-        let progress = OverlayStatusController(theme: presentationData.theme, type: .loading(cancelled: nil))
-        controller = progress
-        host.present(progress)
-    })
-    return {
-        hidden = true
-        controller?.dismiss()
-        controller = nil
+    }
+    let presentationData = host.sharedContext.currentPresentationData.with { $0 }
+    let alert = UIAlertController(title: "Preparing Report", message: debugLogExportProgressText(progress.currentState), preferredStyle: .alert)
+    alert.addAction(UIAlertAction(title: presentationData.strings.Common_Cancel, style: .cancel, handler: { _ in
+        progress.cancel()
+    }))
+    progress.onChange = { [weak alert] state in
+        alert?.message = debugLogExportProgressText(state)
+    }
+    presenter.present(alert, animated: false, completion: nil)
+    return { [weak alert] in
+        progress.onChange = nil
+        alert?.dismiss(animated: false, completion: nil)
     }
 }
 
-/// Prepares the files off the main queue under the loading overlay, then hands them to `deliver` on the main queue.
+/// Prepares the files off the main queue under the progress alert, then hands them to `deliver` on the main queue.
 /// Does nothing while another export is being prepared or delivered.
-private func prepareDebugLogExport(host: DebugLogExportHost, spec: DebugLogExportSpec, prepare: @escaping (URL, DebugLogExportSpec) -> Signal<[DebugLogExportFile], NoError>, deliver: @escaping ([DebugLogExportFile], URL, @escaping () -> Void) -> Void) {
-    runDebugLogExport(gate: DebugLogExportGate.shared, spec: spec, prepare: prepare, showProgress: {
-        return showDebugLogExportProgress(host: host)
+private func prepareDebugLogExport(host: DebugLogExportHost, spec: DebugLogExportSpec, prepare: @escaping (URL, DebugLogExportSpec, DebugLogExportProgress) -> Signal<[DebugLogExportFile], NoError>, deliver: @escaping ([DebugLogExportFile], URL, @escaping () -> Void) -> Void) {
+    runDebugLogExport(gate: DebugLogExportGate.shared, spec: spec, prepare: prepare, showProgress: { progress in
+        return showDebugLogExportProgress(host: host, progress: progress)
     }, nothingToSend: {
         presentNothingToSend(host: host, spec: spec)
     }, deliver: deliver)
 }
 
-/// For kinds that ask first: names the chat and the account the files are sent from.
+/// Names the chat and the account the report is sent from, and asks first.
 private func confirmChatSend(host: DebugLogExportHost, context: AccountContext, peer: EnginePeer, spec: DebugLogExportSpec, send: @escaping () -> Void) {
     let _ = (context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId))
     |> deliverOnMainQueue).start(next: { account in
@@ -607,10 +548,8 @@ private func confirmChatSend(host: DebugLogExportHost, context: AccountContext, 
     })
 }
 
-/// Runs one export to the destination the user picked.
-func performDebugLogExport(host: DebugLogExportHost, kind: DebugLogExportKind, destination: DebugLogExportDestination, prepare: @escaping (URL, DebugLogExportSpec) -> Signal<[DebugLogExportFile], NoError>) {
-    let (version, build) = debugAppVersion()
-    let spec = debugLogExportSpec(kind, appVersion: version, buildNumber: build)
+/// Runs the export to the destination the user picked. The file name carries the time the preparation starts.
+func performDebugLogExport(host: DebugLogExportHost, destination: DebugLogExportDestination, prepare: @escaping (URL, DebugLogExportSpec, DebugLogExportProgress) -> Signal<[DebugLogExportFile], NoError>) {
     switch destination {
     case .nanogram:
         guard let context = host.context, host.canSendInApp else {
@@ -619,23 +558,22 @@ func performDebugLogExport(host: DebugLogExportHost, kind: DebugLogExportKind, d
         let controller = context.sharedContext.makePeerSelectionController(PeerSelectionControllerParams(context: context, filter: [.onlyWriteable, .excludeDisabled]))
         controller.peerSelected = { [weak controller] peer, _ in
             controller?.dismiss()
-            let send = {
+            let spec = debugLogExportSpecForNow()
+            confirmChatSend(host: host, context: context, peer: peer, spec: spec, send: {
+                let spec = debugLogExportSpecForNow()
                 prepareDebugLogExport(host: host, spec: spec, prepare: prepare, deliver: { files, directory, finish in
                     sendToChat(host: host, context: context, peer: peer, spec: spec, files: files, directory: directory, finish: finish)
                 })
-            }
-            if spec.confirmsChatSend {
-                confirmChatSend(host: host, context: context, peer: peer, spec: spec, send: send)
-            } else {
-                send()
-            }
+            })
         }
         host.push(controller)
     case .email:
+        let spec = debugLogExportSpecForNow()
         prepareDebugLogExport(host: host, spec: spec, prepare: prepare, deliver: { files, directory, finish in
             presentMailOrShareSheet(host: host, subject: spec.subject, files: files, directory: directory, finish: finish)
         })
     case .otherApps:
+        let spec = debugLogExportSpecForNow()
         prepareDebugLogExport(host: host, spec: spec, prepare: prepare, deliver: { files, directory, finish in
             presentShareSheet(host: host, files: files, directory: directory)
             finish()
@@ -643,15 +581,14 @@ func performDebugLogExport(host: DebugLogExportHost, kind: DebugLogExportKind, d
     }
 }
 
-/// Asks where to send an export ("Via Nanogram…", "Via Email…", "Other Apps…") and sends it there.
-/// `prepare` writes the export's files into the directory it is given; it runs only after a destination
-/// (and, for a chat, the chat) has been picked. Ignored while another export is being prepared or delivered.
-func presentDebugLogExport(host: DebugLogExportHost, kind: DebugLogExportKind, prepare: @escaping (URL, DebugLogExportSpec) -> Signal<[DebugLogExportFile], NoError>) {
+/// Asks where to send the report ("Via Nanogram…", "Via Email…", "Other Apps…") and sends it there.
+/// `prepare` writes the report into the directory it is given; it runs only after a destination (and, for a chat, the
+/// chat) has been picked. Ignored while another export is being prepared or delivered.
+func presentDebugLogExport(host: DebugLogExportHost, prepare: @escaping (URL, DebugLogExportSpec, DebugLogExportProgress) -> Signal<[DebugLogExportFile], NoError>) {
     if DebugLogExportGate.shared.isRunning {
         return
     }
-    let (version, build) = debugAppVersion()
-    let spec = debugLogExportSpec(kind, appVersion: version, buildNumber: build)
+    let spec = debugLogExportSpecForNow()
     let presentationData = host.sharedContext.currentPresentationData.with { $0 }
     let actionSheet = ActionSheetController(presentationData: presentationData)
 
@@ -664,7 +601,7 @@ func presentDebugLogExport(host: DebugLogExportHost, kind: DebugLogExportKind, p
     for destination in debugLogExportDestinations(canSendInApp: host.canSendInApp) {
         items.append(ActionSheetButtonItem(title: destination.title, color: .accent, action: { [weak actionSheet] in
             actionSheet?.dismissAnimated()
-            performDebugLogExport(host: host, kind: kind, destination: destination, prepare: prepare)
+            performDebugLogExport(host: host, destination: destination, prepare: prepare)
         }))
     }
     actionSheet.setItemGroups([
@@ -678,78 +615,9 @@ func presentDebugLogExport(host: DebugLogExportHost, kind: DebugLogExportKind, p
     host.present(actionSheet)
 }
 
-/// The queue an export prepares its files on. It is serial: on a concurrent queue the completion that follows the
-/// prepared files could overtake them, and the export reported "nothing to send" while the files were still being
-/// zipped (MetricKit reports, 2026-11-03..06).
+/// The queue the report is prepared on. It is serial: on a concurrent queue the completion that follows the prepared
+/// files could overtake them, and the export reported "nothing to send" while the files were still being zipped
+/// (MetricKit reports, 2026-11-03..06). `.userInitiated`: the user waits on the progress alert.
 func debugLogExportPreparationQueue() -> Queue {
-    return Queue(name: "org.telegram.debug-log-export", qos: .utility)
-}
-
-/// Collected log files as one zipped text file: the shape most kinds use.
-func debugLogConcatenatedArchiveSignal(_ logs: Signal<[(String, String)], NoError>, additionalInfo: String? = nil) -> (URL, DebugLogExportSpec) -> Signal<[DebugLogExportFile], NoError> {
-    return { directory, spec in
-        return logs
-        |> take(1)
-        |> deliverOn(debugLogExportPreparationQueue())
-        |> map { logs -> [DebugLogExportFile] in
-            return debugLogConcatenatedArchive(logs: logs, additionalInfo: additionalInfo, baseName: spec.fileBaseName, in: directory).flatMap { [$0] } ?? []
-        }
-    }
-}
-
-/// The logs of the newest 1:1 calls in `path`, newest call first: each call's "<id>_<time>.log" followed by its
-/// rotated older half ".log.1" when there is one. The ".log.json" stats files and anything else are left out.
-func debugCallLogFiles(in path: String, limit: Int) -> [(String, String)] {
-    guard let urls = try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: path), includingPropertiesForKeys: [.contentModificationDateKey], options: [.skipsHiddenFiles]) else {
-        return []
-    }
-    var calls: [String: (date: Date, log: URL?, rotated: URL?)] = [:]
-    for url in urls {
-        let name = url.lastPathComponent
-        let stem: String
-        let isRotated: Bool
-        if name.hasSuffix(".log.1") {
-            stem = String(name.dropLast(".log.1".count))
-            isRotated = true
-        } else if name.hasSuffix(".log") {
-            stem = String(name.dropLast(".log".count))
-            isRotated = false
-        } else {
-            continue
-        }
-        let date = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? Date.distantPast
-        var entry = calls[stem] ?? (date: date, log: nil, rotated: nil)
-        entry.date = max(entry.date, date)
-        if isRotated {
-            entry.rotated = url
-        } else {
-            entry.log = url
-        }
-        calls[stem] = entry
-    }
-    let newest = calls.sorted { lhs, rhs in
-        if lhs.value.date != rhs.value.date {
-            return lhs.value.date > rhs.value.date
-        }
-        return lhs.key > rhs.key
-    }.prefix(max(0, limit))
-    var result: [(String, String)] = []
-    for (_, entry) in newest {
-        for url in [entry.log, entry.rotated].compactMap({ $0 }) {
-            result.append((url.lastPathComponent, url.path))
-        }
-    }
-    return result
-}
-
-/// Files zipped unchanged under their own names (MetricKit's JSON reports, so each still opens as JSON).
-func debugLogFilesArchiveSignal(_ logs: Signal<[(String, String)], NoError>) -> (URL, DebugLogExportSpec) -> Signal<[DebugLogExportFile], NoError> {
-    return { directory, spec in
-        return logs
-        |> take(1)
-        |> deliverOn(debugLogExportPreparationQueue())
-        |> map { logs -> [DebugLogExportFile] in
-            return debugLogFilesArchive(logs: logs, baseName: spec.fileBaseName, in: directory).flatMap { [$0] } ?? []
-        }
-    }
+    return Queue(name: "org.telegram.debug-log-export", qos: .userInitiated)
 }

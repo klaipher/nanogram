@@ -110,6 +110,19 @@ final class DebugControllerEntriesTests: XCTestCase {
 
     /// App Review 5.6 (2026-12-01): Debug Settings is a visible row in Settings, so the message widgets rows (88, 89) are
     /// gone (the user's switch is Settings > Nanogram Features > Bot Widgets since 2026-12-02) and their ids are not reused.
+    /// One Send Report sends every log: the separate send rows (Send Logs menu, Send Profile Logs, Send MetricKit Reports) are
+    /// gone. Crash Logs stays as a viewer, Collect CPU Profile as an action that makes data.
+    func testOnlySendReportSendsLogs() {
+        for isMainApp in [true, false] {
+            let entries = self.entries(isMainApp: isMainApp, isDevAccount: false, engineKind: "rust", settings: self.allSettings(false))
+            let titles = entries.map { "\($0)" }
+            XCTAssertEqual(titles.filter { $0 == "sendReport" }.count, 1)
+            XCTAssertFalse(titles.contains { $0.lowercased().contains("sendlogs") || $0.lowercased().contains("sendprofile") || $0.lowercased().contains("sendmetric") }, "\(titles)")
+            XCTAssertEqual(titles.contains("crashReports"), isMainApp)
+            XCTAssertTrue(titles.contains("collectCpuProfile"))
+        }
+    }
+
     func testMessageWidgetRowsAreGone() {
         for isMainApp in [true, false] {
             for isDevAccount in [true, false] {

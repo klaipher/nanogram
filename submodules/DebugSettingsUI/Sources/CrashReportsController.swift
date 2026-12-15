@@ -10,7 +10,6 @@ import ItemListUI
 import PresentationDataUtils
 import AccountContext
 import CrashReporting
-import ZipArchive
 import OverlayStatusController
 import UndoUI
 import ContextUI
@@ -54,23 +53,6 @@ private func crashReportsSignal() -> Signal<Result<[CrashReport], Error>, NoErro
             NotificationCenter.default.removeObserver(observer)
         }
     }
-}
-
-private func crashReportArchive(_ report: CrashReport) throws -> Data {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(at: directory) }
-    let json = directory.appendingPathComponent("crash.json")
-    let metadata = directory.appendingPathComponent("metadata.json")
-    let text = directory.appendingPathComponent("report.txt")
-    try report.diagnosticJSON.write(to: json)
-    try report.exportMetadata(bundleId: getAppBundle().bundleIdentifier ?? "Unknown").write(to: metadata)
-    try Data(report.text.utf8).write(to: text)
-    let archive = directory.appendingPathComponent("report.zip")
-    guard SSZipArchive.createZipFile(atPath: archive.path, withFilesAtPaths: [json.path, metadata.path, text.path]) else {
-        throw CocoaError(.fileWriteUnknown)
-    }
-    return try Data(contentsOf: archive)
 }
 
 private final class CrashReportActions {
@@ -150,13 +132,6 @@ private final class CrashReportActions {
                     self.view(report)
                 })
             })),
-            .action(ContextMenuActionItem(text: "Send Crash Log…", icon: { theme in
-                return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Forward"), color: theme.contextMenu.primaryColor)
-            }, action: { controller, _ in
-                controller?.dismiss(completion: {
-                    self.send(report)
-                })
-            })),
             .action(ContextMenuActionItem(text: "Delete Log", textColor: .destructive, icon: { theme in
                 return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Delete"), color: theme.contextMenu.destructiveColor)
             }, action: { controller, _ in
@@ -199,8 +174,8 @@ private final class CrashReportActions {
         }
     }
 
-    /// Asks where to send the crash log (a chat the user picks, an email, another app) and sends its archive there.
-    func send(_ report: CrashReport) {
+    /// Opens Send Report, which holds the crash logs together with every other log; where to send it is asked next.
+    func sendReport() {
         guard self.canPresent else { return }
         let host = DebugLogExportHost(sharedContext: self.sharedContext, context: self.context, present: { [weak self] controller in
             self?.show(controller)
@@ -209,22 +184,7 @@ private final class CrashReportActions {
         }, rootViewController: { [weak self] in
             return self?.rootViewController()
         })
-        presentDebugLogExport(host: host, kind: .crashReport, prepare: { directory, spec in
-            return Signal { subscriber in
-                crashReportWorkQueue.async {
-                    do {
-                        let data = try crashReportArchive(report)
-                        let target = directory.appendingPathComponent("\(spec.fileBaseName)-\(report.id.prefix(12)).zip")
-                        try data.write(to: target)
-                        subscriber.putNext([DebugLogExportFile(name: target.lastPathComponent, path: target.path, mimeType: "application/zip")])
-                    } catch {
-                        subscriber.putNext([])
-                    }
-                    subscriber.putCompletion()
-                }
-                return EmptyDisposable
-            }
-        })
+        presentDebugLogExport(host: host, prepare: debugReportPrepare(sharedContext: self.sharedContext, context: self.context))
     }
 }
 
@@ -272,7 +232,7 @@ private enum CrashReportEntry: ItemListNodeEntry {
                 }).start()
             })
         case .alertsInfo:
-            return ItemListTextItem(presentationData: presentationData, text: .plain("After Nanogram crashes, offer to send the crash log to someone who can look at it."), sectionId: self.section)
+            return ItemListTextItem(presentationData: presentationData, text: .plain("After Nanogram crashes, offer to send a report, with the crash log and the other logs, to someone who can look at it."), sectionId: self.section)
         case .reportsHeader:
             return ItemListSectionHeaderItem(presentationData: presentationData, text: "RECENT CRASHES", sectionId: self.section)
         case let .report(_, _, report):
@@ -303,7 +263,7 @@ public func crashReportsController(sharedContext: SharedAccountContext, context:
                 entries.append(.reportsHeader(presentationData.theme))
             }
             entries.append(contentsOf: reports.enumerated().map { .report($0.offset, presentationData.theme, $0.element) })
-            entries.append(.information(presentationData.theme, reports.isEmpty ? "No recent crash logs yet." : "The 10 most recent crash logs are displayed here."))
+            entries.append(.information(presentationData.theme, reports.isEmpty ? "No recent crash logs yet." : "The 30 most recent crash logs are displayed here."))
         case .failure:
             entries.append(.information(presentationData.theme, "Unknown Error Occured."))
         }
@@ -381,10 +341,10 @@ public func setupCrashReportPrompt(context: AccountContext, isInternalBuild: Boo
         let pending = reports.filter { !$0.wasPresented }
         guard !pending.isEmpty else { return }
         didPresent = true
-        let controller = textAlertController(sharedContext: context.sharedContext, title: "New Crash Log Available", text: "Nanogram closed unexpectedly. You can send the crash log to someone who can look at it.", actions: [
+        let controller = textAlertController(sharedContext: context.sharedContext, title: "New Crash Log Available", text: "Nanogram closed unexpectedly. You can send a report, with the crash log and the other logs, to someone who can look at it.", actions: [
             TextAlertAction(type: .genericAction, title: "Not Now", action: {}),
-            TextAlertAction(type: .defaultAction, title: "Send Log", action: {
-                actions.send(pending[0])
+            TextAlertAction(type: .defaultAction, title: "Send Report", action: {
+                actions.sendReport()
             })
         ])
         alert = controller

@@ -34,7 +34,6 @@ private final class DebugControllerArguments {
     let pushController: (ViewController) -> Void
     let getRootController: () -> UIViewController?
     let getNavigationController: () -> NavigationController?
-    var openLogs: () -> Void = {}
     
     init(sharedContext: SharedAccountContext, context: AccountContext?, presentController: @escaping (ViewController, ViewControllerPresentationArguments?) -> Void, pushController: @escaping (ViewController) -> Void, getRootController: @escaping () -> UIViewController?, getNavigationController: @escaping () -> NavigationController?) {
         self.sharedContext = sharedContext
@@ -45,7 +44,7 @@ private final class DebugControllerArguments {
         self.getNavigationController = getNavigationController
     }
 
-    /// Where Debug Settings' log, report and diagnostics exports start (see `presentDebugLogExport`).
+    /// Where Debug Settings' Send Report starts (see `presentDebugLogExport`).
     var exportHost: DebugLogExportHost {
         return DebugLogExportHost(sharedContext: self.sharedContext, context: self.context, present: { [weak self] controller in
             self?.presentController(controller, nil)
@@ -98,174 +97,6 @@ private extension ExperimentalUISettings.StickerRendererMode {
     }
 }
 
-private enum DebugControllerItemTag: ItemListItemTag {
-    case sendLogs
-
-    func isEqual(to other: ItemListItemTag) -> Bool {
-        return (other as? DebugControllerItemTag) == self
-    }
-}
-
-private final class DebugLogsContextReferenceContentSource: ContextReferenceContentSource {
-    private let sourceView: UIView
-
-    init(sourceView: UIView) {
-        self.sourceView = sourceView
-    }
-
-    func transitionInfo() -> ContextControllerReferenceViewInfo? {
-        return ContextControllerReferenceViewInfo(referenceView: self.sourceView, contentAreaInScreenSpace: mainWindowScreenBounds, insets: UIEdgeInsets(top: -4.0, left: 0.0, bottom: -4.0, right: 0.0))
-    }
-}
-
-/// The kinds the Send Logs menu offers. Each keeps its own file collection; where the files go is
-/// `presentDebugLogExport`'s choice, the same for every kind.
-private enum DebugLogAction {
-    case sendLogs
-    case sendShareLogs
-    case sendGroupCallLogs
-    case sendCallLogs
-    case sendNotificationLogs
-    case sendCriticalLogs
-    case sendAllLogs
-    case sendStorageStats
-
-    var title: String {
-        switch self {
-        case .sendLogs: return "Logs"
-        case .sendShareLogs: return "Share Logs"
-        case .sendGroupCallLogs: return "Group Call Logs"
-        case .sendCallLogs: return "Call Logs"
-        case .sendNotificationLogs: return "Notification Logs"
-        case .sendCriticalLogs: return "Critical Logs"
-        case .sendAllLogs: return "All Logs"
-        case .sendStorageStats: return "Storage Stats"
-        }
-    }
-
-    var kind: DebugLogExportKind {
-        switch self {
-        case .sendLogs: return .logs
-        case .sendShareLogs: return .shareLogs
-        case .sendGroupCallLogs: return .groupCallLogs
-        case .sendCallLogs: return .callLogs
-        case .sendNotificationLogs: return .notificationLogs
-        case .sendCriticalLogs: return .criticalLogs
-        case .sendAllLogs: return .allLogs
-        case .sendStorageStats: return .storageStats
-        }
-    }
-
-    var textLayout: ContextMenuActionItemTextLayout {
-        switch self {
-        case .sendLogs, .sendShareLogs, .sendGroupCallLogs, .sendNotificationLogs:
-            return .secondLineWithValue("Up to 40 MB")
-        case .sendCallLogs:
-            return .secondLineWithValue("Last 10 calls")
-        case .sendCriticalLogs, .sendAllLogs, .sendStorageStats:
-            return .singleLine
-        }
-    }
-
-    func present(arguments: DebugControllerArguments) {
-        presentDebugLogExport(host: arguments.exportHost, kind: self.kind, prepare: self.prepare(arguments: arguments))
-    }
-
-    private func prepare(arguments: DebugControllerArguments) -> (URL, DebugLogExportSpec) -> Signal<[DebugLogExportFile], NoError> {
-        switch self {
-        case .sendLogs:
-            return debugLogConcatenatedArchiveSignal(Logger.shared.collectLogs(), additionalInfo: MediaCapabilities.shared.reportLines().joined(separator: "\n"))
-        case .sendShareLogs:
-            return debugLogConcatenatedArchiveSignal(Logger.shared.collectLogs(prefix: "/logs/share-logs"))
-        case .sendGroupCallLogs:
-            guard let context = arguments.context else {
-                return { _, _ in .single([]) }
-            }
-            return debugLogConcatenatedArchiveSignal(Logger.shared.collectLogs(basePath: context.account.basePath + "/group-calls"))
-        case .sendCallLogs:
-            guard let context = arguments.context else {
-                return { _, _ in .single([]) }
-            }
-            let path = callLogsPath(account: context.account)
-            return debugLogFilesArchiveSignal(Signal { subscriber in
-                subscriber.putNext(debugCallLogFiles(in: path, limit: 10))
-                subscriber.putCompletion()
-                return EmptyDisposable
-            })
-        case .sendNotificationLogs:
-            let logsPath = arguments.sharedContext.basePath + "/logs/notification-logs"
-            return debugLogConcatenatedArchiveSignal(Logger(rootPath: logsPath, basePath: logsPath).collectLogs())
-        case .sendCriticalLogs:
-            // The short log files, one attachment each.
-            return { directory, spec in
-                // The notification extension's own short log: it holds how a call ring started and ended.
-                let notificationLogsPath = arguments.sharedContext.basePath + "/logs/notification-logs"
-                let notificationLogs = Logger(rootPath: notificationLogsPath, basePath: notificationLogsPath).collectShortLogFiles()
-                |> take(1)
-                |> map { logs -> [(String, String)] in
-                    return logs.map { ("nse-" + $0.0, $0.1) }
-                }
-                return combineLatest(Logger.shared.collectShortLogFiles() |> take(1), notificationLogs)
-                |> take(1)
-                |> deliverOn(debugLogExportPreparationQueue())
-                |> map { appLogs, extensionLogs -> [DebugLogExportFile] in
-                    return debugLogCopiedFiles(logs: appLogs + extensionLogs, baseName: spec.fileBaseName, mimeType: "text/plain", in: directory)
-                }
-            }
-        case .sendAllLogs:
-            // One text file per log type, zipped together.
-            let logTypes: [String] = [
-                "app-logs",
-                "broadcast-logs",
-                "siri-logs",
-                "widget-logs",
-                "notificationcontent-logs",
-                "notification-logs"
-            ]
-            var logByType: [Signal<(type: String, logs: [(String, String)]), NoError>] = []
-            for type in logTypes {
-                let logsPath = arguments.sharedContext.basePath + "/logs/\(type)"
-                logByType.append(Logger(rootPath: logsPath, basePath: logsPath).collectLogs()
-                |> map { result -> (type: String, logs: [(String, String)]) in
-                    return (type, result)
-                })
-            }
-            return { directory, spec in
-                return combineLatest(logByType)
-                |> take(1)
-                |> deliverOn(debugLogExportPreparationQueue())
-                |> map { allLogs -> [DebugLogExportFile] in
-                    var sources: [URL] = []
-                    for (type, logItems) in allLogs {
-                        let source = directory.appendingPathComponent("\(spec.fileBaseName)-\(type).txt")
-                        if let _ = try? debugLogConcatenatedData(logs: logItems).write(to: source) {
-                            sources.append(source)
-                        }
-                    }
-                    return debugLogZip(sources: sources, baseName: spec.fileBaseName, in: directory).flatMap { [$0] } ?? []
-                }
-            }
-        case .sendStorageStats:
-            let containerPath = arguments.sharedContext.applicationBindings.containerPath
-            return { directory, spec in
-                return Signal { subscriber in
-                    DispatchQueue.global().async {
-                        let report = collectRawStorageUsageReport(containerPath: containerPath)
-                        let target = directory.appendingPathComponent("\(spec.fileBaseName).txt")
-                        if let _ = try? Data(report.utf8).write(to: target) {
-                            subscriber.putNext([DebugLogExportFile(name: target.lastPathComponent, path: target.path, mimeType: "text/plain")])
-                        } else {
-                            subscriber.putNext([])
-                        }
-                        subscriber.putCompletion()
-                    }
-                    return EmptyDisposable
-                }
-            }
-        }
-    }
-}
-
 private enum DebugControllerSection: Int32 {
     case appInfo
     case logs
@@ -289,7 +120,6 @@ enum DebugControllerEntry: ItemListNodeEntry {
     case experimentsHeader(PresentationTheme)
     case experimentsInfo
     case sendReport
-    case sendLogs(PresentationTheme)
     case logToFile(PresentationTheme, Bool)
     case logToConsole(PresentationTheme, Bool)
     case redactSensitiveData(PresentationTheme, Bool)
@@ -358,12 +188,10 @@ enum DebugControllerEntry: ItemListNodeEntry {
     case networkEngineInfo(String)
     case versionInfo(PresentationTheme)
     case collectCpuProfile
-    case sendProfileLogs
-    case sendMetricKitReports
 
     var section: ItemListSectionId {
         switch self {
-        case .logsHeader, .logsInfo, .sendReport, .sendLogs:
+        case .logsHeader, .logsInfo, .sendReport:
             return DebugControllerSection.logs.rawValue
         case .crashReports:
             return DebugControllerSection.logs.rawValue
@@ -391,7 +219,7 @@ enum DebugControllerEntry: ItemListNodeEntry {
             return DebugControllerSection.videoExperiments2.rawValue
         case .versionInfo:
             return DebugControllerSection.appInfo.rawValue
-        case .collectCpuProfile, .sendProfileLogs, .sendMetricKitReports:
+        case .collectCpuProfile:
             return DebugControllerSection.logs.rawValue
         }
     }
@@ -408,8 +236,6 @@ enum DebugControllerEntry: ItemListNodeEntry {
             return 17
         case .sendReport:
             return -1
-        case .sendLogs:
-            return 1
         case .logToFile:
             return 10
         case .logToConsole:
@@ -582,17 +408,11 @@ enum DebugControllerEntry: ItemListNodeEntry {
             return -4
         case .collectCpuProfile:
             return 111
-        case .sendProfileLogs:
-            return 112
-        case .sendMetricKitReports:
-            return 113
         }
     }
 
     private var sortIndex: Int {
         switch self {
-        case .sendMetricKitReports: return 3
-        case .sendProfileLogs: return 4
         case .collectCpuProfile: return 5
         case .resetAppHeader: return 0
         case .resetDatabase: return 2
@@ -644,7 +464,7 @@ enum DebugControllerEntry: ItemListNodeEntry {
         case .performanceHeader:
             return ItemListSectionHeaderItem(presentationData: presentationData, text: "PERFORMANCE", sectionId: self.section)
         case let .frameHitchLog(value):
-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "Frame hitches: log with main-thread stacks", text: "While you scroll a chat, the chat list or any list, and while the keyboard opens or closes, every frame is timed. One \"Frame hitches\" line per scroll or keyboard animation (frames, hitches, hitch time, longest gap), followed by what the main thread was doing during its longest stalls (\"Frame hitch stack\"). Holds the screen at its top rate and samples the main thread while measuring, so use it only to collect logs. Turns itself off after 30 minutes and when the app goes to the background. Needs Log to File; send with Send Logs. Default: off.", value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { value in
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "Frame hitches: log with main-thread stacks", text: "While you scroll a chat, the chat list or any list, and while the keyboard opens or closes, every frame is timed. One \"Frame hitches\" line per scroll or keyboard animation (frames, hitches, hitch time, longest gap), followed by what the main thread was doing during its longest stalls (\"Frame hitch stack\"). Holds the screen at its top rate and samples the main thread while measuring, so use it only to collect logs. Turns itself off after 30 minutes and when the app goes to the background. Needs Log to File; send with Send Report. Default: off.", value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { value in
                 let _ = updateExperimentalUISettingsInteractively(accountManager: arguments.sharedContext.accountManager, { settings in
                     var settings = settings
                     settings.frameHitchLog = value
@@ -653,12 +473,8 @@ enum DebugControllerEntry: ItemListNodeEntry {
             })
         case .sendReport:
             return ItemListActionItem(presentationData: presentationData, systemStyle: .glass, title: "Send Report", kind: .generic, alignment: .natural, sectionId: self.section, style: .blocks, action: {
-                presentDebugLogExport(host: arguments.exportHost, kind: .report, prepare: debugReportPrepare(sharedContext: arguments.sharedContext, context: arguments.context))
+                presentDebugLogExport(host: arguments.exportHost, prepare: debugReportPrepare(sharedContext: arguments.sharedContext, context: arguments.context))
             })
-        case .sendLogs:
-            return ItemListActionItem(presentationData: presentationData, systemStyle: .glass, title: "Send Logs (developer)", kind: .generic, alignment: .natural, sectionId: self.section, style: .blocks, action: {
-                arguments.openLogs()
-            }, tag: DebugControllerItemTag.sendLogs)
         case let .logToFile(_, value):
             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "Log to File", value: value, sectionId: self.section, style: .blocks, updated: { value in
                 let _ = updateLoggingSettings(accountManager: arguments.sharedContext.accountManager, {
@@ -1418,42 +1234,16 @@ enum DebugControllerEntry: ItemListNodeEntry {
 
                     let dateFormatter = DateFormatter()
                     dateFormatter.dateFormat = "yyyy-MM-dd_HH-mm-ss"
-                    // The "log-" prefix is what Send Profile Logs (Logger.collectLogs over logs/profile-logs)
-                    // picks up; Send Logs reads logs/app-logs and does not include profiles.
+                    // The "log-" prefix is what Send Report picks up from logs/profile-logs (its CPU profiles part).
                     let fileName = "log-cpu-profile-\(dateFormatter.string(from: Date())).txt"
 
                     do {
                         try report.write(toFile: logsPath + "/" + fileName, atomically: true, encoding: .utf8)
-                        arguments.presentController(OverlayStatusController(theme: presentationData.theme, type: .genericSuccess("Saved \(fileName). Send it with Send Profile Logs.", false)), nil)
+                        arguments.presentController(OverlayStatusController(theme: presentationData.theme, type: .genericSuccess("Saved \(fileName). It goes with Send Report.", false)), nil)
                     } catch let error {
                         arguments.presentController(OverlayStatusController(theme: presentationData.theme, type: .genericSuccess("Could not save the profile: \(error.localizedDescription)", false)), nil)
                     }
                 })
-            })
-        case .sendProfileLogs:
-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: "Send Profile Logs", label: "", sectionId: self.section, style: .blocks, action: {
-                let logsPath = arguments.sharedContext.basePath + "/logs/profile-logs"
-                presentDebugLogExport(host: arguments.exportHost, kind: .profileLogs, prepare: debugLogConcatenatedArchiveSignal(Logger(rootPath: logsPath, basePath: logsPath).collectLogs()))
-            })
-        case .sendMetricKitReports:
-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: "Send MetricKit Reports", label: "", sectionId: self.section, style: .blocks, action: {
-                // Metric and diagnostic reports MetricKit delivered to this device (MetricReportStore). They
-                // leave the device only from here, to a chat, an email or an app you pick.
-                var reports = MetricReportStore.shared.reports().map { ($0.name, $0.path) }
-                // Who wrote how much, per day (DiskWriteAccounting), to set beside the reports' disk writes.
-                if let reporter = DiskWriteAccountingReporting.current, let ledgerPath = DiskWriteAccountingReporting.ledgerPath {
-                    reporter.report(reason: "export")
-                    if FileManager.default.fileExists(atPath: ledgerPath) {
-                        reports.append(("disk-writes.json", ledgerPath))
-                    }
-                }
-                if reports.isEmpty {
-                    let presentationData = arguments.sharedContext.currentPresentationData.with { $0 }
-                    arguments.presentController(OverlayStatusController(theme: presentationData.theme, type: .genericSuccess("No MetricKit reports yet. iOS delivers them about once a day.", false)), nil)
-                    return
-                }
-                // The JSON reports go into the archive unchanged, so each one still opens as JSON.
-                presentDebugLogExport(host: arguments.exportHost, kind: .metricKitReports, prepare: debugLogFilesArchiveSignal(.single(reports)))
             })
         }
     }
@@ -1510,12 +1300,9 @@ func debugControllerEntries(environment: DebugControllerEntriesEnvironment, them
     
     entries.append(.logsHeader(theme))
     entries.append(.sendReport)
-    entries.append(.sendLogs(theme))
     if isMainApp {
         entries.append(.crashReports)
-        entries.append(.sendMetricKitReports)
     }
-    entries.append(.sendProfileLogs)
     entries.append(.collectCpuProfile)
 
     entries.append(.logToFile(theme, loggingSettings.logToFile))
@@ -1709,36 +1496,6 @@ public func debugController(sharedContext: SharedAccountContext, context: Accoun
     
     
     let controller = ItemListController(sharedContext: sharedContext, state: signal)
-    arguments.openLogs = { [weak controller, weak arguments] in
-        guard let controller, let arguments,
-              let sourceNode = controller.itemNode(forTag: DebugControllerItemTag.sendLogs) as? ItemListActionItemNode else {
-            return
-        }
-        var options: [DebugLogAction] = [.sendLogs, .sendShareLogs]
-        if arguments.context != nil {
-            options.append(.sendGroupCallLogs)
-            options.append(.sendCallLogs)
-        }
-        options.append(contentsOf: [.sendNotificationLogs, .sendCriticalLogs, .sendAllLogs])
-        if sharedContext.applicationBindings.isMainApp {
-            options.append(.sendStorageStats)
-        }
-        // Picking a kind asks where to send it: a chat, an email or another app, the same for every kind.
-        let items: [ContextMenuItem] = options.map { option in
-            return .action(ContextMenuActionItem(text: option.title, textLayout: option.textLayout, icon: { _ in nil }, action: { menu, _ in
-                menu?.dismiss(completion: {
-                    option.present(arguments: arguments)
-                })
-            }))
-        }
-        let menu = makeContextController(
-            presentationData: sharedContext.currentPresentationData.with { $0 },
-            source: .reference(DebugLogsContextReferenceContentSource(sourceView: sourceNode.view)),
-            items: .single(ContextController.Items(content: .list(items))),
-            gesture: nil
-        )
-        controller.presentInGlobalOverlay(menu, with: nil)
-    }
     presentControllerImpl = { [weak controller] c, a in
         controller?.present(c, in: .window(.root), with: a)
     }
@@ -1755,14 +1512,4 @@ public func debugController(sharedContext: SharedAccountContext, context: Accoun
         return controller?.navigationController as? NavigationController
     }
     return controller
-}
-
-/// The chat message menu's "Send Logs": the app logs plus `additionalInfo`, to a chat, an email or another app.
-public func triggerDebugSendLogsUI(context: AccountContext, additionalInfo: String = "", pushController: @escaping (ViewController) -> Void) {
-    let host = DebugLogExportHost(sharedContext: context.sharedContext, context: context, present: { [weak context] controller in
-        context?.sharedContext.mainWindow?.present(controller, on: .root)
-    }, push: pushController, rootViewController: { [weak context] in
-        return context?.sharedContext.mainWindow?.hostView.containerView.window?.rootViewController
-    })
-    presentDebugLogExport(host: host, kind: .mediaDownloadLogs, prepare: debugLogConcatenatedArchiveSignal(Logger.shared.collectLogs(), additionalInfo: additionalInfo))
 }

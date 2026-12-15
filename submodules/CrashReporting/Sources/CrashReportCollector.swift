@@ -4,7 +4,7 @@ import Foundation
 import MetricKit
 
 /// Receives MetricKit reports. Crash diagnostics go to `CrashReportStore` (the Crash Logs list), as before; every
-/// metric and diagnostic report is also kept in `MetricReportStore` for Debug Settings ▸ Send MetricKit Reports.
+/// metric and diagnostic report is also kept in `MetricReportStore` for Send Report.
 ///
 /// iOS 27 replaced the payload API with `MetricManager` (`MXMetricPayload` and `MXDiagnosticPayload` are marked
 /// to-be-deprecated in the iOS 27 SDK). There the reports come from `MetricManager.metricReports` and
