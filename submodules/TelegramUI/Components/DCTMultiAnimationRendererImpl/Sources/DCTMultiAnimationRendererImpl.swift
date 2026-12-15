@@ -93,6 +93,38 @@ final class YuvaPixelBufferPools {
 
     private let lock = NSLock()
     private var pools: [Key: CVPixelBufferPool] = [:]
+    private var observers: [NSObjectProtocol] = []
+
+    init() {
+        // Free (idle) buffers of every size are IOSurface memory that nothing gives back otherwise: return it when the
+        // app goes to the background or gets a memory warning. Buffers a layer still shows are not touched.
+        let center = NotificationCenter.default
+        for name in [UIApplication.didEnterBackgroundNotification, UIApplication.didReceiveMemoryWarningNotification] {
+            self.observers.append(center.addObserver(forName: name, object: nil, queue: nil, using: { [weak self] _ in
+                self?.flush()
+            }))
+        }
+    }
+
+    var poolCount: Int {
+        self.lock.lock()
+        defer {
+            self.lock.unlock()
+        }
+        return self.pools.count
+    }
+
+    /// Releases the buffers nobody holds and forgets the pools. A buffer still in use keeps its own pool alive until it
+    /// is released, so what is on screen is unaffected; the next `makeBuffer` creates the pool again.
+    func flush() {
+        self.lock.lock()
+        let current = Array(self.pools.values)
+        self.pools.removeAll()
+        self.lock.unlock()
+        for pool in current {
+            CVPixelBufferPoolFlush(pool, .excessBuffers)
+        }
+    }
 
     func makeBuffer(width: Int, height: Int) -> CVPixelBuffer? {
         guard width > 0, height > 0, width <= 4096, height <= 4096 else {

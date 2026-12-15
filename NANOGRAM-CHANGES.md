@@ -188,6 +188,7 @@ marked (check) were not re-verified against the code; correct them on the next c
 - Sync: re-apply `replaceChangedRange` if upstream changes how `ChatInputTextNode` updates its storage.
 
 ### Storage, media, performance
+- Emoji frame buffer pools (DCTMultiAnimationRendererImpl) are flushed on background and memory warning (upstream never flushes them).
 - Chat emoji and sticker panel data (ChatControllerNode, upstream builds it per chat and keeps it for the chat's life) is released when the chat is covered, in the background and on a memory warning, and rebuilt through our InputDataStartGate; the panel stays untouched while shown.
 - What: MediaBox / SQLite write accounting, HLS single write, GPU sticker paths (Debug Settings "Stickers: renderer": CPU / GPU for large / GPU for all, 5f0ec6522), animation cache decoding, per-module
   `-O`, timer and wake-up reductions.
