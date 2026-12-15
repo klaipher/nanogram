@@ -6,7 +6,7 @@ API: `betaAppLocalizations` (description, feedbackEmail, marketingUrl, privacyPo
 ## Beta app description
 
 ```
-Nanogram is an unofficial client for the Telegram network, built on the open Telegram API. It is not made or endorsed by Telegram. Test messaging, calls, voice transcription and translation on device, widgets and the Apple Watch app. Please report problems with Settings > Send Report.
+Nanogram is an unofficial client for the Telegram network, built on the open Telegram API. It is not made or endorsed by Telegram. Test messaging, calls, voice transcription and translation on device, Home Screen widgets and the Apple Watch app. Please report problems with Settings > Send Report.
 ```
 
 ## Feedback email
@@ -19,6 +19,8 @@ Marketing https://klaipher.github.io/nanogram-releases/ ; Privacy https://klaiph
 
 ## Default What to Test (per build: replace with the changelog written for that upload)
 
+Rule for every build's What to Test: list only what changed in this build and is reachable in it, one line each with its path (for example "Settings > Nanogram Features > Bot Widgets: ..."). Never mention what is absent, off or removed ("turned off", "hidden", "disabled in this build", "not available in this build"): a tester or reviewer reads that as a feature that exists and is concealed (App Review 5.6). `tools/dev/tf_notes.py --check` and `tools/dev/check_store_text.py` reject those words. <!-- 5.6-rule-quote -->
+
 ```
 Sign in with your Telegram account, send and receive messages, make a call, and try the on-device options in Settings > Nanogram Features. If something is wrong, use Settings > Send Report.
 ```
@@ -26,7 +28,7 @@ Sign in with your Telegram account, send and receive messages, make a call, and 
 ## Beta review notes (betaAppReviewDetails.notes)
 
 ```
-Nanogram is an unofficial Telegram client using our own Telegram api_id, under the Telegram API Terms. Sign in needs a phone number and a login code sent by Telegram. Use the demo account below. Telegram Premium and Stars purchases are not offered in this app. No account needs to be created. Account deletion: Settings > Privacy and Security > Delete My Account section > If Away For > Delete Account Now. Report and block exist in every chat and profile menu.
+Nanogram is an unofficial Telegram client using our own Telegram api_id, under the Telegram API Terms. Sign in needs a phone number and a login code sent by Telegram. Use the demo account below. The app sells nothing. Telegram's servers send a configuration like the official app; the build ignores keys that would enable purchases or the TON wallet, and some Telegram features (the News tab, sponsored messages in public channels) appear according to that configuration, as in the official app. Paths: docs/release/store/reachable-features.md. No account needs to be created. Account deletion: Settings > Privacy and Security > Delete My Account section > If Away For > Delete Account Now. Report and block exist in every chat and profile menu.
 ```
 
 ## Demo account (owner provides)

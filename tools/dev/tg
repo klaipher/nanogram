@@ -827,6 +827,7 @@ cmd_testflight() {
     [ -n "$notes" ] || die "every TestFlight upload needs What to Test notes: tools/dev/tg testflight --notes <file>"
     case "$notes" in /*) ;; *) notes="$CALLER_PWD/$notes" ;; esac
     python3 "$ROOT/tools/dev/tf_notes.py" --check "$notes"
+    python3 "$ROOT/tools/dev/check_store_text.py" "$notes" || die "What to Test must name only what is reachable (App Review 5.6); see docs/release/store/testflight-external.md"
   fi
 
   # The App Store profiles (appstore-signing) must grant what Telegram/BUILD signs the extension with; the export

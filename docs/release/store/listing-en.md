@@ -62,7 +62,7 @@ NANOGRAM FEATURES
 
 MADE FOR APPLE DEVICES
 - Apple Watch app with chats, voice messages and an unread widget
-- Home Screen and Lock Screen widgets, Live Activities and Shortcuts: turn them on in Settings > Nanogram Features
+- Home Screen widgets and Lock Screen widgets, Live Activities and Shortcuts: switch them on in Settings > Nanogram Features
 - iPhone and iPad, including resizable windows and Split View on iPad
 
 EVERYTHING YOU EXPECT
@@ -71,7 +71,7 @@ EVERYTHING YOU EXPECT
 - Files up to 2 GB, voice and video messages, photo and video editing
 - Multiple accounts and secret chats with end-to-end encryption
 
-Nanogram does not sell anything. Telegram Premium and Stars can't be bought in this app; Stars you already have can still be spent, for example on gifts. Content you already have keeps working.
+Nanogram does not sell anything. Stars you already have can still be spent, for example on gifts, and content you already have keeps working.
 
 Telegram is a trademark of its owner. Nanogram is an independent project that uses the Telegram API under the Telegram API Terms of Service.
 
@@ -81,7 +81,7 @@ Privacy policy: https://klaipher.github.io/nanogram-releases/privacy/
 
 Keep the opening paragraph (API terms 2.2).
 
-Feature claims and where they are true (App Review 2.3 and 5.6: claim only what the reviewer can reach): bot widgets (message widgets) are a switch in Settings > Nanogram Features > Bot Widgets, off by default and running only in the WidgetRuntime extension (a build without its profile shows the pill for them), so the listing does not mention them; Siri is not claimed while `enable_siri` is off (docs/release/apple-capabilities.md item 3), add "Siri" back to the widgets line once it is on; widgets, Live Activities and Shortcuts are off until Settings > Nanogram Features > "Widgets, Live Activities, Shortcuts" is on (the "widgets" keyword means these Home Screen widgets); performance and cache work (NANOGRAM-CHANGES "Storage, media, performance"); on-device voice transcription (Settings > Nanogram Features > Voice Transcription, on by default; engine, languages, server button) and on-device translation (Settings > Nanogram Features > ON-DEVICE, default off); Send Report; Apple Watch app and unread widget (CHANGELOG IOS-WATCH-WIDGET-1); calls switches. Drop any line the build does not ship (watch and widget lines if the submitted build lacks them; the Apple Watch app is embedded only with `--//Telegram:embedWatchApp`, so without that flag also remove "watch" from the keywords and "and the Apple Watch app" from the TestFlight beta description, and the Mac edition drops both; Mac edition: remove the Apple Watch and iPad lines).
+Feature claims and where they are true come from docs/release/store/reachable-features.md (App Review 2.3 and 5.6: claim only what the reviewer can reach, with its exact path). The "widgets" keyword means the Home Screen widgets (Settings > Nanogram Features > "Widgets, Live Activities, Shortcuts"). Bot widgets (Settings > Nanogram Features > Bot Widgets) are not in the listing text. Siri is not claimed while `enable_siri` is off (docs/release/apple-capabilities.md item 3). Drop any line the build does not ship: the Apple Watch app is embedded only with `--//Telegram:embedWatchApp`, so without that flag also remove "watch" from the keywords and "and the Apple Watch app" from the TestFlight beta description; the Mac edition drops both, and the Apple Watch and iPad lines. `python3 tools/dev/check_store_text.py` checks the wording.
 
 ## What's New (first release)
 
