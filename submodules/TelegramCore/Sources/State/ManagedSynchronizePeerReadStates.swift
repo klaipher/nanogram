@@ -44,8 +44,18 @@ private final class SynchronizePeerReadStatesContextImpl {
             guard let strongSelf = self else {
                 return
             }
+            // Only the chats whose operation changed (or went away) need a pass. Walking every chat on every emission and
+            // every completion cost n passes of n entries when many chats validated at once (E7, A-F6).
+            let previous = strongSelf.currentState
+            var changedPeerIds = Set<PeerId>()
+            for (peerId, operation) in view.operations where previous[peerId] != operation {
+                changedPeerIds.insert(peerId)
+            }
+            for peerId in previous.keys where view.operations[peerId] == nil {
+                changedPeerIds.insert(peerId)
+            }
             strongSelf.currentState = view.operations
-            strongSelf.update()
+            strongSelf.update(peerIds: changedPeerIds)
         })
     }
     
@@ -56,9 +66,7 @@ private final class SynchronizePeerReadStatesContextImpl {
     func dispose() {
     }
     
-    private func update() {
-        let peerIds = Set(self.currentState.keys).union(Set(self.pendingOperations.keys))
-        
+    private func update(peerIds: Set<PeerId>) {
         for peerId in peerIds {
             var maybeOperation: PeerReadStateSynchronizationOperation?
             if let operation = self.currentState[peerId] {
@@ -77,8 +85,6 @@ private final class SynchronizePeerReadStatesContextImpl {
                     if current.operation.syncPayload != operation.syncPayload {
                         Logger.shared.log("SynchronizePeerReadStates", "\(peerId): store pending operation \(operation) (active is \(current.operation))")
                         self.pendingOperations[peerId] = operation
-                    } else {
-                        Logger.shared.log("SynchronizePeerReadStates", "\(peerId): do nothing, no change in \(operation)")
                     }
                 } else {
                     Logger.shared.log("SynchronizePeerReadStates", "\(peerId): begin operation \(operation)")
@@ -118,7 +124,7 @@ private final class SynchronizePeerReadStatesContextImpl {
                                     }
                                     if let current = strongSelf.activeOperations[peerId], current === activeOperation {
                                         strongSelf.activeOperations.removeValue(forKey: peerId)
-                                        strongSelf.update()
+                                        strongSelf.update(peerIds: [peerId])
                                     }
                                 }))
                             }
@@ -132,7 +138,7 @@ private final class SynchronizePeerReadStatesContextImpl {
                                 Logger.shared.log("SynchronizePeerReadStates", "\(peerId): operation completed \(operation)")
                                 strongSelf.failures.removeValue(forKey: peerId)
                                 strongSelf.activeOperations.removeValue(forKey: peerId)
-                                strongSelf.update()
+                                strongSelf.update(peerIds: [peerId])
                             }
                         }
                     }))
