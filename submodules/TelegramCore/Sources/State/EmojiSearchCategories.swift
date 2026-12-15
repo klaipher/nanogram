@@ -102,10 +102,20 @@ public final class EmojiSearchCategories: Equatable, Codable {
 }
 
 func _internal_cachedEmojiSearchCategories(postbox: Postbox, kind: EmojiSearchCategories.Kind) -> Signal<EmojiSearchCategories?, NoError> {
+    // The categories change a few times a day but were read from the Postbox on every chat open (r1215 IOS-IO-2).
+    if let remembered = emojiSearchCategoriesMemoryCache.lookup(owner: postbox, key: kind.rawValue) {
+        return .single(remembered)
+    }
     return postbox.transaction { transaction -> EmojiSearchCategories? in
-        return _internal_cachedEmojiSearchCategories(transaction: transaction, kind: kind)
+        let generation = emojiSearchCategoriesMemoryCache.currentGeneration()
+        let value = _internal_cachedEmojiSearchCategories(transaction: transaction, kind: kind)
+        emojiSearchCategoriesMemoryCache.store(owner: postbox, key: kind.rawValue, value: value, generation: generation)
+        return value
     }
 }
+
+/// Keyed by `EmojiSearchCategories.Kind.rawValue`; `_internal_setCachedEmojiSearchCategories` invalidates it.
+private let emojiSearchCategoriesMemoryCache = OwnedValueMemoryCache<Int64, EmojiSearchCategories>()
 
 func _internal_cachedEmojiSearchCategories(transaction: Transaction, kind: EmojiSearchCategories.Kind) -> EmojiSearchCategories? {
     let key = ValueBoxKey(length: 8)
@@ -124,6 +134,7 @@ func _internal_setCachedEmojiSearchCategories(transaction: Transaction, categori
     key.setInt64(0, value: kind.rawValue)
     
     if let entry = CodableEntry(categories) {
+        emojiSearchCategoriesMemoryCache.invalidate()
         transaction.putItemCacheEntry(id: ItemCacheEntryId(collectionId: Namespaces.CachedItemCollection.emojiSearchCategories, key: key), entry: entry)
     }
 }

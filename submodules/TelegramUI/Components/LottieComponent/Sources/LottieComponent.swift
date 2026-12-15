@@ -72,10 +72,17 @@ public final class LottieComponent: Component {
         }
         
         override public func load(_ f: @escaping (LottieComponent.ContentData) -> Void) -> Disposable {
-            if let url = getAppBundle().url(forResource: self.name, withExtension: "json"), let data = try? Data(contentsOf: url) {
+            let name = self.name
+            let data = BundleAnimationDataCache.shared.data(forKey: name, load: {
+                if let url = getAppBundle().url(forResource: name, withExtension: "json"), let data = try? Data(contentsOf: url) {
+                    return data
+                } else if let url = getAppBundle().url(forResource: name, withExtension: "tgs"), let data = try? Data(contentsOf: URL(fileURLWithPath: url.path)), let unpackedData = TGGUnzipData(data, 5 * 1024 * 1024) {
+                    return unpackedData
+                }
+                return nil
+            })
+            if let data = data {
                 f(.animation(data: data))
-            } else if let url = getAppBundle().url(forResource: self.name, withExtension: "tgs"), let data = try? Data(contentsOf: URL(fileURLWithPath: url.path)), let unpackedData = TGGUnzipData(data, 5 * 1024 * 1024) {
-                f(.animation(data: unpackedData))
             }
             
             return EmptyDisposable
