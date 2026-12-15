@@ -61,4 +61,15 @@ final class MemoryProbeRegistryTests: XCTestCase {
         let plain = MemoryDetailReport(memory: nil, threads: nil, zones: [], caches: [], instances: [])
         XCTAssertTrue(plain.logLine.hasPrefix("Memory detail: "))
     }
+
+    func testZoneAllocatedSizeIsLoggedNextToSizeInUse() {
+        let report = MemoryDetailReport(
+            memory: nil,
+            threads: nil,
+            zones: [.init(name: "DefaultMallocZone", bytes: 1024 * 1024 * 90, blocks: 12, allocated: 1024 * 1024 * 130)],
+            caches: [],
+            instances: []
+        )
+        XCTAssertTrue(report.logLine.contains("heap by zone [DefaultMallocZone 90.0 MB in 12 blocks, allocated 130.0 MB]"), report.logLine)
+    }
 }

@@ -7,11 +7,14 @@ public struct MallocZoneUsage: Sendable, Equatable {
     public var name: String
     public var bytes: UInt64
     public var blocks: Int
+    /// `size_allocated`: what the zone has taken from the system. The gap to `bytes` (`size_in_use`) is fragmentation. 0: not read.
+    public var allocated: UInt64
 
-    public init(name: String, bytes: UInt64, blocks: Int) {
+    public init(name: String, bytes: UInt64, blocks: Int, allocated: UInt64 = 0) {
         self.name = name
         self.bytes = bytes
         self.blocks = blocks
+        self.allocated = allocated
     }
 
     /// The `limit` largest zones. The statistics are counters kept by the zones, so this is cheap, but a zone may take its
@@ -30,7 +33,7 @@ public struct MallocZoneUsage: Sendable, Equatable {
             var statistics = malloc_statistics_t()
             unsafe malloc_zone_statistics(zone, &statistics)
             let name = unsafe malloc_get_zone_name(zone).map { unsafe String(cString: $0) } ?? "zone\(index)"
-            result.append(MallocZoneUsage(name: name, bytes: UInt64(clamping: statistics.size_in_use), blocks: Int(statistics.blocks_in_use)))
+            result.append(MallocZoneUsage(name: name, bytes: UInt64(clamping: statistics.size_in_use), blocks: Int(statistics.blocks_in_use), allocated: UInt64(clamping: statistics.size_allocated)))
         }
         result.sort { $0.bytes > $1.bytes }
         return Array(result.prefix(max(0, limit)))
@@ -118,7 +121,7 @@ public struct MemoryDetailReport: Sendable, Equatable {
             parts.append("threads \(threads)")
         }
         if !self.zones.isEmpty {
-            parts.append("heap by zone [" + self.zones.map { "\($0.name) \(MemoryFormat.megabytes($0.bytes)) in \($0.blocks) blocks" }.joined(separator: ", ") + "]")
+            parts.append("heap by zone [" + self.zones.map { "\($0.name) \(MemoryFormat.megabytes($0.bytes)) in \($0.blocks) blocks" + ($0.allocated > 0 ? ", allocated \(MemoryFormat.megabytes($0.allocated))" : "") }.joined(separator: ", ") + "]")
         }
         parts.append("live objects [" + self.instances.map { "\($0.name) \($0.count)" }.joined(separator: ", ") + "]")
         parts.append("caches [" + self.caches.map(MemoryFormat.size).joined(separator: ", ") + "]")
