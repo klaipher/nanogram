@@ -202,6 +202,7 @@ public extension EmojiPagerContentComponent {
         // Every input emits again when nothing in it changed (a view refresh, a re-fetch), and each emission rebuilds
         // every item of every pack, so only a changed input goes on.
         let hasPremiumSignal: Signal<Bool, NoError> = forceHasPremium ? .single(true) : hasPremium(context: context, chatPeerId: chatPeerId, premiumIfSavedMessages: premiumIfSavedMessages)
+        let sharedItemCache = context.account.postbox.emojiPanelSharedItemCache
         let itemReuseCache = EmojiItemReuseCache<EmojiPanelItemKey, EmojiPanelItemFingerprint, EmojiPagerContentComponent.Item>()
         let groupReuseCache = EmojiItemReuseCache<AnyHashable, EmojiReuseIdentityFingerprint<EmojiPagerContentComponent.ItemGroup, EmojiPagerContentComponent.Item>, EmojiPagerContentComponent.ItemGroup>()
         // Postbox hands a view's first value over inside its transaction, and a queue-less combineLatest maps on the
@@ -1396,14 +1397,21 @@ public extension EmojiPagerContentComponent {
                         for: EmojiPanelItemKey(collectionId: entry.index.collectionId, itemIndex: entry.index.itemIndex),
                         fingerprint: EmojiPanelItemFingerprint(file: item.file, icon: icon, tintMode: tintMode),
                         make: {
-                            let animationData = EntityKeyboardAnimationData(file: item.file)
-                            return EmojiPagerContentComponent.Item(
-                                animationData: animationData,
-                                content: .animation(animationData),
-                                itemFile: item.file,
-                                subgroupId: nil,
-                                icon: icon,
-                                tintMode: tintMode
+                            // Shared with every other chat of the account (EmojiSharedItemCache).
+                            return sharedItemCache.value(
+                                for: EmojiPanelItemKey(collectionId: entry.index.collectionId, itemIndex: entry.index.itemIndex),
+                                fingerprint: EmojiPanelItemFingerprint(file: item.file, icon: icon, tintMode: tintMode),
+                                make: {
+                                    let animationData = EntityKeyboardAnimationData(file: item.file)
+                                    return EmojiPagerContentComponent.Item(
+                                        animationData: animationData,
+                                        content: .animation(animationData),
+                                        itemFile: item.file,
+                                        subgroupId: nil,
+                                        icon: icon,
+                                        tintMode: tintMode
+                                    )
+                                }
                             )
                         }
                     )
@@ -1651,6 +1659,7 @@ public extension EmojiPagerContentComponent {
             )
         }
         return emojiItems
+        |> usingEmojiPanelSharedItemCache(sharedItemCache)
     }
     
     enum StickersSubject {
@@ -1762,7 +1771,8 @@ public extension EmojiPagerContentComponent {
         
         // As in emojiInputData: build off the Postbox queue, whose views deliver their first value inside a transaction.
         let buildQueue = Queue(name: "EmojiPagerContentSignals.stickerInputData", qos: .userInitiated)
-        return combineLatest(
+        let sharedItemCache = context.account.postbox.emojiPanelSharedItemCache
+        let stickerItems: Signal<EmojiPagerContentComponent, NoError> = combineLatest(
             queue: buildQueue,
             context.account.postbox.itemCollectionsView(orderedItemListCollectionIds: stickerOrderedItemListCollectionIds, namespaces: stickerNamespaces, aroundIndex: nil, count: 10000000),
             hasPremium(context: context, chatPeerId: chatPeerId, premiumIfSavedMessages: false),
@@ -2038,14 +2048,20 @@ public extension EmojiPagerContentComponent {
                     tintMode = .primary
                 }
                 
-                let animationData = EntityKeyboardAnimationData(file: item.file)
-                let resultItem = EmojiPagerContentComponent.Item(
-                    animationData: animationData,
-                    content: .animation(animationData),
-                    itemFile: item.file,
-                    subgroupId: nil,
-                    icon: .none,
-                    tintMode: tintMode
+                let resultItem = sharedItemCache.value(
+                    for: EmojiPanelItemKey(collectionId: entry.index.collectionId, itemIndex: entry.index.itemIndex),
+                    fingerprint: EmojiPanelItemFingerprint(file: item.file, icon: .none, tintMode: tintMode),
+                    make: {
+                        let animationData = EntityKeyboardAnimationData(file: item.file)
+                        return EmojiPagerContentComponent.Item(
+                            animationData: animationData,
+                            content: .animation(animationData),
+                            itemFile: item.file,
+                            subgroupId: nil,
+                            icon: .none,
+                            tintMode: tintMode
+                        )
+                    }
                 )
                 let groupId = entry.index.collectionId
                 if let groupIndex = itemGroupIndexById[groupId] {
@@ -2238,6 +2254,8 @@ public extension EmojiPagerContentComponent {
                 customTintColor: nil
             )
         }
+        return stickerItems
+        |> usingEmojiPanelSharedItemCache(sharedItemCache)
     }
     
     static func messageEffectsInputData(
