@@ -245,20 +245,6 @@ final class PeerInfoHeaderNode: ASDisplayNode {
     var requestOpenAvatarForEditing: ((Bool) -> Void)?
     var cancelUpload: (() -> Void)?
     var requestUpdateLayout: ((Bool) -> Void)?
-    
-    /// False while the screen is covered by another controller or the app is in the background: the title emoji (status,
-    /// verification, premium) stop decoding frames. They keep animating whenever the header can be seen, scrolled or not
-    /// (the title moves into the navigation bar, it does not leave the screen).
-    private(set) var areAnimationsActive: Bool = true
-    func setAnimationsActive(_ active: Bool) {
-        guard self.areAnimationsActive != active else {
-            return
-        }
-        self.areAnimationsActive = active
-        for host in [self.titleCredibilityIconView, self.titleExpandedCredibilityIconView, self.titleStatusIconView, self.titleExpandedStatusIconView, self.titleVerifiedIconView, self.titleExpandedVerifiedIconView] {
-            (host.componentView as? EmojiStatusComponent.View)?.isPausedByHost = !active
-        }
-    }
     var animateOverlaysFadeIn: (() -> Void)?
     var updateUnderHeaderContentsAlpha: ((CGFloat, ContainedViewLayoutTransition) -> Void)?
     
@@ -1053,7 +1039,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                     animationRenderer: self.animationRenderer,
                     content: emojiRegularStatusContent,
                     size: emojiStatusSize,
-                    isVisibleForAnimations: self.areAnimationsActive,
+                    isVisibleForAnimations: true,
                     useSharedAnimation: true,
                     action: { [weak self] in
                         guard let strongSelf = self else {
@@ -1075,7 +1061,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                     animationRenderer: self.animationRenderer,
                     content: emojiExpandedStatusContent,
                     size: emojiStatusSize,
-                    isVisibleForAnimations: self.areAnimationsActive,
+                    isVisibleForAnimations: true,
                     useSharedAnimation: true,
                     action: { [weak self] in
                         guard let strongSelf = self else {
@@ -1125,7 +1111,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                     animationRenderer: self.animationRenderer,
                     content: emojiRegularStatusContent,
                     particleColor: particleColor,
-                    isVisibleForAnimations: self.areAnimationsActive,
+                    isVisibleForAnimations: true,
                     useSharedAnimation: true,
                     action: { [weak self] in
                         guard let self else {
@@ -1177,7 +1163,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                     animationRenderer: self.animationRenderer,
                     content: emojiExpandedStatusContent,
                     particleColor: particleColor,
-                    isVisibleForAnimations: self.areAnimationsActive,
+                    isVisibleForAnimations: true,
                     useSharedAnimation: true,
                     action: { [weak self] in
                         guard let self else {
@@ -1222,7 +1208,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                     animationCache: self.animationCache,
                     animationRenderer: self.animationRenderer,
                     content: emojiRegularStatusContent,
-                    isVisibleForAnimations: self.areAnimationsActive,
+                    isVisibleForAnimations: true,
                     useSharedAnimation: true,
                     action: nil,
                     emojiFileUpdated: nil
@@ -1237,7 +1223,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                     animationCache: self.animationCache,
                     animationRenderer: self.animationRenderer,
                     content: emojiExpandedStatusContent,
-                    isVisibleForAnimations: self.areAnimationsActive,
+                    isVisibleForAnimations: true,
                     useSharedAnimation: true,
                     action: {}
                 )),
