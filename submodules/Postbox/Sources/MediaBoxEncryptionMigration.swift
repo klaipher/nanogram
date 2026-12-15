@@ -8,6 +8,9 @@ public struct MediaBoxEncryptionMigrationResult: Equatable {
     public var failed: Int = 0
     public var removedStalePartials: Int = 0
     public var removedUnreadable: Int = 0
+    /// True only when every directory was walked with a cipher and the MediaBox stayed alive: a sweep that ended early
+    /// (no key, MediaBox released) is not a finished one and is not recorded as such.
+    public var completed: Bool = false
 
     public init() {
     }
@@ -155,7 +158,12 @@ extension MediaBox {
                     self.migrate(group, isRepresentation: isRepresentation, cipher: cipher, now: now, willCommit: willCommit, unreadable: &unreadable, result: &result)
                 }
             }
-            guard let self, !unreadable.isEmpty else {
+            guard let self else {
+                completion(result)
+                return
+            }
+            result.completed = true
+            guard !unreadable.isEmpty else {
                 completion(result)
                 return
             }

@@ -292,7 +292,7 @@ public final class MediaBox {
                 self?.migrateExistingFilesToEncryption(completion: { result in
                     postboxLog("MediaBoxEncryption: migration of \(basePath): encrypted \(result.encrypted), already \(result.alreadyEncrypted), deferred \(result.deferred), failed \(result.failed), stale partials removed \(result.removedStalePartials), unreadable removed \(result.removedUnreadable)")
                     // Nothing left for a next sweep to do: not repeated at every launch.
-                    if result.deferred == 0 && result.failed == 0 {
+                    if result.completed && result.deferred == 0 && result.failed == 0 {
                         MediaBox.recordMigrationSweep(markerPath: migratedMarkerPath, keyId: keyId, now: sweepTime)
                     }
                 })

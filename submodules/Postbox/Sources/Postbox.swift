@@ -6372,26 +6372,31 @@ public class Postbox {
     }
 
     private let sharedItemCollectionsViewLock = NSLock()
-    private var sharedItemCollectionsViewSources: [ItemCollectionId.Namespace: SharedItemCollectionsViewSource] = [:]
+    private struct SharedItemCollectionsViewKey: Hashable {
+        let namespace: ItemCollectionId.Namespace
+        let orderedItemListCollectionIds: [Int32]
+    }
+    private var sharedItemCollectionsViewSources: [SharedItemCollectionsViewKey: SharedItemCollectionsViewSource] = [:]
 
     /// `itemCollectionsView(orderedItemListCollectionIds: [], namespaces: [namespace], aroundIndex: nil, count: <all>)`, one
     /// live view shared by every caller (see `SharedItemCollectionsViewSource`): for the namespaces read as a whole at
     /// every keystroke or keyboard opening, such as the emoji packs.
-    public func sharedItemCollectionsView(namespace: ItemCollectionId.Namespace) -> Signal<ItemCollectionsView, NoError> {
+    public func sharedItemCollectionsView(namespace: ItemCollectionId.Namespace, orderedItemListCollectionIds: [Int32] = []) -> Signal<ItemCollectionsView, NoError> {
         self.sharedItemCollectionsViewLock.lock()
         defer {
             self.sharedItemCollectionsViewLock.unlock()
         }
-        if let source = self.sharedItemCollectionsViewSources[namespace] {
+        let key = SharedItemCollectionsViewKey(namespace: namespace, orderedItemListCollectionIds: orderedItemListCollectionIds)
+        if let source = self.sharedItemCollectionsViewSources[key] {
             return source.signal()
         }
         let source = SharedItemCollectionsViewSource(makeSignal: { [weak self] in
             guard let self else {
                 return .complete()
             }
-            return self.itemCollectionsView(orderedItemListCollectionIds: [], namespaces: [namespace], aroundIndex: nil, count: 10000000)
+            return self.itemCollectionsView(orderedItemListCollectionIds: orderedItemListCollectionIds, namespaces: [namespace], aroundIndex: nil, count: 10000000)
         })
-        self.sharedItemCollectionsViewSources[namespace] = source
+        self.sharedItemCollectionsViewSources[key] = source
         return source.signal()
     }
 
