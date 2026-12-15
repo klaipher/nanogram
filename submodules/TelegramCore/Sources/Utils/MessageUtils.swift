@@ -862,17 +862,10 @@ public extension EngineMessage {
     }
 }
 
+/// A push's `attachb64` media. The server sends a large Photo or Document as `gzip_packed`, which `parseMediaData` unwraps
+/// (the raw bytes failed with 'Type constructor 3072cfa1 not found' on every such push, BCD-2).
 public func _internal_parseMediaAttachment(data: Data) -> Media? {
-    guard let object = Api.parse(Buffer(buffer: MemoryBuffer(data: data))) else {
-        return nil
-    }
-    if let photo = object as? Api.Photo {
-        return telegramMediaImageFromApiPhoto(photo)
-    } else if let file = object as? Api.Document {
-        return telegramMediaFileFromApiDocument(file, altDocuments: [])
-    } else {
-        return nil
-    }
+    return parseMediaData(data: data)
 }
 
 public extension Message {

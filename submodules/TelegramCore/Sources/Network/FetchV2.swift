@@ -852,6 +852,9 @@ private final class FetchImpl {
                             
                             if let validatedResource = validationResult.updatedResource as? TelegramCloudMediaResourceWithFileReference, let reference = validatedResource.fileReference {
                                 self.updatedFileReference = reference
+                                Logger.shared.log("FetchV2", "\(self.loggingIdentifier): file reference refreshed, fetching again")
+                            } else {
+                                Logger.shared.log("FetchV2", "\(self.loggingIdentifier): file reference refresh returned no new reference, fetching again")
                             }
                             self.resource = validationResult.updatedResource
                             
@@ -877,6 +880,7 @@ private final class FetchImpl {
                             guard let `self` = self else {
                                 return
                             }
+                            Logger.shared.log("FetchV2", "\(self.loggingIdentifier): file reference refresh failed")
                             self.state = .failed
                             self.update()
                         })

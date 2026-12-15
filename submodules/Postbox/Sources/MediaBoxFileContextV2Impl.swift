@@ -633,7 +633,8 @@ public final class MediaBoxFileContextV2Impl: MediaBoxFileContext {
                 self.destinationFile?.barrierSync()
                 let linkResult = link(self.partialPath, self.fullPath)
                 if linkResult != 0 {
-                    postboxLog("MediaBoxFileContextV2Impl: error while linking \(self.partialPath): \(linkResult)")
+                    let linkErrno = errno
+                    postboxLog("MediaBoxFileContextV2Impl: error while linking \(self.partialPath): \(linkResult), errno \(linkErrno)\(linkErrno == EEXIST ? " (the full file exists already)" : "")")
                 }
             }
         }

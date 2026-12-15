@@ -5237,8 +5237,12 @@ final class PostboxImpl {
         return Signal { subscriber in
             let disposable = MetaDisposable()
             self.queue.async {
+                var lastLoggedIds: Set<MessageId>?
                 disposable.set(self.viewTracker.unsentMessageIdsViewSignal().start(next: { view in
-                    postboxLog("unsentMessageIdsView contents: \(view.ids)")
+                    if lastLoggedIds != view.ids {
+                        lastLoggedIds = view.ids
+                        postboxLog("unsentMessageIdsView contents: \(view.ids)")
+                    }
                     subscriber.putNext(view)
                 }))
             }

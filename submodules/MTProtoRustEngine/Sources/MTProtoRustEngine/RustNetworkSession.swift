@@ -17,6 +17,8 @@ final class RustPendingRequest {
     let expectedResponseSize: UInt32
     let control = Atomic<RustRequestControl>(value: RustRequestControl())
     var engineId: UInt64 = 0
+    /// When it first went to the engine (`CFAbsoluteTimeGetCurrent`), 0 before; for the one completion log line.
+    var firstSentAt: Double = 0.0
     var isInEngine = false
     var isFinished = false
     var errorState = RustEngineErrorState()
@@ -658,7 +660,21 @@ final class RustNetworkSession: NetworkEngineSession, RustEngineEventHandler {
             request.invoke_after = invokeAfter
             mt_session_send(engine, self.handle, &request)
         }
-        rustEngineLog("\(self.logPrefix) send #\(requestId) \(pending.request.shortMetadata.description)\(invokeAfter != 0 ? " after #\(invokeAfter)" : "")")
+        if pending.firstSentAt == 0.0 {
+            pending.firstSentAt = rustEngineMonotonicNow()
+        }
+        if invokeAfter != 0 {
+            rustEngineLog("\(self.logPrefix) send #\(requestId) \(pending.request.shortMetadata.description) after #\(invokeAfter)")
+        }
+    }
+
+    /// Milliseconds since the call's first send to the engine (0 before it), from the monotonic clock.
+    private func elapsedMilliseconds(since pending: RustPendingRequest) -> Int {
+        if pending.firstSentAt == 0.0 {
+            return 0
+        }
+        let elapsed = (rustEngineMonotonicNow() - pending.firstSentAt) * 1000.0
+        return Int(max(0.0, min(elapsed, 1.0e9)))
     }
 
     private func cancel(_ pending: RustPendingRequest) {
@@ -670,7 +686,7 @@ final class RustNetworkSession: NetworkEngineSession, RustEngineEventHandler {
         self.finish(pending)
         if wasInEngine, engineId != 0, let engine = self.engine, self.handle != 0 {
             mt_session_cancel(engine, self.handle, engineId)
-            rustEngineLog("\(self.logPrefix) cancel #\(engineId)")
+            rustEngineLog("\(self.logPrefix) cancel #\(engineId) \(pending.request.shortMetadata.description) after \(self.elapsedMilliseconds(since: pending)) ms")
         }
     }
 
@@ -909,7 +925,9 @@ final class RustNetworkSession: NetworkEngineSession, RustEngineEventHandler {
         info.chainedToMessageId = rustEngineCompletedChainedTo(flags: event.flags, messageId: event.integer2)
         let data = event.payload ?? Data()
         if let result = pending.request.parse(data) {
-            rustEngineLog("\(self.logPrefix) completed #\(event.requestId)")
+            // One line per call (the engine's send, msg, result lines and the host's send line were four): the method,
+            // the engine id and the time from the first send.
+            rustEngineLog("\(self.logPrefix) completed #\(event.requestId) \(pending.request.shortMetadata.description) in \(self.elapsedMilliseconds(since: pending)) ms")
             self.finish(pending)
             pending.request.completed(.success(NetworkEngineResponse(result: result, info: info)))
         } else {
@@ -967,7 +985,7 @@ final class RustNetworkSession: NetworkEngineSession, RustEngineEventHandler {
             self.finish(pending)
             return
         }
-        rustEngineLog("\(self.logPrefix) failed #\(event.requestId) \(event.code) \(event.text)")
+        rustEngineLog("\(self.logPrefix) failed #\(event.requestId) \(pending.request.shortMetadata.description) \(event.code) \(event.text) after \(self.elapsedMilliseconds(since: pending)) ms")
         if rustEngineResubmitsAfterLostAnswer(code: event.code, text: event.text) {
             let errorContext = pending.errorState.applyServerError()
             let policyAllows = pending.request.shouldContinueAfterError(NetworkEngineErrorContext(floodWaitSeconds: errorContext.floodWaitSeconds, floodWaitErrorText: errorContext.floodWaitErrorText, internalServerErrorCount: errorContext.internalServerErrorCount)) && !pending.isCancelled && !pending.isFinished
@@ -1041,7 +1059,7 @@ final class RustNetworkSession: NetworkEngineSession, RustEngineEventHandler {
         let errorContext = pending.errorState.applyRetryDecision(floodWaitSeconds: event.integer1, floodWaitErrorText: floodWaitText, serverErrors: event.integer2)
         let retryable = rustEngineRetryDecisionIsRetryable(code: event.code, floodWaitText: floodWaitText)
         let retry = retryable && pending.request.shouldContinueAfterError(NetworkEngineErrorContext(floodWaitSeconds: errorContext.floodWaitSeconds, floodWaitErrorText: errorContext.floodWaitErrorText, internalServerErrorCount: errorContext.internalServerErrorCount))
-        rustEngineLog("\(self.logPrefix) #\(event.requestId) \(event.code) \(event.text): \(retry ? "retry" : "fail")")
+        rustEngineLog("\(self.logPrefix) #\(event.requestId) \(pending.request.shortMetadata.description) \(event.code) \(event.text): \(retry ? "retry" : "fail") after \(self.elapsedMilliseconds(since: pending)) ms")
         mt_session_decide_retry(engine, self.handle, event.requestId, retry ? 1 : 0)
     }
 

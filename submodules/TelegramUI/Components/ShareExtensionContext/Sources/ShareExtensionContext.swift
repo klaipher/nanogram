@@ -209,11 +209,20 @@ public class ShareRootControllerImpl {
     }
     
     public func viewWillDisappear() {
+        if !self.isDismissed {
+            // BCD-10: the share log kept cycling sockets for 44 minutes after one upload; this line marks where the
+            // extension's UI ended, so the log shows what ran after it.
+            Logger.shared.log("ShareExtension", "dismissed")
+        }
         self.isDismissed = true
         self.disposable.dispose()
         self.passcodeDisposable.dispose()
         self.currentPasscodeController?.dismiss()
         self.currentPasscodeController = nil
+        // BCD-10: the share screen holds the account contexts (and through them the network); once the UI has
+        // ended nothing may keep them alive, so a resumed extension does not reconnect or write to the shared
+        // database. The subscriptions that built it were disposed above.
+        self.currentShareController = nil
     }
     
     public func viewDidLayoutSubviews(view: UIView, traitCollection: UITraitCollection) {
