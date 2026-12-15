@@ -26,6 +26,12 @@ static int offsetForInterface(MTNetworkUsageCalculationInfo *info, MTNetworkUsag
     }
 }
 
+// Counters are rewritten at most this often: every sync dirties a 16 KB page, and a sync after every second of traffic
+// was up to 16 KB/s of file writes (r1215 device profile). Reads, resets, the app entering the background and its
+// termination flush them at once, so nothing but a crash can lose the last seconds. The names are strings so the
+// same file serves iOS and macOS (a name the platform never posts does nothing).
+static const NSTimeInterval MTNetworkUsageSyncDelay = 30.0;
+
 @interface MTNetworkUsageManagerImpl : NSObject {
     MTQueue *_queue;
     MTNetworkUsageCalculationInfo *_info;
@@ -33,6 +39,7 @@ static int offsetForInterface(MTNetworkUsageCalculationInfo *info, MTNetworkUsag
     NSMutableDictionary<NSNumber *, NSNumber *> *_pendingIncomingBytes;
     NSMutableDictionary<NSNumber *, NSNumber *> *_pendingOutgoingBytes;
     MTTimer *_timer;
+    NSMutableArray<id> *_flushObservers;
 }
 
 @end
@@ -47,18 +54,37 @@ static int offsetForInterface(MTNetworkUsageCalculationInfo *info, MTNetworkUsag
         
         _pendingIncomingBytes = [[NSMutableDictionary alloc] init];
         _pendingOutgoingBytes = [[NSMutableDictionary alloc] init];
+        
+        _flushObservers = [[NSMutableArray alloc] init];
+        __weak MTNetworkUsageManagerImpl *weakSelf = self;
+        for (NSString *name in @[@"UIApplicationDidEnterBackgroundNotification", @"UIApplicationWillTerminateNotification", @"NSApplicationWillTerminateNotification"]) {
+            id observer = [[NSNotificationCenter defaultCenter] addObserverForName:name object:nil queue:nil usingBlock:^(__unused NSNotification *notification) {
+                __strong MTNetworkUsageManagerImpl *strongSelf = weakSelf;
+                if (strongSelf == nil) {
+                    return;
+                }
+                [strongSelf->_queue dispatchOnQueue:^{
+                    __strong MTNetworkUsageManagerImpl *strongSelf2 = weakSelf;
+                    [strongSelf2 sync];
+                }];
+            }];
+            [_flushObservers addObject:observer];
+        }
     }
     return self;
 }
 
 - (void)dealloc {
+    for (id observer in _flushObservers) {
+        [[NSNotificationCenter defaultCenter] removeObserver:observer];
+    }
     [self sync];
 }
 
 - (void)scheduleSync {
     if (_timer == nil) {
         __weak MTNetworkUsageManagerImpl *weakSelf = self;
-        _timer = [[MTTimer alloc] initWithTimeout:1.0 repeat:false completion:^{
+        _timer = [[MTTimer alloc] initWithTimeout:MTNetworkUsageSyncDelay repeat:false completion:^{
             __strong MTNetworkUsageManagerImpl *strongSelf = weakSelf;
             [strongSelf sync];
         } queue:_queue.nativeQueue];
