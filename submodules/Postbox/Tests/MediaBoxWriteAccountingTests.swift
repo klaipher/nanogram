@@ -148,6 +148,54 @@ final class MediaBoxWriteAccountingTests: XCTestCase {
         XCTAssertEqual(result, data.subdata(in: 0 ..< 49_152))
     }
 
+    /// A fetcher that serves one part: `data` as given, its `range` the bytes to use, placed at `resourceOffset`.
+    private func installPartFetcher(resourceOffset: Int64, data: Data, range: Range<Int64>) {
+        self.mediaBox.fetchResource = { _, ranges, _ in
+            return ranges
+            |> castError(MediaResourceDataFetchError.self)
+            |> take(1)
+            |> mapToSignal { _ -> Signal<MediaResourceDataFetchResult, MediaResourceDataFetchError> in
+                return Signal { subscriber in
+                    subscriber.putNext(.dataPart(resourceOffset: resourceOffset, data: data, range: range, complete: false))
+                    return EmptyDisposable
+                }
+            }
+        }
+    }
+
+    /// A part that straddles the stored edge, from a data buffer whose range does not start at 0: the listed bytes are
+    /// kept, the new ones are written from the right place of the buffer. The second fetch carries other bytes, so the
+    /// read-back tells a skipped range from an overwritten one.
+    func testAPartStraddlingTheStoredEdgeWritesOnlyTheNewBytesFromTheRightOffset() throws {
+        let first = self.payload(100_000)
+        let other = Data(first.map { $0 ^ 0xFF })
+        let resource = TestResource("video-straddle", size: Int64(first.count))
+        let before = DiskWriteAccounting.shared.bytesWritten("mediaBox.video")
+        self.installPartFetcher(resourceOffset: 0, data: first.subdata(in: 0 ..< 24_000), range: 0 ..< 24_000)
+        self.fetchRange(resource, 0 ..< 24_000, contentType: 2)
+        XCTAssertEqual(DiskWriteAccounting.shared.bytesWritten("mediaBox.video") - before, 24_000)
+
+        // The part covers 20,000 ..< 36,000 of the resource and sits at 4,000 ..< 20,000 of its buffer (the buffer's first
+        // 4,000 bytes are not part of it). The map lists 0 ..< 24,000.
+        var buffer = Data(count: 4_000)
+        buffer.append(other.subdata(in: 20_000 ..< 36_000))
+        self.installPartFetcher(resourceOffset: 20_000, data: buffer, range: 4_000 ..< 20_000)
+        self.fetchRange(resource, 24_000 ..< 36_000, contentType: 2)
+        XCTAssertEqual(DiskWriteAccounting.shared.bytesWritten("mediaBox.video") - before, 36_000, "only the 12,000 new bytes are written")
+
+        let read = self.expectation(description: "read")
+        var result: Data?
+        let disposable = self.mediaBox.resourceData(resource, size: Int64(first.count), in: 0 ..< 36_000, mode: .partial).start(next: { value, _ in
+            result = value
+            read.fulfill()
+        })
+        self.wait(for: [read], timeout: 10.0)
+        disposable.dispose()
+        var expected = first.subdata(in: 0 ..< 24_000)
+        expected.append(other.subdata(in: 24_000 ..< 36_000))
+        XCTAssertEqual(result, expected, "the listed 20,000 ..< 24,000 must keep the first fetch's bytes and 24,000 ..< 36,000 come from the second")
+    }
+
     func testDownloadedBytesAreCountedOnceUnderTheirMediaType() {
         let data = self.payload(100_000)
         self.installFetcher(data: data, partSize: 16 * 1024)

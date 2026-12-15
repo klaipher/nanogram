@@ -646,7 +646,9 @@ public final class MediaBoxFileContextV2Impl: MediaBoxFileContext {
         /// `skipsFilledRanges` (a fetch's part, never a local store or a header replacement, which overwrite on purpose):
         /// the bytes the map already lists are not written again. A ranged fetch that overlaps what an earlier one
         /// stored (a player's range next to the autoplay prefetch, a retry) carried the same resource bytes, so writing
-        /// them again only costs disk writes. The encrypted partial does this already (`processEncryptedWrite`).
+        /// them again only costs disk writes. The encrypted partial compares the overlap with what is stored
+        /// (`processEncryptedWrite`); the plain one trusts the map. A rewrite incidentally repaired a listed range that held
+        /// other bytes than the map says (a torn earlier write); that repair is gone.
         private func processWrite(resourceOffset: Int64, data: Data, dataRange: Range<Int64>, skipsFilledRanges: Bool = false) -> Bool {
             guard let destinationFile = self.destinationFile else {
                 postboxLog("MediaBoxFileContextV2Impl: no destination file for \(self.partialPath)")

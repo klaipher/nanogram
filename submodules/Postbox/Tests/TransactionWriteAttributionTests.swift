@@ -51,7 +51,9 @@ final class TransactionWriteAttributionTests: XCTestCase {
         }
         let line = attribution.takeLogLine(now: 1.0) ?? ""
         XCTAssertTrue(line.contains("others 21 frames"), line)
-        XCTAssertFalse(line.contains("S0.swift"), line)
+        // The by-file suffix lists every file on purpose: only the site list before it is cut.
+        let sites = line.components(separatedBy: "; by file:").first ?? line
+        XCTAssertFalse(sites.contains("S0.swift"), line)
     }
 
     func testTheLineListsEveryFileWithItsTotalWhenSitesAreCut() {

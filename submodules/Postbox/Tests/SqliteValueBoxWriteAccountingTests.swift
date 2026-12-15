@@ -226,6 +226,17 @@ final class SqliteValueBoxWriteAccountingTests: XCTestCase {
         XCTAssertEqual(DiskWriteAccounting.shared.bytesWritten(category) - before, Int64(5 * 4096), "nothing new to copy")
     }
 
+    /// Two commits outside a transaction (the time-based cleanup, an upgrade) before the next transaction: the frames
+    /// of both are handed over, not only the last one's.
+    func testFramesOfSeveralCommitsBeforeTheNextTakeAddUp() {
+        let accounting = SqliteWalWriteAccounting(databasePath: NSTemporaryDirectory() + "SqliteWalTake-" + UUID().uuidString + "/db_sqlite", handle: nil)
+        accounting.committed(walFrames: 5)
+        accounting.committed(walFrames: 8)
+        accounting.committed(walFrames: 12)
+        XCTAssertEqual(accounting.takeLastCommitAppendedFrames(), 7, "the frames after the first commit (3 + 4), the first commit's own are not attributed")
+        XCTAssertEqual(accounting.takeLastCommitAppendedFrames(), 0, "once")
+    }
+
     func testUnreadableWalFallsBackToTheFrameCount() {
         let directory = NSTemporaryDirectory() + "SqliteWalMissing-" + UUID().uuidString
         let accounting = SqliteWalWriteAccounting(databasePath: directory + "/db_sqlite", handle: nil)

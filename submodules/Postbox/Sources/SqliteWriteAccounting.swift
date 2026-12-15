@@ -74,7 +74,7 @@ final class SqliteWalWriteAccounting {
         self.lastFrames = walFrames
         // Frames found at the first commit were written before this connection (the previous process, an extension):
         // they are accounted as written, but not attributed to the transaction that happened to commit first.
-        self.lastCommitAppendedFrames = isFirstCommit ? 0 : appended
+        self.lastCommitAppendedFrames += isFirstCommit ? 0 : appended
         if appended > 0 {
             if isFirstCommit {
                 // Frames already in the WAL were counted by the process that wrote them: counting them again made
@@ -107,7 +107,7 @@ final class SqliteWalWriteAccounting {
         return due
     }
 
-    /// The frames the last commit appended, once: a second call without a commit in between gives 0. Called on the
+    /// The frames the commits since the last call appended (several commits outside a transaction add up), once: a second call without a commit in between gives 0. Called on the
     /// connection's queue right after `COMMIT`, which is where the WAL hook ran.
     func takeLastCommitAppendedFrames() -> Int {
         let frames = Int(self.lastCommitAppendedFrames)
