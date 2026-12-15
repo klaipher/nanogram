@@ -106,6 +106,10 @@ final class YuvaPixelBufferPools {
         }
     }
 
+    deinit {
+        self.observers.forEach(NotificationCenter.default.removeObserver)
+    }
+
     var poolCount: Int {
         self.lock.lock()
         defer {
