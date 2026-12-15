@@ -8,6 +8,9 @@ History of builds: [CHANGELOG.md](CHANGELOG.md). Last checked against `git diff 
 This file is a first version assembled from docs/local-development.md, CHANGELOG.md and the former CLAUDE.md. Entries
 marked (check) were not re-verified against the code; correct them on the next change in that area.
 
+### Core performance round r1215 (Mac profiling 2026-12-15, shared core)
+- State sync host: counter-stats and withheld read-state feeds sort by a tuple `sortKey` instead of `"\(key)"` (numeric order, deterministic).
+
 ### Build speed and disk use
 - What: Bazel 9.3 with APFS copy-on-write disk cache, `--watchfs`, extensions skipped by default, host tools at
   `-O0`, parallel native builds (CMake + Ninja `--parallel`; libvpx and FFmpeg `make -jN`), CMake/Ninja/Meson as external repos,

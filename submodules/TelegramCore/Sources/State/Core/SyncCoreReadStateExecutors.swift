@@ -27,6 +27,11 @@ struct SyncCoreReadStateSlot: Hashable {
         self.threadId = threadId
     }
 
+    /// A cheap total order for the deterministic release order (replaces sorting by `"\(slot)"`). A chat sorts before its threads.
+    var sortKey: (PeerId, Int, Int64) {
+        return (self.peerId, self.threadId == nil ? 0 : 1, self.threadId ?? 0)
+    }
+
     init(_ key: SyncCoreReadStateKey) {
         self.peerId = PeerId(Int64(bitPattern: key.peer))
         self.threadId = key.thread.map { Int64(bitPattern: $0) }

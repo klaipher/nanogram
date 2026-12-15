@@ -1603,7 +1603,7 @@ final class SyncCoreHost: SyncCoreHosting {
             guard let self, let statsView = view.views[viewKey] as? MessageCounterStatsView else {
                 return
             }
-            for (key, stats) in statsView.stats.sorted(by: { "\($0.key)" < "\($1.key)" }) {
+            for (key, stats) in statsView.stats.sorted(by: { $0.key.sortKey < $1.key.sortKey }) {
                 if self.toldCounterStats[key] != stats.confirmed {
                     self.toldCounterStats[key] = stats.confirmed
                     self.feedCounters(.stats(key: key.syncCoreKey, confirmed: stats.confirmed))
@@ -1896,7 +1896,7 @@ final class SyncCoreHost: SyncCoreHosting {
         }
         let readStates = self.withheldReadStates
         self.withheldReadStates.removeAll()
-        for slot in readStates.sorted(by: { "\($0)" < "\($1)" }) {
+        for slot in readStates.sorted(by: { $0.sortKey < $1.sortKey }) {
             if let stored = self.storedReadStates[slot] {
                 self.feedStoredReadState(slot, stored)
             }
