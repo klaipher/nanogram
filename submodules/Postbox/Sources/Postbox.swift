@@ -4330,7 +4330,9 @@ final class PostboxImpl {
         }
         let (updatedTransactionState, updatedMasterClientId) = self.beforeCommit(currentTransaction: transaction)
         transaction.disposed = true
+        let commitStartTime = CFAbsoluteTimeGetCurrent()
         self.valueBox.commit()
+        let commitDuration = CFAbsoluteTimeGetCurrent() - commitStartTime
         let trimmed = self.memoryCacheTrim.run(tables: self.tables, timestamp: ProcessInfo.processInfo.systemUptime)
         if !trimmed.isEmpty {
             postboxLog("Postbox memory caches trimmed: \(trimmed.map { String(describing: type(of: $0)) })")
@@ -4357,7 +4359,7 @@ final class PostboxImpl {
             // going to the background) is told apart from one that worked. `ShortLogFilter` reads the wall time up to
             // the first " ms".
             let cpuMilliseconds = postboxCPUMilliseconds(start: startCPUTime, end: postboxThreadCPUTimeNanoseconds())
-            postboxLog("Postbox transaction took \(transactionDuration * 1000.0) ms (cpu \(String(format: "%.1f", cpuMilliseconds)) ms), from: \(file):\(line)\(detail.flatMap({ " " + $0() }) ?? "")")
+            postboxLog("Postbox transaction took \(transactionDuration * 1000.0) ms (cpu \(String(format: "%.1f", cpuMilliseconds)) ms, commit \(String(format: "%.1f", commitDuration * 1000.0)) ms\(ProcessInfo.processInfo.isLowPowerModeEnabled ? ", low power" : "")), from: \(file):\(line)\(detail.flatMap({ " " + $0() }) ?? "")")
         }
         if self.slowTransactionLiveViewsLog.shouldLog(transactionDuration: transactionDuration, now: endTime) {
             // Every live view is updated by a transaction that touches what it shows: which kinds there are, and how
