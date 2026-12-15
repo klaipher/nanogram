@@ -72,13 +72,4 @@ public enum ImageDecodeSizing {
         let factor = max(bounding.width / CGFloat(sourceWidth), bounding.height / CGFloat(sourceHeight))
         return CGSize(width: CGFloat(sourceWidth) * factor, height: CGFloat(sourceHeight) * factor)
     }
-
-    /// Wallpaper with the parallax effect is scaled up on screen by (width + 2 * amount) / width after it is drawn, so
-    /// the decode keeps that many more pixels. 1.0 for a degenerate width.
-    public static func motionHeadroomScale(width: CGFloat, amount: CGFloat) -> CGFloat {
-        guard width > 0.0, width.isFinite, amount > 0.0, amount.isFinite else {
-            return 1.0
-        }
-        return (width + amount * 2.0) / width
-    }
 }

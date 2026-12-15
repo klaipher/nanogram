@@ -173,10 +173,6 @@ public func wallpaperDatas(account: Account, accountManager: AccountManager<Tele
     }
 }
 
-/// The most the chat wallpaper moves with the parallax effect, in points: WallpaperBackgroundNode scales the picture up by
-/// (width + 2 * this) / width, so a decode must keep that many more pixels.
-private let wallpaperMotionAmount: CGFloat = 32.0
-
 public func wallpaperImage(account: Account, accountManager: AccountManager<TelegramAccountManagerTypes>, fileReference: FileMediaReference? = nil, representations: [ImageRepresentationWithReference], alwaysShowThumbnailFirst: Bool = false, thumbnail: Bool = false, onlyFullSize: Bool = false, autoFetchFullSize: Bool = false, blurred: Bool = false, synchronousLoad: Bool = false) -> Signal<(TransformImageArguments) -> DrawingContext?, NoError> {
     let signal = wallpaperDatas(account: account, accountManager: accountManager, fileReference: fileReference, representations: representations, alwaysShowThumbnailFirst: alwaysShowThumbnailFirst, thumbnail: thumbnail, onlyFullSize: onlyFullSize, autoFetchFullSize: autoFetchFullSize, synchronousLoad: synchronousLoad)
     
@@ -198,10 +194,9 @@ public func wallpaperImage(account: Account, accountManager: AccountManager<Tele
             var imageOrientation: UIImage.Orientation = .up
             if let fullSizeData = fullSizeData {
                 if fullSizeComplete {
-                    // Decode at the screen pixels of the draw rect plus the headroom the parallax scale-up needs (r1215 CR-3).
-                    let headroom = ImageDecodeSizing.motionHeadroomScale(width: fittedSize.width, amount: wallpaperMotionAmount)
-                    let decodeSize = CGSize(width: fittedSize.width * headroom, height: fittedSize.height * headroom)
-                    if let imageSource = CGImageSourceCreateWithData(fullSizeData as CFData, nil), let decoded = displayDecodedImage(imageSource: imageSource, fittedSize: decodeSize, scale: arguments.scale) {
+                    // Decode at the screen pixels of the draw rect (r1215 CR-3). The result is drawn into a context of
+                    // arguments.drawingSize, so extra pixels for the parallax scale-up would be thrown away.
+                    if let imageSource = CGImageSourceCreateWithData(fullSizeData as CFData, nil), let decoded = displayDecodedImage(imageSource: imageSource, fittedSize: fittedSize, scale: arguments.scale) {
                         imageOrientation = decoded.orientation
                         fullSizeImage = decoded.image
                     }

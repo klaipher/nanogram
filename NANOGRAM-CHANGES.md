@@ -1132,10 +1132,10 @@ Entries below were in the code and CHANGELOG.md but not here; each was checked a
 
 - `submodules/ImageDecodeSizing` (ours) gained `displayPixelSize` and `displayImage`; `PhotoResources.swift` uses them through
   `displayDecodedImage` in `chatMessagePhotoThumbnail`, `chatMessageVideoThumbnail`, `internalMediaGridMessageVideo` and
-  `chatAvatarGalleryPhoto`, which upstream decodes at full size. The grid-video size closure reads the header instead of decoding.
+  `chatAvatarGalleryPhoto`, which upstream decodes at full size. The grid-video size closure reads the header instead of decoding. The pixels differ slightly from upstream's full-size draw (HEIC 6016 to 1170 px, `.medium`: mean channel difference 0.9, max 88-97/255, 1-2.7% of channels over 4): the thumbnail is less aliased; same mechanism as e7e423a05.
 - Also display-size decode (r1215 CR-3): `chatWebpageSnippetFile`, `chatWebpageSnippetPhoto`, `chatSecretPhoto` (100 px blur source),
-  `wallpaperImage` (with the 32 pt parallax headroom) and `PeerAvatar.swift` `peerAvatarRenderedImages` use `ImageDecodeSizing`
-  (`filledSize`, `motionHeadroomScale`, `displayImage`); `displayDecodedImage` is now public for WallpaperResources. Upstream decodes
+  `wallpaperImage` (screen pixels of the draw rect, no parallax headroom: the decode is drawn into a context of `drawingSize`, so headroom did nothing) and `PeerAvatar.swift` `peerAvatarRenderedImages` use `ImageDecodeSizing`
+  (`filledSize`, `displayImage`); `displayDecodedImage` is now public for WallpaperResources. Upstream decodes
   all of these at full size. `AvatarNode` and `WallpaperResources` BUILD files depend on `//submodules/ImageDecodeSizing`.
 - `submodules/BackgroundDiagnostics/Sources/RunStateMarker.swift` (ours) and the `startRunStateMarker` / `writeRunState` hooks in
   `AppDelegate.swift` (phase changes, `applicationWillTerminate`, a heartbeat on the existing 5 s timer while in a call) have no

@@ -86,20 +86,4 @@ final class ImageDecodeSizingTests: XCTestCase {
         XCTAssertNil(ImageDecodeSizing.filledSize(sourceWidth: 0, sourceHeight: 10, bounding: CGSize(width: 1, height: 1)))
         XCTAssertNil(ImageDecodeSizing.filledSize(sourceWidth: 10, sourceHeight: 10, bounding: .zero))
     }
-
-    func testMotionHeadroomScaleMatchesTheOnScreenParallaxScale() {
-        XCTAssertEqual(ImageDecodeSizing.motionHeadroomScale(width: 390, amount: 32), (390.0 + 64.0) / 390.0, accuracy: 0.0001)
-        XCTAssertEqual(ImageDecodeSizing.motionHeadroomScale(width: 0, amount: 32), 1.0)
-        XCTAssertEqual(ImageDecodeSizing.motionHeadroomScale(width: 390, amount: -1), 1.0)
-    }
-
-    func testDisplayImageForAWallpaperKeepsTheParallaxPixels() throws {
-        let data = try XCTUnwrap(makeJPEG(width: 3000, height: 6000))
-        let source = try XCTUnwrap(CGImageSourceCreateWithData(data as CFData, nil))
-        let fitted = CGSize(width: 390, height: 780)
-        let scale = ImageDecodeSizing.motionHeadroomScale(width: fitted.width, amount: 32)
-        let image = try XCTUnwrap(ImageDecodeSizing.displayImage(source: source, fittedSize: CGSize(width: fitted.width * scale, height: fitted.height * scale), scale: 3, swapsAxes: false))
-        XCTAssertGreaterThanOrEqual(CGFloat(image.width), 390 * 3 * scale - 1)
-        XCTAssertLessThan(image.width, 3000)
-    }
 }
