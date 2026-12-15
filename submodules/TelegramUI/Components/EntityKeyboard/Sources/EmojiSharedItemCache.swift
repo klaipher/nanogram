@@ -13,6 +13,12 @@ import Postbox
 /// emptied at once on a memory warning. While it lives it keeps only what the last pass of some subscribed signal asked
 /// for (the rule `EmojiItemReuseCache` uses), so a variant nobody asks for any more does not stay behind.
 /// Everything removed is released off the calling thread: thousands of items are freed on a utility queue, not on main.
+///
+/// Threads: `removeUser` runs on whatever thread disposes the subscription, often main, so it does O(1) work (it clears the
+/// session and schedules the prune on the utility queue). A prune never runs under the lock: it takes copy-on-write
+/// snapshots under the lock, computes outside, and locks again only to remove entries that are still unwanted. The full prune
+/// waits until every active session has committed a pass once: a signal that has not reached its first pass has not asked
+/// for its keys yet, and must not see the entries it would reuse (kept alive from an earlier chat) dropped by another one.
 final class EmojiSharedItemCache<Key: Hashable, Fingerprint: Equatable, Value> {
     private struct Entry {
         let fingerprint: Fingerprint
@@ -23,6 +29,8 @@ final class EmojiSharedItemCache<Key: Hashable, Fingerprint: Equatable, Value> {
     final class Session {
         fileprivate var keys = Set<Key>()
         fileprivate var subscriptions = 0
+        /// Whether the signal has finished a pass since it was (re)subscribed.
+        fileprivate var hasCommitted = false
 
         init() {
         }
@@ -36,6 +44,7 @@ final class EmojiSharedItemCache<Key: Hashable, Fingerprint: Equatable, Value> {
     private var activeSessions: [ObjectIdentifier: Session] = [:]
     private var userCount = 0
     private var releaseGeneration = 0
+    private var prunePending = false
     private let keepAliveSeconds: Double
     private let schedule: Schedule
     private let release: Release
@@ -85,22 +94,33 @@ final class EmojiSharedItemCache<Key: Hashable, Fingerprint: Equatable, Value> {
         return self.userCount
     }
 
-    private func releaseOffCaller(_ removed: [Key: Entry]) {
-        if removed.isEmpty {
-            return
+    /// Holds what is to be freed, so that the release closure is the only owner once the caller's variable is emptied.
+    private final class ReleaseBox<T> {
+        var value: T?
+
+        init(_ value: T) {
+            self.value = value
         }
+    }
+
+    /// Moves `value` into the release closure (the caller's variable is set to `empty`), so the last reference is dropped by
+    /// the closure on the release queue and never by the calling thread.
+    private func releaseOffCaller<T>(_ value: inout T, empty: T) {
+        let box = ReleaseBox(value)
+        value = empty
         self.release({
-            withExtendedLifetime(removed) {
-            }
+            box.value = nil
         })
     }
 
     func removeAll() {
         self.lock.lock()
-        let removed = self.entries
+        var removed = self.entries
         self.entries = [:]
         self.lock.unlock()
-        self.releaseOffCaller(removed)
+        if !removed.isEmpty {
+            self.releaseOffCaller(&removed, empty: [:])
+        }
     }
 
     /// The shared value for the key when its fingerprint is equal, otherwise a new one (which replaces the old entry).
@@ -130,17 +150,22 @@ final class EmojiSharedItemCache<Key: Hashable, Fingerprint: Equatable, Value> {
         self.lock.unlock()
     }
 
+    /// O(1): no entry is looked at here. The session's keys are cleared and moved to the release queue, and the prune of what
+    /// nobody wants any more runs on the utility queue, or with the next pass of another signal.
     func removeUser(_ session: Session) {
         self.lock.lock()
-        var removed: [Key: Entry] = [:]
+        var droppedKeys = Set<Key>()
+        var needsPrune = false
         if session.subscriptions > 0 {
             session.subscriptions -= 1
             self.userCount = max(0, self.userCount - 1)
             if session.subscriptions == 0 {
-                session.keys = []
+                swap(&droppedKeys, &session.keys)
+                session.hasCommitted = false
                 self.activeSessions[ObjectIdentifier(session)] = nil
-                if !self.activeSessions.isEmpty {
-                    removed = self.pruneLocked()
+                if !self.activeSessions.isEmpty && !self.prunePending {
+                    self.prunePending = true
+                    needsPrune = true
                 }
             }
         }
@@ -150,8 +175,15 @@ final class EmojiSharedItemCache<Key: Hashable, Fingerprint: Equatable, Value> {
             generation = self.releaseGeneration
         }
         self.lock.unlock()
-        self.releaseOffCaller(removed)
+        if !droppedKeys.isEmpty {
+            self.releaseOffCaller(&droppedKeys, empty: [])
+        }
 
+        if needsPrune {
+            self.schedule(0.0, { [weak self] in
+                self?.runScheduledPrune()
+            })
+        }
         if let generation {
             self.schedule(self.keepAliveSeconds, { [weak self] in
                 self?.releaseIfUnused(generation: generation)
@@ -160,32 +192,89 @@ final class EmojiSharedItemCache<Key: Hashable, Fingerprint: Equatable, Value> {
     }
 
     /// The pass of `session` is complete: `keys` are what it asked for. Entries that no subscribed signal's last pass
-    /// asked for are dropped.
+    /// asked for are dropped, once every active signal has committed a pass; before that only what this session itself
+    /// stopped asking for is dropped.
     func commitPass(_ session: Session, keys: Set<Key>) {
         self.lock.lock()
-        var removed: [Key: Entry] = [:]
-        if session.subscriptions > 0 {
-            session.keys = keys
-            removed = self.pruneLocked()
+        guard session.subscriptions > 0 else {
+            self.lock.unlock()
+            return
         }
+        let previousKeys = session.keys
+        session.keys = keys
+        session.hasCommitted = true
         self.lock.unlock()
-        self.releaseOffCaller(removed)
+        self.prune(own: (previousKeys, keys))
     }
 
-    // The lock must be held.
-    private func pruneLocked() -> [Key: Entry] {
-        var wanted = Set<Key>()
+    private func runScheduledPrune() {
+        self.lock.lock()
+        self.prunePending = false
+        self.lock.unlock()
+        self.prune(own: nil)
+    }
+
+    /// Never holds the lock for more than the snapshots and the removal itself.
+    private func prune(own: (old: Set<Key>, new: Set<Key>)?) {
+        self.lock.lock()
+        if self.activeSessions.isEmpty {
+            // Nobody subscribed any more: the entries wait for the keep-alive release.
+            self.lock.unlock()
+            return
+        }
+        // Copy-on-write snapshots: O(1) per set, the work below happens outside the lock.
+        var sessionKeys: [Set<Key>] = []
+        var allCommitted = true
         for session in self.activeSessions.values {
-            wanted.formUnion(session.keys)
+            sessionKeys.append(session.keys)
+            if !session.hasCommitted {
+                allCommitted = false
+            }
         }
+        var entriesSnapshot = allCommitted ? self.entries : [:]
+        self.lock.unlock()
+
+        var wanted = Set<Key>()
+        for keys in sessionKeys {
+            wanted.formUnion(keys)
+        }
+        var candidates: [Key] = []
+        if allCommitted {
+            for key in entriesSnapshot.keys where !wanted.contains(key) {
+                candidates.append(key)
+            }
+        } else if let own {
+            for key in own.old where !own.new.contains(key) && !wanted.contains(key) {
+                candidates.append(key)
+            }
+        }
+        // The snapshot must not outlive the scan: if it were the last owner of an entry removed below, the calling thread
+        // would free it.
+        entriesSnapshot = [:]
+        if candidates.isEmpty {
+            return
+        }
+
+        self.lock.lock()
         var removed: [Key: Entry] = [:]
-        for key in self.entries.keys where !wanted.contains(key) {
-            removed[key] = self.entries[key]
+        for key in candidates {
+            guard self.entries[key] != nil else {
+                continue
+            }
+            // A pass that started after the snapshot asked for it: it stays.
+            var isWanted = false
+            for session in self.activeSessions.values where session.keys.contains(key) {
+                isWanted = true
+                break
+            }
+            if !isWanted {
+                removed[key] = self.entries.removeValue(forKey: key)
+            }
         }
-        for key in removed.keys {
-            self.entries[key] = nil
+        self.lock.unlock()
+        if !removed.isEmpty {
+            self.releaseOffCaller(&removed, empty: [:])
         }
-        return removed
     }
 
     private func releaseIfUnused(generation: Int) {
@@ -196,7 +285,9 @@ final class EmojiSharedItemCache<Key: Hashable, Fingerprint: Equatable, Value> {
             self.entries = [:]
         }
         self.lock.unlock()
-        self.releaseOffCaller(removed)
+        if !removed.isEmpty {
+            self.releaseOffCaller(&removed, empty: [:])
+        }
     }
 }
 

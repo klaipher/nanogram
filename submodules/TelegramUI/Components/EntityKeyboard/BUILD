@@ -75,6 +75,8 @@ swift_library(
     deps = [
         ":EntityKeyboard",
         "//submodules/Display:Display",
+        "//submodules/Postbox:Postbox",
+        "//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit",
     ],
 )
 
