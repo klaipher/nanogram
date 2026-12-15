@@ -36,4 +36,32 @@ final class HeapCensusBudgetTests: XCTestCase {
         XCTAssertTrue(budget.shouldRun(footprint: 900 * self.megabyte, now: 5000.0))
         XCTAssertFalse(budget.shouldRun(footprint: 900 * self.megabyte, now: 10.0))
     }
+
+    /// A memory warning in the background (or while inactive) runs nothing and does not use up the one census.
+    func testMemoryWarningNeedsTheForeground() {
+        var budget = HeapCensusBudget()
+        XCTAssertFalse(budget.shouldRunOnMemoryWarning(footprint: 2048 * self.megabyte, now: 0.0, isActive: false))
+        XCTAssertTrue(budget.shouldRunOnMemoryWarning(footprint: 2048 * self.megabyte, now: 1.0, isActive: true))
+    }
+
+    /// A mostly compressed heap is skipped (the walk stalled for 10 s there) and does not use up the census.
+    func testCompressedHeapSkipsTheCensus() {
+        var budget = HeapCensusBudget()
+        XCTAssertFalse(budget.shouldRunOnMemoryWarning(footprint: 2048 * self.megabyte, compressed: 257 * self.megabyte, now: 0.0, isActive: true))
+        XCTAssertTrue(budget.shouldRunOnMemoryWarning(footprint: 2048 * self.megabyte, compressed: 256 * self.megabyte, now: 1.0, isActive: true))
+    }
+
+    /// Only the first warning of the process gets a census, even after the 30 minutes.
+    func testOnlyTheFirstWarningRuns() {
+        var budget = HeapCensusBudget()
+        XCTAssertTrue(budget.shouldRunOnMemoryWarning(footprint: 2048 * self.megabyte, now: 0.0, isActive: true))
+        XCTAssertFalse(budget.shouldRunOnMemoryWarning(footprint: 2048 * self.megabyte, now: 5000.0, isActive: true))
+    }
+
+    /// A small heap at the warning does not use up the census.
+    func testSmallHeapAtWarningKeepsTheCensus() {
+        var budget = HeapCensusBudget()
+        XCTAssertFalse(budget.shouldRunOnMemoryWarning(footprint: 100 * self.megabyte, now: 0.0, isActive: true))
+        XCTAssertTrue(budget.shouldRunOnMemoryWarning(footprint: 2048 * self.megabyte, now: 1.0, isActive: true))
+    }
 }

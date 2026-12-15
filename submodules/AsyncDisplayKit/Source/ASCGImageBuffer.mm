@@ -8,10 +8,66 @@
 
 #import <AsyncDisplayKit/ASCGImageBuffer.h>
 
+#import <atomic>
 #import <sys/mman.h>
 #import <mach/mach_init.h>
 #import <mach/vm_map.h>
 #import <mach/vm_statistics.h>
+
+static const NSInteger kBucketCount = 6;
+static std::atomic<int64_t> gLiveCounts[kBucketCount];
+static std::atomic<int64_t> gLiveBytes[kBucketCount];
+
+static NSInteger ASCGImageBufferBucketForLength(NSUInteger length)
+{
+  if (length <= 16384) return 0;
+  if (length <= 24576) return 1;
+  if (length <= 28672) return 2;
+  if (length <= 65536) return 3;
+  if (length <= 131072) return 4;
+  return 5;
+}
+
+static void ASCGImageBufferCount(NSUInteger length, int64_t sign)
+{
+  NSInteger bucket = ASCGImageBufferBucketForLength(length);
+  gLiveCounts[bucket].fetch_add(sign, std::memory_order_relaxed);
+  gLiveBytes[bucket].fetch_add(sign * (int64_t)length, std::memory_order_relaxed);
+}
+
+NSInteger ASCGImageBufferBucketCount(void)
+{
+  return kBucketCount;
+}
+
+NSString *ASCGImageBufferBucketName(NSInteger bucket)
+{
+  switch (bucket) {
+    case 0: return @"<=16K";
+    case 1: return @"<=24K";
+    case 2: return @"<=28K";
+    case 3: return @"<=64K";
+    case 4: return @"<=128K";
+    case 5: return @">128K";
+  }
+  return @"";
+}
+
+void ASCGImageBufferLiveStats(NSInteger bucket, int64_t *outCount, int64_t *outBytes)
+{
+  int64_t count = 0;
+  int64_t bytes = 0;
+  if (bucket >= 0 && bucket < kBucketCount) {
+    count = gLiveCounts[bucket].load(std::memory_order_relaxed);
+    bytes = gLiveBytes[bucket].load(std::memory_order_relaxed);
+  }
+  if (outCount) {
+    *outCount = count;
+  }
+  if (outBytes) {
+    *outBytes = bytes;
+  }
+}
 
 /**
  * The behavior of this class is modeled on the private function
@@ -52,6 +108,7 @@
         return nil;
       }
     }
+    ASCGImageBufferCount(_length, 1);
   }
   return self;
 }
@@ -89,6 +146,9 @@
     NSAssert(result == noErr, @"Failed to unmap cg image buffer: %@", [NSError errorWithDomain:NSMachErrorDomain code:result userInfo:nil]);
   } else {
     free(buf);
+  }
+  if (buf != NULL) {
+    ASCGImageBufferCount(length, -1);
   }
 }
 

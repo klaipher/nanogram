@@ -54,4 +54,11 @@ final class MemoryProbeRegistryTests: XCTestCase {
         XCTAssertTrue(line.hasPrefix("Memory purge (background): before footprint 100.0 MB"))
         XCTAssertTrue(line.hasSuffix("after not measured"))
     }
+
+    func testDetailReportLabelNamesTheTrigger() {
+        let report = MemoryDetailReport(memory: nil, threads: nil, zones: [], caches: [], instances: [], label: "3 s after chat deinit")
+        XCTAssertTrue(report.logLine.hasPrefix("Memory detail (3 s after chat deinit): "))
+        let plain = MemoryDetailReport(memory: nil, threads: nil, zones: [], caches: [], instances: [])
+        XCTAssertTrue(plain.logLine.hasPrefix("Memory detail: "))
+    }
 }

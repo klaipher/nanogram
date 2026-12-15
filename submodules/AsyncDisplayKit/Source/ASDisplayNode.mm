@@ -10,6 +10,7 @@
 #import "ASDisplayNodeInternal.h"
 
 #import <AsyncDisplayKit/ASDisplayNode+Ancestry.h>
+#import <AsyncDisplayKit/ASLiveObjectCounters.h>
 #import <AsyncDisplayKit/ASDisplayNode+Beta.h>
 #import <AsyncDisplayKit/ASDisplayNode+LayoutSpec.h>
 #import "ASLayoutSpec+Subclasses.h"
@@ -306,6 +307,7 @@ static ASDisplayNodeMethodOverrides GetASDisplayNodeMethodOverrides(Class c)
 
 - (void)_initializeInstance
 {
+  ASLiveObjectAdjust(ASLiveObjectKindDisplayNode, 1);
   [self _staticInitialize];
 
 #if ASEVENTLOG_ENABLE
@@ -470,6 +472,7 @@ ASSynthesizeLockingMethodsWithMutex(__instanceLock__);
 
 - (void)dealloc
 {
+  ASLiveObjectAdjust(ASLiveObjectKindDisplayNode, -1);
   _flags.isDeallocating = YES;
   [self baseWillDealloc];
 

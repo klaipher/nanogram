@@ -12,6 +12,17 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+/// Live bitmap buffers by size, for the memory log (all of them are malloc blocks, so the heap census sees only their
+/// size classes). Buckets: 0 up to 16 KB, 1 up to 24 KB, 2 up to 28 KB, 3 up to 64 KB, 4 up to 128 KB, 5 larger.
+AS_EXTERN NSInteger ASCGImageBufferBucketCount(void);
+
+/// Name of a bucket ("<=16K", ...), empty for an unknown one.
+AS_EXTERN NSString *ASCGImageBufferBucketName(NSInteger bucket);
+
+/// Buffers alive now in a bucket (created and not yet freed, whether still being drawn into or wrapped by an image)
+/// and their total bytes. Two relaxed atomic loads, no lock.
+AS_EXTERN void ASCGImageBufferLiveStats(NSInteger bucket, int64_t *_Nullable outCount, int64_t *_Nullable outBytes);
+
 AS_SUBCLASSING_RESTRICTED
 @interface ASCGImageBuffer : NSObject
 
