@@ -1138,5 +1138,5 @@ Entries below were in the code and CHANGELOG.md but not here; each was checked a
   (`filledSize`, `displayImage`); `displayDecodedImage` is now public for WallpaperResources. Upstream decodes
   all of these at full size. `AvatarNode` and `WallpaperResources` BUILD files depend on `//submodules/ImageDecodeSizing`.
 - `submodules/BackgroundDiagnostics/Sources/RunStateMarker.swift` (ours) and the `startRunStateMarker` / `writeRunState` hooks in
-  `AppDelegate.swift` (phase changes, `applicationWillTerminate`, a heartbeat on the existing 5 s timer while in a call) have no
+  `AppDelegate.swift` (phase changes, call changes from CallKit and `sharedContext.hasOngoingCall`, a 30 s heartbeat on the existing 5 s timer while in a call; the file is written on a serial utility queue, synchronously only in `applicationWillTerminate`) have no
   upstream counterpart.
