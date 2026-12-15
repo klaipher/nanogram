@@ -1,6 +1,7 @@
 import Foundation
 import SwiftSignalKit
 import MtProtoKit
+import DiskWriteAccounting
 
 /// Server-controlled switches for network telemetry, read from the app configuration.
 ///
@@ -1769,6 +1770,7 @@ private final class NetworkTelemetryStore {
             }
             close(descriptor)
             if complete {
+                DiskWriteAccounting.shared.add(DiskWriteCategory.networkTelemetry, bytes: data.count)
                 self.lines += 1
                 if self.lines >= NetworkTelemetryStore.trimAtLines {
                     self.trim()
@@ -1788,6 +1790,7 @@ private final class NetworkTelemetryStore {
             result.append(UInt8(ascii: "\n"))
         }
         if (try? result.write(to: URL(fileURLWithPath: self.failuresPath), options: .atomic)) != nil {
+            DiskWriteAccounting.shared.add(DiskWriteCategory.networkTelemetry, bytes: result.count)
             self.lines = lines.count
         }
     }
@@ -1802,6 +1805,7 @@ private final class NetworkTelemetryStore {
                 }
             }
             if (try? data.write(to: URL(fileURLWithPath: self.failuresPath), options: .atomic)) != nil {
+                DiskWriteAccounting.shared.add(DiskWriteCategory.networkTelemetry, bytes: data.count)
                 self.lines = failures.count
             }
         }
@@ -1810,7 +1814,9 @@ private final class NetworkTelemetryStore {
     func save(state: NetworkTelemetryStoredState) {
         self.queue.async {
             if let data = try? self.encoder.encode(state) {
-                try? data.write(to: URL(fileURLWithPath: self.statePath), options: .atomic)
+                if (try? data.write(to: URL(fileURLWithPath: self.statePath), options: .atomic)) != nil {
+                    DiskWriteAccounting.shared.add(DiskWriteCategory.networkTelemetry, bytes: data.count)
+                }
             }
         }
     }

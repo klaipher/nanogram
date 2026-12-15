@@ -1896,17 +1896,17 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                     let lastIndexTimestamp = (UserDefaults.standard.object(forKey: CacheReindexSchedule.timestampKey) as? NSNumber)?.intValue
                     let reindex = CacheReindexSchedule.isDueInBackground(lastIndexTimestamp: lastIndexTimestamp, now: Int(CFAbsoluteTimeGetCurrent()))
                     Logger.shared.log("App \(self.episodeId)", "Cleanup task: cache reindex \(reindex ? "due" : "skipped, last \(lastIndexTimestamp.map { "\($0)" } ?? "never")")")
-                    disposable.set(self.runCacheReindexTasks(lowImpact: true, reindexCache: reindex, optimizeDatabase: true, maintenanceExpired: expired, completion: {
+                    disposable.set(self.runCacheReindexTasks(lowImpact: true, reindexCache: reindex, optimizeDatabase: true, maintenanceExpired: expired, reindexCompleted: {
+                        // The full reindex finished, so the launch check need not repeat it for two days. Only a run that
+                        // got to the end counts: on expiry the signal is disposed and this closure never runs.
+                        if reindex {
+                            UserDefaults.standard.set(Int(CFAbsoluteTimeGetCurrent()) as NSNumber, forKey: CacheReindexSchedule.timestampKey)
+                        }
+                    }, completion: {
                         // The last signal (the database optimization) completes on the Postbox queue; `finish` ends the
                         // background task, which is main-queue work, and reads state the expiry handler writes on main.
                         Queue.mainQueue().async {
                             Logger.shared.log("App \(self.episodeId)", "Completed cleanup task")
-
-                            // The full reindex finished, so the launch check need not repeat it for two days. Only a run that
-                            // got to the end counts: on expiry the signal is disposed and this closure never runs.
-                            if reindex {
-                                UserDefaults.standard.set(Int(CFAbsoluteTimeGetCurrent()) as NSNumber, forKey: CacheReindexSchedule.timestampKey)
-                            }
 
                             finish(true)
                         }
@@ -2265,7 +2265,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     /// (`TelegramEngine.Feed.cleanupStoredPosts`). Only the background processing task passes true: VACUUM
     /// blocks the account's database queue while it rewrites the file. `reindexCache` false skips the media cache
     /// rescan (`Account.cleanupTasks`) and leaves only the optimization.
-    private func runCacheReindexTasks(lowImpact: Bool, reindexCache: Bool = true, optimizeDatabase: Bool = false, maintenanceExpired: Atomic<Bool>? = nil, completion: @escaping () -> Void) -> Disposable {
+    private func runCacheReindexTasks(lowImpact: Bool, reindexCache: Bool = true, optimizeDatabase: Bool = false, maintenanceExpired: Atomic<Bool>? = nil, reindexCompleted: (() -> Void)? = nil, completion: @escaping () -> Void) -> Disposable {
         let disposable = MetaDisposable()
         let isActive = self.maintenanceIsActive
         let isInForeground = self.maintenanceIsInForeground
@@ -2278,10 +2278,21 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             |> deliverOnMainQueue).start(next: { activeAccounts in
                 var signals: Signal<Never, NoError> = .complete()
                 
-                for (_, context, _) in activeAccounts.accounts {
-                    if reindexCache {
+                if reindexCache {
+                    for (_, context, _) in activeAccounts.accounts {
                         signals = signals |> then(context.account.cleanupTasks(lowImpact: lowImpact))
                     }
+                    if let reindexCompleted {
+                        // The scan is finished here: a background window that ends during the steps below must not make
+                        // the next one scan again (the timestamp used to be written only after all of them).
+                        signals = signals |> then(Signal<Never, NoError> { subscriber in
+                            reindexCompleted()
+                            subscriber.putCompletion()
+                            return EmptyDisposable
+                        })
+                    }
+                }
+                for (_, context, _) in activeAccounts.accounts {
                     if optimizeDatabase {
                         // Nanogram (owner decision 2026-12-02, B2): the posts the News feed stored for channels the user is
                         // not in, recorded a week ago or more, that nothing needs any more, go first, so the optimization

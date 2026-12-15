@@ -2455,6 +2455,10 @@ final class PostboxImpl {
         self.tempDir = tempDir
 
         self.valueBox = valueBox
+        // The WAL checkpoint a commit crosses the threshold for runs as its own queue task after the transaction, not
+        // inside its COMMIT (`scheduleDueCheckpoint`). Only in the main process: an extension that does not pause its
+        // Postbox could be suspended in the middle of a deferred checkpoint holding WAL locks.
+        valueBox.setDefersThresholdCheckpoint(isMainProcess)
         
         self.isInTransaction = isInTransaction
         self.runningTransaction = runningTransaction
@@ -4365,7 +4369,9 @@ final class PostboxImpl {
         }
         let (updatedTransactionState, updatedMasterClientId) = self.beforeCommit(currentTransaction: transaction)
         transaction.disposed = true
+        let commitStartTime = CFAbsoluteTimeGetCurrent()
         self.valueBox.commit()
+        let commitDuration = CFAbsoluteTimeGetCurrent() - commitStartTime
         let trimmed = self.memoryCacheTrim.run(tables: self.tables, timestamp: ProcessInfo.processInfo.systemUptime)
         if !trimmed.isEmpty {
             postboxLog("Postbox memory caches trimmed: \(trimmed.map { String(describing: type(of: $0)) })")
@@ -4392,7 +4398,13 @@ final class PostboxImpl {
             // going to the background) is told apart from one that worked. `ShortLogFilter` reads the wall time up to
             // the first " ms".
             let cpuMilliseconds = postboxCPUMilliseconds(start: startCPUTime, end: postboxThreadCPUTimeNanoseconds())
-            postboxLog("Postbox transaction took \(transactionDuration * 1000.0) ms (cpu \(String(format: "%.1f", cpuMilliseconds)) ms), from: \(file):\(line)\(detail.flatMap({ " " + $0() }) ?? "")")
+            let lowPowerMode: Bool
+            if #available(macOS 12.0, iOS 9.0, *) {
+                lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
+            } else {
+                lowPowerMode = false
+            }
+            postboxLog("Postbox transaction took \(transactionDuration * 1000.0) ms (cpu \(String(format: "%.1f", cpuMilliseconds)) ms, commit \(String(format: "%.1f", commitDuration * 1000.0)) ms\(lowPowerMode ? ", low power" : "")), from: \(file):\(line)\(detail.flatMap({ " " + $0() }) ?? "")")
         }
         if self.slowTransactionLiveViewsLog.shouldLog(transactionDuration: transactionDuration, now: endTime) {
             // Every live view is updated by a transaction that touches what it shows: which kinds there are, and how
@@ -4421,7 +4433,32 @@ final class PostboxImpl {
             }
         }
         
+        self.scheduleDueCheckpoint()
+        
         return (result, updatedTransactionState, updatedMasterClientId)
+    }
+
+    private var isCheckpointScheduled = false
+
+    /// A commit that crossed the WAL threshold left its passive checkpoint due. It runs as a separate task on this
+    /// queue, behind whatever transactions are already queued (a user's next transaction does not wait for the two
+    /// full fsyncs), and only while transactions may begin: a checkpoint holds file locks, which a suspended app must
+    /// not (0xdead10cc). While they may not, it stays due and runs after the next transaction.
+    private func scheduleDueCheckpoint() {
+        if self.isCheckpointScheduled || !self.valueBox.isCheckpointDue {
+            return
+        }
+        self.isCheckpointScheduled = true
+        // justDispatch: `async` would run it at once when this is the queue.
+        self.queue.justDispatch { [weak self] in
+            guard let self else {
+                return
+            }
+            self.isCheckpointScheduled = false
+            if self.canBeginTransactionsValue.with({ $0 }) && !self.isInTransaction.with({ $0 }) {
+                self.valueBox.runDueCheckpoint()
+            }
+        }
     }
     
     public func transactionSignal<T, E>(userInteractive: Bool = false, _ f: @escaping(Subscriber<T, E>, Transaction) -> Disposable, file: String = #file, line: Int = #line, detail: (() -> String)? = nil) -> Signal<T, E> {
@@ -6370,6 +6407,35 @@ public class Postbox {
 
             return disposable
         }
+    }
+
+    private let sharedItemCollectionsViewLock = NSLock()
+    private struct SharedItemCollectionsViewKey: Hashable {
+        let namespace: ItemCollectionId.Namespace
+        let orderedItemListCollectionIds: [Int32]
+    }
+    private var sharedItemCollectionsViewSources: [SharedItemCollectionsViewKey: SharedItemCollectionsViewSource] = [:]
+
+    /// `itemCollectionsView(orderedItemListCollectionIds: [], namespaces: [namespace], aroundIndex: nil, count: <all>)`, one
+    /// live view shared by every caller (see `SharedItemCollectionsViewSource`): for the namespaces read as a whole at
+    /// every keystroke or keyboard opening, such as the emoji packs.
+    public func sharedItemCollectionsView(namespace: ItemCollectionId.Namespace, orderedItemListCollectionIds: [Int32] = []) -> Signal<ItemCollectionsView, NoError> {
+        self.sharedItemCollectionsViewLock.lock()
+        defer {
+            self.sharedItemCollectionsViewLock.unlock()
+        }
+        let key = SharedItemCollectionsViewKey(namespace: namespace, orderedItemListCollectionIds: orderedItemListCollectionIds)
+        if let source = self.sharedItemCollectionsViewSources[key] {
+            return source.signal()
+        }
+        let source = SharedItemCollectionsViewSource(makeSignal: { [weak self] in
+            guard let self else {
+                return .complete()
+            }
+            return self.itemCollectionsView(orderedItemListCollectionIds: orderedItemListCollectionIds, namespaces: [namespace], aroundIndex: nil, count: 10000000)
+        })
+        self.sharedItemCollectionsViewSources[key] = source
+        return source.signal()
     }
 
     public func itemCollectionsView(

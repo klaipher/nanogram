@@ -664,7 +664,7 @@ public final class ChatEntityKeyboardInputNode: ChatInputNode {
                     if groupId == AnyHashable("featuredTop"), let file = item.itemFile {
                         let viewKey = PostboxViewKey.orderedItemList(id: Namespaces.OrderedItemList.CloudFeaturedEmojiPacks)
                         let _ = (combineLatest(
-                            context.account.postbox.itemCollectionsView(orderedItemListCollectionIds: [], namespaces: [Namespaces.ItemCollection.CloudEmojiPacks], aroundIndex: nil, count: 10000000),
+                            context.account.postbox.sharedItemCollectionsView(namespace: Namespaces.ItemCollection.CloudEmojiPacks),
                             context.account.postbox.combinedView(keys: [viewKey])
                         )
                         |> take(1)

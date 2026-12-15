@@ -351,4 +351,16 @@ final class MediaBoxEncryptionMigrationTests: XCTestCase {
         let representation = MediaBoxEncryptionMigrationGroup(directory: directory, names: ["abc:thumb", "abc:thumb_partial"], device: 0, inode: 0, size: 0, modified: timespec())
         XCTAssertEqual(representation.resourceIds(isRepresentation: true), ["abc"])
     }
+
+    func testAFinishedSweepIsNotRepeatedUntilItsMarkerIsOldOrTheKeyChanges() {
+        let markerPath = self.basePath + "/.encryption-migrated"
+        let now = 2_000_000_000
+        XCTAssertFalse(MediaBox.migrationSweepIsFresh(markerPath: markerPath, keyId: 5, now: now), "no marker yet")
+        MediaBox.recordMigrationSweep(markerPath: markerPath, keyId: 5, now: now)
+        XCTAssertTrue(MediaBox.migrationSweepIsFresh(markerPath: markerPath, keyId: 5, now: now + 60))
+        XCTAssertFalse(MediaBox.migrationSweepIsFresh(markerPath: markerPath, keyId: 6, now: now + 60), "another key")
+        XCTAssertFalse(MediaBox.migrationSweepIsFresh(markerPath: markerPath, keyId: 5, now: now + MediaBox.migrationSweepInterval + 1), "old marker")
+        XCTAssertFalse(MediaBox.migrationSweepIsFresh(markerPath: markerPath, keyId: 5, now: now - 1), "marker from the future")
+        XCTAssertTrue(MediaBoxEncryption.isInternalFileName(".encryption-migrated"))
+    }
 }

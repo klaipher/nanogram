@@ -114,6 +114,10 @@ public enum DiskWriteCategory {
     public static let tempBoxHLS = "tempBox.hls"
     public static let logs = "logs"
     public static let spotlightIndex = "spotlightIndex"
+    /// Small files the core rewrites whole (a page of the kernel's count each): the network telemetry's failure log and
+    /// state, the News feed's event outbox.
+    public static let networkTelemetry = "networkTelemetry"
+    public static let feedEventOutbox = "feedEventOutbox"
 
     /// SQLite pages a database wrote to its WAL on commit, then copied into the database file on a checkpoint.
     public static func sqliteWal(database: String) -> String {

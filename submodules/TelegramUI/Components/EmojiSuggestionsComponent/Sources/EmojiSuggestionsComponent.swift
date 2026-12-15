@@ -47,7 +47,7 @@ public final class EmojiSuggestionsComponent: Component {
         }
         
         return combineLatest(
-            context.account.postbox.itemCollectionsView(orderedItemListCollectionIds: [], namespaces: [Namespaces.ItemCollection.CloudEmojiPacks], aroundIndex: nil, count: 10000000),
+            context.account.postbox.sharedItemCollectionsView(namespace: Namespaces.ItemCollection.CloudEmojiPacks),
             context.account.viewTracker.featuredEmojiPacks(),
             hasPremium,
             context.sharedContext.accountManager.sharedData(keys: [ApplicationSpecificSharedDataKeys.stickerSettings])
@@ -120,7 +120,7 @@ public final class EmojiSuggestionsComponent: Component {
     
         if query.isSingleEmoji {
             return combineLatest(
-                context.account.postbox.itemCollectionsView(orderedItemListCollectionIds: [], namespaces: [Namespaces.ItemCollection.CloudEmojiPacks], aroundIndex: nil, count: 10000000),
+                context.account.postbox.sharedItemCollectionsView(namespace: Namespaces.ItemCollection.CloudEmojiPacks),
                 hasPremium
             )
             |> map { view, hasPremium -> [TelegramMediaFile] in
@@ -159,7 +159,7 @@ public final class EmojiSuggestionsComponent: Component {
             return signal
             |> mapToSignal { keywords -> Signal<[TelegramMediaFile], NoError> in
                 return combineLatest(
-                    context.account.postbox.itemCollectionsView(orderedItemListCollectionIds: [], namespaces: [Namespaces.ItemCollection.CloudEmojiPacks], aroundIndex: nil, count: 10000000),
+                    context.account.postbox.sharedItemCollectionsView(namespace: Namespaces.ItemCollection.CloudEmojiPacks),
                     hasPremium
                 )
                 |> map { view, hasPremium -> [TelegramMediaFile] in

@@ -7,7 +7,8 @@ import DiskWriteAccounting
 /// (`sqlite.checkpoint.<db>`). Driven from `sqlite3_wal_hook`, which SQLite calls after every commit with the WAL's
 /// current length in frames, so it costs nothing per statement. The WAL is shared with the app extensions, so frames
 /// they appended between two of this connection's commits are counted here too; a WAL that was restarted in between
-/// counts from its new start.
+/// counts from its new start. The frames found at the connection's first commit were written before it opened (the
+/// previous process counted them) and are not added to the byte totals.
 ///
 /// SQLite reports a checkpoint's result as the WAL's total backfilled frames, not the frames that checkpoint copied.
 /// While another connection reads (an extension), the WAL cannot restart and every commit past the autocheckpoint
@@ -25,8 +26,14 @@ final class SqliteWalWriteAccounting {
     private var lastBackfilledFrames: Int32 = 0
     private var lastCommitAppendedFrames: Int32 = 0
     private var hasCommitted = false
+    /// When set, the WAL hook only marks a threshold checkpoint as due (`isCheckpointDue`) instead of running it inside
+    /// the COMMIT that crossed the threshold; the owner runs it right after (`SqliteValueBox.runDueCheckpoint`).
+    var defersThresholdCheckpoint = false
+    private(set) var isCheckpointDue = false
     /// A single commit, or a single checkpoint, that writes at least this many bytes gets a notice for the log.
     static let defaultLargeWriteBytes = 16 * 1024 * 1024
+    /// Counter (`<prefix><db>`, in frames) for the frames a connection found in the WAL at its first commit.
+    static let recoveredFramesCounterPrefix = "sqlite.walRecoveredFrames."
     private let largeWriteBytes: Int
     private let databaseName: String
 
@@ -53,7 +60,8 @@ final class SqliteWalWriteAccounting {
 
     /// Returns a line for the log when this commit made the WAL grow by `largeWriteBytes` or more, or when the WAL
     /// already held that much at this connection's first commit (written before it opened, such as by the previous
-    /// process: the first commit then counts all of it, because the connection cannot tell whose frames they are).
+    /// process: the first commit then keeps all of it out of the byte totals, because the connection cannot tell
+    /// whose frames they are; the few frames of the first commit itself are lost to the count).
     @discardableResult
     func committed(walFrames: Int32) -> String? {
         let isFirstCommit = !self.hasCommitted
@@ -68,17 +76,35 @@ final class SqliteWalWriteAccounting {
         // they are accounted as written, but not attributed to the transaction that happened to commit first.
         self.lastCommitAppendedFrames = isFirstCommit ? 0 : appended
         if appended > 0 {
-            DiskWriteAccounting.shared.add(self.walCategory, bytes: Int(appended) * self.frameSize)
+            if isFirstCommit {
+                // Frames already in the WAL were counted by the process that wrote them: counting them again made
+                // every cold launch look like a write of up to a whole WAL (cache-storage "11.5 MB (1 writes)" 12 s
+                // after launch). They are kept apart as a counter (frames), outside the byte totals.
+                DiskWriteAccounting.shared.addCounter(SqliteWalWriteAccounting.recoveredFramesCounterPrefix + self.databaseName, value: Int64(appended))
+            } else {
+                DiskWriteAccounting.shared.add(self.walCategory, bytes: Int(appended) * self.frameSize)
+            }
         }
         let appendedBytes = Int(appended) * self.frameSize
         if appendedBytes < self.largeWriteBytes {
             return nil
         }
         if isFirstCommit {
-            return "SQLite \(self.databaseName): the WAL held \(appended) frames (\(SqliteWalWriteAccounting.megabytes(appendedBytes))) at this connection's first commit; they were written before it opened (the previous process or an extension) and are counted as written now"
+            return "SQLite \(self.databaseName): the WAL held \(appended) frames (\(SqliteWalWriteAccounting.megabytes(appendedBytes))) at this connection's first commit; they were written before it opened (the previous process or an extension) and are not counted as written now"
         }
         // Another process (an extension) writing to the same WAL between two of our commits is counted here too.
         return "SQLite \(self.databaseName): the WAL grew by \(appended) frames (\(SqliteWalWriteAccounting.megabytes(appendedBytes))) at one commit (another process's writes in between count too), the WAL is now \(walFrames) frames"
+    }
+
+    func markCheckpointDue() {
+        self.isCheckpointDue = true
+    }
+
+    /// True once after `markCheckpointDue`.
+    func takeCheckpointDue() -> Bool {
+        let due = self.isCheckpointDue
+        self.isCheckpointDue = false
+        return due
     }
 
     /// The frames the last commit appended, once: a second call without a commit in between gives 0. Called on the

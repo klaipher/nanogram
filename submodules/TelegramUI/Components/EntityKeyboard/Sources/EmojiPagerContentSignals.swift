@@ -211,7 +211,7 @@ public extension EmojiPagerContentComponent {
         
         // Typed one by one: inline, the overloads of distinctUntilChanged inside the eight-way combineLatest and its
         // long map closure are more than the type checker finishes in time.
-        let distinctItemCollectionsView: Signal<ItemCollectionsView, NoError> = context.account.postbox.itemCollectionsView(orderedItemListCollectionIds: orderedItemListCollectionIds, namespaces: [Namespaces.ItemCollection.CloudEmojiPacks], aroundIndex: nil, count: 10000000)
+        let distinctItemCollectionsView: Signal<ItemCollectionsView, NoError> = context.account.postbox.sharedItemCollectionsView(namespace: Namespaces.ItemCollection.CloudEmojiPacks, orderedItemListCollectionIds: orderedItemListCollectionIds)
             |> distinctUntilChanged(isEqual: emojiPanelItemCollectionsViewsAreEqual)
         let distinctHasPremium: Signal<Bool, NoError> = hasPremiumSignal |> distinctUntilChanged
         let distinctFeaturedEmojiPacks: Signal<[FeaturedStickerPackItem], NoError> = context.account.viewTracker.featuredEmojiPacks()
