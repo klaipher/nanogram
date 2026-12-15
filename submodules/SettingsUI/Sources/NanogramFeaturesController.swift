@@ -476,10 +476,13 @@ func nanogramFeaturesControllerEntries(features: NanogramFeaturesSettings, exper
     entries.append(.glanceables(experimental.nanogramGlanceables))
     entries.append(.widgetsFooter)
 
-    // Shown whatever the state (App Review 5.6): without the extension the footer says widgets can't run here.
-    entries.append(.botWidgetsHeader)
-    entries.append(.botWidgets(botWidgets.on))
-    entries.append(.botWidgetsFooter(available: botWidgets.available))
+    // A configuration without the runtime extension has no bot widgets to switch, so it shows no row rather than a
+    // switch that cannot work (App Review 5.6: no dead feature). Builds from `tg testflight` always embed it.
+    if botWidgets.available {
+        entries.append(.botWidgetsHeader)
+        entries.append(.botWidgets(botWidgets.on))
+        entries.append(.botWidgetsFooter(available: botWidgets.available))
+    }
 
     entries.append(.voiceHeader)
     entries.append(.voiceEnhancement(features.voiceEnhancement))

@@ -317,6 +317,41 @@ class EnhancedSecurityVerificationTests(unittest.TestCase):
         self.assertIn('TG_TF_ENHANCED_SECURITY=0', str(raised.exception))
 
 
+class WidgetRuntimeEmbeddedTests(unittest.TestCase):
+    APP = 'org.example.app'
+
+    def make_app(self, extensions):
+        import plistlib
+        app = os.path.join(tempfile.mkdtemp(), 'Nanogram.app')
+        self.addCleanup(shutil.rmtree, os.path.dirname(app), True)
+        os.makedirs(app)
+        with open(os.path.join(app, 'Info.plist'), 'wb') as f:
+            plistlib.dump({'CFBundleIdentifier': self.APP}, f)
+        for suffix in extensions:
+            appex = os.path.join(app, 'PlugIns', suffix[1:] + '.appex')
+            os.makedirs(appex)
+            with open(os.path.join(appex, 'Info.plist'), 'wb') as f:
+                plistlib.dump({'CFBundleIdentifier': self.APP + suffix}, f)
+        return app
+
+    def test_the_embedded_extension_has_no_problems(self):
+        app = self.make_app(['.Share', '.WidgetRuntime'])
+        self.assertEqual([], device_signing.widget_runtime_problems(app))
+
+    def test_a_build_without_the_extension_is_reported(self):
+        app = self.make_app(['.Share', '.Widget'])
+        problems = device_signing.widget_runtime_problems(app)
+        self.assertEqual(1, len(problems))
+        self.assertIn(self.APP + '.WidgetRuntime', problems[0])
+
+    def test_require_stops_the_upload_loudly(self):
+        app = self.make_app([])
+        with self.assertRaises(SystemExit) as raised:
+            device_signing.require_widget_runtime(app, 'in the built app')
+        self.assertIn('Nothing was uploaded', str(raised.exception))
+        self.assertIn('TG_TF_WIDGET_RUNTIME=0', str(raised.exception))
+
+
 class FirstPhysicalDeviceTests(unittest.TestCase):
     LISTING = """Name                           Hostname   Identifier                                    State         Model                                     Reality
 ----------------------------   --------   -------------------------------------------   -----------   ---------------------------------------   ---------
