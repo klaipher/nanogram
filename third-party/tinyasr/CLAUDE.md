@@ -7,12 +7,24 @@ transcription use it, instead of Apple's recognizers, for every language a serve
 `submodules/TelegramUI/Components/Chat/ChatInputDictationEngine` (`TinyASR.swift` is the Swift side of
 `tinyasr/include/tinyasr.h`).
 
-- **Pinned:** klaipher/tinyasr `nanogram` `3554a0e8` (2026-12-07), **library version 7** (TZF7 models, per-model VAD
+- **Pinned:** klaipher/tinyasr `nanogram` `99160e98` (branch r1215/core237 until it is on `nanogram`; seven more code
+  commits over `3554a0e8` (2026-12-07), below), **library version 7** (TZF7 models, per-model VAD
   thresholds, Silero VAD v5/v6, the `low_cpu` argument), taken by owner decision 5 of 2026-12-07 ("tinyasr library v7 on
   all apps"). It is upstream `5144cc9` (Telegram-Android 13.4.4's pin, merged in `e84f890e`) + our code commit
   `901eb45`, the cargo feature `accelerate` ("Accelerate" below) + the fork's records commits (its own `CHANGELOG.md` and
   `NANOGRAM-CHANGES.md`). Telegram-iOS 13.5 pins `58acbfd` (version 6). Before: `95bf70a` (2026-12-06, version 6);
   `654ded3` (2026-12-03); dkaraush `58acbfd` (2026-11-24), `5a2c076` (2026-11-21, version 3).
+- **The macOS 13.5.0 patch set (`99160e98`):** Telegram for macOS 13.5.0 applies seven patches to tinyasr at build time
+  (`scripts/telegram-ios-macos.patch`, third-party/tinyasr/patches there): host encoder per file
+  (`tinyasr_file_set_encoder`, `tinyasr_encode_own`), faster whole-file passes (VAD in one batch, pieces beside the
+  scan, shared-state TDT beam search), whole-file output changes (25 s pieces, 6 s overlap, search bonus 0.2;
+  `TINYASR_FILE_LEGACY=1` restores the old output), stage timers (`TINYASR_PROFILE`), `SpeechVad` (a recording's speech
+  before its pack is known), the end-of-turn head reusing the greedy search's LSTM state, and a capped piece searched
+  beside the scan. We take them as seven code commits in the fork on top of version 7 (one source, no patched copy in
+  an app repository), so `BUILD` compiles the fork's sources unchanged. Merged by hand with version 7: the VAD batch
+  uses the pack's `vad_on` / `vad_off`; `SpeechVad` (no pack yet) the defaults 0.5 / 0.35. Whole-file output differs
+  from before (0003): transcripts of long files can change. Not compiled or run when taken; the crate's unit tests
+  (upstream's `:tinyasr_unit_tests`) need an `en-talk.wav` clip we do not have, so they are not wired here.
 - **`5144cc9` (live dictation):** the session keeps the last three frozen words. When the second pass has frozen the
   open words and none are left open, stream words within 0.8 s of the last frozen word that repeat those words are
   dropped, as was done before only for the open words; a word of two or more characters that is a prefix of one of
