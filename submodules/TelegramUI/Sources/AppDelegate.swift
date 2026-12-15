@@ -253,9 +253,16 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     /// The last known process state, read by the next launch to say why this run ended (r1215 CALL-04). Main queue only.
     private var runStateStore: RunStateMarkerStore?
     private var runStatePhase = "launching"
-    private var runStateInCall = false
+    /// In a call: a CallKit call, or `sharedContext.hasOngoingCall` (group calls, the CN region, call integration off).
+    private var runStateCallKitCall = false
+    private var runStateSharedCall = false
+    private var runStateInCall: Bool {
+        return self.runStateCallKitCall || self.runStateSharedCall
+    }
+    private var runStateLastWriteUptime: Double?
     private let runStateBootTime = RunStateMarker.deviceBootTime()
     private let runStateDisposable = MetaDisposable()
+    private let runStateSharedCallDisposable = MetaDisposable()
     /// When entering the background writes a heap census to the short log (main thread only).
     private var heapCensusBudget = HeapCensusBudget()
     /// True only while the app is active; cleared as soon as it resigns or enters the background, from any thread. The heap
@@ -1641,6 +1648,17 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                     #endif
                     
                     if firstTime {
+                        self.runStateSharedCallDisposable.set((context.context.sharedContext.hasOngoingCall.get()
+                        |> deliverOnMainQueue).start(next: { [weak self] value in
+                            guard let self, self.runStateSharedCall != value else {
+                                return
+                            }
+                            self.runStateSharedCall = value
+                            self.writeRunState()
+                        }))
+                    }
+                    
+                    if firstTime {
                         let layer = context.rootController.view.layer
                         layer.allowsGroupOpacity = true
                         layer.animateAlpha(from: 0.0, to: 1.0, duration: 0.16, completion: { [weak layer] _ in
@@ -1969,7 +1987,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         let memoryReportTimer = Foundation.Timer.scheduledTimer(withTimeInterval: 5.0, repeats: true, block: { _ in
             // Every 30 s: who holds the memory (heap by zone, live objects, cache sizes), with "Log to File" on.
             memoryDetailTick += 1
-            if self.runStateInCall {
+            if self.runStateInCall && RunStateHeartbeat.isDue(lastWrite: self.runStateLastWriteUptime, now: ProcessInfo.processInfo.systemUptime) {
                 self.writeRunState()
             }
             if memoryDetailTick % 6 == 0 {
@@ -2526,27 +2544,35 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         }
     }
     
-    /// Reads the marker the previous run left and logs one line about how it ended (short log, so it is there with "Log to
-    /// File" off), then starts this run's marker. Called once at launch.
+    /// Reads the marker the previous run left (on the marker queue, not the main thread) and logs one line about how it
+    /// ended (short log, so it is there with "Log to File" off), then starts this run's marker. Called once at launch.
+    /// The phase stays "launching" until the first scene callback: `applicationState` reports .background on a normal
+    /// scene launch, which made a kill during launch look like a suspension.
     private func startRunStateMarker(path: String, hasActiveCalls: Signal<Bool, NoError>) {
         let store = RunStateMarkerStore(path: path)
-        let line = PreviousRunVerdict.line(previous: store.load(), now: Date().timeIntervalSince1970, bootTime: self.runStateBootTime)
-        Logger.shared.log("App \(self.episodeId)", line)
-        Logger.shared.shortLog("App", line)
+        let episodeId = self.episodeId
+        let bootTime = self.runStateBootTime
+        let now = Date().timeIntervalSince1970
+        // Queued before the first save, so it reads the previous run's file.
+        store.loadAsync { previous in
+            let line = PreviousRunVerdict.line(previous: previous, now: now, bootTime: bootTime)
+            Logger.shared.log("App \(episodeId)", line)
+            Logger.shared.shortLog("App", line)
+        }
         self.runStateStore = store
-        self.runStatePhase = UIApplication.shared.applicationState == .active ? "active" : (UIApplication.shared.applicationState == .background ? "background" : "inactive")
         self.writeRunState()
         self.runStateDisposable.set((hasActiveCalls
         |> deliverOnMainQueue).start(next: { [weak self] value in
-            guard let self, self.runStateInCall != value else {
+            guard let self, self.runStateCallKitCall != value else {
                 return
             }
-            self.runStateInCall = value
+            self.runStateCallKitCall = value
             self.writeRunState()
         }))
     }
     
-    /// Writes the marker: on every phase change, on a call starting or ending, and every 5 s while in a call.
+    /// Builds the marker on the main thread and writes it on the marker queue. Called on a phase change, on a call
+    /// starting or ending, and as a heartbeat every 30 s in a call. Only `applicationWillTerminate` waits for the disk.
     private func writeRunState(phase: String? = nil, terminated: Bool = false) {
         if let phase {
             self.runStatePhase = phase
@@ -2554,8 +2580,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         guard let store = self.runStateStore else {
             return
         }
+        self.runStateLastWriteUptime = ProcessInfo.processInfo.systemUptime
         let memory = ProcessMemory.current()
-        store.save(RunStateMarker(
+        let marker = RunStateMarker(
             launchId: "\(self.episodeId)",
             build: "\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?") (\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"))",
             phase: self.runStatePhase,
@@ -2567,7 +2594,12 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             headroomMB: ProcessMemory.availableHeadroom().map { Int($0 / (1024 * 1024)) },
             lowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled,
             thermalState: ProcessInfo.processInfo.thermalState.rawValue
-        ))
+        )
+        if terminated {
+            store.saveAndWait(marker)
+        } else {
+            store.saveAsync(marker)
+        }
     }
     
     /// One compact memory line in the short log (`MemoryShortLogLine`), which is written with "Log to File" off too, so a
