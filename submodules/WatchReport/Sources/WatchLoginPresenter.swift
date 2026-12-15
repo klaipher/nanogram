@@ -24,6 +24,13 @@ public struct WatchLoginPresenter {
         case scheduleExpiry(at: TimeInterval)
     }
 
+    /// A prompt that died while the app was away is reported on return only this long after its deadline; later, the
+    /// message would be out of context (the person opened the app for something else).
+    public static let expiredNoticeWindow: TimeInterval = 120
+    /// After an expired tap, a refreshed link for the same account within this time is dropped, not presented on top
+    /// of the expired message.
+    public static let expiredHoldback: TimeInterval = 3
+
     public private(set) var router = WatchLoginRouter()
     private var inForeground: Bool
     /// The account the alert on screen was shown for.
@@ -32,6 +39,8 @@ public struct WatchLoginPresenter {
     private var awaitingForeground: WatchLoginAccount?
     private var notificationUp = false
     private var soundPlayed = false
+    /// The account and time of the last tap that said expired.
+    private var expiredTap: (userId: Int64, at: TimeInterval)?
 
     public init(inForeground: Bool) {
         self.inForeground = inForeground
@@ -42,6 +51,11 @@ public struct WatchLoginPresenter {
         let decision = self.router.receive(request, accounts: accounts, activeUserId: activeUserId, now: now)
         switch decision {
         case let .prompt(account):
+            if let tap = self.expiredTap, tap.userId == account.userId, now >= tap.at, now - tap.at <= Self.expiredHoldback {
+                // The refresh of the link that just ran out: the expired message is up, an alert would stack on it.
+                self.router.discardPending()
+                return actions + self.takeDown()
+            }
             // Whatever was up belongs to a prompt the router dropped.
             actions += self.takeDown()
             actions.append(.scheduleExpiry(at: self.router.expiresAt ?? now))
@@ -76,13 +90,16 @@ public struct WatchLoginPresenter {
 
     public mutating func foregrounded(now: TimeInterval) -> [Action] {
         self.inForeground = true
-        // Expire first: a dead link is taken down, never presented.
+        // Expire first: a link that cannot be approved any more is taken down, never presented.
+        let deadline = self.router.expiresAt
         self.router.dropStale(now: now)
         guard self.router.hasPrompt else {
             // A prompt that waited as a notification died unseen (the suspended app could not run its timer): say so,
-            // or the tap that opened the app seems to do nothing.
+            // or the tap that opened the app seems to do nothing, but only soon after its deadline. Before it the watch
+            // may still be refreshing (the refresh presents the alert); long after it the message is out of context.
             let waited = self.awaitingForeground != nil
-            return self.takeDown() + (waited ? [.showExpiredMessage] : [])
+            let recent = deadline.map { now > $0 && now <= $0 + Self.expiredNoticeWindow } ?? false
+            return self.takeDown() + (waited && recent ? [.showExpiredMessage] : [])
         }
         guard let account = self.awaitingForeground else {
             return []
@@ -108,6 +125,7 @@ public struct WatchLoginPresenter {
         case .nothingPending:
             break
         case .expired:
+            self.expiredTap = (shown.userId, now)
             actions.append(.showExpiredMessage)
         case let .approved(approval):
             actions.append(.approve(approval))

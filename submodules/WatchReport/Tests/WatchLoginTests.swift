@@ -223,12 +223,20 @@ final class WatchLoginGraceTests: XCTestCase {
         XCTAssertEqual(router.confirm(expectedUserId: 2, now: 1003).approval?.account, bob)
     }
 
-    func testDropStaleHasNoGrace() throws {
+    func testDropStaleHasNoGraceButTheApprovalReserve() throws {
         var router = WatchLoginRouter()
         _ = router.receive(try request(1, at: 1000), accounts: [alice], activeUserId: 1, now: 1001)
-        XCTAssertFalse(router.dropStale(now: 1030))
-        XCTAssertTrue(router.dropStale(now: 1032))
+        XCTAssertFalse(router.dropStale(now: 1028), "still approvable")
+        XCTAssertTrue(router.dropStale(now: 1029), "a link `confirm` would refuse is not presented")
         XCTAssertFalse(router.hasPrompt)
+    }
+
+    func testDiscardPendingClearsThePromptOnly() throws {
+        var router = WatchLoginRouter()
+        _ = router.receive(try request(1, at: 1000), accounts: [alice], activeUserId: 1, now: 1001)
+        router.discardPending()
+        XCTAssertFalse(router.hasPrompt)
+        XCTAssertEqual(router.receive(try request(2, at: 1002), accounts: [alice], activeUserId: 1, now: 1003), .prompt(alice), "no quiet period")
     }
 }
 
@@ -342,8 +350,64 @@ final class WatchLoginPresenterTests: XCTestCase {
     func testForegroundWithAStaleLinkTakesDownInsteadOfPresenting() throws {
         var p = WatchLoginPresenter(inForeground: false)
         _ = p.linkReceived(try request(1), accounts: [alice], activeUserId: 1, now: 1001)
-        XCTAssertEqual(p.foregrounded(now: 1032), [.removeNotification, .showExpiredMessage])
+        // Past the approval reserve but before the grace ends: the watch may still be refreshing, so no message.
+        XCTAssertEqual(p.foregrounded(now: 1032), [.removeNotification])
         XCTAssertFalse(p.router.hasPrompt)
+    }
+
+    func testForegroundJustBeforeTheReserveIsPresented() throws {
+        var p = WatchLoginPresenter(inForeground: false)
+        _ = p.linkReceived(try request(1), accounts: [alice], activeUserId: 1, now: 1001)
+        XCTAssertEqual(p.foregrounded(now: 1027), [.removeNotification, .presentAlert(alice)])
+    }
+
+    func testForegroundInTheReserveDropsSilentlyAndTheRefreshPresentsOnce() throws {
+        var p = WatchLoginPresenter(inForeground: false)
+        _ = p.linkReceived(try request(1), accounts: [alice], activeUserId: 1, now: 1001)
+        XCTAssertEqual(p.foregrounded(now: 1029), [.removeNotification])
+        XCTAssertEqual(p.linkReceived(try request(2, at: 1030.3), accounts: [alice], activeUserId: 1, now: 1030.6), [.scheduleExpiry(at: deadline(1030.3)), .presentAlert(alice)])
+    }
+
+    func testForegroundSoonAfterTheDeadSayExpired() throws {
+        var p = WatchLoginPresenter(inForeground: false)
+        _ = p.linkReceived(try request(1), accounts: [alice], activeUserId: 1, now: 1001)
+        XCTAssertEqual(p.foregrounded(now: expiry1 + 1), [.removeNotification, .showExpiredMessage])
+        XCTAssertEqual(p.foregrounded(now: expiry1 + 2), [], "once")
+    }
+
+    func testForegroundHoursLaterSaysNothing() throws {
+        var p = WatchLoginPresenter(inForeground: false)
+        _ = p.linkReceived(try request(1), accounts: [alice], activeUserId: 1, now: 1001)
+        XCTAssertEqual(p.foregrounded(now: 1001 + 3600), [.removeNotification])
+    }
+
+    func testExpiredNoticeWindowEdges() throws {
+        for (now, message) in [(expiry1 + WatchLoginPresenter.expiredNoticeWindow, true), (expiry1 + WatchLoginPresenter.expiredNoticeWindow + 1, false)] {
+            var p = WatchLoginPresenter(inForeground: false)
+            _ = p.linkReceived(try request(1), accounts: [alice], activeUserId: 1, now: 1001)
+            XCTAssertEqual(p.foregrounded(now: now), [.removeNotification] + (message ? [.showExpiredMessage] : []))
+        }
+    }
+
+    func testRefreshRightAfterAnExpiredTapDoesNotStackAnAlert() throws {
+        var p = WatchLoginPresenter(inForeground: true)
+        _ = p.linkReceived(try request(1), accounts: [alice], activeUserId: 1, now: 1001)
+        XCTAssertEqual(p.signInTapped(shown: alice, now: 1033), [.showExpiredMessage])
+        XCTAssertEqual(p.linkReceived(try request(2, at: 1033), accounts: [alice], activeUserId: 1, now: 1034), [], "held back: replaced silently")
+        XCTAssertFalse(p.router.hasPrompt)
+        XCTAssertEqual(p.signInTapped(shown: alice, now: 1034.5), [], "nothing to approve")
+    }
+
+    func testHoldbackEndsAndDoesNotApplyToAnotherAccount() throws {
+        var p = WatchLoginPresenter(inForeground: true)
+        _ = p.linkReceived(try request(1), accounts: [alice], activeUserId: 1, now: 1001)
+        XCTAssertEqual(p.signInTapped(shown: alice, now: 1033), [.showExpiredMessage])
+        let later = 1033 + WatchLoginPresenter.expiredHoldback + 0.5
+        XCTAssertEqual(p.linkReceived(try request(2, at: later), accounts: [alice], activeUserId: 1, now: later), [.scheduleExpiry(at: deadline(later)), .presentAlert(alice)])
+        var q = WatchLoginPresenter(inForeground: true)
+        _ = q.linkReceived(try request(1), accounts: [alice, bob], activeUserId: 1, now: 1001)
+        _ = q.signInTapped(shown: alice, now: 1033)
+        XCTAssertEqual(q.linkReceived(try request(2, user: 2, at: 1033), accounts: [alice, bob], activeUserId: 1, now: 1034), [.scheduleExpiry(at: deadline(1033)), .presentAlert(bob)])
     }
 
     func testSignInApprovesTheShownAccountsNewestLink() throws {

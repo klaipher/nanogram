@@ -88,15 +88,20 @@ public struct WatchLoginRouter {
         return true
     }
 
-    /// Drops the prompt as soon as its link is not fresh (no grace): the app came back to the front and must not
-    /// show a prompt for a dead link.
+    /// Drops the prompt as soon as its link could not be approved any more (the approval reserve counts, no grace): the
+    /// app came back to the front and must not show a prompt whose "Sign in" tap would only say expired.
     @discardableResult
     public mutating func dropStale(now: TimeInterval) -> Bool {
-        guard let pending = self.pending, !pending.request.isFresh(now: now) else {
+        guard let pending = self.pending, !pending.request.isFresh(now: now, reserve: WatchLoginMessage.approvalReserve) else {
             return false
         }
         self.pending = nil
         return true
+    }
+
+    /// Forgets the pending prompt without declining or approving it (no quiet period).
+    public mutating func discardPending() {
+        self.pending = nil
     }
 
     /// The account of the pending prompt.
