@@ -834,6 +834,12 @@ cmd_testflight() {
   # would fail after the whole build otherwise.
   python3 "$ROOT/tools/dev/device_signing.py" check-notification-filtering || exit 1
 
+  # Make.py embeds WidgetRuntime.appex only when its profile exists; fail before an hour-long build, not after it.
+  # device_signing.py testflight checks the built app too. TG_TF_WIDGET_RUNTIME=0 ships without it.
+  if [ "${TG_TF_WIDGET_RUNTIME:-1}" != "0" ] && [ $export_only -eq 0 ]; then
+    [ -f "${TG_DEVICE_CODESIGNING:-$HOME/.config/telegram-ios/codesigning}/profiles/WidgetRuntime.mobileprovision" ] || die "the WidgetRuntime profile is missing, so the build would lack the extension (Bot Widgets would be a dead switch). Register its App ID (docs/release/apple-capabilities.md), run python3 tools/dev/device_signing.py profiles, or TG_TF_WIDGET_RUNTIME=0 to ship without."
+  fi
+
   # Every upload needs a higher build number than the last one.
   export TG_BUILD_NUMBER="${TG_BUILD_NUMBER:-$(date +%Y%m%d%H%M)}"
   if [ "${TG_TF_ENHANCED_SECURITY:-1}" = "0" ]; then
@@ -1039,6 +1045,7 @@ Environment: TG_CACHE_DIR, TG_CONFIG, TG_CODESIGNING, TG_BUILD_NUMBER,
              TG_WATCH_SIM, TG_WATCH_CACHE_DIR,
              TG_DSYM_DIR (default: ~/Library/Application Support/Nanogram/dsyms),
              TG_DSYM_KEEP (0 = keep every build's dSYMs, the default; N = keep the N highest build numbers),
+             TG_TF_WIDGET_RUNTIME (0 = testflight may ship without WidgetRuntime.appex, default 1),
              TG_TF_NOTES_WAIT (minutes tg testflight waits for processing, default 45)
 EOF
 }

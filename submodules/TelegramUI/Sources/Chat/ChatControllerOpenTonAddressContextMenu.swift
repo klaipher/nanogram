@@ -25,10 +25,17 @@ extension ChatControllerImpl {
         var menuPresented = false
         params.progress?.set(.single(true))
 
-        let recipient = context.engine.wallet.getUserAddresses(addresses: [address])
-        |> `catch` { _ -> Signal<[WalletUserAddress], NoError> in
-            return .single([])
+        // A build without the wallet sends no wallet.* request at all (App Review 5.6).
+        let userAddresses: Signal<[WalletUserAddress], NoError>
+        if WalletConfiguration.buildOffersWallet {
+            userAddresses = context.engine.wallet.getUserAddresses(addresses: [address])
+            |> `catch` { _ -> Signal<[WalletUserAddress], NoError> in
+                return .single([])
+            }
+        } else {
+            userAddresses = .single([])
         }
+        let recipient = userAddresses
         |> mapToSignal { addresses -> Signal<WalletSendRequest.Recipient, NoError> in
             guard let userAddress = addresses.first(where: { WalletContext.transferAddress(from: $0.address) == normalizedAddress }),
                   let userId = userAddress.userId else {

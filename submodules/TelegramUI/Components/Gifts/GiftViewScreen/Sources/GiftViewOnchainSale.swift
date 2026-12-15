@@ -27,8 +27,8 @@ public indirect enum GiftOnchainSaleFlowError {
 private let giftWalletSigningAccessDisposable = MetaDisposable()
 
 /// Nanogram: the built-in wallet as the gift screens see it. nil where this build does not offer the wallet (the iOS
-/// store build, App Review 3.1.5 / 5.6: `WalletConfiguration.buildOffersWallet`), even though the account context runs
-/// one, so every gift flow there takes upstream's no-wallet path: no on-chain buying, listing, offers or moves, no wallet
+/// store build, App Review 3.1.5 / 5.6: `WalletConfiguration.buildOffersWallet`; the account context creates no
+/// WalletContext there), so every gift flow there takes upstream's no-wallet path: no on-chain buying, listing, offers or moves, no wallet
 /// balance in the Grams total, and no "Open Wallet" or "Top Up" that would open the wallet's screens.
 public func giftWalletContext(_ context: AccountContext) -> WalletContext? {
     guard WalletConfiguration.buildOffersWallet else {

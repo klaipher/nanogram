@@ -224,11 +224,13 @@ def widget_runtime_problems(app):
     switch with 'can't run in this version', a visible dead feature (App Review 5.6). The empty list means it is embedded."""
     with open(os.path.join(app, 'Info.plist'), 'rb') as f:
         app_id = plistlib.load(f)['CFBundleIdentifier']
-    for appex in sorted(glob.glob(os.path.join(app, 'PlugIns', '*.appex'))):
+    # WidgetRuntime is an ExtensionKit extension: rules_apple embeds it in Extensions/, not PlugIns/
+    # (docs/release/apple-capabilities.md; MessageWidgetIsolation.platformHasExtension scans the same folder).
+    for appex in sorted(glob.glob(os.path.join(app, 'Extensions', '*.appex'))):
         with open(os.path.join(appex, 'Info.plist'), 'rb') as f:
             if plistlib.load(f).get('CFBundleIdentifier') == app_id + '.WidgetRuntime':
                 return []
-    return ['{}.WidgetRuntime: the extension is not in the app (WidgetRuntime.mobileprovision was missing when it was built)'.format(app_id)]
+    return ['{}.WidgetRuntime: the extension is not in <app>/Extensions (WidgetRuntime.mobileprovision was missing when it was built)'.format(app_id)]
 
 
 def require_widget_runtime(app, stage):
