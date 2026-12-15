@@ -70,4 +70,17 @@ final class SpeechToTextGateTests: XCTestCase {
         XCTAssertEqual(SpeechToTextGate(appConfigValue: "premium"), .premium)
         XCTAssertEqual(SpeechToTextGate(appConfigValue: [String: Any]()), .disabled)
     }
+
+    /// The Transcription settings row follows what on-device message transcription can run on, not `speech_to_text`.
+    func testSettingsRowIsOfferedWhereMessagesRunWhateverTheGateSays() {
+        XCTAssertTrue(LocalMessageTranscriptionGate.isSettingsOffered(killswitchValue: nil, modelsAvailable: true, deviceSupported: true))
+        XCTAssertFalse(LocalMessageTranscriptionGate.isSettingsOffered(killswitchValue: true, modelsAvailable: true, deviceSupported: true))
+        XCTAssertFalse(LocalMessageTranscriptionGate.isSettingsOffered(killswitchValue: nil, modelsAvailable: false, deviceSupported: true))
+        XCTAssertFalse(LocalMessageTranscriptionGate.isSettingsOffered(killswitchValue: nil, modelsAvailable: true, deviceSupported: false))
+        // Messages are on the device under "premium" and "disabled" for a free account; so is the row that turns them off.
+        for value in ["premium", "disabled"] {
+            XCTAssertFalse(SpeechToTextGate(appConfigValue: value).allows(isPremium: false))
+            XCTAssertTrue(LocalMessageTranscriptionGate.isSettingsOffered(killswitchValue: nil, modelsAvailable: true, deviceSupported: true))
+        }
+    }
 }
