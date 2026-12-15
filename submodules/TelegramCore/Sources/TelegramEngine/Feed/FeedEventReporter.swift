@@ -1,6 +1,7 @@
 import Foundation
 import MtProtoKit
 import Postbox
+import DiskWriteAccounting
 import SwiftSignalKit
 internal import TelegramApi
 
@@ -271,7 +272,9 @@ final class FeedEventReporter {
                 self.loaded = true
             }
             if self.dirty {
-                try JSONEncoder().encode(self.events).write(to: self.file, options: .atomic)
+                let encoded = try JSONEncoder().encode(self.events)
+                try encoded.write(to: self.file, options: .atomic)
+                DiskWriteAccounting.shared.add(DiskWriteCategory.feedEventOutbox, bytes: encoded.count)
                 self.dirty = false
             }
             return true
