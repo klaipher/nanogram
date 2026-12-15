@@ -35,6 +35,17 @@ func mapAuthState(_ s: AuthorizationState) -> AuthState {
     }
 }
 
+/// The user id this client's account is signed in as. `TDClient.account` is a copy taken at creation, and the
+/// registry learns the id later (`didFetchMe`), so an account that signed in during this process, or a rebuilt
+/// registry entry, has none in the copy. Seeded from the copy, updated by `getMe`, never reset by a restart,
+/// so a QR login after a revoke names the account the watch lost.
+struct KnownUserId: Equatable, Sendable {
+    private(set) var value: Int64?
+    init(initial: Int64?) { value = initial }
+    var hadUser: Bool { value != nil }
+    mutating func fetched(_ userId: Int64) { value = userId }
+}
+
 /// Journal detail for a transition that shows Telegram ending a session, nil for ordinary ones. TDLib
 /// reports a revoked key only as loggingOut then closing, closed; the server's reason is not in the update.
 /// Anything the app asked for (`close()` on an account switch, `logOut()`, the watchdog's `destroy()`) is

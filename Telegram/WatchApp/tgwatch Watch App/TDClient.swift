@@ -98,6 +98,8 @@ final class TDClient {
     /// A loggingOut or closed that arrives without it was not our doing: Telegram revoked the key, or TDLib
     /// closed itself. Reset by `start()`.
     private var teardownRequested = false
+    /// Not reset by a restart or destroy; see `KnownUserId`.
+    private var knownUserId: KnownUserId
 
     /// Recreations of the TDLib client after a close the app did not ask for; reset on `.ready`.
     private var restartAttempts = 0
@@ -135,6 +137,7 @@ final class TDClient {
         storageSchedule: TDLibStorageOptimizationSchedule = .production()
     ) {
         self.account = account
+        self.knownUserId = KnownUserId(initial: account.userId)
         self.makeClient = makeClient
         self.delegate = delegate
         self.storageSchedule = storageSchedule
@@ -269,7 +272,7 @@ final class TDClient {
             logger.notice("authState -> \(mapped.logDescription, privacy: .public)")
             WatchEventJournal.shared.record("tdlib", "authState", detail: mapped.logDescription)
             if let loss = authLossDetail(
-                previous: previousState, new: mapped, accountHadUser: account.userId != nil, requestedByApp: requestedByApp
+                previous: previousState, new: mapped, accountHadUser: knownUserId.hadUser, requestedByApp: requestedByApp
             ) {
                 if case .loggingOut = mapped {
                     WatchEventJournal.shared.record("tdlib", "session ended by Telegram", detail: loss)
@@ -283,7 +286,7 @@ final class TDClient {
                 qrLinkPublisher.publish(link: link, useTestDc: useTestDc, sessionId: sessionId)
                 // One-tap re-login: the paired iPhone offers to approve this link (production accounts only).
                 if !useTestDc {
-                    WatchLoginRelay.shared.relay(link: link, userId: account.userId)
+                    WatchLoginRelay.shared.relay(link: link, userId: knownUserId.value)
                 }
             default:
                 qrLinkPublisher.clear()
@@ -656,6 +659,7 @@ final class TDClient {
                 Task { @MainActor in
                     guard let self else { return }
                     self.me = user
+                    self.knownUserId.fetched(user.id)
                     self.chatList?.setSelfUserId(user.id)
                     self.delegate?.tdClient(self, didFetchMe: user)
                 }

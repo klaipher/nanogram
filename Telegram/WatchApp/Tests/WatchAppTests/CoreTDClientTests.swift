@@ -132,6 +132,20 @@ final class CoreTDClientSceneTests: XCTestCase {
         XCTAssertNil(authLossDetail(previous: .ready, new: .closed, accountHadUser: true, requestedByApp: false))
     }
 
+    /// The id the relay and the "login required again" journal use: the registry copy at creation, then the fetched one.
+    func testKnownUserIdStartsFromTheAccountAndFollowsGetMe() {
+        var known = KnownUserId(initial: nil)
+        XCTAssertNil(known.value)
+        XCTAssertFalse(known.hadUser)
+        known.fetched(4242)
+        XCTAssertEqual(known.value, 4242)
+        XCTAssertTrue(known.hadUser)
+        var seeded = KnownUserId(initial: 7)
+        XCTAssertEqual(seeded.value, 7)
+        seeded.fetched(8)
+        XCTAssertEqual(seeded.value, 8)
+    }
+
     func testAuthLossDetailFlagsQrLoginOfAKnownAccount() {
         let detail = authLossDetail(previous: .starting, new: .waitPhoneNumber, accountHadUser: true, requestedByApp: false)
         XCTAssertEqual(detail, "login required again for an account that had signed in")
