@@ -297,6 +297,7 @@ final class TDClient {
                 if !hasFetchedMe {
                     hasFetchedMe = true
                     fetchMe()
+                    journalSessionSnapshot()
                     sendReadyOptions()
                     optimizeStorageIfDue()
                 }
@@ -582,6 +583,25 @@ final class TDClient {
         }
     }
 
+    /// One `getActiveSessions` per client start, journaled as the current session's dates and the account's
+    /// inactivity TTL only (no IP, location, device or app names, other sessions): enough to tell an expiring
+    /// session from a revoked one in the next report.
+    private func journalSessionSnapshot() {
+        guard let client else { return }
+        do {
+            try client.send(query: GetActiveSessionsQuery(), completion: Self.activeSessionsCompletion(launchKind: LaunchKind.current))
+        } catch {
+            logger.warning("getActiveSessions not sent: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    /// Built outside the main actor for the same reason as `registerDeviceCompletion`.
+    nonisolated private static func activeSessionsCompletion(launchKind: String) -> (Data) -> Void {
+        return { data in
+            WatchEventJournal.shared.record("tdlib", "session snapshot", detail: ActiveSessionsSnapshot.summary(from: data, launchKind: launchKind))
+        }
+    }
+
     private func sendReadyOptions() {
         guard let client else { return }
         Task { [logger, client] in
@@ -646,6 +666,46 @@ final class TDClient {
         for c in waiters {
             c.resume()
         }
+    }
+}
+
+/// `getActiveSessions`. TDShim's schema is trimmed and does not have it, so the request is TDLib's JSON.
+struct GetActiveSessionsQuery: TdQuery {
+    func make(with extra: String?) throws -> Data {
+        var object: [String: Any] = ["@type": "getActiveSessions"]
+        if let extra { object["@extra"] = extra }
+        return try JSONSerialization.data(withJSONObject: object)
+    }
+}
+
+/// Journal text for a `sessions` response. Reads three fields of the current session and the TTL; everything
+/// else in the response (addresses, locations, device and app names, the other sessions) is never touched.
+enum ActiveSessionsSnapshot {
+    static func summary(from data: Data, launchKind: String) -> String {
+        guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+            return "launch \(launchKind), unreadable response"
+        }
+        if object["@type"] as? String == "error" {
+            let code = (object["code"] as? NSNumber)?.int64Value ?? 0
+            return "launch \(launchKind), request failed with code \(code)"
+        }
+        var parts = ["launch \(launchKind)"]
+        let sessions = object["sessions"] as? [[String: Any]] ?? []
+        if let current = sessions.first(where: { ($0["is_current"] as? Bool) == true }) {
+            if let logIn = date(current["log_in_date"]) { parts.append("logged in \(logIn)") }
+            if let active = date(current["last_active_date"]) { parts.append("last active \(active)") }
+        } else {
+            parts.append("no current session in the list")
+        }
+        if let ttl = (object["inactive_session_ttl_days"] as? NSNumber)?.int64Value {
+            parts.append("inactive ttl \(ttl) days")
+        }
+        return parts.joined(separator: ", ")
+    }
+
+    private static func date(_ value: Any?) -> String? {
+        guard let seconds = (value as? NSNumber)?.int64Value, seconds > 0 else { return nil }
+        return ISO8601DateFormatter().string(from: Date(timeIntervalSince1970: TimeInterval(seconds)))
     }
 }
 

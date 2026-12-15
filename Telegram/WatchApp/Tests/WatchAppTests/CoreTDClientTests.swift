@@ -1,5 +1,6 @@
 import OSLog
 import XCTest
+import WatchKit
 @preconcurrency import TDShim
 @testable import tgwatch_Watch_App
 
@@ -157,5 +158,47 @@ final class CoreTDClientSceneTests: XCTestCase {
         XCTAssertEqual(ClientRestartPolicy.backoff(attempt: 1), .seconds(2))
         XCTAssertGreaterThan(ClientRestartPolicy.backoff(attempt: 2), ClientRestartPolicy.backoff(attempt: 1))
         XCTAssertLessThanOrEqual(ClientRestartPolicy.backoff(attempt: 50), .seconds(30))
+    }
+
+    // MARK: Session snapshot on ready
+
+    func testActiveSessionsQueryIsTDLibsJSON() throws {
+        let data = try GetActiveSessionsQuery().make(with: "e1")
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(object["@type"] as? String, "getActiveSessions")
+        XCTAssertEqual(object["@extra"] as? String, "e1")
+    }
+
+    func testSnapshotKeepsOnlyTheCurrentSessionsDatesAndTtl() {
+        let json = """
+        {"@type":"sessions","inactive_session_ttl_days":7,"sessions":[
+          {"@type":"session","id":"1","is_current":false,"log_in_date":1700000000,"last_active_date":1700000100,
+           "ip_address":"203.0.113.9","location":"Somewhere","device_model":"iPhone","application_name":"Other"},
+          {"@type":"session","id":"2","is_current":true,"log_in_date":1765000000,"last_active_date":1765400000,
+           "ip_address":"198.51.100.7","location":"Elsewhere","device_model":"Apple Watch","application_name":"Nanogram"}
+        ]}
+        """
+        let text = ActiveSessionsSnapshot.summary(from: Data(json.utf8), launchKind: "background")
+        XCTAssertEqual(text, "launch background, logged in 2025-12-06T05:46:40Z, last active 2025-12-10T20:53:20Z, inactive ttl 7 days")
+        for secret in ["203.0.113.9", "198.51.100.7", "Somewhere", "Elsewhere", "Apple Watch", "Nanogram", "iPhone"] {
+            XCTAssertFalse(text.contains(secret))
+        }
+    }
+
+    func testSnapshotWithoutACurrentSessionOrWithAnError() {
+        let none = #"{"@type":"sessions","inactive_session_ttl_days":30,"sessions":[]}"#
+        XCTAssertEqual(ActiveSessionsSnapshot.summary(from: Data(none.utf8), launchKind: "foreground"),
+                       "launch foreground, no current session in the list, inactive ttl 30 days")
+        let error = #"{"@type":"error","code":401,"message":"AUTH_KEY_UNREGISTERED"}"#
+        XCTAssertEqual(ActiveSessionsSnapshot.summary(from: Data(error.utf8), launchKind: "foreground"),
+                       "launch foreground, request failed with code 401")
+        XCTAssertEqual(ActiveSessionsSnapshot.summary(from: Data("x".utf8), launchKind: "foreground"),
+                       "launch foreground, unreadable response")
+    }
+
+    func testLaunchKindNamesTheApplicationState() {
+        XCTAssertEqual(LaunchKind.describe(.active), "foreground")
+        XCTAssertEqual(LaunchKind.describe(.inactive), "inactive")
+        XCTAssertEqual(LaunchKind.describe(.background), "background")
     }
 }

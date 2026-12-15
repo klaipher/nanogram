@@ -80,6 +80,21 @@ final class CorePushAndRefreshTests: XCTestCase {
         return c
     }
 
+    func testScheduleResultsAreJournaled() async {
+        let journal = WatchEventJournal(fileURL: nil)
+        let scheduler = FakeScheduler()
+        let clock = Clock()
+        let c = BackgroundRefreshCoordinator(scheduler: scheduler, now: { clock.date }, journal: journal)
+        c.isEnabled = { true }
+        c.scheduleNext()
+        scheduler.succeeds = false
+        clock.date = clock.date.addingTimeInterval(3_600)
+        c.scheduleNext()
+        let events = journal.snapshot().map(\.event)
+        XCTAssertEqual(events, ["refresh scheduled", "refresh schedule failed"])
+        XCTAssertEqual(journal.snapshot().first?.detail, "in 30 min")
+    }
+
     func testNextRefreshIsHalfAnHourAhead() {
         XCTAssertEqual(BackgroundRefreshPlan.nextDate(after: Date(timeIntervalSince1970: 0)), Date(timeIntervalSince1970: 1_800))
     }
