@@ -3020,12 +3020,14 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             return
         }
         
+        // The system's 30 s start at handler entry, not when the shared context is ready (r1215 R7).
+        let handlerEntryUptime = ProcessInfo.processInfo.systemUptime
         let _ = (self.sharedContextPromise.get()
         |> take(1)
         |> deliverOnMainQueue).start(next: { sharedApplicationContext in
             sharedApplicationContext.wakeupManager.replaceCurrentExtensionWithExternalTime(completion: {
                 completionHandler(.newData)
-            }, timeout: 29.0)
+            }, timeout: 29.0, handlerEntryUptime: handlerEntryUptime)
             sharedApplicationContext.notificationManager.addNotification(userInfo)
         })
     }

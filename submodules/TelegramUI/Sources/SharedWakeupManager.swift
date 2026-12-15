@@ -1046,13 +1046,14 @@ public final class SharedWakeupManager {
         return BackgroundTaskRelease.completionWait(secondsToDeadline: secondsToDeadline)
     }
     
-    func replaceCurrentExtensionWithExternalTime(completion: @escaping () -> Void, timeout: Double) {
+    func replaceCurrentExtensionWithExternalTime(completion: @escaping () -> Void, timeout: Double, handlerEntryUptime: Double? = nil) {
         if let (currentCompletion, timer) = self.currentExternalCompletion {
             currentCompletion()
             timer.invalidate()
             self.currentExternalCompletion = nil
         }
-        self.currentExternalCompletionDeadline = ProcessInfo.processInfo.systemUptime + timeout
+        // The deadline counts from the handler's entry when the caller knows it, else from this call.
+        self.currentExternalCompletionDeadline = (handlerEntryUptime ?? ProcessInfo.processInfo.systemUptime) + timeout
         let timer = SwiftSignalKit.Timer(timeout: timeout - 5.0, repeat: false, completion: { [weak self] in
             guard let strongSelf = self else {
                 return
