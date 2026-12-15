@@ -328,6 +328,16 @@ public final class EmojiStatusComponent: Component {
         private var iconLayerImage: UIImage?
         
         private var animationLayer: InlineStickerItemLayer?
+        
+        /// Nanogram: a host screen that knows its content is not on screen (covered, scrolled out, app in the background)
+        /// pauses the emoji without a component update; nil leaves the component's own flag alone.
+        public var isPausedByHost: Bool = false {
+            didSet {
+                if self.isPausedByHost != oldValue, let component = self.component {
+                    self.animationLayer?.isVisibleForAnimations = component.isVisibleForAnimations && !self.isPausedByHost
+                }
+            }
+        }
         private var lottieAnimationView: AnimationView?
         private let hierarchyTrackingLayer: HierarchyTrackingLayer
         
@@ -741,7 +751,7 @@ if let current = self.iconLayer {
                     }
                     
                     animationLayer.frame = CGRect(origin: CGPoint(), size: size)
-                    animationLayer.isVisibleForAnimations = component.isVisibleForAnimations
+                    animationLayer.isVisibleForAnimations = component.isVisibleForAnimations && !self.isPausedByHost
                 } else {
                     if self.emojiFileDisposable == nil {
                         self.emojiFileDisposable = (component.resolveInlineStickers([emojiFileId])

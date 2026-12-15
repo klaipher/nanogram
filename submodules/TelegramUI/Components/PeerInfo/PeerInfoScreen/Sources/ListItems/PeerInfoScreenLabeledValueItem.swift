@@ -175,6 +175,16 @@ private final class PeerInfoScreenLabeledValueItemNode: PeerInfoScreenItemNode {
     private let iconButtonNode: HighlightTrackingButtonNode
     
     private var animatedEmojiLayer: InlineStickerItemLayer?
+    private var areAnimationsVisible = true
+    
+    override var hasAnimatedContent: Bool {
+        return self.animatedEmojiLayer != nil
+    }
+    
+    override func setAnimationsVisible(_ isVisible: Bool) {
+        self.areAnimationsVisible = isVisible
+        self.animatedEmojiLayer?.isVisibleForAnimations = isVisible
+    }
     
     private var linkHighlightingNode: LinkHighlightingNode?
     
@@ -757,7 +767,7 @@ private final class PeerInfoScreenLabeledValueItemNode: PeerInfoScreenItemNode {
                     self.animatedEmojiLayer = itemLayer
                     self.layer.addSublayer(itemLayer)
                     
-                    itemLayer.isVisibleForAnimations = true
+                    itemLayer.isVisibleForAnimations = self.areAnimationsVisible
                 }
                 itemLayer.frame = itemFrame
                 

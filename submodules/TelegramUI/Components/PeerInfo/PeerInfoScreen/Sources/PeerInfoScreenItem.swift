@@ -13,6 +13,13 @@ protocol PeerInfoScreenItem: AnyObject {
 class PeerInfoScreenItemNode: ASDisplayNode, AccessibilityFocusableNode {
     var bringToFrontForHighlight: (() -> Void)?
     
+    /// Rows with an animated emoji override both: the screen tells them when the row is off the screen or covered.
+    var hasAnimatedContent: Bool {
+        return false
+    }
+    func setAnimationsVisible(_ isVisible: Bool) {
+    }
+    
     func update(context: AccountContext, width: CGFloat, safeInsets: UIEdgeInsets, presentationData: PresentationData, item: PeerInfoScreenItem, topItem: PeerInfoScreenItem?, bottomItem: PeerInfoScreenItem?, hasCorners: Bool, transition: ContainedViewLayoutTransition) -> CGFloat {
         preconditionFailure()
     }

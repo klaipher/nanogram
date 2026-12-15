@@ -2765,6 +2765,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
     }
     
     deinit {
+        self.applicationInForegroundDisposable?.dispose()
         self.dataDisposable?.dispose()
         self.walletStickersPreloadDisposable.dispose()
         self.hiddenMediaDisposable?.dispose()
@@ -2801,6 +2802,15 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
     
     override func didLoad() {
         super.didLoad()
+        
+        self.applicationInForegroundDisposable = (self.context.sharedContext.applicationBindings.applicationInForeground
+        |> deliverOnMainQueue).startStrict(next: { [weak self] value in
+            guard let self, self.isAnimationAppInForeground != value else {
+                return
+            }
+            self.isAnimationAppInForeground = value
+            self.updateAnimationVisibility()
+        })
                 
         self.view.disablesInteractiveTransitionGestureRecognizerNow = { [weak self] in
             if let strongSelf = self {
@@ -6124,7 +6134,35 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
     }
         
     private var hasQrButton = false
+    private var isAnimationScreenInFocus = true
+    private var isAnimationAppInForeground = true
+    private var applicationInForegroundDisposable: Disposable?
+    
+    func setAnimationScreenInFocus(_ isInFocus: Bool) {
+        self.isAnimationScreenInFocus = isInFocus
+        self.updateAnimationVisibility()
+    }
+    
+    /// Header title emoji follow the screen (covered by another controller, app in the background); animated emoji in list
+    /// rows also stop while the row is scrolled off the screen. Anything on screen keeps animating.
+    private func updateAnimationVisibility() {
+        let isScreenActive = self.isAnimationScreenInFocus && self.isAnimationAppInForeground
+        self.headerNode.setAnimationsActive(isScreenActive)
+        let visibleBounds = self.scrollNode.view.bounds
+        for sections in [self.regularSections, self.editingSections] {
+            for (_, section) in sections {
+                for (_, itemNode) in section.itemNodes where itemNode.hasAnimatedContent {
+                    let rowFrame = itemNode.isNodeLoaded ? itemNode.view.convert(itemNode.bounds, to: self.scrollNode.view) : .zero
+                    itemNode.setAnimationsVisible(PeerInfoAnimationVisibility.rowMayAnimate(rowFrame: rowFrame, visibleBounds: visibleBounds, isScreenActive: isScreenActive))
+                }
+            }
+        }
+    }
+    
     fileprivate func updateNavigation(transition: ContainedViewLayoutTransition, additive: Bool, animateHeader: Bool) {
+        defer {
+            self.updateAnimationVisibility()
+        }
         // Held with the layout while an expansion has the header's views; the held layout's application runs it.
         if self.isLentToExpansion {
             return
@@ -7223,6 +7261,14 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
             if self.parent == nil {
                 self.controllerNode.resetHeaderExpansion()
             }
+        }
+    }
+    
+    override public func inFocusUpdated(isInFocus: Bool) {
+        super.inFocusUpdated(isInFocus: isInFocus)
+        
+        if self.isNodeLoaded {
+            self.controllerNode.setAnimationScreenInFocus(isInFocus)
         }
     }
     
