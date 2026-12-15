@@ -1,4 +1,5 @@
 import Foundation
+import DiskWriteAccounting
 import SwiftSignalKit
 import CryptoUtils
 
@@ -708,6 +709,10 @@ public final class StorageBox {
                     self.internalAddSize(peerId: peerId, contentType: info.contentType, delta: sizeDelta)
                 }
             } else {
+                // An update for an id the box does not know takes a placeholder reference (peer 0): rows nobody reads for the
+                // media cache box. Counted per day (`storageBox.placeholderReference`, in the ledger counters) so the next
+                // report says how many there are before anyone changes shared Postbox code for them (r1215 E3).
+                DiskWriteAccounting.shared.addCounter("storageBox.placeholderReference")
                 self.internalAdd(reference: StorageBox.Reference(peerId: 0, messageNamespace: 0, messageId: 0), to: id, contentType: 0, size: size)
             }
         }
