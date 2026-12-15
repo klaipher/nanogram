@@ -38,6 +38,18 @@ public final class BackgroundTaskRelease {
     /// The longest wait before calling a push's or background fetch's completion handler, or completing a BG task:
     /// their deadlines are their own, not `backgroundTimeRemaining` (the push timer fires 5 s before it).
     public static let completionMaximumWait: Double = 3.0
+    /// The wait before calling a push's completion handler, from the time left until the handler's own deadline (the
+    /// push timer fires 5 s before it, so `completionMaximumWait` is what that moment leaves; a completion released
+    /// earlier, with the work done, has more time and waits for a running transaction for as long as it allows, up to
+    /// `taskMaximumWait`). Ends `expirationMargin` before the deadline, at least `minimumWait`. With no deadline known (nil
+    /// or NaN) the fixed `completionMaximumWait`. r1215 CR-2 follow-up.
+    public static func completionWait(secondsToDeadline: Double?) -> Double {
+        guard let secondsToDeadline, !secondsToDeadline.isNaN else {
+            return BackgroundTaskRelease.completionMaximumWait
+        }
+        return min(BackgroundTaskRelease.taskMaximumWait, max(BackgroundTaskRelease.minimumWait, secondsToDeadline - BackgroundTaskRelease.expirationMargin))
+    }
+
     /// What the wait leaves before the background time runs out, so the drain ends the task before its expiration
     /// even when that expiration is not wired to `Drain.endNow()` (a task held past it is a task-timeout kill).
     public static let expirationMargin: Double = 2.0
