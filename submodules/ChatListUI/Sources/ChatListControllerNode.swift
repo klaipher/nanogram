@@ -1028,13 +1028,6 @@ public final class ChatListContainerNode: ASDisplayNode, ASGestureRecognizerDele
         }
     }
     
-    /// The list is covered (another tab or screen in front): its nodes keep only the newest live update (r1215 CPU-2).
-    public func setUpdatesDeferred(_ value: Bool) {
-        for (_, itemNode) in self.itemNodes {
-            itemNode.listNode.updatesAreDeferred = value
-        }
-    }
-    
     public func updateEnableAdjacentFilterLoading(_ value: Bool) {
         if value != self.enableAdjacentFilterLoading {
             self.enableAdjacentFilterLoading = value

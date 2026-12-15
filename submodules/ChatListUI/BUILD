@@ -150,7 +150,6 @@ swift_library(
     srcs = glob(["Tests/**/*.swift"]),
     deps = [
         ":ChatListUI",
-        "//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit",
         "//submodules/MergeLists:MergeLists",
         "//submodules/Display:Display",
         "//submodules/TelegramCore:TelegramCore",
