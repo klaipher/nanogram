@@ -85,4 +85,51 @@ final class MediaBoxHeaderVerdictCacheTests: XCTestCase {
             XCTAssertEqual(mediaBoxContentSize(plain, cache: cache), expectedPlain)
         }
     }
+
+    func testFailedProbeIsNotCached() {
+        let cache = MediaBoxHeaderVerdictCache()
+        let path = self.write("n", header: true, payload: 10)
+        var value = stat()
+        XCTAssertEqual(lstat(path, &value), 0)
+        let identity = MediaBoxFileIdentity(value)
+        XCTAssertFalse(cache.hasHeader(identity: identity, probe: { nil }))
+        XCTAssertEqual(cache.count, 0)
+        XCTAssertTrue(cache.hasHeader(identity: identity, probe: { true }), "the next lookup probes again")
+        XCTAssertEqual(cache.count, 1)
+    }
+
+    func testProbeOfAMissingOrShortFileIsNil() {
+        XCTAssertNil(mediaBoxFileHeaderProbe(path: self.directory + "/missing"))
+        let short = self.directory + "/short"
+        FileManager.default.createFile(atPath: short, contents: Data(count: MediaBoxFileCipher.magic.count - 1))
+        XCTAssertNil(mediaBoxFileHeaderProbe(path: short))
+        XCTAssertEqual(mediaBoxFileHeaderProbe(path: self.write("full", header: true, payload: 1)), true)
+        XCTAssertEqual(mediaBoxFileHeaderProbe(path: self.write("plain", header: false, payload: 1)), false)
+    }
+
+    func testMissingFileAtProbeTimeIsNotRememberedThroughContentSize() {
+        let cache = MediaBoxHeaderVerdictCache()
+        let path = self.write("gone", header: true, payload: 100)
+        var value = stat()
+        XCTAssertEqual(lstat(path, &value), 0)
+        let identity = MediaBoxFileIdentity(value)
+        try? FileManager.default.removeItem(atPath: path)
+        XCTAssertFalse(cache.hasHeader(identity: identity, probe: { mediaBoxFileHeaderProbe(path: path) }))
+        XCTAssertEqual(cache.count, 0)
+    }
+
+    func testVerdictIsNotCachedWhenTheFileChangedDuringTheProbe() {
+        let cache = MediaBoxHeaderVerdictCache()
+        let path = self.write("c", header: true, payload: 100)
+        var value = stat()
+        XCTAssertEqual(lstat(path, &value), 0)
+        let before = MediaBoxFileIdentity(value)
+        _ = self.write("c", header: false, payload: 200)
+        var after = stat()
+        XCTAssertEqual(lstat(path, &after), 0)
+        XCTAssertTrue(cache.hasHeader(identity: before, probe: { true }, current: { MediaBoxFileIdentity(after) }))
+        XCTAssertEqual(cache.count, 0)
+        XCTAssertTrue(cache.hasHeader(identity: before, probe: { true }, current: { before }))
+        XCTAssertEqual(cache.count, 1)
+    }
 }
