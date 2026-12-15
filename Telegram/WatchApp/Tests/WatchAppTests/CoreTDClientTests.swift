@@ -103,4 +103,22 @@ final class CoreTDClientSceneTests: XCTestCase {
         let viewed = await loader.viewed
         XCTAssertTrue(drained, "\(viewed)")
     }
+
+    // MARK: Why a session ended (journal detail)
+
+    func testAuthLossDetailNamesLeavingReady() {
+        XCTAssertEqual(authLossDetail(previous: .ready, new: .loggingOut, accountHadUser: true), "left ready -> loggingOut")
+        XCTAssertEqual(authLossDetail(previous: .ready, new: .closed, accountHadUser: true), "left ready -> closed")
+    }
+
+    func testAuthLossDetailFlagsQrLoginOfAKnownAccount() {
+        let detail = authLossDetail(previous: .starting, new: .waitPhoneNumber, accountHadUser: true)
+        XCTAssertEqual(detail, "login required again for an account that had signed in")
+    }
+
+    func testAuthLossDetailIsNilForOrdinaryTransitions() {
+        XCTAssertNil(authLossDetail(previous: .starting, new: .waitPhoneNumber, accountHadUser: false))
+        XCTAssertNil(authLossDetail(previous: .waitTdlibParameters, new: .ready, accountHadUser: true))
+        XCTAssertNil(authLossDetail(previous: .ready, new: .ready, accountHadUser: true))
+    }
 }

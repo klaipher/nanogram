@@ -35,6 +35,19 @@ func mapAuthState(_ s: AuthorizationState) -> AuthState {
     }
 }
 
+/// Journal detail for a transition that ends or loses a session, nil for ordinary ones. TDLib reports
+/// a revoked key only as loggingOut then closed; the server's reason is not in the update.
+func authLossDetail(previous: AuthState, new: AuthState, accountHadUser: Bool) -> String? {
+    switch (previous, new) {
+    case (.ready, .loggingOut), (.ready, .closed):
+        return "left ready -> \(new.logDescription)"
+    case (_, .waitPhoneNumber) where accountHadUser:
+        return "login required again for an account that had signed in"
+    default:
+        return nil
+    }
+}
+
 private func codeInfo(from info: AuthenticationCodeInfo) -> CodeInfo {
     CodeInfo(
         phoneNumber: info.phoneNumber,

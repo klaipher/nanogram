@@ -250,9 +250,13 @@ final class TDClient {
         if case .updateAuthorizationState(let upd) = update {
             lastError = nil
             let mapped = mapAuthState(upd.authorizationState)
+            let previousState = authState
             authState = mapped
             logger.notice("authState -> \(mapped.logDescription, privacy: .public)")
             WatchEventJournal.shared.record("tdlib", "authState", detail: mapped.logDescription)
+            if let loss = authLossDetail(previous: previousState, new: mapped, accountHadUser: account.userId != nil) {
+                WatchEventJournal.shared.record("tdlib", "session ended", detail: loss)
+            }
 
             switch mapped {
             case .waitOtherDeviceConfirmation(let link):
