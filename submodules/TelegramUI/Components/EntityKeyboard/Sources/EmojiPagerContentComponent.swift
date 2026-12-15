@@ -416,7 +416,19 @@ public final class EmojiPagerContentComponent: Component {
         public let animationData: EntityKeyboardAnimationData?
         public let content: ItemContent
         public let itemFile: TelegramMediaFile.Accessor?
-        public let itemGift: StarGift.UniqueGift?
+        // Nanogram: boxed. The unique gift is 321 bytes inline and nil for every emoji and sticker, which made each of the
+        // ~22k items of a chat 640 bytes; the box is one pointer.
+        private final class GiftBox {
+            let value: StarGift.UniqueGift
+            
+            init(value: StarGift.UniqueGift) {
+                self.value = value
+            }
+        }
+        private let itemGiftBox: GiftBox?
+        public var itemGift: StarGift.UniqueGift? {
+            return self.itemGiftBox?.value
+        }
         public let subgroupId: Int32?
         public let icon: Icon
         public let tintMode: TintMode
@@ -433,7 +445,7 @@ public final class EmojiPagerContentComponent: Component {
             self.animationData = animationData
             self.content = content
             self.itemFile = itemFile
-            self.itemGift = itemGift
+            self.itemGiftBox = itemGift.flatMap(GiftBox.init(value:))
             self.subgroupId = subgroupId
             self.icon = icon
             self.tintMode = tintMode
