@@ -2261,8 +2261,28 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
         node?.reportsListViews = true
     }
     
+    /// The root chat list under another tab or screen builds no rows for live updates; the newest one is applied when it
+    /// is shown again (before it appears, so the appearing list is current). Visible lists are never held back.
+    private var canDeferUpdatesWhileHidden: Bool {
+        if case .chatList(.root) = self.location, !self.previewing, !self.isSideList {
+            return true
+        }
+        return false
+    }
+    
+    override public func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        if self.canDeferUpdatesWhileHidden {
+            self.chatListDisplayNode.mainContainerNode.setUpdatesDeferred(false)
+        }
+    }
+    
     override public func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        if self.canDeferUpdatesWhileHidden {
+            // Also here: a screen that was covered without a will-appear call (a cancelled swipe) is never left held back.
+            self.chatListDisplayNode.mainContainerNode.setUpdatesDeferred(false)
+        }
         if case .chatList(.root) = self.location, !self.previewing, !self.isSideList {
             self.isOnScreenForListViews = true
             if self.inForegroundDisposable == nil {
@@ -2765,6 +2785,9 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
         super.viewWillDisappear(animated)
         self.isOnScreenForListViews = false
         self.updateListViewsNode()
+        if self.canDeferUpdatesWhileHidden {
+            self.chatListDisplayNode.mainContainerNode.setUpdatesDeferred(true)
+        }
         
         self.chatListDisplayNode.mainContainerNode.updateEnableAdjacentFilterLoading(false)
         

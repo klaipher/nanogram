@@ -1634,6 +1634,14 @@ public final class ChatListNode: ListViewImpl {
     public var passthroughPeerSelection = false
     
     let hideArhiveIntro = ValuePromise<Bool>(false, ignoreRepeated: true)
+    private let updatesHiddenPromise = ValuePromise<Bool>(false, ignoreRepeated: true)
+    /// True while the list is covered (another tab or screen in front): live updates of the chat list view are kept
+    /// (newest only) instead of being turned into rows, and applied when the list is shown again. Never set for a visible list.
+    public var updatesAreDeferred: Bool = false {
+        didSet {
+            self.updatesHiddenPromise.set(self.updatesAreDeferred)
+        }
+    }
     
     private let chatFolderUpdates = Promise<ChatFolderUpdates?>()
     private var pollFilterUpdatesDisposable: Disposable?
@@ -2234,11 +2242,12 @@ public final class ChatListNode: ListViewImpl {
             shouldLoadCanMessagePeer = false
         }
         
+        let updatesHidden = self.updatesHiddenPromise.get()
         let chatListViewUpdate = self.chatListLocation.get()
         |> distinctUntilChanged
         |> mapToSignal { request -> Signal<(ChatListNodeViewUpdate, ChatListFilter?), NoError> in
             let listLocation = request.location
-            return chatListViewForLocation(chatListLocation: location, location: listLocation, account: context.account, shouldLoadCanMessagePeer: shouldLoadCanMessagePeer, unreadOnly: request.unreadOnly)
+            return chatListDeferringWhileHidden(chatListViewForLocation(chatListLocation: location, location: listLocation, account: context.account, shouldLoadCanMessagePeer: shouldLoadCanMessagePeer, unreadOnly: request.unreadOnly), isHidden: updatesHidden)
             |> map { update in
                 return (update, listLocation.filter)
             }

@@ -346,6 +346,10 @@ public final class InlineStickerItemLayer: MultiAnimationRenderTarget {
     private let arguments: Arguments?
     
     private var isDisplayingPlaceholder: Bool = false
+    /// What `updateTintColor()` last wrote to the layer (colour and placeholder state). The call is repeated for every
+    /// state change of a list full of emoji (r1215 trace CPU-7); the layer is touched, through key-value coding, only when
+    /// this changes. Reset when the tint is written from elsewhere.
+    private var appliedTint: InlineStickerAppliedTint?
     /// Invalidates a placeholder that is still being drawn when the item is reloaded. Main thread only.
     private var placeholderGeneration: Int = 0
     private var didProcessTintColor: Bool = false
@@ -432,6 +436,7 @@ public final class InlineStickerItemLayer: MultiAnimationRenderTarget {
                         setLayerContentsMaskMode(mirrorLayer, false)
                     }
                 }
+                self.appliedTint = nil
                 if let customColor {
                     ComponentTransition.immediate.setTintColor(layer: mirrorLayer, color: customColor)
                 } else {
@@ -616,6 +621,7 @@ public final class InlineStickerItemLayer: MultiAnimationRenderTarget {
     public func updateTintColor(contentTintColor: UIColor?, dynamicColor: UIColor?, transition: ComponentTransition) {
         self._contentTintColor = contentTintColor
         self._dynamicColor = dynamicColor
+        self.appliedTint = nil
         
         var customColor = self.contentTintColor
         if let file = self.file {
@@ -666,6 +672,11 @@ public final class InlineStickerItemLayer: MultiAnimationRenderTarget {
         }
         // Declared before any frame is shown, so the renderer gives a tinted layer images (see
         // MultiAnimationRenderTarget.contentsAlphaIsMask).
+        let appliedTint = InlineStickerAppliedTint(color: customColor?.cgColor, isDisplayingPlaceholder: self.isDisplayingPlaceholder)
+        if self.appliedTint == appliedTint {
+            return
+        }
+        self.appliedTint = appliedTint
         self.contentsAlphaIsMask = customColor != nil
         
         if !self.isDisplayingPlaceholder {
@@ -1229,3 +1240,24 @@ private let verificationImage: UIImage? = {
         return nil
     }
 }()
+
+/// The tint state `InlineStickerItemLayer.updateTintColor()` wrote last. The colour is compared as a `CGColor`
+/// (`CFEqual`: colour space and components), nil meaning "no tint".
+struct InlineStickerAppliedTint: Equatable {
+    let color: CGColor?
+    let isDisplayingPlaceholder: Bool
+
+    static func ==(lhs: InlineStickerAppliedTint, rhs: InlineStickerAppliedTint) -> Bool {
+        if lhs.isDisplayingPlaceholder != rhs.isDisplayingPlaceholder {
+            return false
+        }
+        switch (lhs.color, rhs.color) {
+        case (nil, nil):
+            return true
+        case let (lhsColor?, rhsColor?):
+            return CFEqual(lhsColor, rhsColor)
+        default:
+            return false
+        }
+    }
+}
