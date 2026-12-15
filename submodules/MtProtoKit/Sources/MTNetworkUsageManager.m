@@ -177,6 +177,7 @@ static void MTNetworkUsageInstallLifecycleObservers() {
     MTQueue *_queue;
     MTNetworkUsageCalculationInfo *_info;
     MTTimer *_timer;
+    NSTimeInterval _timerDelay;
 }
 
 @end
@@ -198,9 +199,16 @@ static void MTNetworkUsageInstallLifecycleObservers() {
 }
 
 - (void)scheduleSync {
+    NSTimeInterval delay = MTNetworkUsageSyncDelay();
+    // A timer armed in the foreground (30 s) must not outlive the switch to the background (1 s window): re-arm it.
+    if (_timer != nil && _timerDelay > delay) {
+        [_timer invalidate];
+        _timer = nil;
+    }
     if (_timer == nil) {
         __weak MTNetworkUsageManagerImpl *weakSelf = self;
-        _timer = [[MTTimer alloc] initWithTimeout:MTNetworkUsageSyncDelay() repeat:false completion:^{
+        _timerDelay = delay;
+        _timer = [[MTTimer alloc] initWithTimeout:delay repeat:false completion:^{
             __strong MTNetworkUsageManagerImpl *strongSelf = weakSelf;
             [strongSelf sync];
         } queue:_queue.nativeQueue];

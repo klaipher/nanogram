@@ -101,6 +101,23 @@ static int64_t MTTestCounterAtKey(NSString *path, int key) {
     [[NSFileManager defaultManager] removeItemAtPath:path error:nil];
 }
 
+- (void)testBytesAddedAfterBackgroundDoNotWaitForTheForegroundTimer {
+    // RR-01: a manager that armed its 30 s timer in the foreground kept it after the app went to the background.
+    NSString *path = [self temporaryPath];
+    MTNetworkUsageManager *manager = [self makeManagerWithPath:path];
+    [manager addIncomingBytes:100 interface:MTNetworkUsageManagerInterfaceWWAN];
+    [NSThread sleepForTimeInterval:0.3];
+    [[NSNotificationCenter defaultCenter] postNotificationName:@"UIApplicationDidEnterBackgroundNotification" object:nil];
+    XCTAssertEqual(MTTestCounterAtKey(path, 0), 100);
+    [manager addIncomingBytes:50 interface:MTNetworkUsageManagerInterfaceWWAN];
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:3.0];
+    while (MTTestCounterAtKey(path, 0) != 150 && [deadline timeIntervalSinceNow] > 0.0) {
+        [NSThread sleepForTimeInterval:0.05];
+    }
+    XCTAssertEqual(MTTestCounterAtKey(path, 0), 150, @"background traffic is written within about a second, not after the leftover 30 s timer");
+    [[NSFileManager defaultManager] removeItemAtPath:path error:nil];
+}
+
 - (void)testTerminateFlushesBeforeThePostReturns {
     NSString *path = [self temporaryPath];
     MTNetworkUsageManager *manager = [self makeManagerWithPath:path];
