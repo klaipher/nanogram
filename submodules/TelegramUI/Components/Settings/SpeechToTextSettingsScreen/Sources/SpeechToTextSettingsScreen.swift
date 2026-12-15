@@ -63,6 +63,14 @@ final class SpeechToTextSettingsScreenComponent: Component {
         }
     }
 
+    /// What the ordered list of Languages for Voice Messages depends on.
+    private struct MessageLanguageKey: Equatable {
+        let chosen: [String]
+        let packLanguages: Set<String>
+        let apple: AppleSpeechLanguages
+        let localeIdentifier: String
+    }
+
     final class View: UIView, UIScrollViewDelegate {
         private let topOverscrollLayer = SimpleLayer()
         private let scrollView: ScrollView
@@ -73,6 +81,7 @@ final class SpeechToTextSettingsScreenComponent: Component {
         private let deleteSection = ComponentView<Empty>()
         private let voiceMessagesSection = ComponentView<Empty>()
         private let voiceMessageLanguagesSection = ComponentView<Empty>()
+        private let messageLanguagesDownloadSection = ComponentView<Empty>()
 
         private var isUpdating: Bool = false
 
@@ -82,9 +91,12 @@ final class SpeechToTextSettingsScreenComponent: Component {
 
         private var settings = SpeechRecognitionSettings.defaultSettings
         /// Nanogram: the languages voice and video messages are written in (`NanogramFeaturesSettings`), and what Apple's
-        /// recognizer has on this phone (read once when the screen opens).
+        /// recognizer has on this phone and what each chosen language still needs (`NanogramTranscriptionDownloads`).
         private var nanogramSettings = NanogramFeaturesSettings.defaultSettings
-        private var appleLanguages = AppleSpeechLanguages.none
+        private var messageDownloads = NanogramTranscriptionDownloads.State()
+        /// The ordered Languages for Voice Messages, worked out again only when one of its inputs changes (the sort asks
+        /// ICU for each name, so not on every layout).
+        private var messageLanguageCache: (key: MessageLanguageKey, codes: [String])?
         private var isPremium = false
         private var catalog = ChatInputDictationModels.catalog
         private var downloads: [Int64: Download] = [:]
@@ -352,6 +364,35 @@ final class SpeechToTextSettingsScreenComponent: Component {
             return ChatInputDictationModels.isAvailable && DictationDeviceCapability.supportsTinyASR && component.context.getAppConfigValue(ChatInputDictationModels.killswitchKey) == nil
         }
 
+        /// A row's subtitle: a state, never an action (the row's tap chooses the language; Download Chosen Languages is the action).
+        private func messageLanguageStateText(engine: TranscriptionEngine?, state: TranscriptionLanguageState, isChosen: Bool, strings: PresentationStrings) -> String {
+            let engineName: String
+            switch engine {
+            case .tinyasr?:
+                engineName = strings.SpeechToText_MessageLanguageTelegramModel
+            case .apple?:
+                engineName = strings.SpeechToText_MessageLanguageAppleModel
+            case nil:
+                return strings.SpeechToText_MessageLanguageUnavailable
+            }
+            let stateName: String
+            switch state {
+            case .downloaded:
+                stateName = strings.SpeechToText_MessageLanguageDownloaded
+            case .notDownloaded:
+                stateName = isChosen ? strings.SpeechToText_MessageLanguageNotDownloaded : strings.SpeechToText_MessageLanguageDownloadsWhenChosen
+            case let .downloading(progress):
+                stateName = strings.SpeechToText_MessageLanguageDownloading("\(Int((progress * 100.0).rounded(.down)))%").string
+            case .unavailable:
+                return strings.SpeechToText_MessageLanguageUnavailable
+            case .limitReached:
+                stateName = strings.SpeechToText_MessageLanguageLimitReached
+            case .failed:
+                stateName = strings.SpeechToText_MessageLanguageFailed
+            }
+            return strings.SpeechToText_MessageLanguageState(engineName, stateName).string
+        }
+
         /// Nanogram: a language of Languages for Voice Messages tapped: chosen, or no longer. A newly chosen language's
         /// models download now (an explicit tap, on any network) while On Device is selected.
         private func toggleMessageLanguage(_ language: String) {
@@ -561,17 +602,16 @@ final class SpeechToTextSettingsScreenComponent: Component {
                     self.nanogramSettings = sharedData.entries[ApplicationSpecificSharedDataKeys.nanogramFeaturesSettings]?.get(NanogramFeaturesSettings.self) ?? NanogramFeaturesSettings.defaultSettings
                     self.update(transition: .easeInOut(duration: 0.2))
                 })
-                // Apple's languages arrive from `refresh` below; the rows list them with the packs' languages.
+                // Apple's languages arrive from `refresh` below; the rows list them with the packs' languages and show each
+                // chosen language's download state. The state's progress is already in whole percents, so a tick only
+                // comes when a row's text changes.
                 self.transcriptionDownloadsDisposable = (NanogramTranscriptionDownloads.shared.state
-                |> map { state -> AppleSpeechLanguages in
-                    return state.appleLanguages ?? .none
-                }
                 |> distinctUntilChanged
-                |> deliverOnMainQueue).startStrict(next: { [weak self] languages in
+                |> deliverOnMainQueue).startStrict(next: { [weak self] state in
                     guard let self else {
                         return
                     }
-                    self.appleLanguages = languages
+                    self.messageDownloads = state
                     self.update(transition: .immediate)
                 })
                 let openingNanogramSettings = NanogramFeaturesSettings.current.with { $0 }
@@ -723,49 +763,64 @@ final class SpeechToTextSettingsScreenComponent: Component {
                 ))
             }
 
+            // `speech_to_text` = premium for a free account, or disabled: the dictation (composer) sections are hidden, as
+            // before. On-device message transcription ignores that gate, so Voice Message Transcription and Languages
+            // for Voice Messages below stay.
+            let dictationAllowed = ChatInputDictationModels.speechToTextAllows(context: component.context)
+            if !dictationAllowed {
+                self.featuresSection.view?.removeFromSuperview()
+                self.liveTextSection.view?.removeFromSuperview()
+                self.languagesSection.view?.removeFromSuperview()
+                self.deleteSection.view?.removeFromSuperview()
+            }
+
             // The first block: what on-device speech does and Learn More (the design of 2026-11-27).
-            place(self.featuresSection, component: ListSectionComponent(
-                theme: theme,
-                style: .glass,
-                header: nil,
-                footer: nil,
-                items: [
-                    AnyComponentWithIdentity(id: "features", component: AnyComponent(SpeechToTextFeaturesComponent(
-                        features: [
-                            SpeechToTextFeaturesComponent.Feature(id: "dictation", iconName: "Settings/Dictation/FeatureMicrophone", title: strings.SpeechToText_FeatureDictationTitle, text: strings.SpeechToText_FeatureDictationText),
-                            SpeechToTextFeaturesComponent.Feature(id: "captions", iconName: "Settings/Dictation/FeatureCaptions", title: strings.SpeechToText_FeatureCaptionsTitle, text: strings.SpeechToText_FeatureCaptionsText),
-                            SpeechToTextFeaturesComponent.Feature(id: "private", iconName: "Settings/Dictation/FeaturePrivate", title: strings.SpeechToText_FeaturePrivateTitle, text: strings.SpeechToText_FeaturePrivateText)
-                        ],
-                        linkTitle: strings.SpeechToText_LearnMore,
-                        fontSize: titleFont.pointSize,
-                        titleColor: theme.list.itemPrimaryTextColor,
-                        textColor: theme.list.itemSecondaryTextColor,
-                        accentColor: theme.list.itemAccentColor,
-                        learnMore: { [weak self] in
-                            self?.openLearnMore()
-                        }
-                    )))
-                ]
-            ))
-            contentHeight += sectionSpacing
+            if dictationAllowed {
+                place(self.featuresSection, component: ListSectionComponent(
+                    theme: theme,
+                    style: .glass,
+                    header: nil,
+                    footer: nil,
+                    items: [
+                        AnyComponentWithIdentity(id: "features", component: AnyComponent(SpeechToTextFeaturesComponent(
+                            features: [
+                                SpeechToTextFeaturesComponent.Feature(id: "dictation", iconName: "Settings/Dictation/FeatureMicrophone", title: strings.SpeechToText_FeatureDictationTitle, text: strings.SpeechToText_FeatureDictationText),
+                                SpeechToTextFeaturesComponent.Feature(id: "captions", iconName: "Settings/Dictation/FeatureCaptions", title: strings.SpeechToText_FeatureCaptionsTitle, text: strings.SpeechToText_FeatureCaptionsText),
+                                SpeechToTextFeaturesComponent.Feature(id: "private", iconName: "Settings/Dictation/FeaturePrivate", title: strings.SpeechToText_FeaturePrivateTitle, text: strings.SpeechToText_FeaturePrivateText)
+                            ],
+                            linkTitle: strings.SpeechToText_LearnMore,
+                            fontSize: titleFont.pointSize,
+                            titleColor: theme.list.itemPrimaryTextColor,
+                            textColor: theme.list.itemSecondaryTextColor,
+                            accentColor: theme.list.itemAccentColor,
+                            learnMore: { [weak self] in
+                                self?.openLearnMore()
+                            }
+                        )))
+                    ]
+                ))
+                contentHeight += sectionSpacing
+            }
 
             // Transcribe While Recording (Live Text While Recording until 2026-11-27).
-            place(self.liveTextSection, component: ListSectionComponent(
-                theme: theme,
-                style: .glass,
-                header: nil,
-                footer: footer(NSAttributedString(string: strings.SpeechToText_LiveTextInfo, font: footerFont, textColor: theme.list.freeTextColor)),
-                items: [
-                    toggleItem(title: strings.SpeechToText_LiveText, isOn: self.settings.liveText, action: { [weak self] value in
-                        self?.updateSettings { current in
-                            var updated = current
-                            updated.liveText = value
-                            return updated
-                        }
-                    })
-                ]
-            ))
-            contentHeight += sectionSpacing
+            if dictationAllowed {
+                place(self.liveTextSection, component: ListSectionComponent(
+                    theme: theme,
+                    style: .glass,
+                    header: nil,
+                    footer: footer(NSAttributedString(string: strings.SpeechToText_LiveTextInfo, font: footerFont, textColor: theme.list.freeTextColor)),
+                    items: [
+                        toggleItem(title: strings.SpeechToText_LiveText, isOn: self.settings.liveText, action: { [weak self] value in
+                            self?.updateSettings { current in
+                                var updated = current
+                                updated.liveText = value
+                                return updated
+                            }
+                        })
+                    ]
+                ))
+                contentHeight += sectionSpacing
+            }
 
             // Supported Languages: Auto-Detect and every pack language, one checkmark list.
             var languageItems: [AnyComponentWithIdentity<Empty>] = []
@@ -799,17 +854,19 @@ final class SpeechToTextSettingsScreenComponent: Component {
                     chevron: self.cachedVariantsChevron?.image
                 )))
             }
-            place(self.languagesSection, component: ListSectionComponent(
-                theme: theme,
-                style: .glass,
-                header: header(strings.SpeechToText_LanguagesHeader),
-                footer: nil,
-                items: languageItems
-            ))
+            if dictationAllowed {
+                place(self.languagesSection, component: ListSectionComponent(
+                    theme: theme,
+                    style: .glass,
+                    header: header(strings.SpeechToText_LanguagesHeader),
+                    footer: nil,
+                    items: languageItems
+                ))
+            }
 
             // Delete All Languages, when there is something to delete (the design shows it always).
             let hasDownloads = ChatInputDictationModels.library.downloadedSize > 0 || !self.downloads.isEmpty || !self.paused.isEmpty
-            if hasDownloads {
+            if dictationAllowed && hasDownloads {
                 contentHeight += sectionSpacing
                 place(self.deleteSection, component: ListSectionComponent(
                     theme: theme,
@@ -832,7 +889,9 @@ final class SpeechToTextSettingsScreenComponent: Component {
             } else if let deleteView = self.deleteSection.view {
                 deleteView.removeFromSuperview()
             }
-            contentHeight += sectionSpacing
+            if dictationAllowed {
+                contentHeight += sectionSpacing
+            }
 
             // Voice Message Transcription (the design of 2026-11-27, in place of the On-Device Voice Transcription
             // switch): On Device or Cloud-based, the server's, which needs Premium. The rows show what transcription does
@@ -857,8 +916,8 @@ final class SpeechToTextSettingsScreenComponent: Component {
                 theme: theme,
                 style: .glass,
                 header: header(strings.SpeechToText_VoiceMessagesHeader),
-                // Nanogram: the languages above are the dictation's; messages have their own in Nanogram Features.
-                footer: footer(NSAttributedString(string: strings.SpeechToText_VoiceMessagesInfo + " " + strings.SpeechToText_VoiceMessagesInfoNanogram, font: footerFont, textColor: theme.list.freeTextColor)),
+                // Nanogram: one footer in place of upstream's, whose "languages above" are the dictation's; messages have their own below.
+                footer: footer(NSAttributedString(string: strings.SpeechToText_VoiceMessagesInfoNanogram, font: footerFont, textColor: theme.list.freeTextColor)),
                 items: [
                     AnyComponentWithIdentity(id: "onDevice", component: AnyComponent(ListActionItemComponent(
                         theme: theme,
@@ -887,16 +946,55 @@ final class SpeechToTextSettingsScreenComponent: Component {
             // Nanogram: the languages voice and video messages are written in (the list that was Settings ▸ Nanogram
             // Features ▸ Voice Transcription ▸ Languages, kept under the same stored key). Not the dictation's list above.
             contentHeight += sectionSpacing
-            let messageLanguages = TranscriptionLanguageList.languages(chosen: self.nanogramSettings.transcriptionLanguages, packLanguages: NanogramTranscriptionDownloads.packLanguages, apple: self.appleLanguages, name: { [weak self] code in
-                return self?.languageTitle(code, locale: locale) ?? code
-            })
+            let choice = TranscriptionEngineChoice(rawValue: self.nanogramSettings.transcriptionEngine) ?? .automatic
+            let packLanguages = NanogramTranscriptionDownloads.packLanguages
+            let chosenLanguages = self.nanogramSettings.transcriptionLanguages
+            let listKey = MessageLanguageKey(chosen: chosenLanguages, packLanguages: packLanguages, apple: self.messageDownloads.appleLanguages ?? .none, localeIdentifier: strings.baseLanguageCode)
+            let messageLanguages: [String]
+            if let cache = self.messageLanguageCache, cache.key == listKey {
+                messageLanguages = cache.codes
+            } else {
+                messageLanguages = TranscriptionLanguageList.languages(chosen: chosenLanguages, packLanguages: packLanguages, apple: listKey.apple, name: { [weak self] code in
+                    return self?.languageTitle(code, locale: locale) ?? code
+                })
+                self.messageLanguageCache = (listKey, messageLanguages)
+            }
+            let runs = self.onDeviceTranscriptionRuns
             var messageLanguageItems: [AnyComponentWithIdentity<Empty>] = []
+            var hasChosenToDownload = false
+            var hasFailed = false
             for language in messageLanguages {
-                let isChosen = self.nanogramSettings.transcriptionLanguages.contains(language)
+                let isChosen = chosenLanguages.contains(language)
+                let engine = TranscriptionEngineRouting.engines(for: language, choice: choice, packLanguages: packLanguages, apple: listKey.apple).first
+                let downloadState = TranscriptionLanguageState.state(engine: engine, available: runs, tinyasrReady: self.messageDownloads.tinyasrReady.contains(language), appleInstalled: self.messageDownloads.appleInstalled.contains(language), languageIdentifierReady: self.messageDownloads.languageIdentifierReady, progress: self.messageDownloads.progress[language], identifierProgress: self.messageDownloads.identifierProgress, limitReached: self.messageDownloads.limitReached.contains(language), failed: self.messageDownloads.failed.contains(language))
+                if isChosen && onDevice && runs {
+                    if downloadState == .notDownloaded || downloadState == .failed {
+                        hasChosenToDownload = true
+                    }
+                    if downloadState == .failed {
+                        hasFailed = true
+                    }
+                }
+                var progress: Double?
+                if case let .downloading(value) = downloadState {
+                    progress = value
+                }
                 messageLanguageItems.append(AnyComponentWithIdentity(id: language, component: AnyComponent(ListActionItemComponent(
                     theme: theme,
                     style: .glass,
-                    title: textItem(self.languageTitle(language, locale: locale), color: theme.list.itemPrimaryTextColor),
+                    background: progress.flatMap { progress in
+                        return AnyComponent(SpeechToTextProgressLineComponent(progress: CGFloat(progress), color: theme.list.itemAccentColor, sideInset: 16.0))
+                    },
+                    // The state's text changes width in updates: the same row component the dictation languages use.
+                    title: AnyComponent(SpeechToTextLanguageTitleComponent(
+                        title: NSAttributedString(string: self.languageTitle(language, locale: locale), font: titleFont, textColor: theme.list.itemPrimaryTextColor),
+                        chevron: nil,
+                        glyph: nil,
+                        status: NSAttributedString(string: self.messageLanguageStateText(engine: engine, state: downloadState, isChosen: isChosen, strings: strings), font: Font.regular(floor(titleFont.pointSize * 15.0 / 17.0)), textColor: theme.list.itemSecondaryTextColor),
+                        nameAction: nil,
+                        statusAction: nil
+                    )),
+                    contentInsets: UIEdgeInsets(top: 9.0, left: 0.0, bottom: 9.0, right: 0.0),
                     accessory: isChosen ? checkAccessory : nil,
                     action: { [weak self] _ in
                         self?.toggleMessageLanguage(language)
@@ -904,13 +1002,49 @@ final class SpeechToTextSettingsScreenComponent: Component {
                     accessibility: ComponentAccessibility(traits: isChosen ? .selected : [])
                 ))))
             }
+            var messageLanguagesFooter = strings.SpeechToText_VoiceMessageLanguagesInfo
+            if let size = self.catalog.pack(for: "uk")?.size, size > 0 {
+                messageLanguagesFooter += " " + strings.SpeechToText_MessageLanguagesSharedPack("\(Int((Double(size) / 1_000_000.0).rounded()))").string
+            }
+            if hasFailed {
+                messageLanguagesFooter += " " + strings.SpeechToText_MessageLanguagesFailedInfo
+            }
+            if !self.messageDownloads.limitReached.isEmpty, let limit = self.messageDownloads.reservedLimit {
+                messageLanguagesFooter += " " + strings.SpeechToText_MessageLanguagesLimitInfo("\(limit)").string
+            }
             place(self.voiceMessageLanguagesSection, component: ListSectionComponent(
                 theme: theme,
                 style: .glass,
                 header: header(strings.SpeechToText_VoiceMessageLanguagesHeader),
-                footer: footer(NSAttributedString(string: strings.SpeechToText_VoiceMessageLanguagesInfo, font: footerFont, textColor: theme.list.freeTextColor)),
+                footer: footer(NSAttributedString(string: messageLanguagesFooter, font: footerFont, textColor: theme.list.freeTextColor)),
                 items: messageLanguageItems
             ))
+
+            // Download Chosen Languages: the retry for a failed or blocked download, and a way to fetch what a chosen
+            // language still needs.
+            if onDevice && runs && hasChosenToDownload {
+                contentHeight += sectionSpacing
+                place(self.messageLanguagesDownloadSection, component: ListSectionComponent(
+                    theme: theme,
+                    style: .glass,
+                    header: nil,
+                    footer: nil,
+                    items: [
+                        AnyComponentWithIdentity(id: 0, component: AnyComponent(ListActionItemComponent(
+                            theme: theme,
+                            style: .glass,
+                            title: textItem(strings.SpeechToText_MessageLanguagesDownloadChosen, color: theme.list.itemAccentColor),
+                            accessory: nil,
+                            action: { _ in
+                                NanogramTranscriptionDownloads.shared.prepare(languages: chosenLanguages, choice: choice)
+                            }
+                        )))
+                    ],
+                    displaySeparators: false
+                ))
+            } else if let downloadView = self.messageLanguagesDownloadSection.view {
+                downloadView.removeFromSuperview()
+            }
 
             contentHeight += 24.0
             contentHeight += environment.safeInsets.bottom
