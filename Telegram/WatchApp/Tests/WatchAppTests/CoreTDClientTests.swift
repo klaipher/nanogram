@@ -106,19 +106,39 @@ final class CoreTDClientSceneTests: XCTestCase {
 
     // MARK: Why a session ended (journal detail)
 
-    func testAuthLossDetailNamesLeavingReady() {
-        XCTAssertEqual(authLossDetail(previous: .ready, new: .loggingOut, accountHadUser: true), "left ready -> loggingOut")
-        XCTAssertEqual(authLossDetail(previous: .ready, new: .closed, accountHadUser: true), "left ready -> closed")
+    func testClosingHasItsOwnStateAndIsNotLoggingOut() {
+        XCTAssertEqual(mapAuthState(.authorizationStateClosing), .closing)
+        XCTAssertEqual(mapAuthState(.authorizationStateLoggingOut), .loggingOut)
+        XCTAssertEqual(AuthState.closing.logDescription, "closing")
+    }
+
+    /// Telegram revoking the key: TDLib reports loggingOut on its own, the app asked for nothing.
+    func testRevokeIsJournaledAsLeavingReady() {
+        let detail = authLossDetail(previous: .ready, new: .loggingOut, accountHadUser: true, requestedByApp: false)
+        XCTAssertEqual(detail, "left ready -> loggingOut, not requested by the app")
+    }
+
+    /// An ordinary close (account switch, add, removal) and our own logOut journal nothing.
+    func testCloseAndLogOutRequestedByTheAppJournalNothing() {
+        XCTAssertNil(authLossDetail(previous: .ready, new: .closing, accountHadUser: true, requestedByApp: true))
+        XCTAssertNil(authLossDetail(previous: .closing, new: .closed, accountHadUser: true, requestedByApp: true))
+        XCTAssertNil(authLossDetail(previous: .ready, new: .loggingOut, accountHadUser: true, requestedByApp: true))
+    }
+
+    /// A close TDLib starts by itself is handled by the unexpected-close path, not reported as Telegram ending the session.
+    func testUnrequestedCloseIsNotASessionEndByTelegram() {
+        XCTAssertNil(authLossDetail(previous: .ready, new: .closing, accountHadUser: true, requestedByApp: false))
+        XCTAssertNil(authLossDetail(previous: .ready, new: .closed, accountHadUser: true, requestedByApp: false))
     }
 
     func testAuthLossDetailFlagsQrLoginOfAKnownAccount() {
-        let detail = authLossDetail(previous: .starting, new: .waitPhoneNumber, accountHadUser: true)
+        let detail = authLossDetail(previous: .starting, new: .waitPhoneNumber, accountHadUser: true, requestedByApp: false)
         XCTAssertEqual(detail, "login required again for an account that had signed in")
     }
 
     func testAuthLossDetailIsNilForOrdinaryTransitions() {
-        XCTAssertNil(authLossDetail(previous: .starting, new: .waitPhoneNumber, accountHadUser: false))
-        XCTAssertNil(authLossDetail(previous: .waitTdlibParameters, new: .ready, accountHadUser: true))
-        XCTAssertNil(authLossDetail(previous: .ready, new: .ready, accountHadUser: true))
+        XCTAssertNil(authLossDetail(previous: .starting, new: .waitPhoneNumber, accountHadUser: false, requestedByApp: false))
+        XCTAssertNil(authLossDetail(previous: .waitTdlibParameters, new: .ready, accountHadUser: true, requestedByApp: false))
+        XCTAssertNil(authLossDetail(previous: .ready, new: .ready, accountHadUser: true, requestedByApp: false))
     }
 }

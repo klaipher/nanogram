@@ -25,6 +25,8 @@ struct ContentView: View {
             }
         case .loggingOut:
             LoadingView(label: "Logging out…")
+        case .closing:
+            LoadingView(label: "Closing…")
         case .closed:
             ClosedView()
         case .failed(let message):

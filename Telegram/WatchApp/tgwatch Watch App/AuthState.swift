@@ -10,6 +10,8 @@ enum AuthState: Equatable {
     case waitPassword(info: PasswordInfo)
     case ready
     case loggingOut
+    /// TDLib is shutting the client down (we asked, or it decided to). Not a logout: the session survives.
+    case closing
     case closed
     case failed(String)
 }

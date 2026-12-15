@@ -14,7 +14,7 @@ func mapAuthState(_ s: AuthorizationState) -> AuthState {
     case .authorizationStateLoggingOut:
         return .loggingOut
     case .authorizationStateClosing:
-        return .loggingOut
+        return .closing
     case .authorizationStateClosed:
         return .closed
     case .authorizationStateWaitPassword(let payload):
@@ -35,12 +35,16 @@ func mapAuthState(_ s: AuthorizationState) -> AuthState {
     }
 }
 
-/// Journal detail for a transition that ends or loses a session, nil for ordinary ones. TDLib reports
-/// a revoked key only as loggingOut then closed; the server's reason is not in the update.
-func authLossDetail(previous: AuthState, new: AuthState, accountHadUser: Bool) -> String? {
+/// Journal detail for a transition that shows Telegram ending a session, nil for ordinary ones. TDLib
+/// reports a revoked key only as loggingOut then closing, closed; the server's reason is not in the update.
+/// Anything the app asked for (`close()` on an account switch, `logOut()`, the watchdog's `destroy()`) is
+/// `requestedByApp` and journals nothing. A close TDLib starts on its own is not a session end: the
+/// unexpected-close path in `TDClient` journals it.
+func authLossDetail(previous: AuthState, new: AuthState, accountHadUser: Bool, requestedByApp: Bool) -> String? {
+    guard !requestedByApp else { return nil }
     switch (previous, new) {
-    case (.ready, .loggingOut), (.ready, .closed):
-        return "left ready -> \(new.logDescription)"
+    case (.ready, .loggingOut):
+        return "left ready -> loggingOut, not requested by the app"
     case (_, .waitPhoneNumber) where accountHadUser:
         return "login required again for an account that had signed in"
     default:

@@ -23,6 +23,7 @@ extension AuthState {
         case .waitPassword: return "waitPassword"
         case .ready: return "ready"
         case .loggingOut: return "loggingOut"
+        case .closing: return "closing"
         case .closed: return "closed"
         case .failed: return "failed"
         }

@@ -94,6 +94,11 @@ final class TDClient {
     private let sessionId = UUID()
     private var client: TDLibClient?
 
+    /// True once the app asked TDLib to end this client (`close()`, `logOut()`, the watchdog's `destroy()`).
+    /// A loggingOut or closed that arrives without it was not our doing: Telegram revoked the key, or TDLib
+    /// closed itself. Reset by `start()`.
+    private var teardownRequested = false
+
     private var hasSentTdlibParameters = false
     private var hasFetchedMe = false
 
@@ -168,6 +173,7 @@ final class TDClient {
 
     func logOut() async {
         guard let client else { return }
+        teardownRequested = true
         lastError = nil
         logger.notice("logOut requested by UI")
         do {
@@ -184,6 +190,7 @@ final class TDClient {
     /// `awaitClosed()`.
     func close() async {
         guard let client else { return }
+        teardownRequested = true
         do {
             _ = try await client.close()
         } catch {
@@ -222,6 +229,7 @@ final class TDClient {
         }
 
         qrLinkPublisher.clear()
+        teardownRequested = false
         let delivery = TDUpdateDelivery(logger: logger) { [weak self] updates in
             guard let self else { return }
             for update in updates { self.handle(update) }
@@ -251,11 +259,18 @@ final class TDClient {
             lastError = nil
             let mapped = mapAuthState(upd.authorizationState)
             let previousState = authState
+            let requestedByApp = teardownRequested
             authState = mapped
             logger.notice("authState -> \(mapped.logDescription, privacy: .public)")
             WatchEventJournal.shared.record("tdlib", "authState", detail: mapped.logDescription)
-            if let loss = authLossDetail(previous: previousState, new: mapped, accountHadUser: account.userId != nil) {
-                WatchEventJournal.shared.record("tdlib", "session ended", detail: loss)
+            if let loss = authLossDetail(
+                previous: previousState, new: mapped, accountHadUser: account.userId != nil, requestedByApp: requestedByApp
+            ) {
+                if case .loggingOut = mapped {
+                    WatchEventJournal.shared.record("tdlib", "session ended by Telegram", detail: loss)
+                } else {
+                    WatchEventJournal.shared.record("tdlib", "login required again", detail: loss)
+                }
             }
 
             switch mapped {
@@ -298,6 +313,8 @@ final class TDClient {
                 storageOptimizationTask?.cancel()
                 storageOptimizationTask = nil
             }
+            // The watchdog arms only on TDLib's own loggingOut: an ordinary close() passes through
+            // closing, and a slow one must never end in destroy(), which deletes the account's binlog.
             if case .loggingOut = mapped {
                 chatList = nil
                 activeHistory = nil
@@ -306,6 +323,11 @@ final class TDClient {
             } else {
                 stuckLoggingOutTask?.cancel()
                 stuckLoggingOutTask = nil
+                if case .closing = mapped {
+                    chatList = nil
+                    activeHistory = nil
+                    activeStickerPicker = nil
+                }
             }
             if case .closed = mapped {
                 chatList = nil
@@ -383,6 +405,7 @@ final class TDClient {
     /// `AccountManager` can drop this account's record + dir.
     private func forceDestroy() async {
         guard let captured = client else { return }
+        teardownRequested = true
 
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             self.closingContinuations.append(continuation)
