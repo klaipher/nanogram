@@ -112,6 +112,8 @@ func _internal_refreshLiveLocationMessages(postbox: Postbox, network: Network, a
             Logger.shared.log("LiveLocation", "not refetching \(messageIds): \(peerId) is not stored")
             return nil
         }
+        // `stableVersion` moves when the stored content changes (an identical store keeps it): the refetched copy is
+        // applied only while the message is as read here.
         var versions: [MessageId: UInt32] = [:]
         for id in messageIds {
             if let message = transaction.getMessage(id) {

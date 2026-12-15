@@ -327,7 +327,9 @@ func deleteStoredMessagesAsReceivedDeletion(transaction: Transaction, mediaBox: 
 
 /// Applies `confirmation` inside a write transaction. A candidate is touched only while it is still stored
 /// with the `stableVersion` recorded in `versions` when it was read, so a write made while the
-/// confirmation was in flight (an edit, a deletion, a fresh store) wins.
+/// confirmation was in flight (an edit, a deletion, a store that changed the content) wins. A store of exactly the
+/// stored content keeps the version (Postbox skips it: `MessageHistoryTable.isStoredMessageIdentical`); it brings no
+/// newer information, and a server deletion is final, so a "missing" answer stays right after it.
 ///
 /// - A missing candidate is deleted exactly as a received deletion deletes it, deletion events included
 ///   (`deleteStoredMessagesAsReceivedDeletion`).

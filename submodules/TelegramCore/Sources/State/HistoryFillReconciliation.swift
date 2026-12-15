@@ -120,10 +120,14 @@ struct HistoryFillReconciliation {
     var plan: HistoryFillConfirmationPlan
     /// `stableVersion` of each batch candidate when it was read. `applyStoredMessageConfirmation` leaves
     /// alone a candidate written since (an edit or a deletion that arrived meanwhile): the newer write wins.
+    /// `stableVersion` moves when the stored content changes; a store of exactly the stored content keeps it
+    /// (Postbox's identical re-store skip), which is no newer information for a confirmation: the server's
+    /// deletions are final, so a copy re-stored identically meanwhile cannot make a "missing" answer wrong.
     var versions: [MessageId: UInt32]
     /// `stableVersion` of each answer message that was already stored when the answer was parsed. The
     /// answer is stored only once the confirmation answers, so it can be older than a deletion or an edit
     /// that arrived meanwhile; `historyFillAnswerToStore` leaves such a message as that write left it.
+    /// An identical store keeps the version (it changed nothing), so the answer is stored then, as before.
     var answerVersions: [MessageId: UInt32]
 }
 

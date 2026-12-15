@@ -29,7 +29,8 @@ final class SqliteWalWriteAccounting {
     private let walPath: String
     private var lastFrames: Int32 = 0
     private var lastBackfilledFrames: Int32 = 0
-    private var lastCommitAppendedFrames: Int32 = 0
+    /// Int64: it accumulates the frames of every commit outside a transaction until taken, and `Int32 +=` traps.
+    private var lastCommitAppendedFrames: Int64 = 0
     private var hasCommitted = false
     /// When set, the WAL hook only marks a threshold checkpoint as due (`isCheckpointDue`) instead of running it inside
     /// the COMMIT that crossed the threshold; the owner runs it right after (`SqliteValueBox.runDueCheckpoint`).
@@ -121,7 +122,7 @@ final class SqliteWalWriteAccounting {
         self.lastFrames = walFrames
         // Frames found at the first commit were written before this connection (the previous process, an extension):
         // they are accounted as written, but not attributed to the transaction that happened to commit first.
-        self.lastCommitAppendedFrames += isFirstCommit ? 0 : appended
+        self.lastCommitAppendedFrames = self.lastCommitAppendedFrames &+ (isFirstCommit ? 0 : Int64(appended))
         if appended > 0 {
             if isFirstCommit {
                 // Frames already in the WAL were counted by the process that wrote them: counting them again made

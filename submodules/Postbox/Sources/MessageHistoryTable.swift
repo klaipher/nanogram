@@ -101,6 +101,10 @@ final class MessageHistoryTable: Table {
     /// `removeMessages` and `removeMessagesInRange` record into it, `Transaction.deleteMessagesWithGlobalIds`
     /// adds the global ids, and `wasDeletedRecently` reads it.
     let recentlyDeletedMessages = RecentlyDeletedMessages()
+    /// The messages this transaction stored again identically and skipped (`isStoredMessageIdentical`) that name a peer,
+    /// with the peers they name. A peer can be updated after the store in the same transaction; `replaySkippedIdenticalStores`
+    /// renders them again at commit when it was. Cleared there and in `beforeCommit`.
+    private var skippedIdenticalStores: [(index: MessageIndex, peerIds: [PeerId])] = []
     
     init(valueBox: ValueBox, table: ValueBoxTable, useCaches: Bool, seedConfiguration: SeedConfiguration, messageHistoryIndexTable: MessageHistoryIndexTable, messageHistoryHoleIndexTable: MessageHistoryHoleIndexTable, messageMediaTable: MessageMediaTable, historyMetadataTable: MessageHistoryMetadataTable, globallyUniqueMessageIdsTable: MessageGloballyUniqueIdTable, unsentTable: MessageHistoryUnsentTable, failedTable: MessageHistoryFailedTable, tagsTable: MessageHistoryTagsTable, threadsTable: MessageHistoryThreadsTable, threadTagsTable: MessageHistoryThreadTagsTable, customTagTable: MessageCustomTagTable, customTagWithTagTable: MessageCustomTagWithTagTable, globalTagsTable: GlobalMessageHistoryTagsTable, localTagsTable: LocalMessageHistoryTagsTable, timeBasedAttributesTable: TimestampBasedMessageAttributesTable, readStateTable: MessageHistoryReadStateTable, synchronizeReadStateTable: MessageHistorySynchronizeReadStateTable, textIndexTable: MessageHistoryTextIndexTable, summaryTable: MessageHistoryTagsSummaryTable, pendingActionsTable: PendingMessageActionsTable, countersIndex: MessageCountersIndex? = nil) {
         self.seedConfiguration = seedConfiguration
@@ -241,7 +245,7 @@ final class MessageHistoryTable: Table {
         }
     }
     
-    private func processIndexOperations(_ peerId: PeerId, operations: [MessageHistoryIndexOperation], processedOperationsByPeerId: inout [PeerId: [MessageHistoryOperation]], updatedMedia: inout [MediaId: Media?], unsentMessageOperations: inout [IntermediateMessageHistoryUnsentOperation], updatedPeerReadStateOperations: inout [PeerId: PeerReadStateSynchronizationOperation?], globalTagsOperations: inout [GlobalMessageHistoryTagsOperation], pendingActionsOperations: inout [PendingMessageActionsOperation], updatedMessageActionsSummaries: inout [PendingMessageActionsSummaryKey: Int32], updatedMessageTagSummaries: inout [MessageHistoryTagsSummaryKey: MessageHistoryTagNamespaceSummary], invalidateMessageTagSummaries: inout [InvalidatedMessageHistoryTagsSummaryEntryOperation], localTagsOperations: inout [IntermediateMessageHistoryLocalTagsOperation], timestampBasedMessageAttributesOperations: inout [TimestampBasedMessageAttributesOperation]) {
+    private func processIndexOperations(_ peerId: PeerId, operations: [MessageHistoryIndexOperation], updatedPeers: [PeerId: Peer] = [:], processedOperationsByPeerId: inout [PeerId: [MessageHistoryOperation]], updatedMedia: inout [MediaId: Media?], unsentMessageOperations: inout [IntermediateMessageHistoryUnsentOperation], updatedPeerReadStateOperations: inout [PeerId: PeerReadStateSynchronizationOperation?], globalTagsOperations: inout [GlobalMessageHistoryTagsOperation], pendingActionsOperations: inout [PendingMessageActionsOperation], updatedMessageActionsSummaries: inout [PendingMessageActionsSummaryKey: Int32], updatedMessageTagSummaries: inout [MessageHistoryTagsSummaryKey: MessageHistoryTagNamespaceSummary], invalidateMessageTagSummaries: inout [InvalidatedMessageHistoryTagsSummaryEntryOperation], localTagsOperations: inout [IntermediateMessageHistoryLocalTagsOperation], timestampBasedMessageAttributesOperations: inout [TimestampBasedMessageAttributesOperation]) {
         let sharedKey = self.key(MessageIndex(id: MessageId(peerId: PeerId(0), namespace: 0, id: 0), timestamp: 0))
         let sharedBuffer = WriteBuffer()
         let sharedEncoder = PostboxEncoder()
@@ -254,6 +258,8 @@ final class MessageHistoryTable: Table {
         var invalidateReadState = false
         
         var updateExistingMedia: [MediaId: Media] = [:]
+        // Messages stored again exactly as stored (`.InsertExistingMessage`, `isStoredMessageIdentical`).
+        var identicalStoreCount = 0
 
         // The unread counters (`MessageCountersIndex`): only the peer's keys with stats move. An id removed and inserted
         // again in these operations (a re-store under a new timestamp) is an update of the same message.
@@ -399,15 +405,23 @@ final class MessageHistoryTable: Table {
                     
                     var updatedGroupInfos: [MessageId: MessageGroupInfo] = [:]
                     let counterKinds = counterKeys.isEmpty ? [] : self.storedVersionCounterKinds(storeMessage.id, attributes: storeMessage.attributes, media: storeMessage.media, threadId: storeMessage.threadId, keys: counterKeys)
-                    let previousCounterKinds = counterKinds.isEmpty ? [] : (self.getMessage(storeMessage.index).map(self.storedCounterKinds) ?? [])
-                    if let storedMessage = self.getMessage(storeMessage.index), self.isStoredMessageIdentical(storedMessage, to: self.keptOutVersion(storeMessage)) {
+                    // One read of the stored message serves the counters, the identity test and the rewrite.
+                    let storedMessage = self.getMessage(storeMessage.index)
+                    let previousCounterKinds = counterKinds.isEmpty ? [] : (storedMessage.map(self.storedCounterKinds) ?? [])
+                    let keptOutMessage = self.keptOutVersion(storeMessage)
+                    var namedPeerIds: [PeerId] = []
+                    if let storedMessage = storedMessage, self.isStoredMessageIdentical(storedMessage, to: keptOutMessage, updatedPeers: updatedPeers, encoder: sharedEncoder, namedPeerIds: &namedPeerIds) {
                         // Stored again exactly as it is (an overlapping history fetch, a hole fill): no rewrite, no
                         // Remove/Insert for the views, no new stable version. The unread counters still learn it
                         // (a member they did not know yet is counted), as in the rewrite below.
+                        identicalStoreCount += 1
+                        if !namedPeerIds.isEmpty {
+                            self.skippedIdenticalStores.append((storeMessage.index, namedPeerIds))
+                        }
                         if !counterKeys.isEmpty {
                             self.counterUpdate(storeMessage.id, kinds: counterKinds, previousKinds: previousCounterKinds, previousThreadId: storedMessage.threadId, threadId: storeMessage.threadId, keys: counterKeys)
                         }
-                    } else if let (message, previousTags, previousThreadId) = self.justUpdate(storeMessage.index, message: self.keptOutVersion(storeMessage), keepLocalTags: true, sharedKey: sharedKey, sharedBuffer: sharedBuffer, sharedEncoder: sharedEncoder, unsentMessageOperations: &unsentMessageOperations, updatedMessageTagSummaries: &updatedMessageTagSummaries, invalidateMessageTagSummaries: &invalidateMessageTagSummaries, updatedGroupInfos: &updatedGroupInfos, localTagsOperations: &localTagsOperations, timestampBasedMessageAttributesOperations: &timestampBasedMessageAttributesOperations, updatedMedia: &updatedMedia, globalTagsOperations: &globalTagsOperations) {
+                    } else if let (message, previousTags, previousThreadId) = self.justUpdate(storeMessage.index, message: keptOutMessage, keepLocalTags: true, previousMessage: storedMessage, sharedKey: sharedKey, sharedBuffer: sharedBuffer, sharedEncoder: sharedEncoder, unsentMessageOperations: &unsentMessageOperations, updatedMessageTagSummaries: &updatedMessageTagSummaries, invalidateMessageTagSummaries: &invalidateMessageTagSummaries, updatedGroupInfos: &updatedGroupInfos, localTagsOperations: &localTagsOperations, timestampBasedMessageAttributesOperations: &timestampBasedMessageAttributesOperations, updatedMedia: &updatedMedia, globalTagsOperations: &globalTagsOperations) {
                         if !counterKeys.isEmpty {
                             self.counterUpdate(storeMessage.id, kinds: counterKinds, previousKinds: previousCounterKinds, previousThreadId: previousThreadId, threadId: storeMessage.threadId, keys: counterKeys)
                         }
@@ -416,7 +430,7 @@ final class MessageHistoryTable: Table {
                         if !updatedGroupInfos.isEmpty {
                             outputOperations.append(.UpdateGroupInfos(updatedGroupInfos))
                         }
-                }
+                    }
                 case let .Remove(index):
                     commitAccumulatedAddedIndices()
                     if !counterKeys.isEmpty {
@@ -486,7 +500,12 @@ final class MessageHistoryTable: Table {
             self.synchronizeReadStateTable.set(peerId, operation: .Validate, operations: &updatedPeerReadStateOperations)
         }
         
-        if processedOperationsByPeerId[peerId] == nil {
+        if identicalStoreCount > 0 && identicalStoreCount == operations.count && outputOperations.isEmpty {
+            // Every message was stored again exactly as stored: the peer has no history operation. An empty array would
+            // still make every consumer of `currentOperationsByPeerId` read the peer again (the chat list's replay, the
+            // top message and linked-chats views, a loading history view) and keep the transaction from being empty.
+            // None of them has anything to learn: nothing of the history changed (`isStoredMessageIdentical`).
+        } else if processedOperationsByPeerId[peerId] == nil {
             processedOperationsByPeerId[peerId] = outputOperations
         } else {
             processedOperationsByPeerId[peerId]!.append(contentsOf: outputOperations)
@@ -516,7 +535,7 @@ final class MessageHistoryTable: Table {
         return internalStoreMessages
     }
     
-    func addMessages(messages: [StoreMessage], operationsByPeerId: inout [PeerId: [MessageHistoryOperation]], updatedMedia: inout [MediaId: Media?], unsentMessageOperations: inout [IntermediateMessageHistoryUnsentOperation], updatedPeerReadStateOperations: inout [PeerId: PeerReadStateSynchronizationOperation?], globalTagsOperations: inout [GlobalMessageHistoryTagsOperation], pendingActionsOperations: inout [PendingMessageActionsOperation], updatedMessageActionsSummaries: inout [PendingMessageActionsSummaryKey: Int32], updatedMessageTagSummaries: inout [MessageHistoryTagsSummaryKey: MessageHistoryTagNamespaceSummary], invalidateMessageTagSummaries: inout [InvalidatedMessageHistoryTagsSummaryEntryOperation], localTagsOperations: inout [IntermediateMessageHistoryLocalTagsOperation], timestampBasedMessageAttributesOperations: inout [TimestampBasedMessageAttributesOperation], processMessages: (([PeerId : [StoreMessage]]) -> Void)?) -> [Int64: MessageId] {
+    func addMessages(messages: [StoreMessage], updatedPeers: [PeerId: Peer] = [:], operationsByPeerId: inout [PeerId: [MessageHistoryOperation]], updatedMedia: inout [MediaId: Media?], unsentMessageOperations: inout [IntermediateMessageHistoryUnsentOperation], updatedPeerReadStateOperations: inout [PeerId: PeerReadStateSynchronizationOperation?], globalTagsOperations: inout [GlobalMessageHistoryTagsOperation], pendingActionsOperations: inout [PendingMessageActionsOperation], updatedMessageActionsSummaries: inout [PendingMessageActionsSummaryKey: Int32], updatedMessageTagSummaries: inout [MessageHistoryTagsSummaryKey: MessageHistoryTagNamespaceSummary], invalidateMessageTagSummaries: inout [InvalidatedMessageHistoryTagsSummaryEntryOperation], localTagsOperations: inout [IntermediateMessageHistoryLocalTagsOperation], timestampBasedMessageAttributesOperations: inout [TimestampBasedMessageAttributesOperation], processMessages: (([PeerId : [StoreMessage]]) -> Void)?) -> [Int64: MessageId] {
         let messagesByPeerId = self.messagesGroupedByPeerId(messages)
         var globallyUniqueIdToMessageId: [Int64: MessageId] = [:]
         var globalTagsInitialized = Set<GlobalMessageTags>()
@@ -538,7 +557,7 @@ final class MessageHistoryTable: Table {
             }
             self.messageHistoryIndexTable.addMessages(internalPeerMessages, operations: &operations)
             
-            self.processIndexOperations(peerId, operations: operations, processedOperationsByPeerId: &operationsByPeerId, updatedMedia: &updatedMedia, unsentMessageOperations: &unsentMessageOperations, updatedPeerReadStateOperations: &updatedPeerReadStateOperations, globalTagsOperations: &globalTagsOperations, pendingActionsOperations: &pendingActionsOperations, updatedMessageActionsSummaries: &updatedMessageActionsSummaries, updatedMessageTagSummaries: &updatedMessageTagSummaries, invalidateMessageTagSummaries: &invalidateMessageTagSummaries, localTagsOperations: &localTagsOperations, timestampBasedMessageAttributesOperations: &timestampBasedMessageAttributesOperations)
+            self.processIndexOperations(peerId, operations: operations, updatedPeers: updatedPeers, processedOperationsByPeerId: &operationsByPeerId, updatedMedia: &updatedMedia, unsentMessageOperations: &unsentMessageOperations, updatedPeerReadStateOperations: &updatedPeerReadStateOperations, globalTagsOperations: &globalTagsOperations, pendingActionsOperations: &pendingActionsOperations, updatedMessageActionsSummaries: &updatedMessageActionsSummaries, updatedMessageTagSummaries: &updatedMessageTagSummaries, invalidateMessageTagSummaries: &invalidateMessageTagSummaries, localTagsOperations: &localTagsOperations, timestampBasedMessageAttributesOperations: &timestampBasedMessageAttributesOperations)
         }
         
         processMessages?(messagesByPeerId)
@@ -970,32 +989,72 @@ final class MessageHistoryTable: Table {
 
     /// Whether the stored message is exactly what `justUpdate(keepLocalTags: true)` would write for `message`, so that
     /// storing it again changes nothing. Every field is compared (id, timestamp, text, author, forward info, flags,
-    /// tags, global and custom tags, thread, global id, grouping key); local tags are the stored ones either way
-    /// (`keepLocalTags`). Attributes (after the seed's merge with the stored ones) and embedded media are compared by
-    /// their encoded bytes, which are exact: bytes that differ for equal content only mean a rewrite. A media a shared row
-    /// holds is compared with `isEqual(to:)`, as the rewrite does before it updates the row. Anything this cannot tell
-    /// is "not identical", and the message is rewritten as upstream does.
-    private func isStoredMessageIdentical(_ previous: IntermediateMessage, to message: InternalStoreMessage) -> Bool {
+    /// tags, global and custom tags, thread, global id, grouping key); strings by their UTF-8 bytes (Swift's `==` equates
+    /// canonically equivalent strings, which store as different bytes); local tags are the stored ones either way
+    /// (`keepLocalTags`). The global id row is not compared: `justUpdate` sets it again only when the id changed, so an
+    /// equal global id and message id are identical either way. Attributes (after the seed's merge with the stored ones)
+    /// and embedded media are compared by their encoded bytes, which are exact: bytes that differ for equal content only
+    /// mean a rewrite. A media a shared row holds is compared with `isEqual(to:)`, as the rewrite does before it updates
+    /// the row. Anything this cannot tell is "not identical", and the message is rewritten as upstream does.
+    ///
+    /// Upstream's Remove + Insert rendered the message again from the tables on every store, and some of what it renders
+    /// comes from outside the message, which this skip must not hide (cheap guards first, before any decode or encode):
+    /// - the peers it names (author, forward author and source, `associatedPeerIds`, `Media.peerIds`) when one of them
+    ///   changed in this transaction (`updatedPeers`): a history view's own peer update replaces only peers its message
+    ///   already holds and the author, never a forward author or source, and never adds a peer the first render lacked;
+    /// - a thread's info (read from the thread index when the message is stored again);
+    /// - a reply to another chat, associated media (`associatedMediaIds`, `Media.mediaIds`: custom emoji, custom
+    ///   reactions, styled buttons, a web page's emoji file) and stories (`associatedStoryIds`, `Media.storyIds`):
+    ///   these are rendered into the message from other rows when it is stored again, and the views must keep getting
+    ///   that on an `addMessages` re-store (`MessageHistoryViewLateAssociatedMessageTests`). TelegramCore's own redraw
+    ///   after it stored the targets goes through `Transaction.updateMessage` (the `.Update` path), which this skip
+    ///   never touches; the guard keeps every other caller of `addMessages` on upstream's behaviour for these.
+    ///
+    /// `stableVersion` moves only when the stored content changes: an identical store keeps it. Its readers use it as
+    /// "changed since I read it" (a confirmation, a fill, a live-location refetch, an account reset); a write that leaves
+    /// the content as it was is no change for them, and a write that changed it and a later one that changed it back
+    /// (A, B, A) each bump it, so a reader still sees the message as written.
+    private func isStoredMessageIdentical(_ previous: IntermediateMessage, to message: InternalStoreMessage, updatedPeers: [PeerId: Peer], encoder: PostboxEncoder, namedPeerIds: inout [PeerId]) -> Bool {
         if message.threadId != nil {
-            // A thread's info (its title, the topic's state) is rendered into the message from the thread index, which a
-            // history view re-reads only when the message is stored again: not provably a no-op.
             return false
         }
-        if previous.id != message.id || previous.timestamp != message.timestamp || previous.text != message.text || previous.authorId != message.authorId || previous.threadId != message.threadId || previous.groupingKey != message.groupingKey || previous.globallyUniqueId != message.globallyUniqueId || previous.tags != message.tags || previous.globalTags != message.globalTags || previous.customTags != message.customTags {
+        // Cheap guards on the new message first: nothing is decoded or encoded for a message that is stored again anyway.
+        if !updatedPeers.isEmpty {
+            if let authorId = message.authorId, updatedPeers[authorId] != nil {
+                return false
+            }
+            if let forwardInfo = message.forwardInfo {
+                if let authorId = forwardInfo.authorId, updatedPeers[authorId] != nil {
+                    return false
+                }
+                if let sourceId = forwardInfo.sourceId, updatedPeers[sourceId] != nil {
+                    return false
+                }
+            }
+            for media in message.media where media.peerIds.contains(where: { updatedPeers[$0] != nil }) {
+                return false
+            }
+        }
+        for media in message.media where !media.storyIds.isEmpty || !media.mediaIds.isEmpty {
+            return false
+        }
+        for attribute in message.attributes where self.attributeRendersFromOutside(attribute, in: message.id.peerId, updatedPeers: updatedPeers) {
+            return false
+        }
+        
+        if previous.id != message.id || previous.timestamp != message.timestamp || !previous.text.utf8.elementsEqual(message.text.utf8) || previous.authorId != message.authorId || previous.threadId != message.threadId || previous.groupingKey != message.groupingKey || previous.globallyUniqueId != message.globallyUniqueId || previous.tags != message.tags || previous.globalTags != message.globalTags || previous.customTags != message.customTags {
             return false
         }
         if previous.flags.rawValue != MessageFlags(message.flags).rawValue {
             return false
         }
         if let forwardInfo = message.forwardInfo {
-            guard let previousInfo = previous.forwardInfo, previousInfo.authorId == forwardInfo.authorId, previousInfo.sourceId == forwardInfo.sourceId, previousInfo.sourceMessageId == forwardInfo.sourceMessageId, previousInfo.date == forwardInfo.date, previousInfo.authorSignature == forwardInfo.authorSignature, previousInfo.psaType == forwardInfo.psaType, previousInfo.flags == forwardInfo.flags else {
+            guard let previousInfo = previous.forwardInfo, previousInfo.authorId == forwardInfo.authorId, previousInfo.sourceId == forwardInfo.sourceId, previousInfo.sourceMessageId == forwardInfo.sourceMessageId, previousInfo.date == forwardInfo.date, MessageHistoryTable.utf8Equal(previousInfo.authorSignature, forwardInfo.authorSignature), MessageHistoryTable.utf8Equal(previousInfo.psaType, forwardInfo.psaType), previousInfo.flags == forwardInfo.flags else {
                 return false
             }
         } else if previous.forwardInfo != nil {
             return false
         }
-        
-        let encoder = PostboxEncoder()
         
         // Attributes: the merge's result, byte for byte.
         let attributesData = previous.attributesData.sharedBufferNoCopy()
@@ -1019,18 +1078,8 @@ final class MessageHistoryTable: Table {
         if updatedAttributes.count != Int(attributeCount) {
             return false
         }
-        // What the message renders from outside itself (a reply's target in another chat, associated media and stories):
-        // a fill stores these first and stores the message again to have its views render it with them (TelegramCore,
-        // 2026-10-13; `MessageHistoryViewLateAssociatedMessageTests`), so that store is never a no-op.
-        for attribute in updatedAttributes {
-            if !attribute.associatedMediaIds.isEmpty || !attribute.associatedStoryIds.isEmpty {
-                return false
-            }
-            for associatedId in attribute.associatedMessageIds where associatedId.peerId != message.id.peerId {
-                return false
-            }
-        }
-        for media in message.media where !media.storyIds.isEmpty {
+        // The merge may add attributes the stored message carried: the same guards for the merged list.
+        for attribute in updatedAttributes where self.attributeRendersFromOutside(attribute, in: message.id.peerId, updatedPeers: updatedPeers) {
             return false
         }
         attributesData.offset = attributesStart
@@ -1110,7 +1159,90 @@ final class MessageHistoryTable: Table {
                 return false
             }
         }
+        // Identical: the peers it names, for a peer update later in the transaction (`replaySkippedIdenticalStores`).
+        if let authorId = message.authorId {
+            namedPeerIds.append(authorId)
+        }
+        if let forwardInfo = message.forwardInfo {
+            if let authorId = forwardInfo.authorId {
+                namedPeerIds.append(authorId)
+            }
+            if let sourceId = forwardInfo.sourceId {
+                namedPeerIds.append(sourceId)
+            }
+        }
+        for attribute in updatedAttributes {
+            namedPeerIds.append(contentsOf: attribute.associatedPeerIds)
+        }
+        for media in message.media {
+            namedPeerIds.append(contentsOf: media.peerIds)
+        }
         return true
+    }
+
+    /// Renders the messages this transaction skipped as identical again, for those that name a peer updated in the
+    /// transaction after their store (`Postbox.beforeCommit`, before the chat list and the views see the operations).
+    /// `isStoredMessageIdentical` already stores them again when the peer was updated before the store. The stored row is
+    /// not touched (it is what a rewrite would write): only the operations of a rewrite are emitted for the current
+    /// stored message, so a view renders it again with the updated peers. A message removed or moved since is not stored
+    /// at its index any more and needs nothing (its own operation was emitted).
+    func replaySkippedIdenticalStores(updatedPeers: [PeerId: Peer], operationsByPeerId: inout [PeerId: [MessageHistoryOperation]], globalTagsOperations: inout [GlobalMessageHistoryTagsOperation]) {
+        defer {
+            self.skippedIdenticalStores.removeAll()
+        }
+        if updatedPeers.isEmpty {
+            return
+        }
+        var replayed = Set<MessageIndex>()
+        for (index, peerIds) in self.skippedIdenticalStores {
+            if !peerIds.contains(where: { updatedPeers[$0] != nil }) || !replayed.insert(index).inserted {
+                continue
+            }
+            guard let message = self.getMessage(index), message.index == index else {
+                continue
+            }
+            operationsByPeerId[index.id.peerId, default: []].append(.Remove([(index, message.tags, message.threadId)]))
+            operationsByPeerId[index.id.peerId, default: []].append(.InsertMessage(message))
+            if !message.globalTags.isEmpty {
+                globalTagsOperations.append(.remove([(message.globalTags, index)]))
+                for tag in message.globalTags {
+                    globalTagsOperations.append(.insertMessage(tag, message))
+                }
+            }
+        }
+    }
+    
+    override func beforeCommit() {
+        self.skippedIdenticalStores.removeAll()
+        super.beforeCommit()
+    }
+
+    /// An attribute that names something its message renders from outside itself: associated media or stories, a message
+    /// in another chat, or a peer that changed in this transaction.
+    private func attributeRendersFromOutside(_ attribute: MessageAttribute, in peerId: PeerId, updatedPeers: [PeerId: Peer]) -> Bool {
+        if !attribute.associatedMediaIds.isEmpty || !attribute.associatedStoryIds.isEmpty {
+            return true
+        }
+        for associatedId in attribute.associatedMessageIds where associatedId.peerId != peerId {
+            return true
+        }
+        if !updatedPeers.isEmpty {
+            for associatedPeerId in attribute.associatedPeerIds where updatedPeers[associatedPeerId] != nil {
+                return true
+            }
+        }
+        return false
+    }
+
+    private static func utf8Equal(_ lhs: String?, _ rhs: String?) -> Bool {
+        switch (lhs, rhs) {
+        case (nil, nil):
+            return true
+        case let (lhs?, rhs?):
+            return lhs.utf8.elementsEqual(rhs.utf8)
+        default:
+            return false
+        }
     }
 
     /// A version being stored, as a read here pending for it leaves it: the kinds the read keeps out seen (the seed's
@@ -1964,8 +2096,8 @@ final class MessageHistoryTable: Table {
         })
     }
     
-    private func justUpdate(_ index: MessageIndex, message: InternalStoreMessage, keepLocalTags: Bool, sharedKey: ValueBoxKey, sharedBuffer: WriteBuffer, sharedEncoder: PostboxEncoder, unsentMessageOperations: inout [IntermediateMessageHistoryUnsentOperation], updatedMessageTagSummaries: inout [MessageHistoryTagsSummaryKey: MessageHistoryTagNamespaceSummary], invalidateMessageTagSummaries: inout [InvalidatedMessageHistoryTagsSummaryEntryOperation], updatedGroupInfos: inout [MessageId: MessageGroupInfo], localTagsOperations: inout [IntermediateMessageHistoryLocalTagsOperation], timestampBasedMessageAttributesOperations: inout [TimestampBasedMessageAttributesOperation], updatedMedia: inout [MediaId: Media?], globalTagsOperations: inout [GlobalMessageHistoryTagsOperation]) -> (IntermediateMessage, MessageTags, Int64?)? {
-        if let previousMessage = self.getMessage(index) {
+    private func justUpdate(_ index: MessageIndex, message: InternalStoreMessage, keepLocalTags: Bool, previousMessage knownPreviousMessage: IntermediateMessage? = nil, sharedKey: ValueBoxKey, sharedBuffer: WriteBuffer, sharedEncoder: PostboxEncoder, unsentMessageOperations: inout [IntermediateMessageHistoryUnsentOperation], updatedMessageTagSummaries: inout [MessageHistoryTagsSummaryKey: MessageHistoryTagNamespaceSummary], invalidateMessageTagSummaries: inout [InvalidatedMessageHistoryTagsSummaryEntryOperation], updatedGroupInfos: inout [MessageId: MessageGroupInfo], localTagsOperations: inout [IntermediateMessageHistoryLocalTagsOperation], timestampBasedMessageAttributesOperations: inout [TimestampBasedMessageAttributesOperation], updatedMedia: inout [MediaId: Media?], globalTagsOperations: inout [GlobalMessageHistoryTagsOperation]) -> (IntermediateMessage, MessageTags, Int64?)? {
+        if let previousMessage = knownPreviousMessage ?? self.getMessage(index) {
             var mediaToUpdate: [Media] = []
             
             var previousEmbeddedMediaWithIds: [(MediaId, Media)] = []
