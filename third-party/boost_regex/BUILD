@@ -1,5 +1,5 @@
  
-# Headers come from the boostorg/regex submodule (regex/, tag boost-1.92.0, 7760ef2a), the same source Android uses.
+# Headers come from the boostorg/regex submodule (regex/, tag boost-1.93.0, a640597d), the same source Android uses.
 load("@rules_cc//cc:objc_library.bzl", "objc_library")
 
 objc_library(
