@@ -423,6 +423,8 @@ func makeFeedEventReporter(account: Account) -> FeedEventReporter {
     let network = account.network
     return FeedEventReporter(file: URL(fileURLWithPath: account.basePath).appendingPathComponent("feed-events.json"), clock: { Int32(Date().timeIntervalSince1970) &+ feedTimeOffset(network) }, send: { [weak account] events in
         guard let account else { return .single(.retry) }
+        // News switched off: nothing is sent; the events stay queued on disk and go out when News is turned back on.
+        guard newsFeedSwitchIsOn.with({ $0 }) else { return .single(.retry) }
         return account.postbox.transaction { transaction -> [Api.InputPeer]? in
             var peers: [PeerId: Api.InputPeer] = [:]
             var result: [Api.InputPeer] = []

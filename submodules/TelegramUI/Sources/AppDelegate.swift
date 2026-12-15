@@ -2266,6 +2266,16 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                         // Nanogram (owner decision 2026-12-02, B2): the posts the News feed stored for channels the user is
                         // not in, recorded a week ago or more, that nothing needs any more, go first, so the optimization
                         // below reclaims their pages. Bounded per run; stops when the time is up or the user is back.
+                        // A background launch may get here before the shared context's observer has read the News switch:
+                        // read the stored setting first, so a switched-off News is left alone.
+                        signals = signals |> then(sharedApplicationContext.sharedContext.accountManager.sharedData(keys: [ApplicationSpecificSharedDataKeys.nanogramFeaturesSettings])
+                        |> take(1)
+                        |> mapToSignal { sharedData -> Signal<Never, NoError> in
+                            let settings = sharedData.entries[ApplicationSpecificSharedDataKeys.nanogramFeaturesSettings]?.get(NanogramFeaturesSettings.self) ?? NanogramFeaturesSettings.defaultSettings
+                            let _ = NanogramFeaturesSettings.current.swap(settings)
+                            let _ = newsFeedSwitchIsOn.swap(settings.news)
+                            return .complete()
+                        })
                         signals = signals |> then(context.engine.feed.cleanupStoredPosts(shouldContinue: {
                             if let maintenanceExpired, maintenanceExpired.with({ $0 }) {
                                 return false

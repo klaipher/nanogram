@@ -13,6 +13,7 @@ import PhoneNumberFormat
 import SettingsModel
 import WalletContext
 import NewsFeedSupport
+import TelegramUIPreferences
 import DeviceAccess
 
 /// What a Settings row's tap does (today's `PeerInfoInteraction` calls from `PeerInfoSettingsItems.swift`).
@@ -301,7 +302,7 @@ func settingsFacts(data: PeerInfoScreenData, context: AccountContext) -> Setting
         f.hasPassport = settings.hasPassport
         f.hasWatchApp = settings.hasWatchApp
     }
-    f.newsFeedEnabled = isNewsFeedEnabled()
+    f.newsFeedEnabled = isNewsFeedEnabled(isSwitchedOn: data.globalSettings?.newsSwitchedOn ?? NanogramFeaturesSettings.newsIsSwitchedOn)
     #if DEBUG
     // `SIMCTL_CHILD_TG_SETTINGS_V2_FAKE_ROWS=1`: a password check's notice and this account again as another account (its
     // actions only log), to see those rows on a simulator with one account and no suggestion.

@@ -201,20 +201,23 @@ public extension TelegramEngine {
         /// days ago or more, that nothing needs any more are evicted. At most `budget` posts are looked at; `shouldContinue`
         /// is asked before each transaction (the task's time is up, the user is back). Completes when the run ends.
         public func cleanupStoredPosts(budget: Int = 2000, shouldContinue: @escaping () -> Bool = { true }) -> Signal<Never, NoError> {
-            // News switched off: its caches are left as they are.
-            guard newsFeedSwitchIsOn.with({ $0 }) else {
-                return .complete()
-            }
+            // News switched off: its caches are left as they are. Checked when the signal runs, not when it is built.
             let account = self.account
-            let liveReferences = account.feedLiveReferences
-            return _internal_cleanupFeedStoredPosts(postbox: account.postbox, liveMessageIds: {
-                return liveReferences.all
-            }, now: Int64(Date().timeIntervalSince1970), budget: budget, shouldContinue: shouldContinue)
-            |> mapToSignal { result -> Signal<Never, NoError> in
-                if result.examined != 0 {
-                    Logger.shared.log("FeedCleanup", "examined \(result.examined), evicted \(result.evicted), kept for now \(result.keptForNow), forgotten \(result.forgotten)")
+            return Signal<Void, NoError>.single(Void())
+            |> mapToSignal { _ -> Signal<Never, NoError> in
+                guard newsFeedSwitchIsOn.with({ $0 }) else {
+                    return .complete()
                 }
-                return .complete()
+                let liveReferences = account.feedLiveReferences
+                return _internal_cleanupFeedStoredPosts(postbox: account.postbox, liveMessageIds: {
+                    return liveReferences.all
+                }, now: Int64(Date().timeIntervalSince1970), budget: budget, shouldContinue: shouldContinue)
+                |> mapToSignal { result -> Signal<Never, NoError> in
+                    if result.examined != 0 {
+                        Logger.shared.log("FeedCleanup", "examined \(result.examined), evicted \(result.evicted), kept for now \(result.keptForNow), forgotten \(result.forgotten)")
+                    }
+                    return .complete()
+                }
             }
         }
 
