@@ -13,9 +13,9 @@ filegroup(
 
 http_archive(
     name = "wasi_sdk_macos",
-    urls = ["https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-33/wasi-sdk-33.0-arm64-macos.tar.gz"],
-    sha256 = "85c997a2665ead91673b5bb88b7d0df3fc8900df3bfa244f720d478187bbdc78",
-    strip_prefix = "wasi-sdk-33.0-arm64-macos",
+    urls = ["https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-35/wasi-sdk-35.0-arm64-macos.tar.gz"],
+    sha256 = "257b6c4cf1fa06006418c59e7c53a5ccf7d7020a8f18698ddef5550c17db3109",
+    strip_prefix = "wasi-sdk-35.0-arm64-macos",
     build_file_content = _WASI_SDK_BUILD,
 )
 
@@ -43,9 +43,9 @@ lean_stdlib_modules(
 
 http_archive(
     name = "wasi_sdk_linux",
-    urls = ["https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-33/wasi-sdk-33.0-arm64-linux.tar.gz"],
-    sha256 = "4f98ee738c7abb45c81a94d1461fc53cc569d1cd01498951c8184d841a027844",
-    strip_prefix = "wasi-sdk-33.0-arm64-linux",
+    urls = ["https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-35/wasi-sdk-35.0-arm64-linux.tar.gz"],
+    sha256 = "9f80f1cf1a9fcbcd205a9ac1f0a73b3e979b1f21a91838969429a4fd6401c76d",
+    strip_prefix = "wasi-sdk-35.0-arm64-linux",
     build_file_content = _WASI_SDK_BUILD,
 )
 
