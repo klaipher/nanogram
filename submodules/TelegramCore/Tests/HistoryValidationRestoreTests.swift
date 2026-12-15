@@ -3,8 +3,9 @@ import Postbox
 @testable import TelegramCore
 
 /// Validation stores a message again when the server's copy has the same edit date. When
-/// that copy is what is already stored, the message is left alone (`.skip`) instead of being
-/// rewritten with a new stable version, which re-renders it in every view.
+/// that copy is what is already stored (a batch of another view stamped the post first), the message is left alone
+/// (`.skip`) instead of being rewritten with a new stable version, which re-renders it in every view. Not on every
+/// open of a quiet channel: the first of the batches that stamp a post still writes it.
 final class HistoryValidationRestoreTests: XCTestCase {
     private let messageId = MessageId(peerId: PeerId(namespace: Namespaces.Peer.CloudChannel, id: PeerId.Id._internalFromInt64Value(77)), namespace: Namespaces.Message.Cloud, id: 10)
 
@@ -69,23 +70,10 @@ final class HistoryValidationRestoreTests: XCTestCase {
 
     // MARK: - The `notModified` answers and the core path's stamp
 
-    /// A `notModified` answer stamps every stored post of the batch with the channel's version. Posts that already carry
-    /// it (every chat open after the first, on a quiet channel) are left alone: no row, no indexes, no new stable version.
-    func testANotModifiedStampOfAPostThatCarriesTheVersionWritesNothing() {
-        let current = self.message(attributes: [EditedMessageAttribute(date: 50, isHidden: false), ChannelMessageStateVersionAttribute(pts: 9)])
-        XCTAssertNil(historyValidationRestoredMessage(current, id: self.messageId, channelPts: 9))
-    }
-
-    /// A chat that is not a channel has no version to stamp: a `notModified` answer there changes nothing.
-    func testANotModifiedAnswerOfAChatWithoutAChannelVersionWritesNothing() {
-        XCTAssertNil(historyValidationRestoredMessage(self.message(attributes: [EditedMessageAttribute(date: 50, isHidden: false)]), id: self.messageId, channelPts: nil))
-    }
-
-    func testANotModifiedStampOfAnOlderVersionIsStoredWithTheNewOne() {
-        let current = self.message(attributes: [ChannelMessageStateVersionAttribute(pts: 7)])
-        let stamped = historyValidationRestoredMessage(current, id: self.messageId, channelPts: 9)
-        XCTAssertEqual(self.pts(stamped), [9])
-    }
+    /// The `notModified` answers stamp every stored post of the batch with the channel's version. Those that carry it
+    /// already are left alone (`testTheSameChannelVersionLeavesTheMessageAlone`, `testNoChannelVersionLeavesTheMessageAlone`
+    /// and `testANewChannelVersionIsStored` cover the helper); at the answers, that is the second of two concurrent
+    /// batches of different views, the first having stamped the posts (`HistoryRulingsM5bTests`).
 
     /// The core path stamps and untags: the tag is a change of its own, with or without a current version.
     func testTheCoreStampTakesTheTagOffAPostThatCarriesTheVersion() {
