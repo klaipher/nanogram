@@ -1840,6 +1840,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 let expired = Atomic<Bool>(value: false)
                 var isFinished = false
                 var wakeupManager: SharedWakeupManager?
+                // The release that waits for the running transaction after the task finished normally; the expiration
+                // ends it at once (the task's own deadline), see below.
+                var cleanupDrain: BackgroundTaskRelease.Drain?
                 let disposable = MetaDisposable()
                 
                 // Ends the task after writes are paused: the running transaction commits first (or the drain
@@ -1853,7 +1856,11 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                         task.setTaskCompleted(success: success)
                     }
                     if let wakeupManager {
-                        wakeupManager.endCleanupProcessingTask(end)
+                        // A finished task waits for the running transaction for as long as the background time allows
+                        // (a 3 s cap ended it under a chat-list refresh, 14 Dec 2026); after the expiration there is
+                        // no time to spare.
+                        let maximumWait = expired.with { $0 } ? BackgroundTaskRelease.completionMaximumWait : BackgroundTaskRelease.taskMaximumWait
+                        cleanupDrain = wakeupManager.endCleanupProcessingTask(maximumWait: maximumWait, end)
                     } else {
                         end()
                     }
@@ -1864,7 +1871,12 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                     // A VACUUM that is running rolls back now instead of holding the file lock into suspension.
                     self.interruptDatabaseMaintenance()
                     disposable.dispose()
+                    let wasFinished = isFinished
                     finish(false)
+                    if wasFinished {
+                        // The task finished earlier and still waits for a transaction: its expiration is the deadline.
+                        cleanupDrain?.endNow()
+                    }
                 }
                 
                 let _ = (self.sharedContextPromise.get()

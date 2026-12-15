@@ -1275,8 +1275,10 @@ public final class SharedWakeupManager {
                 Logger.shared.log("Wakeup", line)
             }
             // The logs are batched (log 1 s, short log 0.5 s) and the batch timers do not run while suspended: write
-            // the last lines now, they usually explain a kill that happens while suspended.
-            Logger.shared.flushPendingLogs()
+            // the last lines now, they usually explain a kill that happens while suspended. Waits for the write (a few
+            // ms): an asynchronous flush lost the race with the suspension on 14 Dec 2026 and the whole last wake
+            // was missing from the log of a 0xdead10cc kill.
+            Logger.shared.flushPendingLogsAndWait()
             end()
         })
     }
@@ -1295,11 +1297,14 @@ public final class SharedWakeupManager {
     /// The cleanup task finished or expired: stops holding writes open, pauses transactions (unless something else
     /// keeps the app awake) and calls `end` (which completes the BG task) once the running one has committed.
     /// Call it for the expiry path as well, after interrupting a running VACUUM. Main queue only.
-    func endCleanupProcessingTask(_ end: @escaping () -> Void) {
+    /// `maximumWait` caps the wait (also when the background time is no deadline); the returned drain lets the task's
+    /// expiration end it at once.
+    @discardableResult
+    func endCleanupProcessingTask(maximumWait: Double = BackgroundTaskRelease.completionMaximumWait, _ end: @escaping () -> Void) -> BackgroundTaskRelease.Drain? {
         assert(Queue.mainQueue().isCurrent())
         self.cleanupProcessingTaskActive = false
         self.checkTasks()
-        self.releaseBackgroundTime(maximumWait: BackgroundTaskRelease.completionMaximumWait, end)
+        return self.releaseBackgroundTime(maximumWait: maximumWait, noDeadlineWait: maximumWait, end)
     }
     
     /// The account transactions running now ("none" when only the media storage or accounts-metadata databases are
@@ -1414,6 +1419,11 @@ public final class SharedWakeupManager {
             Logger.shared.log("Wakeup", "enableBeginTransactions: true (active)")
             if !self.transactionsEnabled {
                 Logger.shared.shortLog("Wakeup", "enableBeginTransactions: true (\(self.transactionsHolderDescription(hasTasks: hasTasks, hasBackgroundLocationTask: hasBackgroundLocationTask)))")
+                if !self.inForeground {
+                    // Writes re-enabled in the background: if the app is suspended inside the queued transactions that
+                    // run now, this line is the only trace of what woke it (the batch timers do not run suspended).
+                    Logger.shared.flushPendingLogsAndWait()
+                }
             }
             self.transactionsEnabled = true
             self.accountManager?.setCanBeginTransactions(true)

@@ -63,4 +63,47 @@ final class PostboxStorageOptimizationGateTests: XCTestCase {
         self.fixture.postbox.interruptMaintenance()
         XCTAssertNotNil(self.fixture.transaction({ _ in 0 }), "ordinary transactions are not affected")
     }
+
+    /// 14 Dec 2026, 0xdead10cc: the transactions queued while writes were paused (each can be a chat-list refresh
+    /// reading cold pages) used to run in one queue block, so a pause that came during the flush waited for all of them
+    /// and the app was suspended inside one. The flush now runs one per queue turn: a pause stops it after the current
+    /// transaction, and the rest runs, in order, once writes are enabled again.
+    func testAPauseDuringTheFlushOfQueuedTransactionsStopsAfterTheRunningOne() {
+        self.setCanBeginTransactions(false)
+
+        let postbox: Postbox = self.fixture.postbox
+        let ran = Atomic<[Int]>(value: [])
+        let pausedAgain = DispatchSemaphore(value: 0)
+        var disposables: [Disposable] = []
+        for index in 0 ..< 3 {
+            disposables.append(postbox.transaction({ _ in
+                let _ = ran.modify { $0 + [index] }
+                if index == 0 {
+                    // The app is about to be suspended: the pause arrives while the first queued transaction runs.
+                    postbox.setCanBeginTransactions(false, afterTransactionIfRunning: {
+                        pausedAgain.signal()
+                    })
+                }
+            }).start())
+        }
+        // All three are queued behind the pause (a round trip through the Postbox queue).
+        self.fixture.queue.sync {
+        }
+        XCTAssertEqual(ran.with { $0 }, [])
+
+        self.setCanBeginTransactions(true)
+        XCTAssertEqual(pausedAgain.wait(timeout: .now() + 10.0), .success)
+        self.fixture.queue.sync {
+        }
+        XCTAssertEqual(ran.with { $0 }, [0], "the pause stops the flush after the transaction that was running")
+
+        self.setCanBeginTransactions(true)
+        let finished = DispatchSemaphore(value: 0)
+        disposables.append(postbox.transaction({ _ in 0 }).start(next: { _ in
+            finished.signal()
+        }))
+        XCTAssertEqual(finished.wait(timeout: .now() + 10.0), .success)
+        XCTAssertEqual(ran.with { $0 }, [0, 1, 2], "the rest runs in the order it was submitted, ahead of a later transaction")
+        disposables.forEach { $0.dispose() }
+    }
 }

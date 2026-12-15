@@ -4277,20 +4277,56 @@ final class PostboxImpl {
                 postboxLog("setCanBeginTransactions \(value) at \(Int(CFAbsoluteTimeGetCurrent() + kCFAbsoluteTimeIntervalSince1970)), queued=\(self.queuedInternalTransactions.with({ $0.count }))")
             }
             if previous != value && value {
-                let fs = self.queuedInternalTransactions.swap([])
-                for f in fs {
-                    f()
-                }
+                self.drainQueuedInternalTransactions()
             }
             afterTransactionIfRunning()
         }
     }
-    
+
     private var queuedInternalTransactions = Atomic<[() -> Void]>(value: [])
-    
+    /// Whether a `drainQueuedInternalTransactions` turn is waiting on the queue. Queue only.
+    private var isQueuedDrainScheduled = false
+
+    /// Runs the transactions queued while writes were paused, one per queue turn. They used to run in one block, and
+    /// each can be a chat-list view refresh reading cold pages after the app was woken in the background, so a pause
+    /// (the app is about to be suspended: `setCanBeginTransactions(false)` waits for the queue) waited for all of them
+    /// and iOS suspended the app inside one, killing it with 0xdead10cc (14 Dec 2026). Between two turns the pause
+    /// block gets in, and a turn does nothing while writes are paused: the rest stays queued until they are enabled
+    /// again. Transactions that arrive during the drain queue behind it (see `beginInternalTransaction`), so the order
+    /// is the one in which they were submitted. Queue only.
+    private func drainQueuedInternalTransactions() {
+        assert(self.queue.isCurrent())
+        guard !self.isQueuedDrainScheduled, self.canBeginTransactionsValue.with({ $0 }) else {
+            return
+        }
+        var next: (() -> Void)?
+        let _ = self.queuedInternalTransactions.modify { fs in
+            guard let first = fs.first else {
+                return fs
+            }
+            next = first
+            return Array(fs.dropFirst())
+        }
+        guard let next else {
+            return
+        }
+        next()
+        if self.queuedInternalTransactions.with({ !$0.isEmpty }) {
+            self.isQueuedDrainScheduled = true
+            self.queue.async { [weak self] in
+                guard let self else {
+                    return
+                }
+                self.isQueuedDrainScheduled = false
+                self.drainQueuedInternalTransactions()
+            }
+        }
+    }
+
     private func beginInternalTransaction(ignoreDisabled: Bool = false, _ f: @escaping () -> Void) {
         assert(self.queue.isCurrent())
-        if ignoreDisabled || self.canBeginTransactionsValue.with({ $0 }) {
+        // A transaction submitted while the drain still has older ones queued waits behind them.
+        if ignoreDisabled || (self.canBeginTransactionsValue.with({ $0 }) && self.queuedInternalTransactions.with({ $0.isEmpty })) {
             f()
         } else {
             let _ = self.queuedInternalTransactions.modify { fs in
