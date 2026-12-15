@@ -1,6 +1,33 @@
--[MTApiEnvironment initWithDeviceModelName:]
 ___25-[MTContext setKeychain:]_block_invoke
 _MTLog
+-[MTDatacenterAddressSet description]
++[MTDeprecated unarchiveDeprecatedWithData:]
+-[MTDatacenterAuthInfo initWithCoder:]
+-[MTContext chooseTransportSchemeForConnectionToDatacenterId:schemes:]
+-[MTQueue dispatchOnQueue:synchronous:]
+___70-[MTContext chooseTransportSchemeForConnectionToDatacenterId:schemes:]_block_invoke
+-[MTTransportScheme description]
+-[MTContext updateAddressSetForDatacenterWithId:addressSet:forceUpdateSchemes:]
+___79-[MTContext updateAddressSetForDatacenterWithId:addressSet:forceUpdateSchemes:]_block_invoke
++[MTContext performWithObjCTry:]
+-[MTContext updateAuthInfoForDatacenterWithId:authInfo:selector:]
+___65-[MTContext updateAuthInfoForDatacenterWithId:authInfo:selector:]_block_invoke
+-[MTDatacenterAuthInfo encodeWithCoder:]
+___16-[MTTimer start]_block_invoke
+___41-[MTNetworkUsageManagerImpl scheduleSync]_block_invoke
+-[MTNetworkUsageManagerImpl sync]
+-[MTApiEnvironment withUpdatedNetworkSettings:]
+-[MTApiEnvironment initWithDeviceModelName:]
+-[MTApiEnvironment platformString]
+-[MTApiEnvironment getSysInfoByName:]
+-[MTDatacenterAddress isIpv6]
+-[MTDatacenterAddress encodeWithCoder:]
+-[MTContext transportSchemesForDatacenterWithId:media:enforceMedia:isProxy:]
+-[MTDatacenterAddressSet initWithCoder:]
+-[MTContext setDiscoverBackupAddressListSignal:]
+___30-[MTNetworkUsageManager with:]_block_invoke
+-[MTNetworkUsageManagerImpl scheduleSync]
+-[MTTimer start]
 ___38-[MTRequestMessageService addRequest:]_block_invoke
 ___70-[GCDAsyncSocket connectToHost:onPort:viaInterface:withTimeout:error:]_block_invoke_2
 -[GCDAsyncSocket lookup:host:port:]
@@ -8,15 +35,11 @@ ___45-[MTTcpTransport setDelegateNeedsTransaction]_block_invoke_2
 -[MTTcpConnectionBehaviour requestConnection]
 -[MTTcpConnectionBehaviour timerEvent:]
 -[MTQueue dispatchOnQueue:]
--[MTQueue dispatchOnQueue:synchronous:]
 ___39-[MTTcpConnectionBehaviour timerEvent:]_block_invoke
 -[MTTcpTransport tcpConnectionBehaviourRequestsReconnection:error:]
 ___67-[MTTcpTransport tcpConnectionBehaviourRequestsReconnection:error:]_block_invoke
 -[MTTcpTransport startIfNeeded]
 ___31-[MTTcpTransport startIfNeeded]_block_invoke
--[MTContext chooseTransportSchemeForConnectionToDatacenterId:schemes:]
-___70-[MTContext chooseTransportSchemeForConnectionToDatacenterId:schemes:]_block_invoke
--[MTTransportScheme description]
 -[MTDatacenterAddress description]
 ___42-[MTNetworkAvailability initWithDelegate:]_block_invoke
 -[MTNetworkAvailability updateFlags:]
@@ -79,7 +102,6 @@ ___28-[GCDAsyncSocket disconnect]_block_invoke
 -[GCDAsyncSocket removeStreamsFromRunLoop]
 +[GCDAsyncSocket cfstreamThread]
 ___84-[MTContext updateTransportSchemeForDatacenterWithId:transportScheme:media:isProxy:]_block_invoke
-+[MTContext performWithObjCTry:]
 -[MTTransportSchemeKey encodeWithCoder:]
 ___destroy_helper_block_e8_32s
 -[MTTcpConnection dealloc]
@@ -92,7 +114,6 @@ ___90-[MTContext authInfoForDatacenterWithIdRequired:isCdn:selector:allowUnbound
 +[MTInternalMessageParser parseMessage:]
 _MTExp
 -[MTNetworkUsageManagerImpl dealloc]
--[MTNetworkUsageManagerImpl sync]
 ___112-[MTProto transportReadyForTransaction:scheme:transportSpecificTransaction:forceConfirmations:transactionReady:]_block_invoke
 -[MTRequestMessageService mtProtoMessageTransaction:authInfoSelector:sessionInfo:scheme:]
 -[MTRequestMessageService decorateRequestData:initializeApi:requestVerificationData:recaptchaVerificationData:unresolvedDependencyOnRequestInternalId:decoratedDebugDescription:]
@@ -109,7 +130,6 @@ _MTAesDecryptRaw
 _MTAesIgeRawWithAlignedBuffers
 _MyAesIgeDecrypt
 _MTLogWithPrefix
-___16-[MTTimer start]_block_invoke
 ___26-[MTSignal delay:onQueue:]_block_invoke_2
 ___26-[MTSignal switchToLatest]_block_invoke
 ___16-[MTSignal map:]_block_invoke
@@ -117,16 +137,12 @@ ___17-[MTSignal take:]_block_invoke
 ___25+[MTSignal mergeSignals:]_block_invoke
 ___18-[MTSignal catch:]_block_invoke
 ___49+[MTHttpRequestOperation dataForHttpUrl:headers:]_block_invoke
--[MTContext updateAddressSetForDatacenterWithId:addressSet:forceUpdateSchemes:]
-___79-[MTContext updateAddressSetForDatacenterWithId:addressSet:forceUpdateSchemes:]_block_invoke
 -[MTDatacenterAddressSet encodeWithCoder:]
 ___49+[MTHttpRequestOperation dataForHttpUrl:headers:]_block_invoke.16
 ___102+[MTBackupAddressSignals fetchBackupIps:currentContext:additionalSource:phoneNumber:mainDatacenterId:]_block_invoke.142
 +[MTBackupAddressSignals fetchConfigFromAddress:currentContext:mainDatacenterId:]
 -[MTApiEnvironment copyWithZone:]
--[MTApiEnvironment platformString]
 -[MTApiEnvironment platform]
--[MTApiEnvironment getSysInfoByName:]
 ___49-[MTTcpTransport _requestTransactionFromDelegate]_block_invoke.160
 ___24-[MTTcpConnection start]_block_invoke
 -[MTSignal startWithNextStrict:file:line:]
@@ -185,7 +201,6 @@ ___69-[MTProto transportDecodeProgressToken:scheme:data:token:completion:]_block
 _MTSha256
 ___61-[MTTcpTransport tcpConnectionReceivedData:networkType:data:]_block_invoke_2
 -[MTTcpTransport connectionIsValid:]
-___65-[MTContext updateAuthInfoForDatacenterWithId:authInfo:selector:]_block_invoke
 -[MTProto contextDatacenterAuthInfoUpdated:datacenterId:authInfo:selector:]
 -[MTContext performBatchUpdates:]
 ___75-[MTProto contextDatacenterAuthInfoUpdated:datacenterId:authInfo:selector:]_block_invoke
@@ -194,7 +209,6 @@ ___25-[MTProto resetTransport]_block_invoke
 -[MTProto setTransport:keepTransportActive:]
 ___44-[MTProto setTransport:keepTransportActive:]_block_invoke
 ___69-[MTProto transportConnectionStateChanged:isConnected:proxySettings:]_block_invoke
-___41-[MTNetworkUsageManagerImpl scheduleSync]_block_invoke
 ___71-[GCDAsyncSocket readDataToLength:withTimeout:buffer:bufferOffset:tag:]_block_invoke
 -[GCDAsyncSocket maybeDequeueRead]
 -[GCDAsyncSocket completeCurrentRead]
@@ -206,7 +220,6 @@ _objc_msgSend$initWithAddressList:
 -[MTSubscriberBlocks initWithNext:error:completed:]
 -[MTProto _dataForEncryptedContainerWithMessages:authKey:sessionInfo:quickAckId:address:extendedPadding:]
 ___33-[MTNetworkUsageManagerImpl sync]_block_invoke.5
--[MTTimer start]
 ___91-[MTContext invalidateTransportSchemeForDatacenterId:transportScheme:isProbablyHttp:media:]_block_invoke
 -[MTContext transportSchemeForDatacenterWithIdRequired:moreOptimalThan:beginWithHttp:media:isProxy:]
 ___100-[MTContext transportSchemeForDatacenterWithIdRequired:moreOptimalThan:beginWithHttp:media:isProxy:]_block_invoke
@@ -228,7 +241,6 @@ ___112-[MTProto transportReadyForTransaction:scheme:transportSpecificTransaction
 -[MTRequestMessageService removeRequestByInternalId:askForReconnectionOnDrop:]
 ___78-[MTRequestMessageService removeRequestByInternalId:askForReconnectionOnDrop:]_block_invoke
 -[MTRequest scanInternalId]
--[MTContext setDiscoverBackupAddressListSignal:]
 -[MTSessionInfo scheduleMessageConfirmation:size:]
 _MTRawSha256TwoParts
 -[MTProto incomingMessageDescription:]
