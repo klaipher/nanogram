@@ -21,8 +21,8 @@ func forumTopicListRetryDelay(failures: Int) -> Double {
 /// `CHANNEL_PRIVATE`, `CHANNEL_INVALID`, `CHANNEL_FORUM_MISSING` (not a forum any more), `CHANNEL_MONOFORUM_UNSUPPORTED`,
 /// and the account's `CHAT_FORBIDDEN`, `USER_BANNED_IN_CHANNEL`, `PEER_ID_INVALID`, `FROZEN_METHOD_INVALID`; for
 /// `messages.getSavedDialogs` the same (its `SAVED_DIALOGS_UNSUPPORTED` is an empty last page, not a failure). A 5xx, a
-/// flood wait and a failure with no answer (`.generic`: the peer is not stored yet, read again from the store at each
-/// attempt) are transient: asked again with `forumTopicListRetryDelay`. A stored peer that is not a forum (`.notAForum`) is
+/// flood wait and a failure with no answer (`.generic`: the peer is not stored yet, or has no usable input peer, read again from the
+/// store at each attempt) are transient: asked again with `forumTopicListRetryDelay`. A stored peer that is not a forum (`.notAForum`) is
 /// permanent: no request is sent and each retry would read the same store (A-F11, 288 lines over about 30 chats in one
 /// log); the list opened again asks once more.
 func forumTopicListErrorIsPermanent(_ error: LoadMessageHistoryThreadsError) -> Bool {
