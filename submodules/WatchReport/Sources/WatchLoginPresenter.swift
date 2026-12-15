@@ -5,7 +5,7 @@ public import Foundation
 ///
 /// Rules: a refreshed link for the account on screen replaces the prompt silently (no new alert, no new sound); the
 /// alert's taps are bound to the account it was shown for; a foregrounded app expires before it presents; the
-/// background notification sounds at most once per prompt sequence (first prompt until it is taken down or answered).
+/// background notification sounds at most once per prompt sequence and is not re-posted for a refresh.
 public struct WatchLoginPresenter {
     public enum Action: Equatable, Sendable {
         /// Show the "Sign in Apple Watch?" alert for this account (any alert already up has been dismissed first).
@@ -55,10 +55,8 @@ public struct WatchLoginPresenter {
                 self.soundPlayed = true
             }
         case .replaced:
+            // The notification (same title, same account) is left alone: re-posting it would light the phone up again.
             actions.append(.scheduleExpiry(at: self.router.expiresAt ?? now))
-            if !self.inForeground, let account = self.awaitingForeground {
-                actions.append(.postNotification(account, sound: false))
-            }
         case .ignore:
             if !self.router.hasPrompt {
                 actions += self.takeDown()
@@ -81,7 +79,10 @@ public struct WatchLoginPresenter {
         // Expire first: a dead link is taken down, never presented.
         self.router.dropStale(now: now)
         guard self.router.hasPrompt else {
-            return self.takeDown()
+            // A prompt that waited as a notification died unseen (the suspended app could not run its timer): say so,
+            // or the tap that opened the app seems to do nothing.
+            let waited = self.awaitingForeground != nil
+            return self.takeDown() + (waited ? [.showExpiredMessage] : [])
         }
         guard let account = self.awaitingForeground else {
             return []

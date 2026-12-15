@@ -167,8 +167,13 @@ final class WatchLoginApproval {
         }
         let engine = TelegramEngine(account: info.account)
         self.approveDisposable.set((approveAuthTransferToken(account: info.account, token: approval.request.token, activeSessionsContext: engine.privacy.activeSessions())
-        |> deliverOnMainQueue).start(error: { [weak self] _ in
-            self?.presentMessage({ $0.WatchLogin_Failed })
+        |> deliverOnMainQueue).start(error: { [weak self] error in
+            switch error {
+            case .expired:
+                self?.presentMessage({ $0.WatchLogin_Expired })
+            default:
+                self?.presentMessage({ $0.WatchLogin_Failed })
+            }
         }))
     }
 

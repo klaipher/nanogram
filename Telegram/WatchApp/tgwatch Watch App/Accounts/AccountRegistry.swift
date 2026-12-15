@@ -92,12 +92,33 @@ struct AccountRegistry {
             readData: { try Data(contentsOf: fileURL) },
             writeData: { data, options in try data.write(to: fileURL, options: options) },
             backupData: { try? $0.write(to: backupURL, options: .atomic) },
-            keepCopyOfCurrent: {
-                try? FileManager.default.removeItem(at: backupURL)
-                try? FileManager.default.copyItem(at: fileURL, to: backupURL)
-            },
+            keepCopyOfCurrent: { Self.keepCopy(of: fileURL, as: backupURL) },
             orphanedAccounts: { orphanedAccountsOnDisk(in: baseDir) }
         )
+    }
+
+    /// Copies `source` next to `backup` first and only then replaces `backup` with it, so a copy that fails (the file is
+    /// unreadable, which is why this runs) leaves an older backup in place. True when the backup now holds the copy.
+    @discardableResult
+    static func keepCopy(of source: URL, as backup: URL, fileManager: FileManager = .default) -> Bool {
+        let temporary = backup.deletingLastPathComponent().appendingPathComponent(".\(backup.lastPathComponent).\(UUID().uuidString).tmp")
+        do {
+            try fileManager.copyItem(at: source, to: temporary)
+        } catch {
+            try? fileManager.removeItem(at: temporary)
+            return false
+        }
+        defer { try? fileManager.removeItem(at: temporary) }
+        do {
+            if fileManager.fileExists(atPath: backup.path) {
+                _ = try fileManager.replaceItemAt(backup, withItemAt: temporary)
+            } else {
+                try fileManager.moveItem(at: temporary, to: backup)
+            }
+            return true
+        } catch {
+            return false
+        }
     }
 
     /// One account per `<uuid>` directory that holds a non-empty td.binlog. TDLib deletes the binlog

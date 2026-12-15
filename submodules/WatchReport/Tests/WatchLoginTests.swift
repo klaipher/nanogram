@@ -74,7 +74,8 @@ final class WatchLoginRouterTests: XCTestCase {
         var router = WatchLoginRouter()
         _ = router.receive(try request(1), accounts: [alice], activeUserId: 1, now: 1001)
         XCTAssertTrue(router.hasPrompt)
-        XCTAssertEqual(WatchLoginRouter().confirm(now: 1002), .nothingPending, "nothing pending, nothing to approve")
+        var empty = WatchLoginRouter()
+        XCTAssertEqual(empty.confirm(now: 1002), .nothingPending, "nothing pending, nothing to approve")
     }
 
     func testConfirmReturnsTheNewestLinkOnce() throws {
@@ -150,7 +151,7 @@ final class WatchLoginRouterTests: XCTestCase {
         _ = router.receive(try request(1), accounts: [alice], activeUserId: 1, now: 1001)
         XCTAssertFalse(router.expire(now: 1020), "still fresh")
         XCTAssertTrue(router.hasPrompt)
-        XCTAssertTrue(router.expire(now: 1040))
+        XCTAssertTrue(router.expire(now: 1046))
         XCTAssertFalse(router.hasPrompt)
         XCTAssertEqual(router.confirm(now: 1041), .nothingPending)
     }
@@ -191,8 +192,25 @@ final class WatchLoginGraceTests: XCTestCase {
         var router = WatchLoginRouter()
         _ = router.receive(try request(1, at: 1000), accounts: [alice], activeUserId: 1, now: 1001)
         XCTAssertEqual(router.expiresAt, 1000 + WatchLoginMessage.maximumAge + WatchLoginRouter.expiryGrace)
-        XCTAssertFalse(router.expire(now: 1034))
-        XCTAssertTrue(router.expire(now: 1036))
+        XCTAssertFalse(router.expire(now: 1039))
+        XCTAssertTrue(router.expire(now: 1041))
+    }
+
+    func testGraceCoversAWatchClockBehindAndASlowRefresh() throws {
+        XCTAssertGreaterThan(WatchLoginRouter.expiryGrace, WatchLoginMessage.clockSkew, "the grace must exceed the skew the code allows")
+        var router = WatchLoginRouter()
+        _ = router.receive(try request(1, at: 1000), accounts: [alice], activeUserId: 1, now: 1001)
+        // Watch clock 3 s behind: the refreshed link is stamped 1033 and reaches the phone at 1037.5.
+        XCTAssertEqual(router.receive(try request(2, at: 1033), accounts: [alice], activeUserId: 1, now: 1037.5), .replaced)
+    }
+
+    func testApprovalStopsShortOfTheTokenLifeBecauseTheServerIssuedItEarlier() throws {
+        var late = WatchLoginRouter()
+        _ = late.receive(try request(1, at: 1000), accounts: [alice], activeUserId: 1, now: 1001)
+        XCTAssertEqual(late.confirm(now: 1029.5), .expired, "within the last seconds the server may already have dropped the token")
+        var ok = WatchLoginRouter()
+        _ = ok.receive(try request(1, at: 1000), accounts: [alice], activeUserId: 1, now: 1001)
+        XCTAssertNotNil(ok.confirm(now: 1027).approval)
     }
 
     func testConfirmOfADifferentAccountApprovesNothing() throws {
@@ -246,8 +264,64 @@ final class WatchLoginPresenterTests: XCTestCase {
     func testBackgroundSoundOnlyOncePerSequence() throws {
         var p = WatchLoginPresenter(inForeground: false)
         XCTAssertEqual(p.linkReceived(try request(1), accounts: [alice], activeUserId: 1, now: 1001), [.scheduleExpiry(at: expiry1), .postNotification(alice, sound: true)])
-        XCTAssertEqual(p.linkReceived(try request(2, at: 1030.3), accounts: [alice], activeUserId: 1, now: 1030.4), [.scheduleExpiry(at: deadline(1030.3)), .postNotification(alice, sound: false)])
-        XCTAssertEqual(p.linkReceived(try request(3, at: 1060), accounts: [alice], activeUserId: 1, now: 1060.1), [.scheduleExpiry(at: 1095), .postNotification(alice, sound: false)])
+        XCTAssertEqual(p.linkReceived(try request(2, at: 1030.3), accounts: [alice], activeUserId: 1, now: 1030.4), [.scheduleExpiry(at: deadline(1030.3))])
+        XCTAssertEqual(p.linkReceived(try request(3, at: 1060), accounts: [alice], activeUserId: 1, now: 1060.1), [.scheduleExpiry(at: 1100)])
+    }
+
+    func testBackgroundReplacedNeverReposts() throws {
+        var p = WatchLoginPresenter(inForeground: false)
+        _ = p.linkReceived(try request(1), accounts: [alice], activeUserId: 1, now: 1001)
+        for (n, t) in [(2, 1030.0), (3, 1060.0), (4, 1090.0)] {
+            let actions = p.linkReceived(try request(n, at: t), accounts: [alice], activeUserId: 1, now: t + 0.1)
+            XCTAssertFalse(actions.contains(where: { if case .postNotification = $0 { return true } else { return false } }), "a refresh leaves the notification alone")
+        }
+    }
+
+    func testAlertUpThenBackgroundedRefreshThenForegroundShowsNothingNew() throws {
+        var p = WatchLoginPresenter(inForeground: true)
+        XCTAssertEqual(p.linkReceived(try request(1), accounts: [alice], activeUserId: 1, now: 1001), [.scheduleExpiry(at: expiry1), .presentAlert(alice)])
+        p.backgrounded()
+        XCTAssertEqual(p.linkReceived(try request(2, at: 1030), accounts: [alice], activeUserId: 1, now: 1030.1), [.scheduleExpiry(at: deadline(1030))])
+        XCTAssertEqual(p.foregrounded(now: 1031), [], "the alert is still up for this account")
+    }
+
+    func testNewBackgroundPromptDismissesTheAlertBeforePosting() throws {
+        var p = WatchLoginPresenter(inForeground: true)
+        _ = p.linkReceived(try request(1), accounts: [alice], activeUserId: 1, now: 1001)
+        p.backgrounded()
+        XCTAssertEqual(p.linkReceived(try request(2, at: 1100), accounts: [alice], activeUserId: 1, now: 1100.1), [.dismissAlert, .scheduleExpiry(at: 1140), .postNotification(alice, sound: true)])
+    }
+
+    func testNoEventOrderApprovesWithoutASignInTap() throws {
+        enum Event: CaseIterable { case link, timer, foreground, background, notNowOtherAccount }
+        func run(_ order: [Event], inForeground: Bool) throws {
+            var p = WatchLoginPresenter(inForeground: inForeground)
+            var now: TimeInterval = 1000
+            var n = 0
+            for event in order {
+                now += 7
+                var actions: [WatchLoginPresenter.Action] = []
+                switch event {
+                case .link:
+                    n += 1
+                    actions = p.linkReceived(try request(n, at: now), accounts: [alice], activeUserId: 1, now: now + 0.1)
+                case .timer: actions = p.timerFired(now: now)
+                case .foreground: actions = p.foregrounded(now: now)
+                case .background: p.backgrounded()
+                case .notNowOtherAccount: actions = p.notNowTapped(shown: bob, now: now)
+                }
+                for action in actions {
+                    if case .approve = action {
+                        XCTFail("approved without a Sign In tap: \(order)")
+                    }
+                }
+            }
+        }
+        let events = Event.allCases
+        for a in events { for b in events { for c in events { for d in events {
+            try run([a, b, c, d], inForeground: true)
+            try run([a, b, c, d], inForeground: false)
+        } } } }
     }
 
     func testTimerTakesTheNotificationDownAndTheNextSequenceSoundsAgain() throws {
@@ -255,7 +329,7 @@ final class WatchLoginPresenterTests: XCTestCase {
         _ = p.linkReceived(try request(1), accounts: [alice], activeUserId: 1, now: 1001)
         XCTAssertEqual(p.timerFired(now: expiry1 + 0.1), [.removeNotification])
         XCTAssertEqual(p.timerFired(now: expiry1 + 0.2), [], "nothing left to take down")
-        XCTAssertEqual(p.linkReceived(try request(2, at: 1100), accounts: [alice], activeUserId: 1, now: 1100.1), [.scheduleExpiry(at: 1135), .postNotification(alice, sound: true)])
+        XCTAssertEqual(p.linkReceived(try request(2, at: 1100), accounts: [alice], activeUserId: 1, now: 1100.1), [.scheduleExpiry(at: 1140), .postNotification(alice, sound: true)])
     }
 
     func testForegroundPresentsTheWaitingPromptAndRemovesTheNotification() throws {
@@ -268,7 +342,7 @@ final class WatchLoginPresenterTests: XCTestCase {
     func testForegroundWithAStaleLinkTakesDownInsteadOfPresenting() throws {
         var p = WatchLoginPresenter(inForeground: false)
         _ = p.linkReceived(try request(1), accounts: [alice], activeUserId: 1, now: 1001)
-        XCTAssertEqual(p.foregrounded(now: 1032), [.removeNotification])
+        XCTAssertEqual(p.foregrounded(now: 1032), [.removeNotification, .showExpiredMessage])
         XCTAssertFalse(p.router.hasPrompt)
     }
 
@@ -318,6 +392,6 @@ final class WatchLoginPresenterTests: XCTestCase {
     func testNewPromptAfterADroppedOneDismissesTheOldAlertFirst() throws {
         var p = WatchLoginPresenter(inForeground: true)
         _ = p.linkReceived(try request(1), accounts: [alice], activeUserId: 1, now: 1001)
-        XCTAssertEqual(p.linkReceived(try request(2, at: 1100), accounts: [alice], activeUserId: 1, now: 1101), [.dismissAlert, .scheduleExpiry(at: 1135), .presentAlert(alice)])
+        XCTAssertEqual(p.linkReceived(try request(2, at: 1100), accounts: [alice], activeUserId: 1, now: 1101), [.dismissAlert, .scheduleExpiry(at: 1140), .presentAlert(alice)])
     }
 }

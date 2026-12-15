@@ -141,15 +141,16 @@ final class CoreAccountManagerTests: XCTestCase {
         var written: [Data] = []
         var backups: [Data] = []
         var copiesKept = 0
+        var events: [String] = []
         var orphans: [Account] = []
         init(_ read: Result<Data, Error>) { readResult = read }
 
         var registry: AccountRegistry {
             AccountRegistry(
                 readData: { try self.readResult.get() },
-                writeData: { data, _ in self.written.append(data) },
+                writeData: { data, _ in self.written.append(data); self.events.append("write") },
                 backupData: { self.backups.append($0) },
-                keepCopyOfCurrent: { self.copiesKept += 1 },
+                keepCopyOfCurrent: { self.copiesKept += 1; self.events.append("copy") },
                 orphanedAccounts: { self.orphans }
             )
         }
@@ -357,6 +358,8 @@ final class CoreAccountManagerTests: XCTestCase {
         manager.ensureAccountExists()
         manager.startOver()
         XCTAssertEqual(double.copiesKept, 1)
+        XCTAssertEqual(double.events.first, "copy", "the copy comes before the first write of the rebuilt registry")
+        XCTAssertTrue(double.events.contains("write"))
     }
 
     func testOtherSignedInUserIdsLeavesOutTheClientItselfAndTestDcAccounts() throws {
@@ -437,6 +440,25 @@ final class CoreAccountRegistryOrphanTests: XCTestCase {
         let byId = Dictionary(uniqueKeysWithValues: found.map { ($0.id, $0.lastActiveAt) })
         XCTAssertEqual(byId[a], Date(timeIntervalSince1970: 1_000))
         XCTAssertEqual(byId[b], Date(timeIntervalSince1970: 2_000))
+    }
+
+    func testKeepCopyReplacesTheBackupOnlyWhenTheCopySucceeds() throws {
+        let file = root.appendingPathComponent("accounts.json"), backup = root.appendingPathComponent("accounts.json.bak")
+        try Data("old".utf8).write(to: backup)
+        XCTAssertFalse(AccountRegistry.keepCopy(of: file, as: backup), "no source to copy")
+        XCTAssertEqual(try Data(contentsOf: backup), Data("old".utf8), "the earlier backup survives a failed copy")
+        try Data("new".utf8).write(to: file)
+        XCTAssertTrue(AccountRegistry.keepCopy(of: file, as: backup))
+        XCTAssertEqual(try Data(contentsOf: backup), Data("new".utf8))
+        let leftovers = try FileManager.default.contentsOfDirectory(atPath: root.path).filter { $0.hasSuffix(".tmp") }
+        XCTAssertTrue(leftovers.isEmpty)
+    }
+
+    func testKeepCopyCreatesAMissingBackup() throws {
+        let file = root.appendingPathComponent("accounts.json"), backup = root.appendingPathComponent("accounts.json.bak")
+        try Data("x".utf8).write(to: file)
+        XCTAssertTrue(AccountRegistry.keepCopy(of: file, as: backup))
+        XCTAssertEqual(try Data(contentsOf: backup), Data("x".utf8))
     }
 
     func testMissingBaseDirectoryFindsNothing() {

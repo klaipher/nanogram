@@ -282,7 +282,8 @@ final class AccountManager: TDClientLifecycleDelegate {
 
     func otherSignedInUserIds(besides client: TDClient) -> [Int64] {
         // Test-DC user ids are another namespace and must not reach the production phone or server. Accounts rebuilt
-        // from disk have no user id until they are switched to once, so they are not excluded (a known limit).
+        // from disk have no user id until they are switched to once, so they are not excluded, and an account whose session
+        // was revoked keeps its user id (nothing clears it), so it stays excluded until removed (known limits).
         accounts.filter { $0.id != client.account.id && !$0.useTestDc }.compactMap(\.userId)
     }
 

@@ -21,6 +21,9 @@ public enum WatchLoginMessage {
     public static let maximumAge: TimeInterval = 30
     /// The two clocks are synced, but not to the second.
     public static let clockSkew: TimeInterval = 5
+    /// The phone approves only links at least this much younger than `maximumAge`: the watch stamps `issuedAt` after
+    /// TDLib's round trip, so the server's own expiry comes earlier.
+    public static let approvalReserve: TimeInterval = 2
     /// After "Not now" the phone stays quiet for this long (the watch refreshes its link every ~30 s).
     public static let declineQuietPeriod: TimeInterval = 5 * 60
 }
@@ -78,9 +81,10 @@ public struct WatchLoginRequest: Equatable, Sendable {
     }
 
     /// Fresh enough to approve: not older than the token's life, not from the future.
-    public func isFresh(now: TimeInterval) -> Bool {
+    /// `reserve` shortens the allowed age (approving wants a margin: the server issued the token before `issuedAt`).
+    public func isFresh(now: TimeInterval, reserve: TimeInterval = 0) -> Bool {
         let age = now - issuedAt
-        return age <= WatchLoginMessage.maximumAge && age >= -WatchLoginMessage.clockSkew
+        return age <= WatchLoginMessage.maximumAge - reserve && age >= -WatchLoginMessage.clockSkew
     }
 
     /// The token of a `tg://login?token=...` link (base64url), nil for anything else.

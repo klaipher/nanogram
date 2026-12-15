@@ -57,8 +57,9 @@ public struct WatchLoginRouter {
     }
 
     /// How long after its link went stale a prompt stays up, so the refreshed link the watch sends about when the old
-    /// one expires (token refresh plus transfer latency) replaces it silently instead of re-asking.
-    public static let expiryGrace: TimeInterval = 5
+    /// one expires (token refresh plus transfer latency, a slow watch clock) replaces it silently; larger than the clock
+    /// skew allowed. A tap in the grace only ever gets the expired message, `confirm` still wants a fresh link.
+    public static let expiryGrace: TimeInterval = WatchLoginMessage.clockSkew + 5
 
     private var pending: Approval?
     private var lastToken: Data?
@@ -147,7 +148,7 @@ public struct WatchLoginRouter {
             return .nothingPending
         }
         self.pending = nil
-        guard pending.request.isFresh(now: now) else {
+        guard pending.request.isFresh(now: now, reserve: WatchLoginMessage.approvalReserve) else {
             return .expired
         }
         self.lastToken = pending.request.token
