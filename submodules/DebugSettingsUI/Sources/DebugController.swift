@@ -26,6 +26,7 @@ import CpuProfiler
 import CrashReporting
 import ContextUI
 import ChatMessageLocalTranscription
+import ChatInputDictation
 import ChatInputDictationEngine
 
 private final class DebugControllerArguments {
@@ -296,7 +297,6 @@ private enum DebugControllerSection: Int32 {
     case sticker
     case experiments
     case streamsAndCalls
-    case voiceTranscription
     case performance
     case translation
     case web
@@ -377,7 +377,6 @@ enum DebugControllerEntry: ItemListNodeEntry {
     case callsAdvancedDucking(Bool)
     case callsGroupNoiseMode(Int32)
     case callsThermalVideoLadder(Bool)
-    case transcriptionHeader
     case transcriptionEngine(Int32)
     case transcriptionEngineInfo
     case performanceHeader(PresentationTheme)
@@ -411,10 +410,8 @@ enum DebugControllerEntry: ItemListNodeEntry {
             return DebugControllerSection.experiments.rawValue
         case .simBindingHeader, .simPlanStatusCheck, .simPlanStatusInfo:
             return DebugControllerSection.simBinding.rawValue
-        case .callsHeader, .callsLivestreamHardwareDecoding, .callsNativeCapturePath, .callsSystemNoiseSuppression, .callsAdvancedDucking, .callsGroupNoiseMode, .callsThermalVideoLadder:
+        case .callsHeader, .callsLivestreamHardwareDecoding, .callsNativeCapturePath, .callsSystemNoiseSuppression, .callsAdvancedDucking, .callsGroupNoiseMode, .callsThermalVideoLadder, .transcriptionEngine, .transcriptionEngineInfo:
             return DebugControllerSection.streamsAndCalls.rawValue
-        case .transcriptionHeader, .transcriptionEngine, .transcriptionEngineInfo:
-            return DebugControllerSection.voiceTranscription.rawValue
         case .performanceHeader, .frameHitchLog:
             return DebugControllerSection.performance.rawValue
         case .springSendAnimation, .fakeWalletTransfers, .stickerRendererMode, .disableImageContentAnalysis, .disableLanguageRecognition, .enableVoipTcp, .chatMediaEditorLegacy, .mediaGridLegacy, .sharedMediaGridLegacy, .storyLegacyVideoWriter, .chatLegacyVideoWriter, .chatSideListLegacy:
@@ -593,10 +590,8 @@ enum DebugControllerEntry: ItemListNodeEntry {
             return 172
         case .callsThermalVideoLadder:
             return 173
-        case .transcriptionHeader:
-            // Its own section, so these ids only order it inside itself.
-            return 180
         case .transcriptionEngine:
+            // The engine picker is the last row of "Streams & Calls" (it was a section of its own for a moment).
             return 181
         case .transcriptionEngineInfo:
             return 182
@@ -689,11 +684,9 @@ enum DebugControllerEntry: ItemListNodeEntry {
             return ItemListTextItem(presentationData: presentationData, text: .plain("Developer diagnostics. Leave these at their defaults unless asked by support."), sectionId: self.section)
         case .callsHeader:
             return ItemListSectionHeaderItem(presentationData: presentationData, text: "STREAMS & CALLS", sectionId: self.section)
-        case .transcriptionHeader:
-            return ItemListSectionHeaderItem(presentationData: presentationData, text: "VOICE TRANSCRIPTION", sectionId: self.section)
         case let .transcriptionEngine(value):
             let choice = TranscriptionEngineChoice(rawValue: value) ?? .automatic
-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: "Engine", label: debugTranscriptionEngineTitle(choice), sectionId: self.section, style: .blocks, action: {
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: "Voice Transcription Engine", label: debugTranscriptionEngineTitle(choice), sectionId: self.section, style: .blocks, action: {
                 let presentationData = arguments.sharedContext.currentPresentationData.with { $0 }
                 let actionSheet = ActionSheetController(presentationData: presentationData)
                 var items: [ActionSheetItem] = [
@@ -702,11 +695,20 @@ enum DebugControllerEntry: ItemListNodeEntry {
                 for option in TranscriptionEngineChoice.allCases {
                     items.append(ActionSheetButtonItem(title: debugTranscriptionEngineTitle(option), color: .accent, action: { [weak actionSheet] in
                         actionSheet?.dismissAnimated()
-                        let _ = updateNanogramFeaturesSettingsInteractively(accountManager: arguments.sharedContext.accountManager, { settings in
+                        let _ = (updateNanogramFeaturesSettingsInteractively(accountManager: arguments.sharedContext.accountManager, { settings in
                             var settings = settings
                             settings.transcriptionEngine = option.rawValue
                             return settings
-                        }).start()
+                        })
+                        |> deliverOnMainQueue).start(completed: {
+                            // As the Features screen did: the chosen languages' install state is read again, and what they
+                            // need downloads when this phone transcribes on the device.
+                            let features = NanogramFeaturesSettings.current.with { $0 }
+                            NanogramTranscriptionDownloads.shared.refresh(choice: option, languages: features.transcriptionLanguages)
+                            if let context = arguments.context, ChatInputDictationModels.speechSettings.transcribesLocally(isPremium: context.isPremium), ChatInputDictationModels.isAvailable, DictationDeviceCapability.supportsTinyASR {
+                                NanogramTranscriptionDownloads.shared.prepare(languages: features.transcriptionLanguages, choice: option)
+                            }
+                        })
                     }))
                 }
                 actionSheet.setItemGroups([
@@ -950,12 +952,18 @@ enum DebugControllerEntry: ItemListNodeEntry {
             return ItemListActionItem(presentationData: presentationData, systemStyle: .glass, title: "Reset Debug Settings", kind: .destructive, alignment: .natural, sectionId: self.section, style: .blocks, action: {
                 // Upstream 13.5's concurrent audio session switch is read at launch from its UserDefaults mirror.
                 UserDefaults.standard.set(ExperimentalUISettings.defaultSettings.concurrentAudioSession, forKey: ExperimentalUISettings.concurrentAudioSessionDefaultsKey)
+                // The transcription engine is a Debug row now, so it goes back to Automatic with the others.
+                let _ = updateNanogramFeaturesSettingsInteractively(accountManager: arguments.sharedContext.accountManager, { settings in
+                    var settings = settings
+                    settings.transcriptionEngine = NanogramFeaturesSettings.defaultSettings.transcriptionEngine
+                    return settings
+                }).start()
                 let _ = (updateExperimentalUISettingsInteractively(accountManager: arguments.sharedContext.accountManager, { settings in
                     return settings.resettingDebugSwitches()
                 })
                 |> deliverOnMainQueue).start(completed: {
                     if let context = arguments.context {
-                        let controller = textAlertController(context: context, title: nil, text: "Debug settings are back to their defaults (Nanogram Features are kept). Restart the app.", actions: [TextAlertAction(type: .genericAction, title: "OK", action: {})])
+                        let controller = textAlertController(context: context, title: nil, text: "Debug settings are back to their defaults (Widgets, Live Activities and Shortcuts are kept). Restart the app.", actions: [TextAlertAction(type: .genericAction, title: "OK", action: {})])
                         arguments.presentController(controller, nil)
                     }
                 })
@@ -1749,7 +1757,6 @@ func debugControllerEntries(environment: DebugControllerEntriesEnvironment, them
         entries.append(.callsGroupNoiseMode(experimentalSettings.callsGroupNoiseMode))
         entries.append(.callsThermalVideoLadder(experimentalSettings.callsThermalVideoLadder))
 
-        entries.append(.transcriptionHeader)
         entries.append(.transcriptionEngine(transcriptionEngine))
         entries.append(.transcriptionEngineInfo)
         
