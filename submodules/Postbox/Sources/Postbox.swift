@@ -6364,6 +6364,30 @@ public class Postbox {
         }
     }
 
+    private let sharedItemCollectionsViewLock = NSLock()
+    private var sharedItemCollectionsViewSources: [ItemCollectionId.Namespace: SharedItemCollectionsViewSource] = [:]
+
+    /// `itemCollectionsView(orderedItemListCollectionIds: [], namespaces: [namespace], aroundIndex: nil, count: <all>)`, one
+    /// live view shared by every caller (see `SharedItemCollectionsViewSource`): for the namespaces read as a whole at
+    /// every keystroke or keyboard opening, such as the emoji packs.
+    public func sharedItemCollectionsView(namespace: ItemCollectionId.Namespace) -> Signal<ItemCollectionsView, NoError> {
+        self.sharedItemCollectionsViewLock.lock()
+        defer {
+            self.sharedItemCollectionsViewLock.unlock()
+        }
+        if let source = self.sharedItemCollectionsViewSources[namespace] {
+            return source.signal()
+        }
+        let source = SharedItemCollectionsViewSource(makeSignal: { [weak self] in
+            guard let self else {
+                return .complete()
+            }
+            return self.itemCollectionsView(orderedItemListCollectionIds: [], namespaces: [namespace], aroundIndex: nil, count: 10000000)
+        })
+        self.sharedItemCollectionsViewSources[namespace] = source
+        return source.signal()
+    }
+
     public func itemCollectionsView(
         orderedItemListCollectionIds: [Int32],
         namespaces: [ItemCollectionId.Namespace],

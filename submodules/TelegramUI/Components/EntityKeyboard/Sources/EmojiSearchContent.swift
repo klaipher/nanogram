@@ -227,7 +227,7 @@ public final class EmojiSearchContent: ASDisplayNode, EntitySearchContainerNode 
                         let resultSignal = signal
                         |> mapToSignal { keywords -> Signal<[EmojiPagerContentComponent.ItemGroup], NoError> in
                             return combineLatest(
-                                context.account.postbox.itemCollectionsView(orderedItemListCollectionIds: [], namespaces: [Namespaces.ItemCollection.CloudEmojiPacks], aroundIndex: nil, count: 10000000),
+                                context.account.postbox.sharedItemCollectionsView(namespace: Namespaces.ItemCollection.CloudEmojiPacks),
                                 context.engine.stickers.availableReactions(),
                                 hasPremium
                             )

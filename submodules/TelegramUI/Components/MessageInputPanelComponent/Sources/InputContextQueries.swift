@@ -247,7 +247,7 @@ private func updatedContextQueryResultStateForQuery(context: AccountContext, cha
     
         if query.isSingleEmoji {
             return combineLatest(
-                context.account.postbox.itemCollectionsView(orderedItemListCollectionIds: [], namespaces: [Namespaces.ItemCollection.CloudEmojiPacks], aroundIndex: nil, count: 10000000),
+                context.account.postbox.sharedItemCollectionsView(namespace: Namespaces.ItemCollection.CloudEmojiPacks),
                 hasPremium
             )
             |> map { view, hasPremium -> [(String, TelegramMediaFile?, String)] in
@@ -290,7 +290,7 @@ private func updatedContextQueryResultStateForQuery(context: AccountContext, cha
             |> castError(ChatContextQueryError.self)
             |> mapToSignal { keywords -> Signal<(ChatPresentationInputQueryResult?) -> ChatPresentationInputQueryResult?, ChatContextQueryError> in
                 return combineLatest(
-                    context.account.postbox.itemCollectionsView(orderedItemListCollectionIds: [], namespaces: [Namespaces.ItemCollection.CloudEmojiPacks], aroundIndex: nil, count: 10000000),
+                    context.account.postbox.sharedItemCollectionsView(namespace: Namespaces.ItemCollection.CloudEmojiPacks),
                     hasPremium
                 )
                 |> map { view, hasPremium -> [(String, TelegramMediaFile?, String)] in
