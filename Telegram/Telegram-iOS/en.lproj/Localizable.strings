@@ -1782,6 +1782,7 @@
 "WatchLogin.SignIn" = "Sign In";
 "WatchLogin.NotNow" = "Not Now";
 "WatchLogin.Failed" = "Could not sign in the Apple Watch. Try again from the watch.";
+"WatchLogin.Expired" = "The sign-in code on your Apple Watch expired. Open Nanogram on the watch and try again.";
 "Watch.AppName" = "Nanogram";
 "Watch.Compose.AddContact" = "Choose Contact";
 "Watch.Compose.CreateMessage" = "Create Message";

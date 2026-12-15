@@ -60,6 +60,19 @@ struct AccountRegistry {
         }
     }
 
+    /// The data-protection lock (the file is unreadable until the first unlock after a restart) and plain permission
+    /// errors clear on their own; anything else (I/O, corruption of the volume) does not.
+    static func isProtectionError(_ error: Error) -> Bool {
+        let nsError = error as NSError
+        if nsError.domain == NSCocoaErrorDomain, nsError.code == NSFileReadNoPermissionError {
+            return true
+        }
+        let underlying = nsError.userInfo[NSUnderlyingErrorKey] as? NSError
+        return [nsError, underlying].contains { candidate in
+            candidate?.domain == NSPOSIXErrorDomain && (candidate?.code == Int(EPERM) || candidate?.code == Int(EACCES))
+        }
+    }
+
     func save(_ state: AccountRegistryState) throws {
         let data = try JSONEncoder().encode(state)
         try writeData(data, [.atomic])
@@ -81,7 +94,7 @@ struct AccountRegistry {
 
     /// One account per `<uuid>` directory that holds a non-empty td.binlog. TDLib deletes the binlog
     /// of a logged-out database and an account the user removed loses its whole directory, so
-    /// neither comes back. `useTestDc` is not stored in the directory: production is assumed.
+    /// neither comes back. `useTestDc` is not stored in the directory: only production databases (td.binlog) are rebuilt; a test-DC database (td_test.binlog) is skipped.
     static func orphanedAccountsOnDisk(in baseDir: URL, fileManager: FileManager = .default) -> [Account] {
         guard let names = try? fileManager.contentsOfDirectory(atPath: baseDir.path) else { return [] }
         return names.compactMap { name -> Account? in

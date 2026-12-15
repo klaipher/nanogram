@@ -16,6 +16,14 @@ final class AccountManager: TDClientLifecycleDelegate {
     /// accounts.json exists but could not be read or decoded. Nothing may create an account or write
     /// the registry until a later read succeeds: the TDLib databases are still on disk.
     private(set) var registryUnavailable = false
+    /// The registry has failed to read for a while with an error that is not the file-protection lock (which clears
+    /// itself after the first unlock), so retrying alone will not help. `startOver()` rebuilds from the TDLib databases.
+    private(set) var canStartOver = false
+    private var nonProtectionReadFailures = 0
+    private var firstNonProtectionFailureAt: Foundation.Date?
+    /// How long and how many times a read must fail, apart from the file-protection lock, before offering "Start over".
+    static let startOverAfterFailures = 2
+    static let startOverAfterSeconds: TimeInterval = 5
 
     private let registry: AccountRegistry
     private let factory: TDClientFactory
@@ -74,11 +82,15 @@ final class AccountManager: TDClientLifecycleDelegate {
             logger.warning("registry load failed: \(error.localizedDescription, privacy: .public) — not creating an account")
             WatchEventJournal.shared.record("accounts", "bootstrap", detail: "registry unreadable \(nsError.domain) \(nsError.code)")
             registryUnavailable = true
-            lastError = "Couldn't read account list."
+            noteReadFailure(error)
+            lastError = canStartOver ? Self.startOverMessage : "Couldn't read account list."
             return
         }
         if registryUnavailable { lastError = nil }
         registryUnavailable = false
+        canStartOver = false
+        nonProtectionReadFailures = 0
+        firstNonProtectionFailureAt = nil
         self.accounts = state.accounts
         self.activeAccountId = state.activeAccountId
         WatchEventJournal.shared.record("accounts", "bootstrap", detail: "loaded \(state.accounts.count) accounts")
@@ -104,6 +116,38 @@ final class AccountManager: TDClientLifecycleDelegate {
         if let id = activeAccountId, let account = accounts.first(where: { $0.id == id }) {
             startClient(for: account)
         }
+    }
+
+    static let startOverMessage = "The account list can't be read. Start over to rebuild it from the saved data on this watch."
+
+    /// Called after a read error with no end in sight: rebuilds the registry from the TDLib databases still on disk
+    /// (nothing in them is touched), or starts a fresh account when there are none.
+    func startOver() {
+        guard registryUnavailable, canStartOver else { return }
+        WatchEventJournal.shared.record("accounts", "start over", detail: "registry unreadable, rebuilding from the databases")
+        registryUnavailable = false
+        canStartOver = false
+        nonProtectionReadFailures = 0
+        firstNonProtectionFailureAt = nil
+        lastError = nil
+        accounts = []
+        activeAccountId = nil
+        if rebuildFromDatabases(reason: "start over") { return }
+        appendAndStart(account: makeNewAccount(useTestDc: false))
+    }
+
+    private func noteReadFailure(_ error: Error) {
+        guard !AccountRegistry.isProtectionError(error) else {
+            nonProtectionReadFailures = 0
+            firstNonProtectionFailureAt = nil
+            canStartOver = false
+            return
+        }
+        nonProtectionReadFailures += 1
+        let first = firstNonProtectionFailureAt ?? now()
+        firstNonProtectionFailureAt = first
+        canStartOver = nonProtectionReadFailures >= Self.startOverAfterFailures
+            && now().timeIntervalSince(first) >= Self.startOverAfterSeconds
     }
 
     /// Ensures at least one account exists by creating and starting a fresh
@@ -145,6 +189,7 @@ final class AccountManager: TDClientLifecycleDelegate {
     /// Forwards the app's scene phase to the live client (and to any client started later).
     func setSceneActive(_ active: Bool) {
         isSceneActive = active
+        WatchLoginRelay.shared.setSceneActive(active)
         activeClient?.setSceneActive(active)
     }
 
@@ -232,6 +277,10 @@ final class AccountManager: TDClientLifecycleDelegate {
         persist()
     }
 
+    func otherSignedInUserIds(besides client: TDClient) -> [Int64] {
+        accounts.filter { $0.id != client.account.id }.compactMap(\.userId)
+    }
+
     func tdClient(_ client: TDClient, didDestroyItselfWithReason reason: TDClientDestroyReason) {
         switch reason {
         case .stuckLoggingOut:
@@ -316,6 +365,8 @@ final class AccountManager: TDClientLifecycleDelegate {
     /// is cleared so transient hiccups don't show forever.
     @discardableResult
     private func persist() -> Bool {
+        // The registry on disk could not be read: writing now would replace accounts we have not seen.
+        guard !registryUnavailable else { return false }
         let state = AccountRegistryState(version: 1, activeAccountId: activeAccountId, accounts: accounts)
         do {
             try registry.save(state)

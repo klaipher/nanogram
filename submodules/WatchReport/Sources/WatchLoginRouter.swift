@@ -24,6 +24,23 @@ public struct WatchLoginRouter {
         case busy
         /// The person said "Not now" a moment ago.
         case declined
+        /// Every phone account is already signed in on the watch (Add Account there): nothing to offer.
+        case alreadyOnWatch
+    }
+
+    /// What the person's tap on "Sign in" amounts to.
+    public enum Confirmation: Equatable, Sendable {
+        case approved(Approval)
+        /// The link expired before the tap: nothing was approved; the watch shows a new one.
+        case expired
+        case nothingPending
+
+        public var approval: Approval? {
+            if case let .approved(approval) = self {
+                return approval
+            }
+            return nil
+        }
     }
 
     public enum Decision: Equatable, Sendable {
@@ -50,15 +67,32 @@ public struct WatchLoginRouter {
         return self.pending != nil
     }
 
-    /// `activeUserId` is the phone's current account, used when the watch does not know its own.
-    public mutating func receive(_ request: WatchLoginRequest, accounts: [WatchLoginAccount], activeUserId: Int64?, now: TimeInterval) -> Decision {
+    /// A prompt whose link has expired is dropped; true when there was one. The caller takes its alert down.
+    @discardableResult
+    public mutating func expire(now: TimeInterval) -> Bool {
+        guard let pending = self.pending, !pending.request.isFresh(now: now) else {
+            return false
+        }
+        self.pending = nil
+        return true
+    }
+
+    /// `activeUserId` is the phone's current account, used when the watch does not know its own. Accounts the
+    /// watch already has (`request.watchUserIds`) are never offered; a watch with none (a fresh install) takes any.
+    public mutating func receive(_ request: WatchLoginRequest, accounts allAccounts: [WatchLoginAccount], activeUserId: Int64?, now: TimeInterval) -> Decision {
         guard request.isFresh(now: now) else {
             return .ignore(.stale)
         }
-        guard !accounts.isEmpty else {
+        guard !allAccounts.isEmpty else {
             return .ignore(.noAccount)
         }
-        let wanted = request.userId ?? activeUserId ?? accounts[0].userId
+        // A prompt that outlived its link must not block the new one.
+        self.expire(now: now)
+        let accounts = allAccounts.filter { !request.watchUserIds.contains($0.userId) }
+        guard !accounts.isEmpty else {
+            return .ignore(.alreadyOnWatch)
+        }
+        let wanted = request.userId ?? activeUserId.flatMap { id in accounts.contains(where: { $0.userId == id }) ? id : nil } ?? accounts[0].userId
         guard let account = accounts.first(where: { $0.userId == wanted }) else {
             return .ignore(.unknownAccount)
         }
@@ -79,17 +113,17 @@ public struct WatchLoginRouter {
         return .prompt(account)
     }
 
-    /// The person tapped "Sign in". Nil when the link has expired meanwhile: the watch shows a new one and asks again.
-    public mutating func confirm(now: TimeInterval) -> Approval? {
+    /// The person tapped "Sign in". `.expired` when the link ran out meanwhile: the watch shows a new one and asks again.
+    public mutating func confirm(now: TimeInterval) -> Confirmation {
         guard let pending = self.pending else {
-            return nil
+            return .nothingPending
         }
         self.pending = nil
         guard pending.request.isFresh(now: now) else {
-            return nil
+            return .expired
         }
         self.lastToken = pending.request.token
-        return pending
+        return .approved(pending)
     }
 
     /// The person tapped "Not now" (or the alert went away): stay quiet for a few minutes.

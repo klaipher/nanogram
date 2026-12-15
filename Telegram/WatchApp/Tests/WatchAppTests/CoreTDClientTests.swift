@@ -157,6 +157,70 @@ final class CoreTDClientSceneTests: XCTestCase {
         XCTAssertNil(authLossDetail(previous: .ready, new: .ready, accountHadUser: true, requestedByApp: false))
     }
 
+    // MARK: What TDClient.handle does on each state change
+
+    private func effects(_ previous: AuthState, _ new: AuthState, requested: Bool = false, hadUser: Bool = true, attempts: Int = 0) -> AuthTransitionEffects {
+        AuthTransitionEffects.make(previous: previous, new: new, requestedByApp: requested, accountHadUser: hadUser, restartAttemptsMade: attempts)
+    }
+
+    /// The app's own close() (account switch): closing, then closed. Nothing is journaled, restarted or destroyed.
+    func testAppRequestedCloseSchedulesNothing() {
+        let closing = effects(.ready, .closing, requested: true)
+        XCTAssertNil(closing.loss)
+        XCTAssertFalse(closing.armWatchdog)
+        XCTAssertTrue(closing.cancelWatchdog, "a slow close must not end in destroy()")
+        XCTAssertTrue(closing.dropStores)
+        let closed = effects(.closing, .closed, requested: true)
+        XCTAssertFalse(closed.scheduleRestart)
+        XCTAssertFalse(closed.journalNotRecreated)
+        XCTAssertNil(closed.loss)
+    }
+
+    func testAppRequestedLogOutAndWatchdogDestroyJournalAndRestartNothing() {
+        let loggingOut = effects(.ready, .loggingOut, requested: true)
+        XCTAssertNil(loggingOut.loss)
+        XCTAssertTrue(loggingOut.armWatchdog, "TDLib's own loggingOut still gets the watchdog")
+        XCTAssertFalse(effects(.loggingOut, .closed, requested: true).scheduleRestart, "destroy() leads to closed: no recreation of a deleted database")
+    }
+
+    func testRevokeJournalsAndArmsTheWatchdog() {
+        let revoke = effects(.ready, .loggingOut)
+        XCTAssertEqual(revoke.loss, .sessionEndedByTelegram("left ready -> loggingOut, not requested by the app"))
+        XCTAssertTrue(revoke.armWatchdog)
+        XCTAssertFalse(revoke.cancelWatchdog)
+        XCTAssertTrue(revoke.dropStores)
+    }
+
+    func testTDLibSelfCloseSchedulesExactlyOneRestart() {
+        XCTAssertFalse(effects(.ready, .closing).scheduleRestart, "only closed restarts")
+        XCTAssertTrue(effects(.closing, .closed).scheduleRestart)
+        let second = effects(.closing, .closed, attempts: 1)
+        XCTAssertFalse(second.scheduleRestart)
+        XCTAssertTrue(second.journalNotRecreated)
+    }
+
+    func testRevokedKeyLandingOnQrIsJournaledAndOffersTheLoginToThePhone() {
+        let qr = effects(.starting, .waitPhoneNumber)
+        XCTAssertEqual(qr.loss, .loginRequiredAgain("login required again for an account that had signed in"))
+        XCTAssertNil(effects(.starting, .waitPhoneNumber, hadUser: false).loss)
+        let link = effects(.waitPhoneNumber, .waitOtherDeviceConfirmation(link: "tg://login?token=AAAAAAAAAAAA"))
+        XCTAssertTrue(link.relayLogin)
+        XCTAssertFalse(link.clearRelay)
+    }
+
+    func testAnyNonQrStateClearsTheRelay() {
+        for state in [AuthState.ready, .closing, .closed, .loggingOut, .waitPhoneNumber, .waitTdlibParameters] {
+            let result = effects(.waitOtherDeviceConfirmation(link: "tg://login?token=AAAAAAAAAAAA"), state)
+            XCTAssertTrue(result.clearRelay, "\(state)")
+            XCTAssertFalse(result.relayLogin, "\(state)")
+        }
+    }
+
+    func testOnlyTeardownStatesDropTheStores() {
+        XCTAssertFalse(effects(.waitPhoneNumber, .ready).dropStores)
+        XCTAssertTrue(effects(.ready, .closed).dropStores)
+    }
+
     // MARK: Unexpected close recovery
 
     func testUnexpectedCloseRecreatesTheClientOnce() {

@@ -274,6 +274,93 @@ final class CoreAccountManagerTests: XCTestCase {
         XCTAssertEqual(factory.made, [only.id])
         XCTAssertEqual(manager.activeAccountId, only.id)
     }
+
+    // MARK: Unreadable registry: no writes, and a way out
+
+    private var ioError: NSError { NSError(domain: NSCocoaErrorDomain, code: NSFileReadUnknownError, userInfo: [NSUnderlyingErrorKey: NSError(domain: NSPOSIXErrorDomain, code: Int(EIO))]) }
+
+    private final class Clock: @unchecked Sendable { var date = Date(timeIntervalSince1970: 1000) }
+
+    private func manager(_ double: RegistryDouble, factory: RecordingFactory, clock: Clock) -> AccountManager {
+        AccountManager(registry: double.registry, factory: factory, environment: [:], accountDirectoryRemover: { _ in }, now: { clock.date })
+    }
+
+    /// The doc comment promises it; the add-account path used to write over an account list it never read.
+    func testNothingIsPersistedWhileTheRegistryIsUnreadable() async {
+        let double = RegistryDouble(.failure(noPermission))
+        let factory = RecordingFactory()
+        let manager = manager(double, factory: factory)
+        manager.bootstrap()
+        await manager.addAccount(useTestDc: false)
+        XCTAssertTrue(double.written.isEmpty)
+        XCTAssertTrue(factory.made.isEmpty)
+        XCTAssertTrue(manager.accounts.isEmpty)
+    }
+
+    func testProtectionErrorsAreRecognised() {
+        XCTAssertTrue(AccountRegistry.isProtectionError(noPermission))
+        XCTAssertTrue(AccountRegistry.isProtectionError(NSError(domain: NSPOSIXErrorDomain, code: Int(EPERM))))
+        XCTAssertTrue(AccountRegistry.isProtectionError(NSError(domain: NSCocoaErrorDomain, code: 1, userInfo: [NSUnderlyingErrorKey: NSError(domain: NSPOSIXErrorDomain, code: Int(EACCES))])))
+        XCTAssertFalse(AccountRegistry.isProtectionError(ioError))
+    }
+
+    func testProtectionLockNeverOffersStartOver() {
+        let clock = Clock()
+        let manager = manager(RegistryDouble(.failure(noPermission)), factory: RecordingFactory(), clock: clock)
+        manager.bootstrap()
+        clock.date.addTimeInterval(60)
+        manager.ensureAccountExists()
+        manager.ensureAccountExists()
+        XCTAssertTrue(manager.registryUnavailable)
+        XCTAssertFalse(manager.canStartOver)
+        XCTAssertEqual(manager.lastError, "Couldn't read account list.")
+    }
+
+    func testPersistentIoErrorOffersStartOverOnlyAfterAWhile() {
+        let clock = Clock()
+        let manager = manager(RegistryDouble(.failure(ioError)), factory: RecordingFactory(), clock: clock)
+        manager.bootstrap()
+        manager.ensureAccountExists()
+        XCTAssertFalse(manager.canStartOver, "two quick failures at launch are not persistent")
+        clock.date.addTimeInterval(AccountManager.startOverAfterSeconds + 1)
+        manager.ensureAccountExists()
+        XCTAssertTrue(manager.canStartOver)
+        XCTAssertEqual(manager.lastError, AccountManager.startOverMessage)
+    }
+
+    func testStartOverRebuildsFromTheDatabasesAndWritesTheRegistry() throws {
+        let clock = Clock()
+        let orphan = CoreAccountFixtures.account(activeAt: 5)
+        let double = RegistryDouble(.failure(ioError))
+        double.orphans = [orphan]
+        let factory = RecordingFactory()
+        let manager = manager(double, factory: factory, clock: clock)
+        manager.bootstrap()
+        clock.date.addTimeInterval(10)
+        manager.ensureAccountExists()
+        manager.startOver()
+        XCTAssertFalse(manager.registryUnavailable)
+        XCTAssertFalse(manager.canStartOver)
+        XCTAssertEqual(factory.made, [orphan.id], "the database on disk is kept and used")
+        let saved = try JSONDecoder().decode(AccountRegistryState.self, from: try XCTUnwrap(double.written.last))
+        XCTAssertEqual(saved.accounts.map(\.id), [orphan.id])
+    }
+
+    func testStartOverWithoutDatabasesCreatesOneAccountAndIsInertBeforeItIsOffered() {
+        let clock = Clock()
+        let double = RegistryDouble(.failure(ioError))
+        let factory = RecordingFactory()
+        let manager = manager(double, factory: factory, clock: clock)
+        manager.bootstrap()
+        manager.startOver()
+        XCTAssertTrue(factory.made.isEmpty, "not offered yet: nothing happens")
+        clock.date.addTimeInterval(10)
+        manager.ensureAccountExists()
+        manager.startOver()
+        manager.startOver()
+        XCTAssertEqual(factory.made.count, 1)
+        XCTAssertEqual(manager.accounts.count, 1)
+    }
 }
 
 /// The filesystem side of rebuilding a lost registry: which `tdlib/<uuid>` directories count as accounts.

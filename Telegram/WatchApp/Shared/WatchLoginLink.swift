@@ -10,6 +10,13 @@ public enum WatchLoginMessage {
     public static let linkKey = "nanogram.watchLogin.link"
     public static let userIdKey = "nanogram.watchLogin.userId"
     public static let issuedAtKey = "nanogram.watchLogin.issuedAt"
+    /// The users already signed in on the watch (other than the account that is logging in again), so the phone does
+    /// not offer one of them again from Add Account.
+    public static let watchUserIdsKey = "nanogram.watchLogin.watchUserIds"
+    /// Phone to watch: the person said "Not now"; the watch stops relaying until its login screen is left.
+    public static let declinedKey = "nanogram.watchLogin.declined"
+    /// More than this many ids are not read.
+    public static let maximumWatchUserIds = 16
     /// A QR login token lives about 30 s on Telegram's side; the phone ignores a request older than this.
     public static let maximumAge: TimeInterval = 30
     /// The two clocks are synced, but not to the second.
@@ -22,13 +29,15 @@ public struct WatchLoginRequest: Equatable, Sendable {
     public let link: String
     /// The account the watch had signed in before, when it knows.
     public let userId: Int64?
+    /// Users signed in on the watch besides `userId`; the phone skips its accounts with these ids.
+    public let watchUserIds: [Int64]
     /// Unix seconds, the watch's clock, when TDLib produced the link.
     public let issuedAt: TimeInterval
     /// The decoded token of `link`.
     public let token: Data
 
     /// Nil unless `link` is a `tg://login?token=<base64url>` link with a plausible token.
-    public init?(link: String, userId: Int64?, issuedAt: TimeInterval) {
+    public init?(link: String, userId: Int64?, watchUserIds: [Int64] = [], issuedAt: TimeInterval) {
         guard issuedAt.isFinite, let token = WatchLoginRequest.token(fromLink: link) else {
             return nil
         }
@@ -37,6 +46,8 @@ public struct WatchLoginRequest: Equatable, Sendable {
         }
         self.link = link
         self.userId = userId
+        var seen = Set<Int64>()
+        self.watchUserIds = watchUserIds.filter { $0 > 0 && seen.insert($0).inserted }.prefix(WatchLoginMessage.maximumWatchUserIds).map { $0 }
         self.issuedAt = issuedAt
         self.token = token
     }
@@ -47,7 +58,8 @@ public struct WatchLoginRequest: Equatable, Sendable {
               let issuedAt = dictionary[WatchLoginMessage.issuedAtKey] as? Double else {
             return nil
         }
-        self.init(link: link, userId: (dictionary[WatchLoginMessage.userIdKey] as? NSNumber)?.int64Value, issuedAt: issuedAt)
+        let others = (dictionary[WatchLoginMessage.watchUserIdsKey] as? [NSNumber] ?? []).prefix(WatchLoginMessage.maximumWatchUserIds).map { $0.int64Value }
+        self.init(link: link, userId: (dictionary[WatchLoginMessage.userIdKey] as? NSNumber)?.int64Value, watchUserIds: others, issuedAt: issuedAt)
     }
 
     public var dictionary: [String: Any] {
@@ -58,6 +70,9 @@ public struct WatchLoginRequest: Equatable, Sendable {
         ]
         if let userId {
             result[WatchLoginMessage.userIdKey] = NSNumber(value: userId)
+        }
+        if !watchUserIds.isEmpty {
+            result[WatchLoginMessage.watchUserIdsKey] = watchUserIds.map { NSNumber(value: $0) }
         }
         return result
     }

@@ -63,6 +63,66 @@ func authLossDetail(previous: AuthState, new: AuthState, accountHadUser: Bool, r
     }
 }
 
+/// What `TDClient` does for one authorization-state change, decided apart from TDLib so the lines that decide
+/// whether a database is destroyed or a client recreated can be tested: the stuck-logout watchdog, the restart after
+/// a close the app did not ask for, what the journal says, and the QR relay.
+struct AuthTransitionEffects: Equatable {
+    enum Loss: Equatable {
+        case sessionEndedByTelegram(String)
+        case loginRequiredAgain(String)
+    }
+
+    var loss: Loss?
+    /// The QR login screen is up: offer its link to the iPhone (production accounts only; the caller checks that).
+    var relayLogin = false
+    /// Any other state: nothing left to relay.
+    var clearRelay = false
+    /// Only on TDLib's own `loggingOut`. An ordinary `close()` passes through `closing` and must never end in `destroy()`.
+    var armWatchdog = false
+    var cancelWatchdog = false
+    /// The per-account stores (chat list, open chat, sticker picker) are dropped.
+    var dropStores = false
+    /// A `closed` the app did not ask for, within the retry budget.
+    var scheduleRestart = false
+    /// A `closed` the app did not ask for, with the retry budget used up.
+    var journalNotRecreated = false
+
+    static func make(previous: AuthState, new: AuthState, requestedByApp: Bool, accountHadUser: Bool, restartAttemptsMade: Int) -> AuthTransitionEffects {
+        var effects = AuthTransitionEffects()
+        if let detail = authLossDetail(previous: previous, new: new, accountHadUser: accountHadUser, requestedByApp: requestedByApp) {
+            if case .loggingOut = new {
+                effects.loss = .sessionEndedByTelegram(detail)
+            } else {
+                effects.loss = .loginRequiredAgain(detail)
+            }
+        }
+        if case .waitOtherDeviceConfirmation = new {
+            effects.relayLogin = true
+        } else {
+            effects.clearRelay = true
+        }
+        if case .loggingOut = new {
+            effects.armWatchdog = true
+        } else {
+            effects.cancelWatchdog = true
+        }
+        switch new {
+        case .loggingOut, .closing, .closed:
+            effects.dropStores = true
+        default:
+            break
+        }
+        if case .closed = new {
+            if ClientRestartPolicy.shouldRestart(requestedByApp: requestedByApp, attemptsMade: restartAttemptsMade) {
+                effects.scheduleRestart = true
+            } else if !requestedByApp {
+                effects.journalNotRecreated = true
+            }
+        }
+        return effects
+    }
+}
+
 private func codeInfo(from info: AuthenticationCodeInfo) -> CodeInfo {
     CodeInfo(
         phoneNumber: info.phoneNumber,

@@ -89,7 +89,9 @@ final class BackgroundRefreshCoordinator {
 }
 
 /// How this process was started, from the application state at launch: a background refresh or a
-/// complication wakes the app in the background, the user opens it in the foreground.
+/// complication wakes the app in the background. The state is read in `App.init`, before the scene is active, so a
+/// launch the user started normally reports "inactive" (the label means "the user opened it"); "foreground" appears
+/// only if the app was already frontmost, and "background" is the one that tells the system's launches apart.
 @MainActor
 enum LaunchKind {
     static var current = "unknown"

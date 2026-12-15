@@ -12,7 +12,9 @@ struct AccountBootstrapView: View {
     var body: some View {
         AccountBootstrapContent(
             errorMessage: manager.lastError,
-            onRetry: { manager.ensureAccountExists() }
+            canStartOver: manager.canStartOver,
+            onRetry: { manager.ensureAccountExists() },
+            onStartOver: { manager.startOver() }
         )
         .task { manager.ensureAccountExists() }
     }
@@ -24,7 +26,9 @@ struct AccountBootstrapView: View {
 /// failed.
 struct AccountBootstrapContent: View {
     let errorMessage: String?
+    var canStartOver = false
     let onRetry: () -> Void
+    var onStartOver: () -> Void = {}
 
     var body: some View {
         if let errorMessage {
@@ -41,6 +45,15 @@ struct AccountBootstrapContent: View {
                     .contentShape(Capsule())
                     .onTapGesture { onRetry() }
                     .accessibilityIdentifier("accountBootstrapRetry")
+                if canStartOver {
+                    Text("Start over")
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .background(Color.red.opacity(0.25), in: Capsule())
+                        .contentShape(Capsule())
+                        .onTapGesture { onStartOver() }
+                        .accessibilityIdentifier("accountBootstrapStartOver")
+                }
             }
             .padding()
         } else {
@@ -52,6 +65,12 @@ struct AccountBootstrapContent: View {
 #if DEBUG
 #Preview("Loading") {
     AccountBootstrapContent(errorMessage: nil, onRetry: {})
+        .background(Color.black)
+        .environment(\.colorScheme, .dark)
+}
+
+#Preview("Unreadable") {
+    AccountBootstrapContent(errorMessage: AccountManager.startOverMessage, canStartOver: true, onRetry: {}, onStartOver: {})
         .background(Color.black)
         .environment(\.colorScheme, .dark)
 }

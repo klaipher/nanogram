@@ -21,6 +21,12 @@ public final class WatchReportClient: Sendable {
         self.session.setLoginHandler(handler)
     }
 
+    /// Tells the watch the person said Not Now, so it stops offering links. Only when the watch is reachable: a late
+    /// "not now" delivered for an old login screen would only get in the way.
+    public func sendLoginDeclined() {
+        self.session.sendLoginDeclined()
+    }
+
     /// What "Send Report" adds: the watch's files and a README line about the watch (none when there is no watch).
     public func fetch(timeout: TimeInterval = 6, completion: @escaping @Sendable (WatchReportResult) -> Void) {
         self.session.fetch(timeout: timeout, completion: completion)
@@ -68,6 +74,17 @@ private final class WatchSessionDelegate: NSObject, WCSessionDelegate, @unchecke
         let handler = self.loginHandler
         self.lock.unlock()
         handler?(request)
+    }
+
+    func sendLoginDeclined() {
+        guard WCSession.isSupported() else {
+            return
+        }
+        let session = WCSession.default
+        guard session.activationState == .activated, session.isPaired, session.isReachable else {
+            return
+        }
+        session.sendMessage([WatchLoginMessage.declinedKey: true], replyHandler: nil, errorHandler: { _ in })
     }
 
     func fetch(timeout: TimeInterval, completion: @escaping @Sendable (WatchReportResult) -> Void) {
