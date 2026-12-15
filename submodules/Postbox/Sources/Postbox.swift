@@ -2456,8 +2456,9 @@ final class PostboxImpl {
 
         self.valueBox = valueBox
         // The WAL checkpoint a commit crosses the threshold for runs as its own queue task after the transaction, not
-        // inside its COMMIT (`scheduleDueCheckpoint`).
-        valueBox.setDefersThresholdCheckpoint(true)
+        // inside its COMMIT (`scheduleDueCheckpoint`). Only in the main process: an extension that does not pause its
+        // Postbox could be suspended in the middle of a deferred checkpoint holding WAL locks.
+        valueBox.setDefersThresholdCheckpoint(isMainProcess)
         
         self.isInTransaction = isInTransaction
         self.runningTransaction = runningTransaction
@@ -4359,7 +4360,13 @@ final class PostboxImpl {
             // going to the background) is told apart from one that worked. `ShortLogFilter` reads the wall time up to
             // the first " ms".
             let cpuMilliseconds = postboxCPUMilliseconds(start: startCPUTime, end: postboxThreadCPUTimeNanoseconds())
-            postboxLog("Postbox transaction took \(transactionDuration * 1000.0) ms (cpu \(String(format: "%.1f", cpuMilliseconds)) ms, commit \(String(format: "%.1f", commitDuration * 1000.0)) ms\(ProcessInfo.processInfo.isLowPowerModeEnabled ? ", low power" : "")), from: \(file):\(line)\(detail.flatMap({ " " + $0() }) ?? "")")
+            let lowPowerMode: Bool
+            if #available(macOS 12.0, iOS 9.0, *) {
+                lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
+            } else {
+                lowPowerMode = false
+            }
+            postboxLog("Postbox transaction took \(transactionDuration * 1000.0) ms (cpu \(String(format: "%.1f", cpuMilliseconds)) ms, commit \(String(format: "%.1f", commitDuration * 1000.0)) ms\(lowPowerMode ? ", low power" : "")), from: \(file):\(line)\(detail.flatMap({ " " + $0() }) ?? "")")
         }
         if self.slowTransactionLiveViewsLog.shouldLog(transactionDuration: transactionDuration, now: endTime) {
             // Every live view is updated by a transaction that touches what it shows: which kinds there are, and how

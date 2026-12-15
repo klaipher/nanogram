@@ -17,6 +17,9 @@ final class SharedItemCollectionsViewSource {
     private var latest: ItemCollectionsView?
     private var upstream: MetaDisposable?
     private var releaseGeneration: Int = 0
+    /// Subscribers are called here, never under `lock` and never on the thread that subscribed: what runs downstream
+    /// maps every emoji item. One serial queue keeps the values of one subscriber in order.
+    private let deliveryQueue = DispatchQueue(label: "SharedItemCollectionsViewSource.delivery", qos: .userInitiated)
 
     init(makeSignal: @escaping () -> Signal<ItemCollectionsView, NoError>) {
         self.makeSignal = makeSignal
@@ -47,15 +50,19 @@ final class SharedItemCollectionsViewSource {
         let index = self.subscribers.add({ value in
             subscriber.putNext(value)
         })
-        if let latest = self.latest {
-            subscriber.putNext(latest)
-        }
+        let replay = self.latest
         if self.upstream == nil {
             let upstream = MetaDisposable()
             self.upstream = upstream
             startedUpstream = upstream
         }
         self.lock.unlock()
+
+        if let replay {
+            self.deliveryQueue.async {
+                subscriber.putNext(replay)
+            }
+        }
 
         if let startedUpstream {
             startedUpstream.set(self.makeSignal().start(next: { [weak self, weak startedUpstream] value in
@@ -79,10 +86,12 @@ final class SharedItemCollectionsViewSource {
         }
         self.latest = value
         let receivers = self.subscribers.copyItems()
-        for receiver in receivers {
-            receiver(value)
-        }
         self.lock.unlock()
+        self.deliveryQueue.async {
+            for receiver in receivers {
+                receiver(value)
+            }
+        }
     }
 
     private func remove(_ index: Bag<(ItemCollectionsView) -> Void>.Index) {

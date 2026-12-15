@@ -1040,12 +1040,9 @@ public final class SqliteValueBox: ValueBox {
         checkTransactionResult(resultCode, database: self.database, operation: "COMMIT", mayTrap: self.mayTrap)
         if !resultCode {
             // Upstream 13.5: a failed COMMIT rolls back the tables it created, which the table caches still list.
-            // SQLite may leave the transaction open after a failed COMMIT (SQLITE_FULL, SQLITE_BUSY): the next BEGIN
-            // would then fail inside it. It is ended explicitly first, so the tables listing below sees the rolled back state.
-            if let handle = self.database?.handle, sqlite3_get_autocommit(handle) == 0 {
-                let rolledBack = self.database.execute("ROLLBACK")
-                postboxLog("SqliteValueBox: COMMIT failed, rolled back the open transaction (\(rolledBack ? "ok" : "failed"))")
-            }
+            // No explicit ROLLBACK: SQLITE_FULL/IOERR/NOMEM already rolled back inside SQLite, and after SQLITE_BUSY the
+            // open transaction can still be committed by the next attempt; rolling it back would drop writes that the
+            // in-memory caches and the sync state already treat as committed.
             self.reloadTables(database: self.database)
         }
         return resultCode
