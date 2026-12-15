@@ -64,14 +64,16 @@ genrule(
     rm -rf "$$BUILD_DIR"
     mkdir -p "$$BUILD_DIR"
 
-    # Pinned meson and ninja are extracted once as external repos (MODULE.bazel). Absolute paths: the build script cd's.
-    # The pinned ninja is a macOS binary, so Linux targets keep the host tools.
+    # Pinned meson, its pinned CPython (@meson_python, >= 3.10: Meson 1.12 refuses the system 3.9) and ninja are
+    # external repos (MODULE.bazel). Absolute paths: the build script cd's. Meson runs as `python3 meson.py`, never
+    # through its shebang. The pinned ninja is a macOS binary, so Linux targets keep the host ninja.
+    export MESON_PYTHON="$$(pwd)/$(execpath @meson_python//:bin/python3)"
+    export MESON_PY="$$(pwd)/$(execpath @meson//:meson.py)"
     if [ "$${BUILD_ARCH}" = "linux_x86_64" ] || [ "$${BUILD_ARCH}" = "linux_arm64" ]; then
         EXTRA_PATH=""
     else
-        MESON_DIR="$$(pwd)/$$(dirname $(execpath @meson//:meson.py))"
         NINJA_DIR="$$(pwd)/$$(dirname $(execpath @ninja//:ninja))"
-        EXTRA_PATH="$$MESON_DIR:$$NINJA_DIR"
+        EXTRA_PATH="$$NINJA_DIR"
     fi
 
     cp $(location :build-dav1d-bazel.sh) "$$BUILD_DIR/"
@@ -109,6 +111,8 @@ genrule(
     tools = [
         "@meson//:all",
         "@meson//:meson.py",
+        "@meson_python//:all",
+        "@meson_python//:bin/python3",
         "@ninja//:ninja",
     ],
     visibility = [

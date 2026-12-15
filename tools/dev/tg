@@ -133,6 +133,15 @@ cmd_doctor() {
     ; do
     [ -f "$ROOT/${sentinel%%:*}/${sentinel#*:}" ] || { warn "Source submodule is empty: ${sentinel%%:*} (run: tools/dev/tg setup)"; ok=1; }
   done
+  # Meson (dav1d) runs on a pinned standalone CPython >= 3.10 that Bazel downloads (build-system/python/meson_python.bzl),
+  # never on the system Python 3.9 and with no uv or Homebrew dependency. A static check of the pins; the first dav1d
+  # build fetches the archive (needs github.com once, then the Bazel repository cache).
+  if python3 "$ROOT/tools/dev/native/check_meson_python.py" >/dev/null; then
+    say "Meson 1.12 interpreter: pinned CPython (hermetic, fetched by Bazel)"
+  else
+    warn "The pinned Meson interpreter is inconsistent: python3 tools/dev/native/check_meson_python.py"
+    ok=1
+  fi
   local free; free="$(df -g "$ROOT" | awk 'NR==2{print $4}')"
   if [ "${free:-0}" -lt 60 ]; then
     warn "Only ${free} GB free. A first full debug build needs roughly 40-60 GB (output base + disk cache)."

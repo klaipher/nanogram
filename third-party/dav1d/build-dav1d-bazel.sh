@@ -98,12 +98,16 @@ rm -rf build
 mkdir build
 pushd build
 
-MESON_CMD=$(command -v meson.py 2>/dev/null || command -v meson 2>/dev/null || echo meson.py)
+# Meson 1.12 needs Python >= 3.10: the genrule passes the pinned interpreter (@meson_python) and meson.py (@meson).
+# No fallback to a `meson` or `python3` on PATH (the system Python 3.9 would make Meson exit, or worse, pass).
+: "${MESON_PYTHON:?MESON_PYTHON (pinned CPython >= 3.10) is not set: dav1d is built by the //third-party/dav1d genrule}"
+: "${MESON_PY:?MESON_PY (pinned meson.py) is not set: dav1d is built by the //third-party/dav1d genrule}"
+MESON_CMD=("$MESON_PYTHON" -I "$MESON_PY")
 
 if [ -n "$CROSSFILE" ]; then
-    $MESON_CMD setup .. --cross-file="$CROSSFILE" $MESON_OPTIONS
+    "${MESON_CMD[@]}" setup .. --cross-file="$CROSSFILE" $MESON_OPTIONS
 else
-    $MESON_CMD setup .. $MESON_OPTIONS
+    "${MESON_CMD[@]}" setup .. $MESON_OPTIONS
 fi
 ninja
 
