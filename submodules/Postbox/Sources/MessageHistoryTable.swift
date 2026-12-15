@@ -996,11 +996,11 @@ final class MessageHistoryTable: Table {
     ///   already holds and the author, never a forward author or source, and never adds a peer the first render lacked;
     /// - a thread's info (read from the thread index when the message is stored again);
     /// - a reply to another chat, associated media (`associatedMediaIds`, `Media.mediaIds`: custom emoji, custom
-    ///   reactions, styled buttons, a web page's emoji file) and stories (`associatedStoryIds`, `Media.storyIds`): a
-    ///   history fill stores these first and stores the message again to have its views render it with them
-    ///   (TelegramCore, 2026-10-13; `MessageHistoryViewLateAssociatedMessageTests`). That redraw goes through
-    ///   `Transaction.updateMessage` (the `.Update` path), which is not affected by this skip; the `addMessages` path
-    ///   guarded here is the fill's re-store of messages it stored before its associated data arrived.
+    ///   reactions, styled buttons, a web page's emoji file) and stories (`associatedStoryIds`, `Media.storyIds`):
+    ///   these are rendered into the message from other rows when it is stored again, and the views must keep getting
+    ///   that on an `addMessages` re-store (`MessageHistoryViewLateAssociatedMessageTests`). TelegramCore's own redraw
+    ///   after it stored the targets goes through `Transaction.updateMessage` (the `.Update` path), which this skip
+    ///   never touches; the guard keeps every other caller of `addMessages` on upstream's behaviour for these.
     ///
     /// `stableVersion` moves only when the stored content changes: an identical store keeps it. Its readers use it as
     /// "changed since I read it" (a confirmation, a fill, a live-location refetch, an account reset); a write that leaves
