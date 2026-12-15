@@ -189,10 +189,14 @@ marked (check) were not re-verified against the code; correct them on the next c
 
 ### Storage, media, performance
 - Media bubble content node (ChatMessageMediaBubbleContentNode) treats an empty visible rectangle as off-screen, so a video scrolled out of a partly visible message releases its reader (upstream: any .visible counts).
-- MTNetworkUsageManager (upstream: sync 1 s after traffic) coalesces the network-stats writes to 30 s and flushes on background and terminate.
-- Profile and Settings header emoji (PeerInfoHeaderNode) stop decoding while the screen is covered or the app is in the background, and the birthday row emoji also while scrolled off screen (upstream: always visible).
+- MTNetworkUsageManager (upstream: each instance syncs its own bytes 1 s after traffic) keeps pending bytes in one process-wide store per file, writes under a process-wide lock plus flock, coalesces the writes to 30 s in the foreground (1 s in the background and in extensions) and flushes synchronously on background and terminate. Shared core, MtProtoKit; the Mac takes it with the core pin.
+- Profile and Settings: the birthday row emoji (PeerInfoScreenLabeledValueItem) stops decoding while its row is scrolled off screen (upstream: always visible). The header title emoji are as upstream.
 - Emoji frame buffer pools (DCTMultiAnimationRendererImpl) are flushed on background and memory warning (upstream never flushes them).
-- Chat emoji and sticker panel data (ChatControllerNode, upstream builds it per chat and keeps it for the chat's life) is released when the chat is covered, in the background and on a memory warning, and rebuilt through our InputDataStartGate; the panel stays untouched while shown.
+- Chat emoji and sticker panel data (ChatControllerNode, upstream builds it per chat and keeps it for the chat's life) is released 20 s after the chat is covered, at once in the background and on a memory warning, and rebuilt through our InputDataStartGate (touch-down, focus, demand or panel mode); the idle build skips chats where nobody can post; the panel stays untouched while shown.
+- EmojiPagerContentComponent.Item holds `itemGift` behind a box (public API unchanged); installed-pack items of the emoji and sticker panels are shared by all chats of an account (EmojiSharedItemCache, upstream builds them per chat).
+- Memory detail log line (BackgroundDiagnostics) also prints size_allocated per malloc zone.
+- LegacyUI: the legacy TGLocalization is built on first read (warmed on a utility queue 3 s after launch) instead of on every strings update (upstream: built at launch).
+- `ios_lean_sync_core` = 2 means the core path in our build: `leanSyncCoreServerKeyMayChooseOneMachine = false` (core commit 30dbfbcf5) keeps the number 2 on the core path and the string "2" off, while upstream 13.5 treats 2 as the one machine (SyncCoreHost2), here reachable only through the Debug override and the simulator environment. Sync: when the owner flips the constant, update this line and the Debug text.
 - What: MediaBox / SQLite write accounting, HLS single write, GPU sticker paths (Debug Settings "Stickers: renderer": CPU / GPU for large / GPU for all, 5f0ec6522), animation cache decoding, per-module
   `-O`, timer and wake-up reductions.
   Cache walkers (time-based cleanup scan, automatic cache eviction) run at most once a day, not in the first minute
