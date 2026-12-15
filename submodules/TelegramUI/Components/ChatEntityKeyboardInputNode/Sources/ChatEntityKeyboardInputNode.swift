@@ -2485,7 +2485,9 @@ public final class EntityInputView: UIInputView, LegacyMessageInputPanelInputVie
 
         let semaphore = DispatchSemaphore(value: 0)
         var emojiComponent: EmojiPagerContentComponent?
-        let _ = EmojiPagerContentComponent.emojiInputData(
+        // One value is all this waits for. The panel signal never completes and counts as a user of the shared item
+        // cache while subscribed, so without take(1) the cache would stay in use for good.
+        let _ = (EmojiPagerContentComponent.emojiInputData(
             context: context,
             animationCache: self.animationCache,
             animationRenderer: self.animationRenderer,
@@ -2497,7 +2499,8 @@ public final class EntityInputView: UIInputView, LegacyMessageInputPanelInputVie
             areCustomEmojiEnabled: areCustomEmojiEnabled,
             chatPeerId: nil,
             forceHasPremium: forceHasPremium
-        ).start(next: { value in
+        )
+        |> take(1)).start(next: { value in
             emojiComponent = value
             semaphore.signal()
         })

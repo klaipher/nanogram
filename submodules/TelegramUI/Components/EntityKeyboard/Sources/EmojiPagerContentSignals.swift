@@ -203,6 +203,7 @@ public extension EmojiPagerContentComponent {
         // every item of every pack, so only a changed input goes on.
         let hasPremiumSignal: Signal<Bool, NoError> = forceHasPremium ? .single(true) : hasPremium(context: context, chatPeerId: chatPeerId, premiumIfSavedMessages: premiumIfSavedMessages)
         let sharedItemCache = context.account.postbox.emojiPanelSharedItemCache
+        let sharedItemSession = EmojiPanelSharedItemCache.Session()
         let itemReuseCache = EmojiItemReuseCache<EmojiPanelItemKey, EmojiPanelItemFingerprint, EmojiPagerContentComponent.Item>()
         let groupReuseCache = EmojiItemReuseCache<AnyHashable, EmojiReuseIdentityFingerprint<EmojiPagerContentComponent.ItemGroup, EmojiPagerContentComponent.Item>, EmojiPagerContentComponent.ItemGroup>()
         // Postbox hands a view's first value over inside its transaction, and a queue-less combineLatest maps on the
@@ -1394,13 +1395,14 @@ public extension EmojiPagerContentComponent {
                     }
                     
                     let resultItem = itemReusePass.value(
-                        for: EmojiPanelItemKey(collectionId: entry.index.collectionId, itemIndex: entry.index.itemIndex),
+                        for: EmojiPanelItemKey(collectionId: entry.index.collectionId, itemIndex: entry.index.itemIndex, icon: icon, tintMode: tintMode),
                         fingerprint: EmojiPanelItemFingerprint(file: item.file, icon: icon, tintMode: tintMode),
                         make: {
                             // Shared with every other chat of the account (EmojiSharedItemCache).
                             return sharedItemCache.value(
-                                for: EmojiPanelItemKey(collectionId: entry.index.collectionId, itemIndex: entry.index.itemIndex),
+                                for: EmojiPanelItemKey(collectionId: entry.index.collectionId, itemIndex: entry.index.itemIndex, icon: icon, tintMode: tintMode),
                                 fingerprint: EmojiPanelItemFingerprint(file: item.file, icon: icon, tintMode: tintMode),
+                                session: sharedItemSession,
                                 make: {
                                     let animationData = EntityKeyboardAnimationData(file: item.file)
                                     return EmojiPagerContentComponent.Item(
@@ -1577,6 +1579,7 @@ public extension EmojiPagerContentComponent {
                 }
             }
             
+            sharedItemCache.commitPass(sharedItemSession, keys: itemReusePass.keys)
             itemReuseCache.commit(itemReusePass)
             
             var groupReusePass = groupReuseCache.beginPass()
@@ -1659,7 +1662,7 @@ public extension EmojiPagerContentComponent {
             )
         }
         return emojiItems
-        |> usingEmojiPanelSharedItemCache(sharedItemCache)
+        |> usingEmojiPanelSharedItemCache(sharedItemCache, session: sharedItemSession)
     }
     
     enum StickersSubject {
@@ -1772,6 +1775,7 @@ public extension EmojiPagerContentComponent {
         // As in emojiInputData: build off the Postbox queue, whose views deliver their first value inside a transaction.
         let buildQueue = Queue(name: "EmojiPagerContentSignals.stickerInputData", qos: .userInitiated)
         let sharedItemCache = context.account.postbox.emojiPanelSharedItemCache
+        let sharedItemSession = EmojiPanelSharedItemCache.Session()
         let stickerItems: Signal<EmojiPagerContentComponent, NoError> = combineLatest(
             queue: buildQueue,
             context.account.postbox.itemCollectionsView(orderedItemListCollectionIds: stickerOrderedItemListCollectionIds, namespaces: stickerNamespaces, aroundIndex: nil, count: 10000000),
@@ -2038,6 +2042,7 @@ public extension EmojiPagerContentComponent {
                 }
             }
             
+            var sharedKeys = Set<EmojiPanelItemKey>()
             for entry in view.entries {
                 guard let item = entry.item as? StickerPackItem else {
                     continue
@@ -2048,9 +2053,12 @@ public extension EmojiPagerContentComponent {
                     tintMode = .primary
                 }
                 
+                let sharedKey = EmojiPanelItemKey(collectionId: entry.index.collectionId, itemIndex: entry.index.itemIndex, icon: .none, tintMode: tintMode)
+                sharedKeys.insert(sharedKey)
                 let resultItem = sharedItemCache.value(
-                    for: EmojiPanelItemKey(collectionId: entry.index.collectionId, itemIndex: entry.index.itemIndex),
+                    for: sharedKey,
                     fingerprint: EmojiPanelItemFingerprint(file: item.file, icon: .none, tintMode: tintMode),
+                    session: sharedItemSession,
                     make: {
                         let animationData = EntityKeyboardAnimationData(file: item.file)
                         return EmojiPagerContentComponent.Item(
@@ -2119,6 +2127,7 @@ public extension EmojiPagerContentComponent {
                     }
                 }
             }
+            sharedItemCache.commitPass(sharedItemSession, keys: sharedKeys)
             
             for featuredStickerPack in featuredStickerPacks {
                 if installedCollectionIds.contains(featuredStickerPack.info.id) {
@@ -2255,7 +2264,7 @@ public extension EmojiPagerContentComponent {
             )
         }
         return stickerItems
-        |> usingEmojiPanelSharedItemCache(sharedItemCache)
+        |> usingEmojiPanelSharedItemCache(sharedItemCache, session: sharedItemSession)
     }
     
     static func messageEffectsInputData(
@@ -2415,9 +2424,55 @@ public extension EmojiPagerContentComponent {
 }
 
 // Identity of an installed pack's item in the emoji panel.
+// The icon and the tint are part of the key: the same pack entry is a different item in a reaction list (locked icon),
+// a status list (accent tint) and a chat panel (primary tint), and those lists must not overwrite each other.
 struct EmojiPanelItemKey: Hashable {
+    enum IconVariant: Hashable {
+        case none
+        case locked
+        case premium
+        case text(String)
+        case customFile
+    }
+
+    enum TintVariant: Hashable {
+        case none
+        case accent
+        case primary
+        case custom(UIColor)
+    }
+
     let collectionId: ItemCollectionId
     let itemIndex: ItemCollectionItemIndex
+    let icon: IconVariant
+    let tint: TintVariant
+
+    init(collectionId: ItemCollectionId, itemIndex: ItemCollectionItemIndex, icon: EmojiPagerContentComponent.Item.Icon, tintMode: EmojiPagerContentComponent.Item.TintMode) {
+        self.collectionId = collectionId
+        self.itemIndex = itemIndex
+        switch icon {
+        case .none:
+            self.icon = .none
+        case .locked:
+            self.icon = .locked
+        case .premium:
+            self.icon = .premium
+        case let .text(text):
+            self.icon = .text(text)
+        case .customFile:
+            self.icon = .customFile
+        }
+        switch tintMode {
+        case .none:
+            self.tint = .none
+        case .accent:
+            self.tint = .accent
+        case .primary:
+            self.tint = .primary
+        case let .custom(color):
+            self.tint = .custom(color)
+        }
+    }
 }
 
 // Everything an installed pack's item is built from. An equal fingerprint gives an equal item.

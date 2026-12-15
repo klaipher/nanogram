@@ -28,6 +28,11 @@ final class EmojiItemReuseCache<Key: Hashable, Fingerprint: Equatable, Value> {
             return self.next
         }
 
+        /// The keys this pass asked for.
+        var keys: Set<Key> {
+            return Set(self.next.keys)
+        }
+
         mutating func value(for key: Key, fingerprint: Fingerprint, make: () -> Value) -> Value {
             if let entry = self.next[key], entry.fingerprint == fingerprint {
                 // The same key twice in a pass (a duplicate entry): share the value.
