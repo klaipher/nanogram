@@ -1127,3 +1127,12 @@ Entries below were in the code and CHANGELOG.md but not here; each was checked a
   `python3 tools/dev/native/check_accelerate.py` (also run by the pre-push hook: the pin's `src/kernels.rs` still
   declares and calls the cfg'd `accelerate` module, its `src/kernels/accelerate.rs` calls `cblas_sgemm`, and both BUILD
   files keep the feature and the framework).
+
+### Display-size photo decode and run-state marker (iOS; r1215 CR-3, CALL-04)
+
+- `submodules/ImageDecodeSizing` (ours) gained `displayPixelSize` and `displayImage`; `PhotoResources.swift` uses them through
+  `displayDecodedImage` in `chatMessagePhotoThumbnail`, `chatMessageVideoThumbnail`, `internalMediaGridMessageVideo` and
+  `chatAvatarGalleryPhoto`, which upstream decodes at full size. The grid-video size closure reads the header instead of decoding.
+- `submodules/BackgroundDiagnostics/Sources/RunStateMarker.swift` (ours) and the `startRunStateMarker` / `writeRunState` hooks in
+  `AppDelegate.swift` (phase changes, `applicationWillTerminate`, a heartbeat on the existing 5 s timer while in a call) have no
+  upstream counterpart.
