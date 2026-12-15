@@ -28,4 +28,12 @@ public enum LocalMessageTranscriptionGate {
     public static func isEnabled(setting: Bool, isSecretChat: Bool = false, killswitchValue: Any?, speechToTextAllows: Bool, modelsAvailable: Bool, deviceSupported: Bool) -> Bool {
         return (setting || isSecretChat) && killswitchValue == nil && speechToTextAllows && modelsAvailable && deviceSupported
     }
+
+    /// Whether Data and Storage ▸ Transcription is shown: on-device message transcription can run here (the models, a
+    /// device that runs tinyasr, no killswitch). Not the `speech_to_text` gate: messages ignore it (owner, 2026-12-02), so
+    /// the screen that turns them off, or chooses their languages, must stay reachable under "premium" and "disabled"; only
+    /// its dictation sections follow that gate (`SpeechToTextGate`).
+    public static func isSettingsOffered(killswitchValue: Any?, modelsAvailable: Bool, deviceSupported: Bool) -> Bool {
+        return killswitchValue == nil && modelsAvailable && deviceSupported
+    }
 }

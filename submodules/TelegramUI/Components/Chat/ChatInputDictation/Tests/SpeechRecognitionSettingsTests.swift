@@ -49,7 +49,7 @@ final class SpeechRecognitionSettingsTests: XCTestCase {
         XCTAssertNil(SpeechRecognitionSettings.defaultSettings.choosingVoiceMessageTranscription(onDevice: false, isPremium: false, hasServerTrial: false))
     }
 
-    /// Nanogram's one switch (Settings ▸ Nanogram Features ▸ On-Device Transcription) sets both values, so upstream's
+    /// Nanogram's one switch (Settings ▸ Data and Storage ▸ Transcription ▸ Voice Message Transcription) sets both values, so upstream's
     /// screen shows the same choice with Premium and without.
     func testNanogramsSwitchSetsBoth() {
         let off = SpeechRecognitionSettings.defaultSettings.settingOnDeviceTranscription(false)

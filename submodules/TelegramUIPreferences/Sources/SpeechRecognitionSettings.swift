@@ -75,7 +75,7 @@ public struct SpeechRecognitionSettings: Codable, Equatable {
     /// shows "Premium Required"). A value stored off without Premium (the switch before 2026-11-27 could) stays until
     /// On Device is chosen.
     /// Nanogram: `hasServerTrial` (the weekly free transcriptions, `transcribe_audio_trial_weekly_number` > 0) also lets
-    /// Cloud-based be chosen without Premium, as Settings ▸ Nanogram Features ▸ On-Device Transcription allows turning
+    /// Cloud-based be chosen without Premium, as Settings ▸ Data and Storage ▸ Transcription ▸ Voice Message Transcription allows turning
     /// it off (the review of 2026-12-02: the two screens disagreed).
     public func choosingVoiceMessageTranscription(onDevice: Bool, isPremium: Bool, hasServerTrial: Bool = false) -> SpeechRecognitionSettings? {
         if !onDevice && !isPremium && !hasServerTrial {
@@ -100,7 +100,7 @@ public struct SpeechRecognitionSettings: Codable, Equatable {
         }
     }
 
-    /// Nanogram: Settings ▸ Nanogram Features ▸ On-Device Transcription, one switch for Premium and without (both values
+    /// Nanogram: Settings ▸ Data and Storage ▸ Transcription ▸ Voice Message Transcription, one switch for Premium and without (both values
     /// set, so upstream's Data and Storage ▸ Transcription shows the same choice whichever the account is).
     public func settingOnDeviceTranscription(_ onDevice: Bool) -> SpeechRecognitionSettings {
         var result = self

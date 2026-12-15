@@ -547,8 +547,9 @@ there is no ru/uk double pass.
   2026-11-25, "Speech to Text" before; the user's design of 2026-11-24 moved from Settings ▸ Language ▸ Speech
   Recognition; the designer's patch of 2026-11-25 laid over it, Figma "Speech to Text · iOS";
   `submodules/TelegramUI/Components/Settings/SpeechToTextSettingsScreen`, a ComponentFlow form;
-  its row carries a NEW badge and shows only where `isOfferedOnDevice`: `speech_to_text` false, 0 or "disabled" hides
-  it, dictation and the device's transcription; `SpeechToTextGate`):
+  its row carries a NEW badge and shows where on-device message transcription can run (`isOfferedForMessages`: models,
+  a device that runs tinyasr, no killswitch). `speech_to_text` false, 0 or "disabled" hides only the dictation sections
+  (`isOfferedOnDevice`, `SpeechToTextGate`): messages ignore that gate, and this is their only setting since 2026-12-15):
   - The first block (`SpeechToTextFeaturesComponent`, the design of 2026-11-27): one icon line each for Dictation,
     Captions and 100% Private (the icons `Settings/Dictation/Feature*`, SVGs traced from the mockup), and Learn More,
     which opens `SpeechToTextInfoScreen` (the designer's sheet: speech bars run into the chat's recording blob,

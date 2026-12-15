@@ -97,8 +97,8 @@ comes from a peak detector and RNNoise does not run; `tests/group_audio/run.sh` 
 ## Defaults since 2026-11-06 (owner decision)
 
 On iOS these start ON and stay switchable (`callsSystemNoiseSuppression`, `callsGroupNoiseMode`, `callsThermalVideoLadder` and
-`callsAdvancedDucking` in Settings ▸ Nanogram Features; `callsLivestreamHardwareDecoding` and `callsNativeCapturePath` in Debug
-Settings ▸ Streams & Calls): `callsLivestreamHardwareDecoding`,
+`callsAdvancedDucking`, `callsLivestreamHardwareDecoding` and `callsNativeCapturePath`, all in Debug Settings ▸ Streams & Calls
+since 2026-12-15; the first four were in Settings ▸ Nanogram Features before): `callsLivestreamHardwareDecoding`,
 `callsNativeCapturePath`, `callsSystemNoiseSuppression`, `callsThermalVideoLadder`, and `callsGroupNoiseMode` = 2
 (RNNoise only; narrowband processing is always on, so a Bluetooth HFP microphone is still suppressed). Not turned on:
 `callsAdvancedDucking` (other apps' audio may reach the peer), the group reference engine, VoIP TCP, on-device translation.

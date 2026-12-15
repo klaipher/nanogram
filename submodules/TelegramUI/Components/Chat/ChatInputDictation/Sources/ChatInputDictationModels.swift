@@ -167,6 +167,12 @@ public enum ChatInputDictationModels {
         return ChatInputDictationModels.isAvailable && ChatInputDictationModels.speechToTextAllows(context: context) && DictationDeviceCapability.supportsTinyASR && context.getAppConfigValue(ChatInputDictationModels.killswitchKey) == nil
     }
 
+    /// Data and Storage ▸ Transcription is shown where on-device message transcription can run, whatever `speech_to_text`
+    /// says (`LocalMessageTranscriptionGate.isSettingsOffered`); the screen hides its dictation sections by that gate. Main queue.
+    public static func isOfferedForMessages(context: AccountContext) -> Bool {
+        return LocalMessageTranscriptionGate.isSettingsOffered(killswitchValue: context.getAppConfigValue(ChatInputDictationModels.killswitchKey), modelsAvailable: ChatInputDictationModels.isAvailable, deviceSupported: DictationDeviceCapability.supportsTinyASR)
+    }
+
     /// When the list in use was fetched, and when the hourly check last asked for it (Unix seconds). Main queue.
     private static var listFetchedAt: Int32?
     private static var listLastAskedAt: Int32?

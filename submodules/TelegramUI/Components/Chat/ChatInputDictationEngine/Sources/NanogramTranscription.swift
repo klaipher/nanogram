@@ -1,7 +1,7 @@
 import Foundation
 
 // Nanogram: the owner's design of 2026-12-02 for voice and video message transcription on the device (Settings ▸
-// Nanogram Features ▸ Voice Transcription). Values only, host-tested (`NanogramTranscriptionTests`):
+// Data and Storage ▸ Transcription ▸ Languages for Voice Messages; Debug Settings ▸ Streams & Calls ▸ Voice Transcription Engine). Values only, host-tested (`NanogramTranscriptionTests`):
 // - the language always comes from tinylid (or, before tinylid is on the device, the first chosen language), never
 //   from the device's locale (the Ukrainian message written as "No, no, no..." by Apple's English model);
 // - Engine: Automatic (tinyasr where a pack writes the language, else Apple in it) or Apple First (Apple's recognizer
@@ -9,7 +9,7 @@ import Foundation
 // - a result that looks poor is marked, so its bubble offers Telegram's server more strongly;
 // - the server is used only when the person taps "Transcribe on Telegram Server" under an on-device result.
 
-/// Settings ▸ Nanogram Features ▸ Voice Transcription ▸ Engine.
+/// Debug Settings ▸ Streams & Calls ▸ Voice Transcription Engine.
 public enum TranscriptionEngineChoice: Int32, Equatable, CaseIterable, Sendable {
     /// tinylid finds the language; tinyasr writes it when a pack has it, else Apple's recognizer in that language.
     case automatic = 0
@@ -370,7 +370,7 @@ public enum TranscribeButtonRoute: Equatable {
     /// Telegram's server: the switch is off, or the person asked the server for this message before.
     case server
 
-    /// `switchOn`: Settings ▸ Nanogram Features ▸ On-Device Transcription; `deviceRuns`: `NanogramOnDeviceGate` for this
+    /// `switchOn`: Settings ▸ Data and Storage ▸ Transcription ▸ Voice Message Transcription; `deviceRuns`: `NanogramOnDeviceGate` for this
     /// chat; `serverChosen`: "Transcribe on Telegram Server" was tapped on this message.
     public static func route(switchOn: Bool, isSecretChat: Bool, deviceRuns: Bool, serverChosen: Bool) -> TranscribeButtonRoute {
         if serverChosen && !isSecretChat {

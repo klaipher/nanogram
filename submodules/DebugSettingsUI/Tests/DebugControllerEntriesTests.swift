@@ -71,7 +71,8 @@ final class DebugControllerEntriesTests: XCTestCase {
         }
     }
 
-    /// The reset restores every Debug switch but keeps what Settings ▸ Nanogram Features owns.
+    /// The reset restores every Debug switch, the four call switches included (they are Debug rows again), but keeps what
+    /// Settings ▸ Nanogram Features owns.
     func testResetDebugSwitchesKeepsNanogramFeatures() {
         var settings = self.allSettings(true)
         settings.callsSystemNoiseSuppression = !ExperimentalUISettings.defaultSettings.callsSystemNoiseSuppression
@@ -81,14 +82,24 @@ final class DebugControllerEntriesTests: XCTestCase {
         let reset = settings.resettingDebugSwitches()
         XCTAssertEqual(reset.localTranscription, settings.localTranscription)
         XCTAssertEqual(reset.nanogramGlanceables, settings.nanogramGlanceables)
-        XCTAssertEqual(reset.callsSystemNoiseSuppression, settings.callsSystemNoiseSuppression)
-        XCTAssertEqual(reset.callsAdvancedDucking, settings.callsAdvancedDucking)
-        XCTAssertEqual(reset.callsGroupNoiseMode, settings.callsGroupNoiseMode)
-        XCTAssertEqual(reset.callsThermalVideoLadder, settings.callsThermalVideoLadder)
+        XCTAssertEqual(reset.callsSystemNoiseSuppression, ExperimentalUISettings.defaultSettings.callsSystemNoiseSuppression)
+        XCTAssertEqual(reset.callsAdvancedDucking, ExperimentalUISettings.defaultSettings.callsAdvancedDucking)
+        XCTAssertEqual(reset.callsGroupNoiseMode, ExperimentalUISettings.defaultSettings.callsGroupNoiseMode)
+        XCTAssertEqual(reset.callsThermalVideoLadder, ExperimentalUISettings.defaultSettings.callsThermalVideoLadder)
         XCTAssertEqual(reset.keepChatNavigationStack, ExperimentalUISettings.defaultSettings.keepChatNavigationStack)
         XCTAssertEqual(reset.forceListViewImplChatBackend, ExperimentalUISettings.defaultSettings.forceListViewImplChatBackend)
         XCTAssertEqual(reset.fakeGlass, ExperimentalUISettings.defaultSettings.fakeGlass)
         XCTAssertEqual(reset.chatSideListLegacy, ExperimentalUISettings.defaultSettings.chatSideListLegacy)
+    }
+
+    /// The call switches and the transcription engine picker moved here from Settings ▸ Nanogram Features (2026-12-15).
+    func testCallSwitchesAndTranscriptionEngineAreDebugRowsInTheMainApp() {
+        let list = self.entries(isMainApp: true, isDevAccount: false, engineKind: "mtproto", settings: ExperimentalUISettings.defaultSettings)
+        XCTAssertTrue(list.contains(where: { if case .callsSystemNoiseSuppression = $0 { return true } else { return false } }))
+        XCTAssertTrue(list.contains(where: { if case .callsAdvancedDucking = $0 { return true } else { return false } }))
+        XCTAssertTrue(list.contains(where: { if case .callsGroupNoiseMode = $0 { return true } else { return false } }))
+        XCTAssertTrue(list.contains(where: { if case .callsThermalVideoLadder = $0 { return true } else { return false } }))
+        XCTAssertTrue(list.contains(where: { if case .transcriptionEngine = $0 { return true } else { return false } }))
     }
 
     func testEntriesAreInStrictlyIncreasingOrder() {

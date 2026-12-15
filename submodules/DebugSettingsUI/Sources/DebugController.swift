@@ -26,6 +26,8 @@ import CpuProfiler
 import CrashReporting
 import ContextUI
 import ChatMessageLocalTranscription
+import ChatInputDictation
+import ChatInputDictationEngine
 
 private final class DebugControllerArguments {
     let sharedContext: SharedAccountContext
@@ -94,6 +96,26 @@ private extension ExperimentalUISettings.StickerRendererMode {
         case .gpuAll:
             return "GPU for all"
         }
+    }
+}
+
+private func debugGroupNoiseModeTitle(_ mode: Int32) -> String {
+    switch mode {
+    case 1:
+        return "WebRTC only"
+    case 2:
+        return "RNNoise only"
+    default:
+        return "Both"
+    }
+}
+
+private func debugTranscriptionEngineTitle(_ choice: TranscriptionEngineChoice) -> String {
+    switch choice {
+    case .automatic:
+        return "Automatic"
+    case .appleFirst:
+        return "Apple First"
     }
 }
 
@@ -180,6 +202,13 @@ enum DebugControllerEntry: ItemListNodeEntry {
     case callsHeader(PresentationTheme)
     case callsLivestreamHardwareDecoding(Bool)
     case callsNativeCapturePath(Bool)
+    // Moved here from Settings > Nanogram Features (owner, 2026-12-15): same stored keys and defaults.
+    case callsSystemNoiseSuppression(Bool)
+    case callsAdvancedDucking(Bool)
+    case callsGroupNoiseMode(Int32)
+    case callsThermalVideoLadder(Bool)
+    case transcriptionEngine(Int32)
+    case transcriptionEngineInfo
     case performanceHeader(PresentationTheme)
     case frameHitchLog(Bool)
     case enableNetworkFramework(Bool)
@@ -209,7 +238,7 @@ enum DebugControllerEntry: ItemListNodeEntry {
             return DebugControllerSection.experiments.rawValue
         case .simBindingHeader, .simPlanStatusCheck, .simPlanStatusInfo:
             return DebugControllerSection.simBinding.rawValue
-        case .callsHeader, .callsLivestreamHardwareDecoding, .callsNativeCapturePath:
+        case .callsHeader, .callsLivestreamHardwareDecoding, .callsNativeCapturePath, .callsSystemNoiseSuppression, .callsAdvancedDucking, .callsGroupNoiseMode, .callsThermalVideoLadder, .transcriptionEngine, .transcriptionEngineInfo:
             return DebugControllerSection.streamsAndCalls.rawValue
         case .performanceHeader, .frameHitchLog:
             return DebugControllerSection.performance.rawValue
@@ -378,6 +407,20 @@ enum DebugControllerEntry: ItemListNodeEntry {
             return 91
         case .callsNativeCapturePath:
             return 92
+        case .callsSystemNoiseSuppression:
+            // Appended after `callsNativeCapturePath`; the ids only order this section (170 and up are free).
+            return 170
+        case .callsAdvancedDucking:
+            return 171
+        case .callsGroupNoiseMode:
+            return 172
+        case .callsThermalVideoLadder:
+            return 173
+        case .transcriptionEngine:
+            // The engine picker is the last row of "Streams & Calls" (it was a section of its own for a moment).
+            return 181
+        case .transcriptionEngineInfo:
+            return 182
         case .performanceHeader:
             // Its own section, so these ids only order it inside itself (ids of retired switches are not reused).
             return 137
@@ -461,6 +504,45 @@ enum DebugControllerEntry: ItemListNodeEntry {
             return ItemListTextItem(presentationData: presentationData, text: .plain("Developer diagnostics. Leave these at their defaults unless asked by support."), sectionId: self.section)
         case .callsHeader:
             return ItemListSectionHeaderItem(presentationData: presentationData, text: "STREAMS & CALLS", sectionId: self.section)
+        case let .transcriptionEngine(value):
+            let choice = TranscriptionEngineChoice(rawValue: value) ?? .automatic
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: "Voice Transcription Engine", label: debugTranscriptionEngineTitle(choice), sectionId: self.section, style: .blocks, action: {
+                let presentationData = arguments.sharedContext.currentPresentationData.with { $0 }
+                let actionSheet = ActionSheetController(presentationData: presentationData)
+                var items: [ActionSheetItem] = [
+                    ActionSheetTextItem(title: "Which on-device model writes a voice or video message. Applies from the next message you transcribe.", parseMarkdown: false)
+                ]
+                for option in TranscriptionEngineChoice.allCases {
+                    items.append(ActionSheetButtonItem(title: debugTranscriptionEngineTitle(option), color: .accent, action: { [weak actionSheet] in
+                        actionSheet?.dismissAnimated()
+                        let _ = (updateNanogramFeaturesSettingsInteractively(accountManager: arguments.sharedContext.accountManager, { settings in
+                            var settings = settings
+                            settings.transcriptionEngine = option.rawValue
+                            return settings
+                        })
+                        |> deliverOnMainQueue).start(completed: {
+                            // As the Features screen did: the chosen languages' install state is read again, and what they
+                            // need downloads when this phone transcribes on the device.
+                            let features = NanogramFeaturesSettings.current.with { $0 }
+                            NanogramTranscriptionDownloads.shared.refresh(choice: option, languages: features.transcriptionLanguages)
+                            if let context = arguments.context, ChatInputDictationModels.speechSettings.transcribesLocally(isPremium: context.isPremium), ChatInputDictationModels.isAvailable, DictationDeviceCapability.supportsTinyASR {
+                                NanogramTranscriptionDownloads.shared.prepare(languages: features.transcriptionLanguages, choice: option)
+                            }
+                        })
+                    }))
+                }
+                actionSheet.setItemGroups([
+                    ActionSheetItemGroup(items: items),
+                    ActionSheetItemGroup(items: [
+                        ActionSheetButtonItem(title: presentationData.strings.Common_Cancel, color: .accent, font: .bold, action: { [weak actionSheet] in
+                            actionSheet?.dismissAnimated()
+                        })
+                    ])
+                ])
+                arguments.presentController(actionSheet, nil)
+            })
+        case .transcriptionEngineInfo:
+            return ItemListTextItem(presentationData: presentationData, text: .plain("The app first hears which language a message is in; your phone's language is never assumed. Automatic writes it with Telegram's on-device model for that language, or Apple's when Telegram has none. Apple First uses Apple's on-device recognizer where it has the language, and Telegram's model for the rest. Default: Automatic."), sectionId: self.section)
         case .performanceHeader:
             return ItemListSectionHeaderItem(presentationData: presentationData, text: "PERFORMANCE", sectionId: self.section)
         case let .frameHitchLog(value):
@@ -681,17 +763,23 @@ enum DebugControllerEntry: ItemListNodeEntry {
                 })
             })
         case .resetDebugSettings:
-            // Every Debug switch back to its default, Nanogram Features kept (`resettingDebugSwitches`). They live outside
+            // Every Debug switch back to its default, the Widgets switch kept (`resettingDebugSwitches`). They live outside
             // the account database, so Reset Database keeps them and only a reinstall cleared them (tester report 2026-11-20: chats stopped opening, a reinstall fixed it).
             return ItemListActionItem(presentationData: presentationData, systemStyle: .glass, title: "Reset Debug Settings", kind: .destructive, alignment: .natural, sectionId: self.section, style: .blocks, action: {
                 // Upstream 13.5's concurrent audio session switch is read at launch from its UserDefaults mirror.
                 UserDefaults.standard.set(ExperimentalUISettings.defaultSettings.concurrentAudioSession, forKey: ExperimentalUISettings.concurrentAudioSessionDefaultsKey)
+                // The transcription engine is a Debug row now, so it goes back to Automatic with the others.
+                let _ = updateNanogramFeaturesSettingsInteractively(accountManager: arguments.sharedContext.accountManager, { settings in
+                    var settings = settings
+                    settings.transcriptionEngine = NanogramFeaturesSettings.defaultSettings.transcriptionEngine
+                    return settings
+                }).start()
                 let _ = (updateExperimentalUISettingsInteractively(accountManager: arguments.sharedContext.accountManager, { settings in
                     return settings.resettingDebugSwitches()
                 })
                 |> deliverOnMainQueue).start(completed: {
                     if let context = arguments.context {
-                        let controller = textAlertController(context: context, title: nil, text: "Debug settings are back to their defaults (Nanogram Features are kept). Restart the app.", actions: [TextAlertAction(type: .genericAction, title: "OK", action: {})])
+                        let controller = textAlertController(context: context, title: nil, text: "Debug settings are back to their defaults (Widgets, Live Activities and Shortcuts are kept). Restart the app.", actions: [TextAlertAction(type: .genericAction, title: "OK", action: {})])
                         arguments.presentController(controller, nil)
                     }
                 })
@@ -1179,6 +1267,57 @@ enum DebugControllerEntry: ItemListNodeEntry {
                     return settings
                 }).start()
             })
+        case let .callsSystemNoiseSuppression(value):
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "System Noise Suppression", text: "Lets the system voice-processing unit do all noise suppression and drops the extra software one. Default: on. Applies to the next call.", value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { value in
+                let _ = updateExperimentalUISettingsInteractively(accountManager: arguments.sharedContext.accountManager, { settings in
+                    var settings = settings
+                    settings.callsSystemNoiseSuppression = value
+                    return settings
+                }).start()
+            })
+        case let .callsAdvancedDucking(value):
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "Advanced Ducking", text: "Other audio is lowered only while someone speaks, and only a little. Default: off. Applies to the next call.", value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { value in
+                let _ = updateExperimentalUISettingsInteractively(accountManager: arguments.sharedContext.accountManager, { settings in
+                    var settings = settings
+                    settings.callsAdvancedDucking = value
+                    return settings
+                }).start()
+            })
+        case let .callsGroupNoiseMode(value):
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: "Group Noise Suppression", label: debugGroupNoiseModeTitle(value), sectionId: self.section, style: .blocks, action: {
+                let presentationData = arguments.sharedContext.currentPresentationData.with { $0 }
+                let actionSheet = ActionSheetController(presentationData: presentationData)
+                var items: [ActionSheetItem] = [
+                    ActionSheetTextItem(title: "Which noise suppressors run in group calls. Default: RNNoise only. Applies to the next group call.", parseMarkdown: false)
+                ]
+                for mode in [Int32(0), Int32(1), Int32(2)] {
+                    items.append(ActionSheetButtonItem(title: debugGroupNoiseModeTitle(mode), color: .accent, action: { [weak actionSheet] in
+                        actionSheet?.dismissAnimated()
+                        let _ = updateExperimentalUISettingsInteractively(accountManager: arguments.sharedContext.accountManager, { settings in
+                            var settings = settings
+                            settings.callsGroupNoiseMode = mode
+                            return settings
+                        }).start()
+                    }))
+                }
+                actionSheet.setItemGroups([
+                    ActionSheetItemGroup(items: items),
+                    ActionSheetItemGroup(items: [
+                        ActionSheetButtonItem(title: presentationData.strings.Common_Cancel, color: .accent, font: .bold, action: { [weak actionSheet] in
+                            actionSheet?.dismissAnimated()
+                        })
+                    ])
+                ])
+                arguments.presentController(actionSheet, nil)
+            })
+        case let .callsThermalVideoLadder(value):
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "Thermal Video Limits", text: "When the phone is hot, the outgoing camera video gets smaller and slower. Default: on. Applies at once.", value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { value in
+                let _ = updateExperimentalUISettingsInteractively(accountManager: arguments.sharedContext.accountManager, { settings in
+                    var settings = settings
+                    settings.callsThermalVideoLadder = value
+                    return settings
+                }).start()
+            })
         case let .enableNetworkFramework(value):
             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "Network X [Restart App]", value: value, sectionId: self.section, style: .blocks, updated: { value in
                 if let context = arguments.context {
@@ -1293,7 +1432,7 @@ func debugDeviceModelIdentifier() -> String {
     return String(cString: buffer)
 }
 
-func debugControllerEntries(environment: DebugControllerEntriesEnvironment, theme: PresentationTheme, loggingSettings: LoggingSettings, experimentalSettings: ExperimentalUISettings, networkSettings: NetworkSettings?, networkEngineSettings: NetworkEngineSettings, leanSyncCoreSettings: LeanSyncCoreSettings = LeanSyncCoreSettings.defaultSettings) -> [DebugControllerEntry] {
+func debugControllerEntries(environment: DebugControllerEntriesEnvironment, theme: PresentationTheme, loggingSettings: LoggingSettings, experimentalSettings: ExperimentalUISettings, networkSettings: NetworkSettings?, networkEngineSettings: NetworkEngineSettings, leanSyncCoreSettings: LeanSyncCoreSettings = LeanSyncCoreSettings.defaultSettings, transcriptionEngine: Int32 = NanogramFeaturesSettings.defaultSettings.transcriptionEngine) -> [DebugControllerEntry] {
     var entries: [DebugControllerEntry] = [.versionInfo(theme)]
 
     let isMainApp = environment.isMainApp
@@ -1395,10 +1534,18 @@ func debugControllerEntries(environment: DebugControllerEntriesEnvironment, them
     entries.append(.experimentsInfo)
 
     if isMainApp {
-        // The user-facing call switches (noise suppression, ducking, thermal limits) and the glanceables switch moved to Settings > Nanogram Features.
+        // The glanceables switch is Settings > Nanogram Features. The call audio and video switches (noise suppression,
+        // ducking, group noise mode, thermal limits) moved back here on 2026-12-15, with the transcription engine.
         entries.append(.callsHeader(theme))
         entries.append(.callsLivestreamHardwareDecoding(experimentalSettings.callsLivestreamHardwareDecoding))
         entries.append(.callsNativeCapturePath(experimentalSettings.callsNativeCapturePath))
+        entries.append(.callsSystemNoiseSuppression(experimentalSettings.callsSystemNoiseSuppression))
+        entries.append(.callsAdvancedDucking(experimentalSettings.callsAdvancedDucking))
+        entries.append(.callsGroupNoiseMode(experimentalSettings.callsGroupNoiseMode))
+        entries.append(.callsThermalVideoLadder(experimentalSettings.callsThermalVideoLadder))
+
+        entries.append(.transcriptionEngine(transcriptionEngine))
+        entries.append(.transcriptionEngineInfo)
         
         // Performance: the frame-hitch log (the other performance switches are always on now, back-swipe preparation since 2026-12-01).
         entries.append(.performanceHeader(theme))
@@ -1448,7 +1595,7 @@ public func debugController(sharedContext: SharedAccountContext, context: Accoun
         preferencesSignal = .single(nil)
     }
     
-    let signal = combineLatest(sharedContext.presentationData, sharedContext.accountManager.sharedData(keys: Set([SharedDataKeys.loggingSettings, ApplicationSpecificSharedDataKeys.experimentalUISettings, SharedDataKeys.networkEngineSettings, SharedDataKeys.leanSyncCoreSettings])), preferencesSignal)
+    let signal = combineLatest(sharedContext.presentationData, sharedContext.accountManager.sharedData(keys: Set([SharedDataKeys.loggingSettings, ApplicationSpecificSharedDataKeys.experimentalUISettings, SharedDataKeys.networkEngineSettings, SharedDataKeys.leanSyncCoreSettings, ApplicationSpecificSharedDataKeys.nanogramFeaturesSettings])), preferencesSignal)
     |> map { presentationData, sharedData, preferences -> (ItemListControllerState, (ItemListNodeState, Any)) in
         let loggingSettings: LoggingSettings
         if let value = sharedData.entries[SharedDataKeys.loggingSettings]?.get(LoggingSettings.self) {
@@ -1463,6 +1610,8 @@ public func debugController(sharedContext: SharedAccountContext, context: Accoun
         let networkEngineSettings: NetworkEngineSettings = sharedData.entries[SharedDataKeys.networkEngineSettings]?.get(NetworkEngineSettings.self) ?? NetworkEngineSettings.defaultSettings
         let leanSyncCoreSettings: LeanSyncCoreSettings = sharedData.entries[SharedDataKeys.leanSyncCoreSettings]?.get(LeanSyncCoreSettings.self) ?? LeanSyncCoreSettings.defaultSettings
         
+        let transcriptionEngine: Int32 = (sharedData.entries[ApplicationSpecificSharedDataKeys.nanogramFeaturesSettings]?.get(NanogramFeaturesSettings.self) ?? NanogramFeaturesSettings.defaultSettings).transcriptionEngine
+
         var leftNavigationButton: ItemListNavigationButton?
         if modal {
             leftNavigationButton = ItemListNavigationButton(content: .icon(.close), style: .regular, enabled: true, action: {
@@ -1489,7 +1638,7 @@ public func debugController(sharedContext: SharedAccountContext, context: Accoun
         )
         
         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text("Debug Settings"), leftNavigationButton: leftNavigationButton, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
-        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: debugControllerEntries(environment: environment, theme: presentationData.theme, loggingSettings: loggingSettings, experimentalSettings: experimentalSettings, networkSettings: networkSettings, networkEngineSettings: networkEngineSettings, leanSyncCoreSettings: leanSyncCoreSettings), style: .blocks)
+        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: debugControllerEntries(environment: environment, theme: presentationData.theme, loggingSettings: loggingSettings, experimentalSettings: experimentalSettings, networkSettings: networkSettings, networkEngineSettings: networkEngineSettings, leanSyncCoreSettings: leanSyncCoreSettings, transcriptionEngine: transcriptionEngine), style: .blocks)
         
         return (controllerState, (listState, arguments))
     }

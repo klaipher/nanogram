@@ -34,6 +34,7 @@ enum SettingsDestination {
     case contacts
     case devices
     case chatFolders
+    case nanogramFeatures
     case notificationsAndSounds
     case privacyAndSecurity
     case passwordSetup
@@ -166,6 +167,8 @@ extension SettingsScreen {
             })
         case .chatFolders:
             self.trimPush(context.sharedContext.makeFilterSettingsController(context: context, modal: false, scrollToTags: false, dismissed: nil))
+        case .nanogramFeatures:
+            self.trimPush(nanogramFeaturesController(context: context))
         case .notificationsAndSounds:
             if let settings = self.currentData?.globalSettings {
                 self.trimPush(notificationsAndSoundsController(context: context, exceptionsList: settings.notificationExceptions))

@@ -73,7 +73,7 @@ public struct TranscriptionRouteReport: Equatable {
 }
 
 public extension MessageTranscriber {
-    /// Nanogram's engines for a message (Settings ▸ Nanogram Features ▸ Voice Transcription). Every closure is called on
+    /// Nanogram's engines for a message (Settings ▸ Data and Storage ▸ Transcription (languages), Debug Settings (engine)). Every closure is called on
     /// the transcriber's own queue and may block it.
     struct NanogramEngines {
         public var choice: TranscriptionEngineChoice

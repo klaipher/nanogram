@@ -610,8 +610,9 @@ private func dataAndStorageControllerEntries(context: AccountContext, state: Dat
     if #available(iOSApplicationExtension 13.2, iOS 13.2, *) {
         entries.append(.shareSheet(presentationData.theme, presentationData.strings.ChatSettings_IntentsSettings))
     }
-    // Only where on-device speech is offered (the server's model list, a device that runs tinyasr, no killswitch).
-    if ChatInputDictationModels.isOfferedOnDevice(context: context) {
+    // Where on-device speech can run (the server's model list, a device that runs tinyasr, no killswitch), also when
+    // `speech_to_text` hides the dictation: message transcription is on the device whatever it says, and this is its only setting.
+    if ChatInputDictationModels.isOfferedForMessages(context: context) {
         entries.append(.speechToText(presentationData.strings.SpeechToText_Title, presentationData.strings.Settings_New))
     }
     entries.append(.saveEditedPhotos(presentationData.theme, presentationData.strings.Settings_SaveEditedPhotos, data.generatedMediaStoreSettings.storeEditedPhotos))

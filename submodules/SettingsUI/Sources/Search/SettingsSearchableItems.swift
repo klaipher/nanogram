@@ -49,6 +49,7 @@ enum SettingsSearchableItemIcon {
     case faq
     case tips
     case chatFolders
+    case nanogramFeatures
     case deleteAccount
     case devices
     case premium
@@ -1336,6 +1337,50 @@ private func chatFoldersSearchableItems(context: AccountContext) -> [SettingsSea
         )
     )
 
+    return items
+}
+
+/// Settings ▸ Nanogram Features (its own section after Chat Folders) and each option on it, all visible rows.
+private func nanogramFeaturesSearchableItems(context: AccountContext) -> [SettingsSearchableItem] {
+    let icon: SettingsSearchableItemIcon = .nanogramFeatures
+    let strings = context.sharedContext.currentPresentationData.with { $0 }.strings
+    let presentFeatures: (AccountContext, (SettingsSearchableItemPresentation, ViewController?) -> Void) -> Void = { context, present in
+        present(.push, nanogramFeaturesController(context: context))
+    }
+    let options: [(id: String, title: String, alternate: [String])] = [
+        ("search-operators", strings.NanogramFeatures_Search_Operators, ["from:", "before:", "after:", "Filter"]),
+        ("strip-tracking", strings.NanogramFeatures_Links_StripTracking, ["utm", "fbclid", "Privacy", "Clean Links"]),
+        ("confirm-telegram-links", strings.NanogramFeatures_Links_ConfirmTelegram, ["t.me", "tg://", "Confirm"]),
+        ("translation", strings.NanogramFeatures_Translation_Switch, ["Translate", "Apple Translation"]),
+        ("widgets", strings.NanogramFeatures_Widgets_Switch, ["Widget", "Live Activity", "Shortcuts", "Siri"]),
+        ("bot-widgets", strings.NanogramFeatures_BotWidgets_Switch, ["Bot", "Mini App"]),
+        ("enhance-voice", strings.NanogramFeatures_Voice_Enhance, ["Voice Message", "Speech Enhancement"]),
+        ("transcribe-on-server", strings.NanogramFeatures_Voice_ServerButton, ["Transcribe", "Voice Transcription"])
+    ]
+    var items: [SettingsSearchableItem] = [
+        SettingsSearchableItem(
+            id: "nanogram-features",
+            title: strings.NanogramFeatures_Title,
+            alternate: ["Nanogram", "Features", "Options"],
+            icon: icon,
+            breadcrumbs: [],
+            present: { context, _, present in
+                presentFeatures(context, present)
+            }
+        )
+    ]
+    for option in options {
+        items.append(SettingsSearchableItem(
+            id: "nanogram-features/" + option.id,
+            title: option.title,
+            alternate: option.alternate,
+            icon: icon,
+            breadcrumbs: [strings.NanogramFeatures_Title],
+            present: { context, _, present in
+                presentFeatures(context, present)
+            }
+        ))
+    }
     return items
 }
 
@@ -4409,6 +4454,8 @@ func settingsSearchableItems(
         
         let chatFolders = chatFoldersSearchableItems(context: context)
         allItems.append(contentsOf: chatFolders)
+        
+        allItems.append(contentsOf: nanogramFeaturesSearchableItems(context: context))
         
         let stickerItems = stickerSearchableItems(context: context, archivedStickerPacks: archivedStickerPacks)
         allItems.append(contentsOf: stickerItems)
