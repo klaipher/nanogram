@@ -102,6 +102,8 @@ public protocol ListViewItemNodeAccessibilityFocusHost: AnyObject {
 }
 
 open class ListViewItemNode: ASDisplayNode, AccessibilityFocusableNode {
+    /// Counted in the memory log (`ASLiveObjectCounters`): a count that only grows after chats close names who keeps it alive.
+    private let liveToken = ASLiveObjectToken(kind: .listViewItemNode)
     public struct HeaderId: Hashable {
         public var space: AnyHashable
         public var id: AnyHashable

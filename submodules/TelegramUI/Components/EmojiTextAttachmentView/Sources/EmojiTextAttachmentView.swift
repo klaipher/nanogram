@@ -231,6 +231,8 @@ private func generatePeerNameColorImage(nameColor: PeerNameColors.Colors, isDark
 }
 
 public final class InlineStickerItemLayer: MultiAnimationRenderTarget {
+    /// Counted in the memory log (`ASLiveObjectCounters`): a count that only grows after chats close names who keeps it alive.
+    private let liveToken = ASLiveObjectToken(kind: .inlineStickerItemLayer)
     private final class Arguments {
         let context: InlineStickerItemLayer.Context
         let userLocation: MediaResourceUserLocation

@@ -5,6 +5,7 @@ import CrashReporting
 import SwiftSignalKit
 import Display
 import AsyncDisplayKit
+import BackgroundDiagnostics
 import TelegramCore
 import ChatCompanion
 import SafariServices
@@ -7065,6 +7066,13 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         self.isOnScreenPromise.set(false)
         let _ = ChatControllerCount.modify { value in
             return value - 1
+        }
+        // One Memory detail line once the chat's nodes have had time to drain: the bitmap and node counts it shows, compared
+        // between opens, name what outlives a closed chat. A one-shot read off the main thread, nothing visible.
+        if Logger.shared.logToFile {
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 3.0, execute: {
+                Logger.shared.log("Chat", MemoryDetailReport.collect(label: "3 s after chat deinit").logLine)
+            })
         }
         if self.isNodeLoaded {
             // The history's reads end with the chat, not with its node (`ChatHistoryListNodeImpl.endMessageReadMetrics`).

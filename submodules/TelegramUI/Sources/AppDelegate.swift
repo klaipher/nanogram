@@ -2433,6 +2433,26 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         self.memoryProbeRegistrations.append(registry.register(name: "animation renderer item contexts", read: {
             return MemoryProbeRegistry.Reading(count: DCTMultiAnimationRendererDiagnostics.liveItemContexts)
         }))
+        // Who holds the 12-28 KB bitmaps that grow with every chat open (the 2026-12 logs): live DrawingContext buffers by
+        // size, and live chat-level objects. A count that stays up after the chat controllers are gone is the owner.
+        for bucket in 0 ..< ASCGImageBufferBucketCount() {
+            let name = "bitmap buffers live " + ASCGImageBufferBucketName(bucket)
+            self.memoryProbeRegistrations.append(registry.register(name: name, read: {
+                var count: Int64 = 0
+                var bytes: Int64 = 0
+                ASCGImageBufferLiveStats(bucket, &count, &bytes)
+                return MemoryProbeRegistry.Reading(count: Int(clamping: count), bytes: UInt64(clamping: bytes))
+            }))
+        }
+        for rawKind in 0 ..< ASLiveObjectKindCount() {
+            guard let kind = ASLiveObjectKind(rawValue: rawKind) else {
+                continue
+            }
+            let name = "live " + ASLiveObjectKindName(kind)
+            self.memoryProbeRegistrations.append(registry.register(name: name, read: {
+                return MemoryProbeRegistry.Reading(count: Int(clamping: ASLiveObjectCount(kind)))
+            }))
+        }
     }
     
     /// One line every 30 s with "Log to File" on: the process memory, the heap by malloc zone, the thread count, how many
@@ -2475,7 +2495,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         let logToFile = Logger.shared.logToFile
         let now = ProcessInfo.processInfo.systemUptime
         let shortLog = self.memoryShortLogBudget.shouldLogEvent(reason: reason, now: now)
-        let heapCensus = reason == "background" && self.heapCensusBudget.shouldRun(footprint: before?.footprint, now: now)
+        // Only on the first memory warning, in the foreground: never in the background window, where holding the malloc
+        // zone locks for up to 10 s stalled the Postbox queue.
+        let heapCensus = reason == "memory warning" && self.heapCensusBudget.shouldRunOnMemoryWarning(footprint: before?.footprint, now: now, isActive: UIApplication.shared.applicationState == .active)
         DispatchQueue.global(qos: .utility).async {
             MemoryRelief.returnFreeHeapPages()
             guard logToFile || shortLog || heapCensus else {

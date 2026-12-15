@@ -763,6 +763,8 @@ public protocol ChatMessageBubblelessStickySelectionCheck: AnyObject {
 }
 
 open class ChatMessageItemView: ListViewItemNode, ChatMessageItemNodeProtocol {
+    /// Counted in the memory log (`ASLiveObjectCounters`): a count that only grows after chats close names who keeps it alive.
+    private let liveToken = ASLiveObjectToken(kind: .chatMessageItemView)
     public let layoutConstants = (ChatMessageItemLayoutConstants.compact, ChatMessageItemLayoutConstants.regular)
     
     open var item: ChatMessageItem?

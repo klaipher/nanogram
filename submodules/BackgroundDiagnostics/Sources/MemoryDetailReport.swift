@@ -91,9 +91,12 @@ public struct MemoryDetailReport: Sendable, Equatable {
     public var instances: [MemoryProbeRegistry.Entry]
     /// What the app may still allocate before the system ends it (`ProcessMemory.availableHeadroom()`), when known.
     public var headroom: UInt64?
+    /// What triggered an extra line (for example "after chat deinit"); nil for the periodic one.
+    public var label: String?
 
-    public init(memory: ProcessMemory?, threads: Int?, zones: [MallocZoneUsage], caches: [MemoryProbeRegistry.Entry], instances: [MemoryProbeRegistry.Entry], headroom: UInt64? = nil) {
+    public init(memory: ProcessMemory?, threads: Int?, zones: [MallocZoneUsage], caches: [MemoryProbeRegistry.Entry], instances: [MemoryProbeRegistry.Entry], headroom: UInt64? = nil, label: String? = nil) {
         self.headroom = headroom
+        self.label = label
         self.memory = memory
         self.threads = threads
         self.zones = zones
@@ -119,7 +122,22 @@ public struct MemoryDetailReport: Sendable, Equatable {
         }
         parts.append("live objects [" + self.instances.map { "\($0.name) \($0.count)" }.joined(separator: ", ") + "]")
         parts.append("caches [" + self.caches.map(MemoryFormat.size).joined(separator: ", ") + "]")
-        return "Memory detail: " + parts.joined(separator: "; ")
+        let title = self.label.map { "Memory detail (\($0))" } ?? "Memory detail"
+        return title + ": " + parts.joined(separator: "; ")
+    }
+
+    /// Reads everything now: call off the main thread (the zone statistics may take a zone lock).
+    public static func collect(label: String? = nil, registry: MemoryProbeRegistry = .shared) -> MemoryDetailReport {
+        let snapshot = registry.snapshot()
+        return MemoryDetailReport(
+            memory: ProcessMemory.current(),
+            threads: MemoryRelief.threadCount(),
+            zones: MallocZoneUsage.largest(limit: 4),
+            caches: snapshot.caches,
+            instances: snapshot.instances,
+            headroom: ProcessMemory.availableHeadroom(),
+            label: label
+        )
     }
 }
 

@@ -82,6 +82,8 @@ private final class StarsButtonEffectLayer: SimpleLayer {
 }
 
 public final class ReactionIconView: PortalSourceView {
+    /// Counted in the memory log (`ASLiveObjectCounters`): a count that only grows after chats close names who keeps it alive.
+    private let liveToken = ASLiveObjectToken(kind: .reactionIconView)
     private var animationLayer: InlineStickerItemLayer?
     
     private var context: AccountContext?
