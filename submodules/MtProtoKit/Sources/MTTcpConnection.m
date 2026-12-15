@@ -833,6 +833,10 @@ struct ctr_state {
     NSTimeInterval _connectDuration;
     bool _receivedAnyData;
     bool _responseTimeoutIsFirstResponse;
+    // Diagnostics for the 13 s response timeouts on connections that already received data (BCD-7): when the timer was
+    // armed and when data last arrived, so the log tells a half-open kept connection from a slow first answer.
+    CFAbsoluteTime _responseTimeoutArmedAt;
+    CFAbsoluteTime _lastDataReceivedAt;
     
     bool _readingPartialData;
     NSData *_packetHead;
@@ -1426,6 +1430,7 @@ struct ctr_state {
                     // Only a direct connection: through a SOCKS or MTProto proxy the setup time measures the proxy.
                     const bool awaitingFirstResponse = !_receivedAnyData && _socksIp == nil && _mtpIp == nil;
                     _responseTimeoutIsFirstResponse = awaitingFirstResponse && _connectDuration >= 0.0;
+                    _responseTimeoutArmedAt = CFAbsoluteTimeGetCurrent();
                     _responseTimeoutTimer = [[MTTimer alloc] initWithTimeout:MTTcpResponseTimeoutForSend(awaitingFirstResponse, _connectDuration, completeDataLength) repeat:false completion:^{
                         __strong MTTcpConnection *strongSelf = weakSelf;
                         [strongSelf responseTimeout];
@@ -1478,7 +1483,8 @@ struct ctr_state {
         if (_responseTimeoutIsFirstResponse) {
             MTLog(@"[MTTcpConnection#%" PRIxPTR " response timeout (first response, connected in %.0f ms)]", (intptr_t)self, _connectDuration * 1000.0);
         } else {
-            MTLog(@"[MTTcpConnection#%" PRIxPTR " response timeout]", (intptr_t)self);
+            const CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+            MTLog(@"[MTTcpConnection#%" PRIxPTR " response timeout (received data before: %@, last data %.1f s ago, request waited %.1f s)]", (intptr_t)self, _receivedAnyData ? @"yes" : @"no", _lastDataReceivedAt > 0.0 ? now - _lastDataReceivedAt : -1.0, _responseTimeoutArmedAt > 0.0 ? now - _responseTimeoutArmedAt : -1.0);
         }
     }
     [self closeAndNotifyWithError:true];
@@ -1490,6 +1496,7 @@ struct ctr_state {
         return;
     
     _receivedAnyData = true;
+    _lastDataReceivedAt = CFAbsoluteTimeGetCurrent();
     _responseTimeoutIsFirstResponse = false;
     [_responseTimeoutTimer resetTimeout:MTMinTcpResponseTimeout];
     
@@ -1562,6 +1569,7 @@ struct ctr_state {
         return;
     
     _receivedAnyData = true;
+    _lastDataReceivedAt = CFAbsoluteTimeGetCurrent();
     
     id<MTTcpConnectionDelegate> delegate = _delegate;
     [delegate tcpConnectionDownloadActivityUpdated:self];
