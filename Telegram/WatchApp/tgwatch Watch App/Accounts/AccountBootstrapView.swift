@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Rendered by `TgwatchApp` whenever there is no active client (fresh install,
 /// or just after the last account was removed). On appear it asks the manager
-/// to provision a Production account — a no-op if one already exists — which
+/// to provision a Production account — a no-op if one already exists, and never done while accounts.json is unreadable or a TDLib database is on disk (it retries reading, or rebuilds the registry) — which
 /// flips `activeClient` and routes the app into `ContentView` → QR login. It
 /// only shows persistent UI in the rare persist-failure case, where it surfaces
 /// the error and a retry. There is no "welcome"/onboarding step.

@@ -16,28 +16,47 @@ struct AccountRegistryState: Codable, Equatable {
 /// so unit tests stay off-disk; the production wiring writes to
 /// `applicationSupport/tdlib/accounts.json` atomically.
 struct AccountRegistry {
+    /// `accounts.json` exists but is not valid JSON of the registry shape.
+    struct UndecodableError: Error {}
+
     let readData: () throws -> Data
     let writeData: (Data, Data.WritingOptions) throws -> Void
+    /// Keeps the bytes of an undecodable registry (accounts.json.bak) before anything replaces them.
+    let backupData: (Data) -> Void
+    /// Accounts whose TDLib database (a non-empty td.binlog) is on disk, for rebuilding a lost registry.
+    let orphanedAccounts: () -> [Account]
+
+    init(
+        readData: @escaping () throws -> Data,
+        writeData: @escaping (Data, Data.WritingOptions) throws -> Void,
+        backupData: @escaping (Data) -> Void = { _ in },
+        orphanedAccounts: @escaping () -> [Account] = { [] }
+    ) {
+        self.readData = readData
+        self.writeData = writeData
+        self.backupData = backupData
+        self.orphanedAccounts = orphanedAccounts
+    }
 
     private static let logger = Logger(watchCategory: "accounts")
 
-    /// Returns the empty state if the file is absent or corrupt. The smaller
-    /// recovery surface keeps a single bad write from bricking the app.
+    /// Returns `.empty` only when the file is absent (fresh install). A file that cannot be read
+    /// (permission, I/O) throws that error, and one that cannot be decoded is copied aside and
+    /// throws `UndecodableError`: callers must never treat either as "no accounts", because the
+    /// TDLib databases (and their sessions) are still on disk.
     func load() throws -> AccountRegistryState {
         let data: Data
         do {
             data = try readData()
         } catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == NSFileReadNoSuchFileError {
-            // File absent on first run — not an error condition.
             return .empty
         }
-        // Any other read error (permission denied, I/O failure) propagates to the
-        // caller — AccountManager.bootstrap() decides how to surface it.
         do {
             return try JSONDecoder().decode(AccountRegistryState.self, from: data)
         } catch {
-            Self.logger.warning("accounts.json decode failed: \(error.localizedDescription, privacy: .public) — treating as empty")
-            return .empty
+            Self.logger.warning("accounts.json decode failed: \(error.localizedDescription, privacy: .public) — kept as accounts.json.bak")
+            backupData(data)
+            throw UndecodableError()
         }
     }
 
@@ -48,15 +67,33 @@ struct AccountRegistry {
 
     /// Production wiring: reads/writes `<applicationSupport>/tdlib/accounts.json`.
     static func defaultProduction() -> AccountRegistry {
-        let baseDir = FileManager.default
-            .urls(for: .applicationSupportDirectory, in: .userDomainMask)
-            .first!
-            .appendingPathComponent("tdlib", isDirectory: true)
+        let baseDir = URL.applicationSupportDirectory.appendingPathComponent("tdlib", isDirectory: true)
         try? FileManager.default.createDirectory(at: baseDir, withIntermediateDirectories: true)
         let fileURL = baseDir.appendingPathComponent("accounts.json")
+        let backupURL = baseDir.appendingPathComponent("accounts.json.bak")
         return AccountRegistry(
             readData: { try Data(contentsOf: fileURL) },
-            writeData: { data, options in try data.write(to: fileURL, options: options) }
+            writeData: { data, options in try data.write(to: fileURL, options: options) },
+            backupData: { try? $0.write(to: backupURL, options: .atomic) },
+            orphanedAccounts: { orphanedAccountsOnDisk(in: baseDir) }
         )
+    }
+
+    /// One account per `<uuid>` directory that holds a non-empty td.binlog. TDLib deletes the binlog
+    /// of a logged-out database and an account the user removed loses its whole directory, so
+    /// neither comes back. `useTestDc` is not stored in the directory: production is assumed.
+    static func orphanedAccountsOnDisk(in baseDir: URL, fileManager: FileManager = .default) -> [Account] {
+        guard let names = try? fileManager.contentsOfDirectory(atPath: baseDir.path) else { return [] }
+        return names.compactMap { name -> Account? in
+            guard let id = UUID(uuidString: name) else { return nil }
+            let binlog = baseDir.appendingPathComponent(name).appendingPathComponent("td.binlog").path
+            guard let attributes = try? fileManager.attributesOfItem(atPath: binlog),
+                  let size = attributes[.size] as? NSNumber, size.intValue > 0 else { return nil }
+            let modified = attributes[.modificationDate] as? Date ?? Date(timeIntervalSince1970: 0)
+            return Account(
+                id: id, useTestDc: false, displayName: nil, phoneNumber: nil, userId: nil,
+                createdAt: modified, lastActiveAt: modified
+            )
+        }
     }
 }

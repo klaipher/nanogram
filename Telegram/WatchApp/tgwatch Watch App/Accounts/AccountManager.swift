@@ -13,6 +13,9 @@ final class AccountManager: TDClientLifecycleDelegate {
     private(set) var activeAccountId: UUID?
     private(set) var activeClient: TDClient?
     private(set) var lastError: String?
+    /// accounts.json exists but could not be read or decoded. Nothing may create an account or write
+    /// the registry until a later read succeeds: the TDLib databases are still on disk.
+    private(set) var registryUnavailable = false
 
     private let registry: AccountRegistry
     private let factory: TDClientFactory
@@ -58,17 +61,31 @@ final class AccountManager: TDClientLifecycleDelegate {
             logger.warning("bootstrap called twice — ignoring")
             return
         }
-        let state: AccountRegistryState
+        var state: AccountRegistryState
         do {
             state = try registry.load()
+        } catch is AccountRegistry.UndecodableError {
+            // The registry is kept as accounts.json.bak. With databases on disk they are the truth;
+            // with none there is nothing to lose and this is a fresh start.
+            WatchEventJournal.shared.record("accounts", "bootstrap", detail: "registry undecodable, kept as backup")
+            state = .empty
         } catch {
-            logger.warning("registry load failed: \(error.localizedDescription, privacy: .public) — starting empty")
-            self.accounts = []
-            self.activeAccountId = nil
+            let nsError = error as NSError
+            logger.warning("registry load failed: \(error.localizedDescription, privacy: .public) — not creating an account")
+            WatchEventJournal.shared.record("accounts", "bootstrap", detail: "registry unreadable \(nsError.domain) \(nsError.code)")
+            registryUnavailable = true
+            lastError = "Couldn't read account list."
             return
         }
+        if registryUnavailable { lastError = nil }
+        registryUnavailable = false
         self.accounts = state.accounts
         self.activeAccountId = state.activeAccountId
+        WatchEventJournal.shared.record("accounts", "bootstrap", detail: "loaded \(state.accounts.count) accounts")
+
+        if accounts.isEmpty, rebuildFromDatabases(reason: "registry empty") {
+            return
+        }
 
         if accounts.isEmpty, shouldSeedTestDcAccountFromEnv() {
             appendAndStart(account: makeNewAccount(useTestDc: true))
@@ -89,7 +106,13 @@ final class AccountManager: TDClientLifecycleDelegate {
     /// app on QR login. Persist-failure handling (revert + `lastError`) is
     /// inherited from `appendAndStart`.
     func ensureAccountExists() {
-        guard accounts.isEmpty, activeClient == nil else { return }
+        if registryUnavailable {
+            // The file may be readable now (first unlock happened, transient I/O error).
+            bootstrap()
+        }
+        guard !registryUnavailable, accounts.isEmpty, activeClient == nil else { return }
+        if rebuildFromDatabases(reason: "no registry") { return }
+        WatchEventJournal.shared.record("accounts", "new account", detail: "no registry and no database on disk")
         appendAndStart(account: makeNewAccount(useTestDc: false))
     }
 
@@ -221,6 +244,20 @@ final class AccountManager: TDClientLifecycleDelegate {
     }
 
     // MARK: Private
+
+    /// Rebuilds the registry from `<uuid>` directories that hold a TDLib database, most recently used
+    /// first active. Returns false when there is none (a fresh install).
+    @discardableResult
+    private func rebuildFromDatabases(reason: String) -> Bool {
+        let found = registry.orphanedAccounts().sorted { $0.lastActiveAt > $1.lastActiveAt }
+        guard let first = found.first else { return false }
+        WatchEventJournal.shared.record("accounts", "rebuilt registry", detail: "\(found.count) databases (\(reason))")
+        accounts = found
+        activeAccountId = first.id
+        persist()
+        startClient(for: first)
+        return true
+    }
 
     private func startClient(for account: Account) {
         let client = factory.make(account: account, delegate: self)

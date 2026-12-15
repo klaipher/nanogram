@@ -70,6 +70,8 @@ struct TgwatchApp: App {
         // Wrist down (inactive) or background: the open chat stops marking messages read.
         .onChange(of: scenePhase, initial: true) { _, phase in
             manager.setSceneActive(phase == .active)
+            // An unreadable accounts.json (launched before the first unlock) is read again when the app comes up.
+            if phase == .active, manager.registryUnavailable, !isUnderXCTest { manager.ensureAccountExists() }
             if phase != .active {
                 BackgroundRefreshCoordinator.shared.scheduleNext()
                 WatchReportSession.shared.scheduleTransfer()
