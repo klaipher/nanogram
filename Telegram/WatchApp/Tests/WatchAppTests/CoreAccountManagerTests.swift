@@ -219,4 +219,114 @@ final class CoreAccountManagerTests: XCTestCase {
         XCTAssertEqual(factory.made.count, 1)
         XCTAssertEqual(manager.accounts.count, 1)
     }
+
+    // MARK: Rebuilt registry is persisted; registry without an active account
+
+    func testRebuiltRegistryIsPersistedWithTheNewestDatabaseActive() throws {
+        let older = CoreAccountFixtures.account(activeAt: 5)
+        let newer = CoreAccountFixtures.account(activeAt: 9)
+        let double = RegistryDouble(.failure(noSuchFile))
+        double.orphans = [older, newer]
+        let factory = RecordingFactory()
+        let manager = manager(double, factory: factory)
+        manager.bootstrap()
+        XCTAssertEqual(factory.made, [newer.id], "the most recently used database comes back first")
+        let saved = try JSONDecoder().decode(AccountRegistryState.self, from: try XCTUnwrap(double.written.last))
+        XCTAssertEqual(Set(saved.accounts.map(\.id)), [older.id, newer.id])
+        XCTAssertEqual(saved.activeAccountId, newer.id)
+    }
+
+    func testUndecodableRegistryWithoutDatabaseKeepsBackupAndCreatesExactlyOneAccount() {
+        let garbage = Data("{not json".utf8)
+        let double = RegistryDouble(.success(garbage))
+        let factory = RecordingFactory()
+        let manager = manager(double, factory: factory)
+        manager.bootstrap()
+        manager.ensureAccountExists()
+        manager.ensureAccountExists()
+        XCTAssertEqual(double.backups, [garbage])
+        XCTAssertEqual(factory.made.count, 1)
+        XCTAssertEqual(manager.accounts.count, 1)
+    }
+
+    /// accounts.json lists accounts but no (or a dangling) active id: the bootstrap view used to hang on "Preparing...".
+    func testRegistryWithAccountsButNoActiveIdStartsTheMostRecentOne() throws {
+        let older = CoreAccountFixtures.account(activeAt: 1)
+        let newer = CoreAccountFixtures.account(activeAt: 7)
+        let data = try JSONEncoder().encode(AccountRegistryState(version: 1, activeAccountId: nil, accounts: [older, newer]))
+        let double = RegistryDouble(.success(data))
+        let factory = RecordingFactory()
+        let manager = manager(double, factory: factory)
+        manager.bootstrap()
+        XCTAssertEqual(factory.made, [newer.id])
+        XCTAssertEqual(manager.activeAccountId, newer.id)
+        let saved = try JSONDecoder().decode(AccountRegistryState.self, from: try XCTUnwrap(double.written.last))
+        XCTAssertEqual(saved.activeAccountId, newer.id)
+    }
+
+    func testRegistryWithDanglingActiveIdStartsTheMostRecentOne() throws {
+        let only = CoreAccountFixtures.account(activeAt: 3)
+        let data = try JSONEncoder().encode(AccountRegistryState(version: 1, activeAccountId: UUID(), accounts: [only]))
+        let double = RegistryDouble(.success(data))
+        let factory = RecordingFactory()
+        let manager = manager(double, factory: factory)
+        manager.bootstrap()
+        XCTAssertEqual(factory.made, [only.id])
+        XCTAssertEqual(manager.activeAccountId, only.id)
+    }
+}
+
+/// The filesystem side of rebuilding a lost registry: which `tdlib/<uuid>` directories count as accounts.
+final class CoreAccountRegistryOrphanTests: XCTestCase {
+    private var root: URL!
+
+    override func setUpWithError() throws {
+        root = FileManager.default.temporaryDirectory.appendingPathComponent("orphans-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    }
+
+    override func tearDownWithError() throws {
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    @discardableResult
+    private func makeDirectory(_ name: String, files: [String: Int], modified: TimeInterval? = nil) throws -> URL {
+        let dir = root.appendingPathComponent(name, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        for (file, size) in files {
+            let url = dir.appendingPathComponent(file)
+            try Data(count: size).write(to: url)
+            if let modified {
+                try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: modified)], ofItemAtPath: url.path)
+            }
+        }
+        return dir
+    }
+
+    func testFindsOnlyUuidDirectoriesWithANonEmptyBinlog() throws {
+        let good = UUID()
+        try makeDirectory(good.uuidString, files: ["td.binlog": 10])
+        try makeDirectory(UUID().uuidString, files: ["td.binlog": 0])
+        try makeDirectory(UUID().uuidString, files: ["db.sqlite": 10])
+        try makeDirectory(UUID().uuidString, files: ["td_test.binlog": 10])
+        try makeDirectory("not-a-uuid", files: ["td.binlog": 10])
+        try Data(count: 4).write(to: root.appendingPathComponent("accounts.json"))
+        let found = AccountRegistry.orphanedAccountsOnDisk(in: root)
+        XCTAssertEqual(found.map(\.id), [good])
+        XCTAssertFalse(found.first?.useTestDc ?? true)
+    }
+
+    func testBinlogModificationTimeBecomesLastActive() throws {
+        let a = UUID(), b = UUID()
+        try makeDirectory(a.uuidString, files: ["td.binlog": 1], modified: 1_000)
+        try makeDirectory(b.uuidString, files: ["td.binlog": 1], modified: 2_000)
+        let found = AccountRegistry.orphanedAccountsOnDisk(in: root)
+        let byId = Dictionary(uniqueKeysWithValues: found.map { ($0.id, $0.lastActiveAt) })
+        XCTAssertEqual(byId[a], Date(timeIntervalSince1970: 1_000))
+        XCTAssertEqual(byId[b], Date(timeIntervalSince1970: 2_000))
+    }
+
+    func testMissingBaseDirectoryFindsNothing() {
+        XCTAssertTrue(AccountRegistry.orphanedAccountsOnDisk(in: root.appendingPathComponent("nope")).isEmpty)
+    }
 }

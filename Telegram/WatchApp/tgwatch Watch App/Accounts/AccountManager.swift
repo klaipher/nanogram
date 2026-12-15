@@ -92,6 +92,15 @@ final class AccountManager: TDClientLifecycleDelegate {
             return
         }
 
+        // Accounts but no (or a dangling) active id used to leave no client and a bootstrap view that waited
+        // for an account it could never create. Start the most recently used one.
+        if !accounts.isEmpty, !accounts.contains(where: { $0.id == activeAccountId }),
+           let recent = accounts.max(by: { $0.lastActiveAt < $1.lastActiveAt }) {
+            WatchEventJournal.shared.record("accounts", "bootstrap", detail: "no active account in the registry, picked the most recent")
+            activeAccountId = recent.id
+            persist()
+        }
+
         if let id = activeAccountId, let account = accounts.first(where: { $0.id == id }) {
             startClient(for: account)
         }
