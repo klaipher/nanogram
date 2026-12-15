@@ -6,6 +6,7 @@ import ImageIO
 import TelegramCore
 import TinyThumbnail
 import FastBlur
+import ImageDecodeSizing
 import Postbox
 import AccountContext
 
@@ -278,6 +279,22 @@ func peerAvatarCachedImages(resourceId: String?, data: (Data, PeerAvatarImageTyp
     return cache.get(PeerAvatarImageCache.key(resourceId: resourceId, dataLength: bytes.count, displayDimensions: displayDimensions, clipStyle: clipStyle, blurred: blurred, inset: inset, provideUnrounded: provideUnrounded, cutoutRect: cutoutRect))
 }
 
+/// Avatar picture decoded at the screen pixels of the rect it is drawn into (the aspect-filled display size), never fewer.
+/// `sourceSize` is the full pixel size for the layout (r1215 CR-3). Orientation is not applied, as before.
+private func peerAvatarDecodedImage(imageSource: CGImageSource, displayDimensions: CGSize) -> (image: CGImage, sourceSize: CGSize)? {
+    if let size = ImageDecodeSizing.sourcePixelSize(imageSource) {
+        // The inset only shrinks the drawn rect, so the aspect-filled display size is the safe (larger) target.
+        let fitted = ImageDecodeSizing.filledSize(sourceWidth: size.width, sourceHeight: size.height, bounding: displayDimensions) ?? displayDimensions
+        if let image = ImageDecodeSizing.displayImage(source: imageSource, fittedSize: fitted, scale: UIScreenScale, swapsAxes: false) {
+            return (image, CGSize(width: CGFloat(size.width), height: CGFloat(size.height)))
+        }
+    }
+    guard let image = CGImageSourceCreateImageAtIndex(imageSource, 0, nil) else {
+        return nil
+    }
+    return (image, CGSize(width: CGFloat(image.width), height: CGFloat(image.height)))
+}
+
 /// Decodes, scales and clips one avatar. Results for complete photos are kept in `cache`.
 func peerAvatarRenderedImages(resourceId: String?, data: (Data, PeerAvatarImageType)?, displayDimensions: CGSize, clipStyle: AvatarNodeClipStyle, blurred: Bool, inset: CGFloat, emptyColor: UIColor?, provideUnrounded: Bool, cutoutRect: CGRect?, cache: PeerAvatarImageCache?) -> (UIImage, UIImage)? {
     if emptyColor == nil && data == nil {
@@ -295,7 +312,8 @@ func peerAvatarRenderedImages(resourceId: String?, data: (Data, PeerAvatarImageT
     var decodedPhoto = false
     let roundedImage = generateImage(displayDimensions, contextGenerator: { size, context -> Void in
         if let (data, dataType) = data {
-            if let imageSource = CGImageSourceCreateWithData(data as CFData, nil), var dataImage = CGImageSourceCreateImageAtIndex(imageSource, 0, nil) {
+            if let imageSource = CGImageSourceCreateWithData(data as CFData, nil), let decodedImage = peerAvatarDecodedImage(imageSource: imageSource, displayDimensions: displayDimensions) {
+                var dataImage = decodedImage.image
                 decodedPhoto = true
                 context.clear(CGRect(origin: CGPoint(), size: displayDimensions))
                 context.setBlendMode(.copy)
@@ -355,7 +373,8 @@ func peerAvatarRenderedImages(resourceId: String?, data: (Data, PeerAvatarImageT
                     }
                 }
 
-                let filledSize = CGSize(width: dataImage.width, height: dataImage.height).aspectFilled(displayDimensions)
+                // The unblurred picture is laid out by its full pixel size, so a downsampled decode does not move it.
+                let filledSize = (shouldBlur ? CGSize(width: dataImage.width, height: dataImage.height) : decodedImage.sourceSize).aspectFilled(displayDimensions)
 
                 context.draw(dataImage, in: CGRect(origin: CGPoint(x: floor((displayDimensions.width - filledSize.width) / 2.0), y: floor((displayDimensions.height - filledSize.height) / 2.0)), size: filledSize).insetBy(dx: inset, dy: inset))
                 if blurred {
@@ -442,7 +461,7 @@ func peerAvatarRenderedImages(resourceId: String?, data: (Data, PeerAvatarImageT
     if provideUnrounded {
         unroundedImage = generateImage(displayDimensions, contextGenerator: { size, context -> Void in
             if let (data, _) = data {
-                if let imageSource = CGImageSourceCreateWithData(data as CFData, nil), let dataImage = CGImageSourceCreateImageAtIndex(imageSource, 0, nil) {
+                if let imageSource = CGImageSourceCreateWithData(data as CFData, nil), let dataImage = peerAvatarDecodedImage(imageSource: imageSource, displayDimensions: displayDimensions)?.image {
                     context.clear(CGRect(origin: CGPoint(), size: displayDimensions))
                     context.setBlendMode(.copy)
 

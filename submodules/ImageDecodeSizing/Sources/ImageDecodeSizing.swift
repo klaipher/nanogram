@@ -61,4 +61,24 @@ public enum ImageDecodeSizing {
         let options: [CFString: Any] = [kCGImageSourceShouldCache: false]
         return CGImageSourceCreateImageAtIndex(source, 0, options as CFDictionary)
     }
+
+    /// The size a source of `sourceWidth` x `sourceHeight` takes when aspect-filled into `bounding` (points). The source
+    /// axes are the original ones, so the result does not drift with the rounding of a downsampled decode.
+    public static func filledSize(sourceWidth: Int, sourceHeight: Int, bounding: CGSize) -> CGSize? {
+        guard sourceWidth > 0, sourceHeight > 0, bounding.width > 0.0, bounding.height > 0.0,
+              bounding.width.isFinite, bounding.height.isFinite else {
+            return nil
+        }
+        let factor = max(bounding.width / CGFloat(sourceWidth), bounding.height / CGFloat(sourceHeight))
+        return CGSize(width: CGFloat(sourceWidth) * factor, height: CGFloat(sourceHeight) * factor)
+    }
+
+    /// Wallpaper with the parallax effect is scaled up on screen by (width + 2 * amount) / width after it is drawn, so
+    /// the decode keeps that many more pixels. 1.0 for a degenerate width.
+    public static func motionHeadroomScale(width: CGFloat, amount: CGFloat) -> CGFloat {
+        guard width > 0.0, width.isFinite, amount > 0.0, amount.isFinite else {
+            return 1.0
+        }
+        return (width + amount * 2.0) / width
+    }
 }

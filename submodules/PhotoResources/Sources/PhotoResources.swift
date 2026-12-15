@@ -1303,6 +1303,18 @@ public func chatMessageVideoThumbnail(account: Account, userLocation: MediaResou
     }
 }
 
+private func secretPhotoBlurSourceImage(_ imageSource: CGImageSource) -> (image: CGImage, sourceSize: CGSize)? {
+    if let size = ImageDecodeSizing.sourcePixelSize(imageSource), let image = ImageDecodeSizing.displayImage(source: imageSource, fittedSize: CGSize(width: 100.0, height: 100.0), scale: 1.0, swapsAxes: false) {
+        return (image, CGSize(width: CGFloat(size.width), height: CGFloat(size.height)))
+    }
+    let options = NSMutableDictionary()
+    options[kCGImageSourceShouldCache as NSString] = false as NSNumber
+    guard let image = CGImageSourceCreateImageAtIndex(imageSource, 0, options as CFDictionary) else {
+        return nil
+    }
+    return (image, CGSize(width: CGFloat(image.width), height: CGFloat(image.height)))
+}
+
 public func chatSecretPhoto(account: Account, userLocation: MediaResourceUserLocation, photoReference: ImageMediaReference, ignoreFullSize: Bool = false, synchronousLoad: Bool = false) -> Signal<(TransformImageArguments) -> DrawingContext?, NoError> {
     let signal = chatMessagePhotoDatas(postbox: account.postbox, userLocation: userLocation, photoReference: photoReference, synchronousLoad: synchronousLoad, forceThumbnail: ignoreFullSize)
     return signal
@@ -1330,10 +1342,11 @@ public func chatSecretPhoto(account: Account, userLocation: MediaResourceUserLoc
             
             if let fullSizeData = fullSizeData {
                 if fullSizeComplete {
-                    let options = NSMutableDictionary()
-                    options[kCGImageSourceShouldCache as NSString] = false as NSNumber
-                    if let imageSource = CGImageSourceCreateWithData(fullSizeData as CFData, nil), let image = CGImageSourceCreateImageAtIndex(imageSource, 0, options as CFDictionary) {
-                        let thumbnailSize = CGSize(width: image.width, height: image.height)
+                    // Only a 20 px and a 100 px blur of the picture is ever drawn: decode no more than 100 px on the short side
+                    // and take the sizes from the header, so the blur geometry stays the same (r1215 CR-3).
+                    if let imageSource = CGImageSourceCreateWithData(fullSizeData as CFData, nil), let blurSource = secretPhotoBlurSourceImage(imageSource) {
+                        let image = blurSource.image
+                        let thumbnailSize = blurSource.sourceSize
                         let thumbnailContextSize = thumbnailSize.aspectFilled(CGSize(width: 20.0, height: 20.0))
                         if let thumbnailContext = DrawingContext(size: thumbnailContextSize, scale: 1.0) {
                             thumbnailContext.withFlippedContext { c in
@@ -2086,13 +2099,12 @@ public func chatWebpageSnippetFile(account: Account, userLocation: MediaResource
     return signal |> map { fullSizeData in
         return { arguments in
             var fullSizeImage: CGImage?
+            var fullSizeSourceSize: CGSize?
             var imageOrientation: UIImage.Orientation = .up
-            if let fullSizeData = fullSizeData {
-                let options = NSMutableDictionary()
-                if let imageSource = CGImageSourceCreateWithData(fullSizeData as CFData, nil), let image = CGImageSourceCreateImageAtIndex(imageSource, 0, options as CFDictionary) {
-                    imageOrientation = imageOrientationFromSource(imageSource)
-                    fullSizeImage = image
-                }
+            if let fullSizeData = fullSizeData, let decoded = webpageSnippetDecodedImage(data: fullSizeData, boundingSize: arguments.boundingSize, scale: arguments.scale) {
+                imageOrientation = decoded.orientation
+                fullSizeImage = decoded.image
+                fullSizeSourceSize = decoded.sourceSize
             }
             
             var blurredImage: UIImage?
@@ -2135,7 +2147,7 @@ public func chatWebpageSnippetFile(account: Account, userLocation: MediaResource
                     return nil
                 }
                 
-                let fittedSize = CGSize(width: fullSizeImage.width, height: fullSizeImage.height).aspectFilled(arguments.boundingSize)
+                let fittedSize = (fullSizeSourceSize ?? CGSize(width: fullSizeImage.width, height: fullSizeImage.height)).aspectFilled(arguments.boundingSize)
                 let drawingRect = arguments.drawingRect
                 
                 let fittedRect = CGRect(origin: CGPoint(x: drawingRect.origin.x + (drawingRect.size.width - fittedSize.width) / 2.0, y: drawingRect.origin.y + (drawingRect.size.height - fittedSize.height) / 2.0), size: fittedSize)
@@ -2187,13 +2199,12 @@ public func chatWebpageSnippetPhoto(account: Account, userLocation: MediaResourc
     return signal |> map { fullSizeData in
         return { arguments in
             var fullSizeImage: CGImage?
+            var fullSizeSourceSize: CGSize?
             var imageOrientation: UIImage.Orientation = .up
-            if let fullSizeData = fullSizeData {
-                let options = NSMutableDictionary()
-                if let imageSource = CGImageSourceCreateWithData(fullSizeData as CFData, nil), let image = CGImageSourceCreateImageAtIndex(imageSource, 0, options as CFDictionary) {
-                    imageOrientation = imageOrientationFromSource(imageSource)
-                    fullSizeImage = image
-                }
+            if let fullSizeData = fullSizeData, let decoded = webpageSnippetDecodedImage(data: fullSizeData, boundingSize: arguments.boundingSize, scale: arguments.scale) {
+                imageOrientation = decoded.orientation
+                fullSizeImage = decoded.image
+                fullSizeSourceSize = decoded.sourceSize
             }
             
             if let fullSizeImage = fullSizeImage {
@@ -2201,7 +2212,7 @@ public func chatWebpageSnippetPhoto(account: Account, userLocation: MediaResourc
                     return nil
                 }
                 
-                let fittedSize = CGSize(width: fullSizeImage.width, height: fullSizeImage.height).aspectFilled(arguments.boundingSize)
+                let fittedSize = (fullSizeSourceSize ?? CGSize(width: fullSizeImage.width, height: fullSizeImage.height)).aspectFilled(arguments.boundingSize)
                 let drawingRect = arguments.drawingRect
                 
                 let fittedRect = CGRect(origin: CGPoint(x: drawingRect.origin.x + (drawingRect.size.width - fittedSize.width) / 2.0, y: drawingRect.origin.y + (drawingRect.size.height - fittedSize.height) / 2.0), size: fittedSize)
@@ -2405,8 +2416,24 @@ private func photoTargetPixelSize(fittedSize: CGSize, scale: CGFloat, orientatio
     }
 }
 
+/// Decode of a link-preview picture that is aspect-filled into `boundingSize`: at the screen pixels that draw covers, never fewer.
+/// `sourceSize` is the full pixel size, so the caller's fitted rect does not change with the decode size (r1215 CR-3).
+private func webpageSnippetDecodedImage(data: Data, boundingSize: CGSize, scale: CGFloat?) -> (image: CGImage, orientation: UIImage.Orientation, sourceSize: CGSize)? {
+    guard let imageSource = CGImageSourceCreateWithData(data as CFData, nil) else {
+        return nil
+    }
+    if let size = ImageDecodeSizing.sourcePixelSize(imageSource), let filled = ImageDecodeSizing.filledSize(sourceWidth: size.width, sourceHeight: size.height, bounding: boundingSize), let decoded = displayDecodedImage(imageSource: imageSource, fittedSize: filled, scale: scale) {
+        return (decoded.image, decoded.orientation, CGSize(width: CGFloat(size.width), height: CGFloat(size.height)))
+    }
+    let options = NSMutableDictionary()
+    guard let image = CGImageSourceCreateImageAtIndex(imageSource, 0, options as CFDictionary) else {
+        return nil
+    }
+    return (image, imageOrientationFromSource(imageSource), CGSize(width: CGFloat(image.width), height: CGFloat(image.height)))
+}
+
 /// Decode for a draw into `fittedSize` points at no more than the screen pixels it fills (r1215 CR-3).
-private func displayDecodedImage(imageSource: CGImageSource, fittedSize: CGSize, scale: CGFloat?) -> (image: CGImage, orientation: UIImage.Orientation)? {
+public func displayDecodedImage(imageSource: CGImageSource, fittedSize: CGSize, scale: CGFloat?) -> (image: CGImage, orientation: UIImage.Orientation)? {
     let orientation = imageOrientationFromSource(imageSource)
     var swapsAxes = false
     switch orientation {

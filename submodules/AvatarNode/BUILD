@@ -28,6 +28,7 @@ swift_library(
         "//submodules/TelegramUI/Components/Stories/AvatarStoryIndicatorComponent",
         "//submodules/DirectMediaImageCache",
         "//submodules/AvatarPlaceholderColors",
+        "//submodules/ImageDecodeSizing",
     ],
     visibility = [
         "//visibility:public",
