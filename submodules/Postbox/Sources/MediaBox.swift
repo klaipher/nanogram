@@ -282,9 +282,19 @@ public final class MediaBox {
             if replacedKey {
                 postboxLog("MediaBoxEncryption: \(basePath) has a new key, files sealed with the previous one are removed")
             }
+            let migratedMarkerPath = self.basePath + "/" + MediaBoxEncryption.migratedMarkerName
+            let keyId = key.id
+            if !replacedKey && MediaBox.migrationSweepIsFresh(markerPath: migratedMarkerPath, keyId: keyId, now: Int(Date().timeIntervalSince1970)) {
+                return
+            }
             Queue.concurrentBackgroundQueue().after(replacedKey ? 0.0 : MediaBox.migrationDelay, { [weak self] in
+                let sweepTime = Int(Date().timeIntervalSince1970)
                 self?.migrateExistingFilesToEncryption(completion: { result in
                     postboxLog("MediaBoxEncryption: migration of \(basePath): encrypted \(result.encrypted), already \(result.alreadyEncrypted), deferred \(result.deferred), failed \(result.failed), stale partials removed \(result.removedStalePartials), unreadable removed \(result.removedUnreadable)")
+                    // Nothing left for a next sweep to do: not repeated at every launch.
+                    if result.deferred == 0 && result.failed == 0 {
+                        MediaBox.recordMigrationSweep(markerPath: migratedMarkerPath, keyId: keyId, now: sweepTime)
+                    }
                 })
             })
         }

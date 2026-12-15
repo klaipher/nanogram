@@ -61,6 +61,42 @@ extension MediaBox {
     static let stalePlaintextPartialAge: Int = 7 * 24 * 60 * 60
     static let quietPlaintextPartialAge: Int = 60 * 60
 
+    /// A finished sweep is not repeated at every launch (it opened every file to read its header, all of them already
+    /// encrypted): it is skipped while the marker names the same key and is this young. Stale plaintext partials are
+    /// removed by the sweep after a week, so the interval only delays that by up to this long.
+    static let migrationSweepInterval: Int = 3 * 24 * 60 * 60
+
+    static func migrationSweepIsFresh(markerPath: String, keyId: UInt32, now: Int) -> Bool {
+        guard let data = FileManager.default.contents(atPath: markerPath), data.count == 12 else {
+            return false
+        }
+        let bytes = [UInt8](data)
+        var recordedKeyId: UInt32 = 0
+        for i in 0 ..< 4 {
+            recordedKeyId |= UInt32(bytes[i]) << UInt32(8 * i)
+        }
+        var recordedTime: UInt64 = 0
+        for i in 0 ..< 8 {
+            recordedTime |= UInt64(bytes[4 + i]) << UInt64(8 * i)
+        }
+        guard recordedKeyId == keyId, recordedTime <= UInt64(max(0, now)) else {
+            return false
+        }
+        return UInt64(max(0, now)) - recordedTime < UInt64(MediaBox.migrationSweepInterval)
+    }
+
+    static func recordMigrationSweep(markerPath: String, keyId: UInt32, now: Int) {
+        var bytes: [UInt8] = []
+        for i in 0 ..< 4 {
+            bytes.append(UInt8((keyId >> UInt32(8 * i)) & 0xff))
+        }
+        let time = UInt64(max(0, now))
+        for i in 0 ..< 8 {
+            bytes.append(UInt8((time >> UInt64(8 * i)) & 0xff))
+        }
+        let _ = try? Data(bytes).write(to: URL(fileURLWithPath: markerPath), options: [.atomic])
+    }
+
     private static func isMigrationCandidateName(_ name: String) -> Bool {
         if name.hasPrefix(".") || MediaBoxEncryption.isInternalFileName(name) || name.hasSuffix(".meta") {
             return false

@@ -330,11 +330,13 @@ public final class MediaBoxEncryption {
     
     static let scratchFileSuffixes: [String] = [".mbtmp", ".mbcopy", ".mbrotate"]
     static let configuredMarkerName = ".encryption-configured"
+    /// Written when a migration sweep finished with nothing left to do (`MediaBox.recordMigrationSweep`).
+    static let migratedMarkerName = ".encryption-migrated"
     
     private let configuredMarkerPath: String?
     
     static func isInternalFileName(_ name: String) -> Bool {
-        return name == MediaBoxEncryption.configuredMarkerName || MediaBoxEncryption.isScratchFileName(name)
+        return name == MediaBoxEncryption.configuredMarkerName || name == MediaBoxEncryption.migratedMarkerName || MediaBoxEncryption.isScratchFileName(name)
     }
     
     static func isScratchFileName(_ name: String) -> Bool {
