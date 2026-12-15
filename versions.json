@@ -1,7 +1,7 @@
 {
     "app": "13.5",
-    "xcode": "27.2",
-    "deploy_xcode": "27.2",
+    "xcode": "27.3",
+    "deploy_xcode": "27.3",
     "bazel": "9.3.3:5bcb76f9e94651f1eeec72243a69b03b4cd589c104611c583a59d4abbf9ea15a",
     "macos": "27"
 }

@@ -15,7 +15,7 @@ tools/dev/tg project      # generate + open the Xcode project (simulator, no ext
 tools/dev/tg build        # or build from the command line (debug simulator, no extensions)
 ```
 
-Requirements: macOS 27, Xcode **27.2** (`versions.json` since 2026-12-06; upstream 13.5 names 27.1, which also works:
+Requirements: macOS 27, Xcode **27.3** (`versions.json` since 2026-12-15, 27.2 before; upstream 13.5 names 27.1, which also works:
 `tg` passes `--overrideXcodeVersion` like upstream's own dev command and `tg doctor` warns on a mismatch), and ~25 GB
 free for the first debug simulator build (see the measurements below).
 Two one-time Xcode steps, both checked by `tg doctor`:
@@ -124,7 +124,7 @@ Compared with upstream 13.1.1 when the table was written; the current pins are i
 | Dependency | Upstream 13.1.1 | This fork |
 | --- | --- | --- |
 | Bazel | 9.2.0 | 9.3.3 (LTS patch release) |
-| Xcode (`versions.json`) | 27.1 | 27.2 |
+| Xcode (`versions.json`) | 27.1 | 27.3 |
 | rules_apple | `ali-fareed/rules_apple` fork (submodule) | 5.4.0 + `build-system/patches/rules_apple-accept-any-certificate.patch`, the fork's only change |
 | rules_swift | Sep 2026 commit (submodule) | 4.3.0 |
 | apple_support | Aug 2026 commit (submodule) | 2.13.0 (needs rules_cc 0.2.29) |
