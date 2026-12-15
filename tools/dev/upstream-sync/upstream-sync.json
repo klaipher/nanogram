@@ -268,7 +268,7 @@
    ],
    "note": "official pin: an upstream edit arrives as a new tag of the library; bump the submodule, no fork to patch",
    "official_url": "https://github.com/boostorg/regex.git",
-   "official_tag": "boost-1.92.0"
+   "official_tag": "boost-1.93.0"
   },
   {
    "name": "wamr",

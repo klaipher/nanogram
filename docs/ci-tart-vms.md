@@ -21,5 +21,5 @@ static.rust-lang.org) a large archive misses the deadline: the build log fills w
 cannot reach the cache; it can (`curl http://<cache>:8080/status` from the guest answers in milliseconds), and the
 tell is bazel-remote holding an outbound connection to the archive's host. This happened with the Rust toolchain
 when rules_rust did not yet know the pinned Rust version's checksums. rules_rust 0.75.0's `known_shas.bzl` covers
-the pinned 1.99.1. **Bumping Rust past what rules_rust knows means adding `rust.toolchain(sha256s = …)`** (each
+the pinned 1.99.1, but not 1.100.1, which carries `sha256s` in MODULE.bazel. **Bumping Rust past what rules_rust knows means adding `rust.toolchain(sha256s = …)`** (each
 archive's checksum is at `static.rust-lang.org/dist/<archive>.sha256`).

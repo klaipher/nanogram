@@ -2,7 +2,7 @@
 
 `submodules/sqlcipher/amalgamation` is the klaipher/sqlcipher-amalgamation submodule (branch `nanogram`; one `sqlite3.c` plus
 the three public headers in `headers/sqlcipher/`), the single source for iOS, macOS and Android, not the source tree;
-currently SQLCipher 4.21.0 / SQLite 3.54.1 (generated from the official `v4.21.0` tag). Keep SQLite at 3.51.3 or later:
+currently SQLCipher 4.22.0 / SQLite 3.55.0 (generated from the official `v4.22.0` tag). Keep SQLite at 3.51.3 or later:
 it carries the WAL-reset corruption fix, which matters because the app and the notification extension write and
 checkpoint the same WAL database.
 

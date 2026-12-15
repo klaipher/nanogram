@@ -10,7 +10,7 @@ sys.path.insert(0, str(NATIVE))
 import check_native_libs as native  # noqa: E402
 
 
-def fake_repo(root: Path, rust="1.99.1", flags="--enable-a --disable-b"):
+def fake_repo(root: Path, rust="1.100.1", flags="--enable-a --disable-b"):
     (root / "core-xprojects").mkdir(parents=True)
     (root / "core-xprojects/rust-toolchain.toml").write_text(f'[toolchain]\nchannel = "{rust}"\n')
     (root / "core-xprojects/build.sh").write_text(f'X=1\nCONFIGURE_FLAGS="{flags} \\\n  --enable-c=y,x"\nnext\n')
@@ -21,7 +21,7 @@ def data():
     probe = {"id": "p", "kind": "regex", "file": "core-xprojects/rust-toolchain.toml", "what": "version",
              "regex": r'channel = "([\d.]+)"'}
     return {"libs": {
-        "rust": {"probes": {"mac": [probe]}, "version": {"shared": "1.99.1"}},
+        "rust": {"probes": {"mac": [probe]}, "version": {"shared": "1.100.1"}},
         "lib": {"probes": {"mac": [
             {"id": "n", "kind": "filename", "what": "version", "file": "core-xprojects/lib-*.tar.gz", "regex": r"^lib-([\d.]+)\.tar\.gz$"},
             {"id": "s", "kind": "sha256", "what": "sha256", "file": "core-xprojects/lib-*.tar.gz"},
