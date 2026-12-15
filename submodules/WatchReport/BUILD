@@ -6,7 +6,10 @@ load("//build-system/bazel-utils:swift_strict.bzl", "strict_swift_library", "str
 strict_swift_library(
     name = "WatchReport",
     module_name = "WatchReport",
-    srcs = glob(["Sources/**/*.swift"]) + ["//Telegram/WatchApp:Shared/WatchReportPayload.swift"],
+    srcs = glob(["Sources/**/*.swift"]) + [
+        "//Telegram/WatchApp:Shared/WatchReportPayload.swift",
+        "//Telegram/WatchApp:Shared/WatchLoginLink.swift",
+    ],
     visibility = ["//visibility:public"],
 )
 

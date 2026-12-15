@@ -116,7 +116,16 @@ final class WatchReportSession: NSObject {
 final class WatchReportSessionDelegate: NSObject, WCSessionDelegate, @unchecked Sendable {
     var provider: (@Sendable () async -> Data?)?
 
-    func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {}
+    func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {
+        guard activationState == .activated else { return }
+        Task { @MainActor in WatchLoginRelay.shared.sessionActivated() }
+    }
+
+    /// The phone's "Not Now" (no reply expected).
+    func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
+        guard message[WatchLoginMessage.declinedKey] != nil else { return }
+        Task { @MainActor in WatchLoginRelay.shared.phoneDeclined() }
+    }
 
     func session(_ session: WCSession, didReceiveMessage message: [String: Any], replyHandler: @escaping ([String: Any]) -> Void) {
         guard message[WatchReportMessage.requestKey] != nil, let provider else {

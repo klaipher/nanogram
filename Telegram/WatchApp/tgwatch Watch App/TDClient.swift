@@ -20,6 +20,13 @@ protocol TDClientLifecycleDelegate: AnyObject {
     /// identity-check `client` (e.g. `client.account.id == activeAccountId`)
     /// before acting, or they'll remove the wrong account.
     func tdClient(_ client: TDClient, didDestroyItselfWithReason reason: TDClientDestroyReason)
+    /// The users signed in on the watch besides `client`'s own account. Sent with the QR login link so the phone
+    /// does not offer an account the watch already has, and given to TDLib's QR request for the same reason.
+    func otherSignedInUserIds(besides client: TDClient) -> [Int64]
+}
+
+extension TDClientLifecycleDelegate {
+    func otherSignedInUserIds(besides client: TDClient) -> [Int64] { [] }
 }
 
 enum TDClientDestroyReason: Equatable {
@@ -94,6 +101,21 @@ final class TDClient {
     private let sessionId = UUID()
     private var client: TDLibClient?
 
+    /// True once the app asked TDLib to end this client (`close()`, `logOut()`, the watchdog's `destroy()`).
+    /// A loggingOut or closed that arrives without it was not our doing: Telegram revoked the key, or TDLib
+    /// closed itself. Reset by `start()`.
+    private var teardownRequested = false
+    /// Not reset by a restart or destroy; see `KnownUserId`.
+    private var knownUserId: KnownUserId
+
+    /// The last state that was neither `closing` nor `closed`: what the client left when a close the app did not
+    /// ask for arrives (the state just before `closed` is nearly always `closing`, which says nothing).
+    private var stateBeforeTeardown: AuthState = .starting
+
+    /// Recreations of the TDLib client after a close the app did not ask for; reset on `.ready`.
+    private var restartAttempts = 0
+    private var restartTask: Task<Void, Never>?
+
     private var hasSentTdlibParameters = false
     private var hasFetchedMe = false
 
@@ -126,6 +148,7 @@ final class TDClient {
         storageSchedule: TDLibStorageOptimizationSchedule = .production()
     ) {
         self.account = account
+        self.knownUserId = KnownUserId(initial: account.userId)
         self.makeClient = makeClient
         self.delegate = delegate
         self.storageSchedule = storageSchedule
@@ -158,7 +181,7 @@ final class TDClient {
         guard let client else { return nil }
         logger.notice("returnToQrCode requested by UI")
         do {
-            _ = try await client.requestQrCodeAuthentication(otherUserIds: [])
+            _ = try await client.requestQrCodeAuthentication(otherUserIds: otherSignedInUserIds())
             return nil
         } catch {
             logger.warning("returnToQrCode failed: \(error.localizedDescription, privacy: .public)")
@@ -168,12 +191,18 @@ final class TDClient {
 
     func logOut() async {
         guard let client else { return }
+        teardownRequested = true
         lastError = nil
         logger.notice("logOut requested by UI")
         do {
             _ = try await client.logOut()
         } catch {
             logger.warning("logOut failed: \(error.localizedDescription, privacy: .public)")
+            // The client stays signed in: a later revoke is Telegram's doing and must be journaled and recovered.
+            // Unless TDLib is already ending it (a close or logout in flight): that `closed` is still the app's doing.
+            if !teardownStillApplies(after: authState) {
+                teardownRequested = false
+            }
             lastError = humanMessage(error)
         }
     }
@@ -184,10 +213,15 @@ final class TDClient {
     /// `awaitClosed()`.
     func close() async {
         guard let client else { return }
+        teardownRequested = true
+        restartTask?.cancel()
         do {
             _ = try await client.close()
         } catch {
             logger.warning("client.close failed: \(error.localizedDescription, privacy: .public)")
+            if !teardownStillApplies(after: authState) {
+                teardownRequested = false
+            }
         }
     }
 
@@ -222,6 +256,7 @@ final class TDClient {
         }
 
         qrLinkPublisher.clear()
+        teardownRequested = false
         let delivery = TDUpdateDelivery(logger: logger) { [weak self] updates in
             guard let self else { return }
             for update in updates { self.handle(update) }
@@ -250,15 +285,33 @@ final class TDClient {
         if case .updateAuthorizationState(let upd) = update {
             lastError = nil
             let mapped = mapAuthState(upd.authorizationState)
+            let previousState = authState
+            let requestedByApp = teardownRequested
             authState = mapped
             logger.notice("authState -> \(mapped.logDescription, privacy: .public)")
             WatchEventJournal.shared.record("tdlib", "authState", detail: mapped.logDescription)
-
-            switch mapped {
-            case .waitOtherDeviceConfirmation(let link):
+            let effects = AuthTransitionEffects.make(
+                previous: previousState, new: mapped, requestedByApp: requestedByApp,
+                accountHadUser: knownUserId.hadUser, restartAttemptsMade: restartAttempts
+            )
+            switch effects.loss {
+            case .sessionEndedByTelegram(let detail)?:
+                WatchEventJournal.shared.record("tdlib", "session ended by Telegram", detail: detail)
+            case .loginRequiredAgain(let detail)?:
+                WatchEventJournal.shared.record("tdlib", "login required again", detail: detail)
+            case nil:
+                break
+            }
+            if effects.relayLogin, case .waitOtherDeviceConfirmation(let link) = mapped {
                 qrLinkPublisher.publish(link: link, useTestDc: useTestDc, sessionId: sessionId)
-            default:
+                // One-tap re-login: the paired iPhone offers to approve this link (production accounts only).
+                if !useTestDc {
+                    WatchLoginRelay.shared.relay(link: link, userId: knownUserId.value, watchUserIds: otherSignedInUserIds())
+                }
+            }
+            if effects.clearRelay {
                 qrLinkPublisher.clear()
+                WatchLoginRelay.shared.clear()
             }
 
             if case .waitTdlibParameters = mapped, !hasSentTdlibParameters {
@@ -269,9 +322,11 @@ final class TDClient {
                 requestQrCodeAuthenticationIfNeeded()
             }
             if case .ready = mapped {
+                restartAttempts = 0
                 if !hasFetchedMe {
                     hasFetchedMe = true
                     fetchMe()
+                    journalSessionSnapshot()
                     sendReadyOptions()
                     optimizeStorageIfDue()
                 }
@@ -294,20 +349,32 @@ final class TDClient {
                 storageOptimizationTask?.cancel()
                 storageOptimizationTask = nil
             }
-            if case .loggingOut = mapped {
+            // The watchdog arms only on TDLib's own loggingOut: an ordinary close() passes through
+            // closing, and a slow one must never end in destroy(), which deletes the account's binlog.
+            if effects.dropStores {
                 chatList = nil
                 activeHistory = nil
                 activeStickerPicker = nil
+            }
+            if effects.armWatchdog {
                 armStuckLoggingOutWatchdog()
-            } else {
+            } else if effects.cancelWatchdog {
                 stuckLoggingOutTask?.cancel()
                 stuckLoggingOutTask = nil
             }
             if case .closed = mapped {
-                chatList = nil
-                activeHistory = nil
-                activeStickerPicker = nil
                 resumeClosingIfPending()
+            }
+            if effects.scheduleRestart {
+                scheduleRestartAfterUnexpectedClose(from: stateBeforeTeardown)
+            } else if effects.journalNotRecreated {
+                WatchEventJournal.shared.record("tdlib", "unexpected close", detail: "from \(stateBeforeTeardown.logDescription), not recreated again")
+            }
+            switch mapped {
+            case .closing, .closed:
+                break
+            default:
+                stateBeforeTeardown = mapped
             }
             return
         }
@@ -318,6 +385,40 @@ final class TDClient {
         activeStickerPicker?.handle(update)
     }
 
+    private func otherSignedInUserIds() -> [Int64] {
+        delegate?.otherSignedInUserIds(besides: self) ?? []
+    }
+
+    /// TDLib closed without the app asking (a database error, a revoke that finished while no watchdog was
+    /// armed): the closed screen would be a dead end until a relaunch. Creates the client again once, after a
+    /// backoff, on the same database. A revoked key then lands on the QR login instead.
+    private func scheduleRestartAfterUnexpectedClose(from previous: AuthState) {
+        restartAttempts += 1
+        let delay = ClientRestartPolicy.backoff(attempt: restartAttempts)
+        logger.notice("unexpected close from \(previous.logDescription, privacy: .public); recreating the client")
+        WatchEventJournal.shared.record("tdlib", "unexpected close", detail: "from \(previous.logDescription), recreating the client (attempt \(restartAttempts))")
+        restartTask?.cancel()
+        restartTask = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled, let self else { return }
+            self.restartAfterUnexpectedClose()
+        }
+    }
+
+    private func restartAfterUnexpectedClose() {
+        // The app asked to end this client while we waited (account switch, removal): leave it closed.
+        guard !teardownRequested, client != nil, case .closed = authState else { return }
+        client = nil
+        me = nil
+        hasSentTdlibParameters = false
+        hasFetchedMe = false
+        pushObserver = nil
+        registeredPushToken = nil
+        authState = .starting
+        start()
+        WatchEventJournal.shared.record("tdlib", "client recreated", detail: authState.logDescription)
+    }
+
     /// Fired on every `waitPhoneNumber` transition. TDLib advances to
     /// `waitOtherDeviceConfirmation` immediately on success so we don't see
     /// `waitPhoneNumber` twice in one session; on the off chance we do (e.g.
@@ -325,9 +426,10 @@ final class TDClient {
     /// both handled.
     private func requestQrCodeAuthenticationIfNeeded() {
         guard let client else { return }
+        let otherUserIds = otherSignedInUserIds()
         Task { [weak self, logger, client] in
             do {
-                _ = try await client.requestQrCodeAuthentication(otherUserIds: [])
+                _ = try await client.requestQrCodeAuthentication(otherUserIds: otherUserIds)
             } catch {
                 logger.warning("requestQrCodeAuthentication failed: \(error.localizedDescription, privacy: .public)")
                 Task { @MainActor in
@@ -379,6 +481,7 @@ final class TDClient {
     /// `AccountManager` can drop this account's record + dir.
     private func forceDestroy() async {
         guard let captured = client else { return }
+        teardownRequested = true
 
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             self.closingContinuations.append(continuation)
@@ -514,6 +617,25 @@ final class TDClient {
         }
     }
 
+    /// One `getActiveSessions` per client start, journaled as the current session's dates and the account's
+    /// inactivity TTL only (no IP, location, device or app names, other sessions): enough to tell an expiring
+    /// session from a revoked one in the next report.
+    private func journalSessionSnapshot() {
+        guard let client else { return }
+        do {
+            try client.send(query: GetActiveSessionsQuery(), completion: Self.activeSessionsCompletion(launchKind: LaunchKind.current))
+        } catch {
+            logger.warning("getActiveSessions not sent: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    /// Built outside the main actor for the same reason as `registerDeviceCompletion`.
+    nonisolated private static func activeSessionsCompletion(launchKind: String) -> (Data) -> Void {
+        return { data in
+            WatchEventJournal.shared.record("tdlib", "session snapshot", detail: ActiveSessionsSnapshot.summary(from: data, launchKind: launchKind))
+        }
+    }
+
     private func sendReadyOptions() {
         guard let client else { return }
         Task { [logger, client] in
@@ -563,6 +685,7 @@ final class TDClient {
                 Task { @MainActor in
                     guard let self else { return }
                     self.me = user
+                    self.knownUserId.fetched(user.id)
                     self.chatList?.setSelfUserId(user.id)
                     self.delegate?.tdClient(self, didFetchMe: user)
                 }
@@ -581,6 +704,61 @@ final class TDClient {
     }
 }
 
+/// `getActiveSessions`. TDShim's schema is trimmed and does not have it, so the request is TDLib's JSON.
+struct GetActiveSessionsQuery: TdQuery {
+    func make(with extra: String?) throws -> Data {
+        var object: [String: Any] = ["@type": "getActiveSessions"]
+        if let extra { object["@extra"] = extra }
+        return try JSONSerialization.data(withJSONObject: object)
+    }
+}
+
+/// Journal text for a `sessions` response. Reads three fields of the current session and the TTL; everything
+/// else in the response (addresses, locations, device and app names, the other sessions) is never touched.
+enum ActiveSessionsSnapshot {
+    static func summary(from data: Data, launchKind: String) -> String {
+        guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+            return "launch \(launchKind), unreadable response"
+        }
+        if object["@type"] as? String == "error" {
+            let code = (object["code"] as? NSNumber)?.int64Value ?? 0
+            return "launch \(launchKind), request failed with code \(code)"
+        }
+        var parts = ["launch \(launchKind)"]
+        let sessions = object["sessions"] as? [[String: Any]] ?? []
+        if let current = sessions.first(where: { ($0["is_current"] as? Bool) == true }) {
+            if let logIn = date(current["log_in_date"]) { parts.append("logged in \(logIn)") }
+            if let active = date(current["last_active_date"]) { parts.append("last active \(active)") }
+        } else {
+            parts.append("no current session in the list")
+        }
+        if let ttl = (object["inactive_session_ttl_days"] as? NSNumber)?.int64Value {
+            parts.append("inactive ttl \(ttl) days")
+        }
+        return parts.joined(separator: ", ")
+    }
+
+    private static func date(_ value: Any?) -> String? {
+        guard let seconds = (value as? NSNumber)?.int64Value, seconds > 0 else { return nil }
+        return ISO8601DateFormatter().string(from: Date(timeIntervalSince1970: TimeInterval(seconds)))
+    }
+}
+
+/// When and how fast to recreate a TDLib client that closed without the app asking.
+enum ClientRestartPolicy {
+    static let maximumAttempts = 1
+
+    static func shouldRestart(requestedByApp: Bool, attemptsMade: Int) -> Bool {
+        !requestedByApp && attemptsMade < maximumAttempts
+    }
+
+    /// 2 s, doubling, at most 30 s.
+    static func backoff(attempt: Int) -> Duration {
+        let exponent = min(max(attempt - 1, 0), 4)
+        return .seconds(min(2 << exponent, 30))
+    }
+}
+
 /// Options set each time an account becomes ready.
 enum TDLibReadyOptions {
     /// - use_storage_optimizer: TDLib keeps every downloaded file forever unless its storage
@@ -596,4 +774,15 @@ enum TDLibReadyOptions {
         SetOption(name: "use_storage_optimizer", value: .optionValueBoolean(OptionValueBoolean(value: true))),
         SetOption(name: "disable_persistent_network_statistics", value: .optionValueBoolean(OptionValueBoolean(value: true))),
     ]
+}
+
+/// After a failed `close()` or `logOut()`: true when TDLib is already ending the client (logging out, closing,
+/// closed), so the `closed` that follows is still the app's doing and must not count as an unexpected close.
+func teardownStillApplies(after state: AuthState) -> Bool {
+    switch state {
+    case .loggingOut, .closing, .closed:
+        return true
+    default:
+        return false
+    }
 }

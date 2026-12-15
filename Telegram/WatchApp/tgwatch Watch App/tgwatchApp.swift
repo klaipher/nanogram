@@ -37,7 +37,8 @@ struct TgwatchApp: App {
             let info = Bundle.main.infoDictionary
             let version = info?["CFBundleShortVersionString"] as? String ?? "?"
             let build = info?[kCFBundleVersionKey as String] as? String ?? "?"
-            WatchEventJournal.shared.record("app", "launch", detail: "\(version) (\(build))")
+            LaunchKind.current = LaunchKind.describe(WKApplication.shared().applicationState)
+            WatchEventJournal.shared.record("app", "launch", detail: "\(version) (\(build)), \(LaunchKind.current)")
             mgr.bootstrap()
             WatchEventJournal.shared.record("app", "bootstrap", detail: mgr.activeClient == nil ? "no active account" : "account started")
             // The iPhone's "Send Report" asks for this report; the watch has no button of its own.
@@ -70,6 +71,8 @@ struct TgwatchApp: App {
         // Wrist down (inactive) or background: the open chat stops marking messages read.
         .onChange(of: scenePhase, initial: true) { _, phase in
             manager.setSceneActive(phase == .active)
+            // An unreadable accounts.json (launched before the first unlock) is read again when the app comes up.
+            if phase == .active, manager.registryUnavailable, !isUnderXCTest { manager.ensureAccountExists() }
             if phase != .active {
                 BackgroundRefreshCoordinator.shared.scheduleNext()
                 WatchReportSession.shared.scheduleTransfer()
