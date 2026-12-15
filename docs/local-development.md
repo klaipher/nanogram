@@ -34,7 +34,7 @@ profiles disabled, the same setup upstream's own CI uses.
 | Command | What it builds |
 | --- | --- |
 | `tg build` | debug, simulator, app only (fastest) |
-| `tg run` | `tg build`, then install and launch on the test simulator (iPhone 17, iOS 27.2) |
+| `tg run` | `tg build`, then install and launch on the test simulator (iPhone 17, iOS 27.3) |
 | `tg build --full` | debug, simulator, with the Share/Notification/Intents/Widget extensions |
 | `tg build --release` | optimized simulator build (for profiling) |
 | `tg build --device` | debug device build. With the default fake codesigning it compiles, links and signs (run `tg fake-signing` once to install the public fake identity into its own keychain) but cannot be installed; for a real device set `TG_CODESIGNING` to your own profiles and certificates |
@@ -179,7 +179,7 @@ the versions needed are not in the Bazel Central Registry yet; switch them to pl
 - **One simulator pin for tests.** Upstream pins each of its 48 `ios_test_runner`s to its own CI's device/OS
   (mostly iOS 26.5), which is not installed with Xcode 27.2, so every app-side test failed before running. They
   all read `TEST_SIMULATOR_DEVICE` / `TEST_SIMULATOR_OS` from `build-system/bazel-utils/test_simulator.bzl`
-  (iPhone 17 / iOS 27.2, the runtime matching Xcode 27.2) now; after an Xcode update, install its simulator (`xcodebuild -downloadPlatform iOS`) and change the pair there.
+  (iPhone 17 / iOS 27.3, the runtime matching Xcode 27.3; iOS 27.2 before 2026-12-15) now; after an Xcode update, install its simulator (`xcodebuild -downloadPlatform iOS`) and change the pair there.
 
 - **Absolute submodule URLs.** Upstream used relative URLs such as `../tgcalls.git`, which resolve relative to the
   remote. From this fork they would have pointed at repositories that did not exist then; they point at our

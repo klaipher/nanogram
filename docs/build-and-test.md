@@ -74,7 +74,7 @@ the widget runtime's backend, `WidgetRuntime/Sources/Engine/QuickJS/`); after a 
 
 An `ios_unit_test` here needs an `ios_test_runner` pinned to a real device/OS — the default runner picks an invalid
 device and the test process exits 15. Every runner takes `device_type = TEST_SIMULATOR_DEVICE, os_version =
-TEST_SIMULATOR_OS` from `//build-system/bazel-utils:test_simulator.bzl` (iPhone 17 / iOS 27.2, the only simulator
+TEST_SIMULATOR_OS` from `//build-system/bazel-utils:test_simulator.bzl` (iPhone 17 / iOS 27.3, the only simulator
 runtime installed); update the pair there, not per BUILD file, after an Xcode update. Upstream's BUILD files pin
 `"iPhone 17"` / `"26.5"` literally: after every upstream sync run `tools/dev/set-test-simulator.py` (and
 `tools/dev/set-min-os.py` for `minimum_os_version`); `tools/dev/tests/test_test_simulator.py` and `test_min_os.py` fail
