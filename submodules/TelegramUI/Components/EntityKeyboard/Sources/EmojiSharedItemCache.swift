@@ -2,7 +2,7 @@ import Foundation
 import UIKit
 import ObjectiveC
 import SwiftSignalKit
-import Postbox
+import TelegramCore
 
 /// Items of installed packs, shared by every chat of one account. Each chat built its own ~22k items for the same packs
 /// (202,383 items created for 9 channel opens in one recording, 22,487 alive). An item is a function of its pack entry
@@ -311,14 +311,14 @@ func usingSharedItemCache<Key: Hashable, Fingerprint: Equatable, Value, T, E>(_ 
     }
 }
 
-// ---- Postbox binding (the part above has no dependency on Postbox)
+// ---- Account binding (the part above has no dependency on TelegramCore)
 
 typealias EmojiPanelSharedItemCache = EmojiSharedItemCache<EmojiPanelItemKey, EmojiPanelItemFingerprint, EmojiPagerContentComponent.Item>
 
 private var emojiPanelSharedItemCacheKey: UInt8 = 0
 
-extension Postbox {
-    /// One cache per account: it goes with the account's database.
+extension Account {
+    /// One cache per account: it lives as long as the account object.
     var emojiPanelSharedItemCache: EmojiPanelSharedItemCache {
         let holder = self
         objc_sync_enter(holder)

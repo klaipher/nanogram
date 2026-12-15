@@ -202,7 +202,7 @@ public extension EmojiPagerContentComponent {
         // Every input emits again when nothing in it changed (a view refresh, a re-fetch), and each emission rebuilds
         // every item of every pack, so only a changed input goes on.
         let hasPremiumSignal: Signal<Bool, NoError> = forceHasPremium ? .single(true) : hasPremium(context: context, chatPeerId: chatPeerId, premiumIfSavedMessages: premiumIfSavedMessages)
-        let sharedItemCache = context.account.postbox.emojiPanelSharedItemCache
+        let sharedItemCache = context.account.emojiPanelSharedItemCache
         let sharedItemSession = EmojiPanelSharedItemCache.Session()
         let itemReuseCache = EmojiItemReuseCache<EmojiPanelItemKey, EmojiPanelItemFingerprint, EmojiPagerContentComponent.Item>()
         let groupReuseCache = EmojiItemReuseCache<AnyHashable, EmojiReuseIdentityFingerprint<EmojiPagerContentComponent.ItemGroup, EmojiPagerContentComponent.Item>, EmojiPagerContentComponent.ItemGroup>()
@@ -1774,7 +1774,7 @@ public extension EmojiPagerContentComponent {
         
         // As in emojiInputData: build off the Postbox queue, whose views deliver their first value inside a transaction.
         let buildQueue = Queue(name: "EmojiPagerContentSignals.stickerInputData", qos: .userInitiated)
-        let sharedItemCache = context.account.postbox.emojiPanelSharedItemCache
+        let sharedItemCache = context.account.emojiPanelSharedItemCache
         let sharedItemSession = EmojiPanelSharedItemCache.Session()
         let stickerItems: Signal<EmojiPagerContentComponent, NoError> = combineLatest(
             queue: buildQueue,
