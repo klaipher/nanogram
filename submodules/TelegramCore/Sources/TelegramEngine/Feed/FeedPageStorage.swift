@@ -106,8 +106,10 @@ func feedMessageShowsAnyPeer(_ message: Message, of peerIds: Set<PeerId>) -> Boo
 
 /// The peers of posts about to be stored that need the fixed non-member read state first (Nanogram, NET-7): a stored
 /// channel the account is not a member of that has no read state yet. Storing an incoming post for a peer without a
-/// read state invalidates it, and the invalidation is a `getPeerDialogs` call; a feed page of 58 such channels made 58
-/// calls. A joined channel, a monoforum and a peer that is not a channel keep today's path (the server's state).
+/// read state queues a `.Validate` for it (plus its confirm transaction and log lines), once per page; with a read
+/// state installed none is queued. `synchronizePeerReadState` already confirmed a Validate for a non-member channel
+/// without a network call, so this saves the queued work, not requests. A joined channel, a monoforum and a peer that
+/// is not a channel keep today's path (the server's state).
 func feedPeerIdsNeedingNonMemberReadState(peerIds: [PeerId], getPeer: (PeerId) -> Peer?, hasReadState: (PeerId) -> Bool) -> [PeerId] {
     var seen = Set<PeerId>()
     var result: [PeerId] = []

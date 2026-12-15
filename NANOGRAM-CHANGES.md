@@ -598,7 +598,7 @@ Merge d1da73746 of `release-13.5` (91a390571), follow-ups up to 8b64e8b2f; detai
   `//submodules/DeviceLocationManager:DeviceLocationManagerTests` (`LiveLocationBackendTests`).
 
 ### Feed-only channels get the non-member read state before their posts are stored (2026-12-15, NET-7)
-- What: `storeFeedMessages` installs `nonMemberChannelReadState` for a channel the page's new posts belong to when it is stored as not joined and has no read state, so adding the posts does not invalidate the read state (one `getPeerDialogs` per channel, 58 per `getForYou` refresh).
+- What: `storeFeedMessages` installs `nonMemberChannelReadState` for a channel the page's new posts belong to when it is stored as not joined and has no read state, so adding the posts queues no `.Validate` for it (with its confirm transaction and log lines; 58 per `getForYou` refresh, and later pages no longer re-invalidate the same channel). `synchronizePeerReadState` already confirmed a Validate for a non-member channel without a network call, so this saves queued work, not `getPeerDialogs` requests; the few `getPeerDialogs` seen near a refresh come from other peers (joined channels without a read state), which this leaves alone on purpose. Tests: `FeedNonMemberReadStateTests`, `FeedNonMemberReadStateStoreTests`.
 - Where: `submodules/TelegramCore/Sources/TelegramEngine/Feed/FeedPageStorage.swift` (`feedPeerIdsNeedingNonMemberReadState`). Ours; the feed is ours.
 - Upstream: no. Sync: none expected.
 

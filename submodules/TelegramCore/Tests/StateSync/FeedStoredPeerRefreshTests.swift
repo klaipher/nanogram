@@ -78,3 +78,38 @@ final class FeedStoredPeerRefreshTests: StateSyncTestCase {
         XCTAssertNotEqual(self.fixture.message(otherId)?.stableVersion, otherBefore, "the renamed channel's post was not written, so its row keeps the old title")
     }
 }
+
+/// NET-7 through `storeFeedMessages`: a feed-only channel the account has left gets the fixed non-member read state
+/// before its posts are stored, so no `.Validate` is queued for it on every page. A joined channel keeps the old path.
+final class FeedNonMemberReadStateStoreTests: StateSyncTestCase {
+    private func storePage(posts: [Api.Message], chats: [Api.Chat]) {
+        self.fixture.transaction { transaction -> Void in
+            let _ = storeFeedMessages(transaction: transaction, accountPeerId: StateSyncFixture.accountPeerId, messages: posts, chats: chats, users: [])
+        }
+    }
+
+    func testALeftChannelGetsTheNonMemberReadStateAndNoValidate() {
+        let left: Int64 = 91
+        let joined: Int64 = 92
+        let leftId = StateSyncFixture.channelPeerId(left)
+        let joinedId = StateSyncFixture.channelPeerId(joined)
+        self.storePage(
+            posts: [
+                StateSyncApi.channelPost(id: 10, channelId: left, date: self.baseDate),
+                StateSyncApi.channelPost(id: 11, channelId: joined, date: self.baseDate)
+            ],
+            chats: [
+                StateSyncApi.broadcastChannel(id: left, left: true),
+                StateSyncApi.broadcastChannel(id: joined)
+            ]
+        )
+        let leftPending = self.fixture.transaction { $0.getIncomingReadStateSynchronizationOperation(leftId) } ?? nil
+        XCTAssertNil(leftPending, "a feed-only channel the account left had a Validate queued")
+        let leftState = self.fixture.combinedReadState(leftId)
+        XCTAssertEqual(leftState?.states.first?.1, nonMemberChannelReadState)
+        let joinedPending = self.fixture.transaction { $0.getIncomingReadStateSynchronizationOperation(joinedId) } ?? nil
+        XCTAssertEqual(joinedPending, .Validate, "a joined channel keeps the server's read state path")
+        XCTAssertNil(self.fixture.combinedReadState(joinedId))
+    }
+}
+

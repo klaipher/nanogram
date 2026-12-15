@@ -58,7 +58,7 @@ PRIVATE BY DESIGN
 NANOGRAM FEATURES
 - Search operators for finding messages quickly
 - Options for calls, links, News and on-device language tools in one place: Settings > Nanogram Features
-- On-device voice transcription: Settings > Data and Storage > Transcription
+- On-device voice transcription (on supported devices): Settings > Data and Storage > Transcription
 - Rich text composer and InstantView pages
 
 MADE FOR APPLE DEVICES
