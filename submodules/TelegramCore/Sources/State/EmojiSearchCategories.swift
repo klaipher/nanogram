@@ -103,14 +103,24 @@ public final class EmojiSearchCategories: Equatable, Codable {
 
 func _internal_cachedEmojiSearchCategories(postbox: Postbox, kind: EmojiSearchCategories.Kind) -> Signal<EmojiSearchCategories?, NoError> {
     // The categories change a few times a day but were read from the Postbox on every chat open (r1215 IOS-IO-2).
-    if let remembered = emojiSearchCategoriesMemoryCache.lookup(owner: postbox, key: kind.rawValue) {
-        return .single(remembered)
-    }
-    return postbox.transaction { transaction -> EmojiSearchCategories? in
-        let generation = emojiSearchCategoriesMemoryCache.currentGeneration()
-        let value = _internal_cachedEmojiSearchCategories(transaction: transaction, kind: kind)
-        emojiSearchCategoriesMemoryCache.store(owner: postbox, key: kind.rawValue, value: value, generation: generation)
-        return value
+    // The lookup runs on subscription, not when the signal is built: callers that resubscribe (the hourly `restart`
+    // poll) must see the current copy, not the one that was there when the signal was created (r1215 review R5).
+    return Signal { subscriber in
+        if let remembered = emojiSearchCategoriesMemoryCache.lookup(owner: postbox, key: kind.rawValue) {
+            subscriber.putNext(remembered)
+            subscriber.putCompletion()
+            return EmptyDisposable
+        }
+        return postbox.transaction { transaction -> EmojiSearchCategories? in
+            let generation = emojiSearchCategoriesMemoryCache.currentGeneration()
+            let value = _internal_cachedEmojiSearchCategories(transaction: transaction, kind: kind)
+            emojiSearchCategoriesMemoryCache.store(owner: postbox, key: kind.rawValue, value: value, generation: generation)
+            return value
+        }.start(next: { value in
+            subscriber.putNext(value)
+        }, completed: {
+            subscriber.putCompletion()
+        })
     }
 }
 
