@@ -204,7 +204,7 @@ genrule(
 minimum_os_version = "26.0"
 
 # App Intents metadata (Metadata.appintents: Shortcuts, Control Center, Live Activity buttons) is extracted by rules_apple's
-# `app_intents` attribute on the app and the widget extension (built with rules_apple 5.4.0; see CHANGELOG.md, the
+# `app_intents` attribute on the app and the widget extension (built with rules_apple 5.4.0, first 5.5.0 build pending; see CHANGELOG.md, the
 # NanogramAppIntents `-framework AppIntents` and plain-attribute build fixes). Without it Shortcuts and the Control Center
 # button are not discovered.
 

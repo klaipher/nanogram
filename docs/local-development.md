@@ -138,9 +138,10 @@ The toolchain before 2026-12-06 was verified with the full app build (installed 
 the host tests `//submodules/UrlWhitelist:UrlWhitelistTests`, `//submodules/MetalEngine:MetalPipelineCacheTests`,
 `//third-party/libprisma:SyntaxHighlighterTests`, and the Go tool `//submodules/TgVoipWebrtc/tgcalls/tools/go_sfu`;
 its last pins (Bazel 9.3.2, apple_support 2.12.0, rules_cc 0.2.28 and bazel_features 1.55.0) were since verified by
-the TestFlight builds, e.g. 202611302135 and 202611302309. The 2026-12-06 versions in the table above (Bazel 9.3.3, rules_apple 5.5.0, rules_go 0.66.0,
-rules_swift 4.4.0, apple_support 2.13.0, rules_cc 0.2.30, rules_shell 0.10.0, bazel_features 1.58.0, Go 1.27.4, CMake
+the TestFlight builds, e.g. 202611302135 and 202611302309. The 2026-12-06 versions in the table above (Bazel 9.3.3, apple_support 2.13.0, rules_shell 0.10.0, Go 1.27.4, CMake
 4.5.1, Meson 1.11.2 and Xcode 27.2) are not verified yet: they wait for that round's combined build.
+The 2026-12-15 versions (rules_apple 5.5.0, rules_swift 4.4.0, rules_cc 0.2.30, rules_go 0.66.0, bazel_features 1.58.0,
+BoringSSL 0.20261208.0) wait for that round's combined build.
 
 Bundled libraries (`third-party/`, `submodules/ffmpeg`, `submodules/sqlcipher`), each verified with simulator and
 device builds plus the library's own checks:

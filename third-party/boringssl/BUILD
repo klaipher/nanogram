@@ -43,6 +43,10 @@ exports_files(
 # *_internal targets, while consumers here (e.g. //Telegram:TelegramUIFramework
 # linkopts, //third-party/td) need :crypto itself to produce the single static
 # archive.
+# Since 0.20261208.0 upstream's Bazel build also prefixes symbols (defines =
+# BORINGSSL_PREFIX=bssl_bzl on :crypto). We deliberately do not: the Mac CMake and
+# Android builds are unprefixed and td, webrtc and tgcalls link the plain symbols,
+# so all three platforms keep one unprefixed ABI. Do not copy it in by halves.
 #
 # By default, the C files will expect assembly files, if any, to be linked in
 # with the build. This default can be flipped with -DOPENSSL_NO_ASM. If building
