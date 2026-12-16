@@ -16,7 +16,7 @@ marked (check) were not re-verified against the code; correct them on the next c
 - Upstream: no (upstream sends two at launch). Sync: keep the stamp when merging this file.
 
 #### Launch: concurrent `account.getPassword` share one request (2026-12-16)
-- What: `twoStepAuthData` and `twoStepVerificationConfiguration` go through `_internal_sharedPasswordRequest`, which joins identical in-flight reads per `Network` (no caching, `InFlightReadSharer` over `RequestCoalescer` with lifetime 0). Iphone log of 202612160518: three at launch, one `FLOOD_WAIT_10`.
+- What: `twoStepVerificationConfiguration` (the "is a password set" read of Settings and the profile) goes through `_internal_sharedPasswordRequest`, which joins identical in-flight reads per `Network` (no caching, `InFlightReadSharer` over `RequestCoalescer` with lifetime 0). `twoStepAuthData` stays unshared: its SRP parameters are single-use. iPhone log of 202612160518: three at launch, one `FLOOD_WAIT_10`.
 - Where: `TelegramEngine/Auth/TwoStepVerification.swift`, `Account/Account.swift`, `Utils/InFlightReadSharer.swift`. Shared core, also the Mac.
 - Upstream: no (upstream sends one per caller). Sync: keep the shared request in both functions when merging.
 
