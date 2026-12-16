@@ -296,7 +296,7 @@ final class TDClient {
             )
             switch effects.loss {
             case .sessionEndedByTelegram(let detail)?:
-                WatchEventJournal.shared.record("tdlib", "session ended by Telegram", detail: detail)
+                WatchEventJournal.shared.record("tdlib", "session ended by the server", detail: detail)
             case .loginRequiredAgain(let detail)?:
                 WatchEventJournal.shared.record("tdlib", "login required again", detail: detail)
             case nil:
