@@ -176,6 +176,37 @@ NSString *ASCGImageBufferTopSites(NSInteger maxSites, int64_t minSampledLive)
   return [lines componentsJoinedByString:@" | "];
 }
 
+BOOL ASCGImageBufferTopSite(NSUInteger *outLength, int64_t *outSampledLive, int64_t *outSampledMade)
+{
+  NSUInteger length = 0;
+  int64_t live = 0;
+  int64_t made = 0;
+  os_unfair_lock_lock(&gSitesLock);
+  for (int i = 0; i < gSiteCount; i++) {
+    if (gSites[i].live > live) {
+      length = gSites[i].length;
+      live = gSites[i].live;
+      made = gSites[i].total;
+    }
+  }
+  os_unfair_lock_unlock(&gSitesLock);
+  if (outLength) {
+    *outLength = length;
+  }
+  if (outSampledLive) {
+    *outSampledLive = live;
+  }
+  if (outSampledMade) {
+    *outSampledMade = made;
+  }
+  return live > 0;
+}
+
+int64_t ASCGImageBufferSiteSampleEvery(void)
+{
+  return kSiteSampleEvery;
+}
+
 NSInteger ASCGImageBufferBucketCount(void)
 {
   return kBucketCount;

@@ -240,9 +240,48 @@ let yuvaMinimumPixelSize: CGFloat = 128.0
 /// How many animated items the renderer holds, for the memory log. Readable from any thread.
 public enum DCTMultiAnimationRendererDiagnostics {
     private static let live = Atomic<Int>(value: 0)
+    private static let liveFrameCount = Atomic<Int>(value: 0)
 
     public static var liveItemContexts: Int {
         return live.with({ $0 })
+    }
+
+    /// Decoded frames alive now (`ItemAnimationContext.Frame`: each holds one bitmap or pixel buffer), wherever they are
+    /// held: a context's current frame, a load in flight, a first-frame load. Readable from any thread.
+    public static var liveFrames: Int {
+        return liveFrameCount.with({ $0 })
+    }
+
+    private static let madeFrameCount = Atomic<Int>(value: 0)
+
+    /// Decoded frames made since launch: against the bitmap site's "made", the share of that site's buffers that are
+    /// renderer frames, and (between two log lines) how fast frames are made.
+    public static var madeFrames: Int {
+        return madeFrameCount.with({ $0 })
+    }
+
+    static func frameMade() {
+        let _ = liveFrameCount.modify({ $0 + 1 })
+        let _ = madeFrameCount.modify({ $0 &+ 1 })
+    }
+
+    static func frameFreed() {
+        let _ = liveFrameCount.modify({ $0 - 1 })
+    }
+
+    private static let renderers = Atomic<[Weak<DCTMultiAnimationRendererImpl>]>(value: [])
+
+    static func registerRenderer(_ renderer: DCTMultiAnimationRendererImpl) {
+        let _ = renderers.modify { current in
+            var current = current.filter { $0.value != nil }
+            current.append(Weak(renderer))
+            return current
+        }
+    }
+
+    /// Every live renderer, for the census. Its item contexts are main-thread state: walk them on the main thread.
+    static func liveRenderers() -> [DCTMultiAnimationRendererImpl] {
+        return renderers.with { $0.compactMap { $0.value } }
     }
 
     fileprivate static func opened() {
@@ -287,6 +326,7 @@ final class ItemAnimationContext {
         var remainingDuration: Double
 
         private var blurredRepresentationValue: UIImage?
+        private var isCounted = false
 
         // Badges made on the main thread (cache misses there), for tests.
         static var mainThreadBlurredRepresentationBuildsForTesting: Int = 0
@@ -320,6 +360,14 @@ final class ItemAnimationContext {
                 self.contentsAsImage = nil
                 self.contentsAsCVPixelBuffer = pixelBuffer
                 self.size = CGSize(width: CGFloat(y.width), height: CGFloat(y.height))
+            }
+            self.isCounted = true
+            DCTMultiAnimationRendererDiagnostics.frameMade()
+        }
+
+        deinit {
+            if self.isCounted {
+                DCTMultiAnimationRendererDiagnostics.frameFreed()
             }
         }
 
@@ -678,6 +726,15 @@ final class ItemAnimationContext {
     }
 
     let targets = Bag<Weak<MultiAnimationRenderTarget>>()
+
+    // For the memory log's census (DCTBitmapHolderDiagnostics.censusRenderers).
+    var hasCurrentFrameForDiagnostics: Bool {
+        return self.currentFrame != nil
+    }
+
+    var isLoadingFrameForDiagnostics: Bool {
+        return self.loadingFrameTaskId != nil
+    }
 
     init(cache: AnimationCache, queueAffinity: Int, itemId: String, size: CGSize, useYuvA: Bool, fetch: @escaping (AnimationCacheFetchOptions) -> Disposable, stateUpdated: @escaping () -> Void) {
         self.cache = cache
@@ -1192,6 +1249,11 @@ public final class DCTMultiAnimationRendererImpl: MultiAnimationRenderer {
             }).strict()
         }
 
+        // The item contexts with their pixel sizes, for the memory log's census. Main thread only.
+        func itemContextsForDiagnostics() -> [(width: Int, height: Int, context: ItemAnimationContext)] {
+            return self.itemContexts.map { (width: $0.key.width, height: $0.key.height, context: $0.value) }
+        }
+
         func setFrameIndex(itemId: String, size: CGSize, frameIndex: Int, placeholder: UIImage) {
             if let itemContext = self.itemContexts[ItemKey(id: itemId, width: Int(size.width), height: Int(size.height), uniqueId: 0)] {
                 itemContext.setFrameIndex(index: frameIndex, placeholder: placeholder)
@@ -1256,6 +1318,11 @@ public final class DCTMultiAnimationRendererImpl: MultiAnimationRenderer {
         return self.pendingFrameLoads
     }
 
+    // The item contexts with their pixel sizes, for the memory log's census. Main thread only.
+    func itemContextsForDiagnostics() -> [(width: Int, height: Int, context: ItemAnimationContext)] {
+        return self.groupContext?.itemContextsForDiagnostics() ?? []
+    }
+
     private func updateDisplayTimer() {
         var frameInterval: Double?
         if self.isPlaying {
@@ -1314,6 +1381,7 @@ public final class DCTMultiAnimationRendererImpl: MultiAnimationRenderer {
                 self?.updatePowerStateFromProcessInfo()
             })
         ]
+        DCTMultiAnimationRendererDiagnostics.registerRenderer(self)
     }
 
     private func updatePowerStateFromProcessInfo() {

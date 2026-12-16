@@ -58,6 +58,7 @@ package_group(
         "//submodules/TelegramUI/Components/Chat/ChatMessageItemCommon",
         "//submodules/TelegramUI/Components/Chat/ChatRichTextEditorComposer",
         "//submodules/TelegramUI/Components/Chat/EditableTokenListNode",
+        "//submodules/TelegramUI/Components/DCTMultiAnimationRendererImpl",
         "//submodules/TelegramUI/Components/PeerInfo/PeerInfoPaneNode",
         "//submodules/TelegramUI/Components/RichTextEditorMessageConversion",
         "//submodules/TextFormat",

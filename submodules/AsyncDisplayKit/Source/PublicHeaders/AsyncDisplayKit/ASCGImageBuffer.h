@@ -28,6 +28,14 @@ AS_EXTERN void ASCGImageBufferLiveStats(NSInteger bucket, int64_t *_Nullable out
 /// frames as image+offset (symbolize with the build's dSYM), sites separated by " | ". Empty when none qualifies.
 AS_EXTERN NSString *ASCGImageBufferTopSites(NSInteger maxSites, int64_t minSampledLive);
 
+/// The site holding the most live sampled buffers (the first one ASCGImageBufferTopSites names): its buffer length and
+/// its sampled live and made counts (multiply by the sampling rate, 8, for estimates). NO, and zeros, when no site holds
+/// a live buffer.
+AS_EXTERN BOOL ASCGImageBufferTopSite(NSUInteger *_Nullable outLength, int64_t *_Nullable outSampledLive, int64_t *_Nullable outSampledMade);
+
+/// How many buffers one site sample stands for.
+AS_EXTERN int64_t ASCGImageBufferSiteSampleEvery(void);
+
 AS_SUBCLASSING_RESTRICTED
 @interface ASCGImageBuffer : NSObject
 

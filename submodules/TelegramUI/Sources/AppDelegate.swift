@@ -2561,6 +2561,27 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             let sites = ASCGImageBufferTopSites(3, 64)
             if !sites.isEmpty {
                 Logger.shared.log("App \(episodeId)", "Memory bitmap sites: \(sites)")
+                // Who holds them: the animation renderer (frames, contexts, targets and whether those are in a window)
+                // or the windows' layer trees (layers whose contents is an image of the top site's length). Main thread,
+                // only while a site qualifies; the walk stops at 200 000 layers.
+                var siteLength: Int = 0
+                var siteSampledLive: Int64 = 0
+                if ASCGImageBufferTopSite(&siteLength, &siteSampledLive, nil) {
+                    let siteLiveEstimate = siteSampledLive * ASCGImageBufferSiteSampleEvery()
+                    let siteBufferLength = siteLength
+                    DispatchQueue.main.async {
+                        var windowLayers: [CALayer] = []
+                        for scene in UIApplication.shared.connectedScenes {
+                            if let windowScene = scene as? UIWindowScene {
+                                for window in windowScene.windows {
+                                    windowLayers.append(window.layer)
+                                }
+                            }
+                        }
+                        let holders = DCTBitmapHolderDiagnostics.report(windowLayers: windowLayers, siteBufferLength: siteBufferLength, siteLiveEstimate: siteLiveEstimate)
+                        Logger.shared.log("App \(episodeId)", "Memory bitmap holders: \(holders)")
+                    }
+                }
             }
         }
     }
