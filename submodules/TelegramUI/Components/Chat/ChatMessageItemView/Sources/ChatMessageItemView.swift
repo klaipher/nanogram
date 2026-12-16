@@ -823,6 +823,8 @@ open class ChatMessageItemView: ListViewItemNode, ChatMessageItemNodeProtocol {
     /// each. `ChatRowReuseLedgerTests` compares these names with the properties the class really has, so a property added
     /// without a decision here fails the test instead of silently surviving a reuse.
     public static let rowReuseBaseLedger: [String: ChatRowReuseTreatment] = [
+        // The live-object census token (memory diagnostics): one per instance for its whole life.
+        "liveToken": .constant,
         // ChatMessageItemView
         "layoutConstants": .constant,
         "item": .reset,
@@ -846,6 +848,8 @@ open class ChatMessageItemView: ListViewItemNode, ChatMessageItemNodeProtocol {
     /// list-engine fields (`index`, accessory nodes, the animation queues, the header affinities) are used only by
     /// `ListViewImpl`, never touched by the CoreList backend, and stay at their initial values.
     public static let listViewItemNodeLedger: [String: ChatRowReuseTreatment] = [
+        // The live-object census token (memory diagnostics): one per instance for its whole life.
+        "liveToken": .constant,
         "rotated": .constant,
         "index": .constant,
         "appliedNeighbors": .constant,

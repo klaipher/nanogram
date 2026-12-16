@@ -517,6 +517,12 @@ extension SqliteValueBox {
             if attempt != 0 {
                 usleep(50 * 1000)
             }
+            // A keyless open of an encrypted database reads the ciphertext after the 32 plaintext header bytes as if it
+            // were a schema, and about 2% of page 1 images make that fail with SQLITE_CORRUPT (the others fail with
+            // SQLITE_ERROR) for good. The image changes with every write of page 1, so a quiet database stays in
+            // whichever state it is in. Page 1 that reads the same before and after a failed attempt is a verdict,
+            // not a torn read: no sleep (measured ~100 ms per probe).
+            let pageOneBefore: Data? = hexKey == nil ? self.readPageOneBytes(databasePath: databasePath) : nil
             var handle: OpaquePointer? = nil
             var code = sqlite3_open_v2(uri, &handle, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI, nil)
             if code == SQLITE_OK {
@@ -550,6 +556,9 @@ extension SqliteValueBox {
             }
             lastCode = code
             if !isTransientSqliteResultCode(code) && code & 0xff != SQLITE_CORRUPT {
+                return code
+            }
+            if code & 0xff == SQLITE_CORRUPT, let pageOneBefore = pageOneBefore, pageOneBefore.count == 4096, self.readPageOneBytes(databasePath: databasePath) == pageOneBefore {
                 return code
             }
         }
