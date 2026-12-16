@@ -10,8 +10,24 @@ public enum TwoStepVerificationConfiguration {
     case set(hint: String, hasRecoveryEmail: Bool, pendingEmail: TwoStepVerificationPendingEmail?, hasSecureValues: Bool, pendingResetTimestamp: Int32?)
 }
 
+private struct PasswordReadKey: Hashable {
+    let network: ObjectIdentifier
+}
+
+private let passwordReadSharer = InFlightReadSharer<PasswordReadKey, Api.account.Password, MTRpcError>()
+
+/// `account.getPassword`, shared between callers asking at the same moment (never remembered after it answers).
+/// A call with `automaticFloodWait: false` is a different request and is not shared.
+func _internal_sharedPasswordRequest(network: Network, automaticFloodWait: Bool = true) -> Signal<Api.account.Password, MTRpcError> {
+    let request = network.request(Api.functions.account.getPassword(), automaticFloodWait: automaticFloodWait)
+    if !automaticFloodWait {
+        return request
+    }
+    return passwordReadSharer.signal(key: PasswordReadKey(network: ObjectIdentifier(network)), fetch: request)
+}
+
 func _internal_twoStepVerificationConfiguration(account: Account) -> Signal<TwoStepVerificationConfiguration, NoError> {
-    return account.network.request(Api.functions.account.getPassword())
+    return _internal_sharedPasswordRequest(network: account.network)
     |> retryRequest
     |> map { result -> TwoStepVerificationConfiguration in
         switch result {

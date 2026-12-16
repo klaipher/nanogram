@@ -66,6 +66,9 @@ private final class ContactSyncManagerImpl {
                 return
             }
             strongSelf.addOperation(.waitForUpdatedState)
+            // Nanogram: this request counts for the 2-minute window below, so the first significant state update after
+            // launch does not send a second contacts.getStatuses right behind it (r1215 iPhone log: FLOOD_WAIT_53).
+            strongSelf.lastContactPresencesRequestTimestamp = CFAbsoluteTimeGetCurrent()
             strongSelf.addOperation(.updatePresences)
             strongSelf.addOperation(.sync(importableContacts: importableContacts))
         }))

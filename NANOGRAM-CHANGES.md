@@ -10,6 +10,16 @@ marked (check) were not re-verified against the code; correct them on the next c
 
 ### r1215 first fix round: how the app differs from upstream after it (iOS; shared core parts also on the Mac, 2026-12-15)
 
+#### Contacts: one presence request at launch (2026-12-16)
+- What: `ContactSyncManager.beginSync` stamps `lastContactPresencesRequestTimestamp` when it queues the launch `.updatePresences`, so the first significant state update does not queue a second `contacts.getStatuses` seconds later (iPhone log of 202612160518: the second got `FLOOD_WAIT_53`).
+- Where: `submodules/TelegramCore/Sources/State/ContactSyncManager.swift` (596e310bf). Shared core, also the Mac.
+- Upstream: no (upstream sends two at launch). Sync: keep the stamp when merging this file.
+
+#### Launch: concurrent `account.getPassword` share one request (2026-12-16)
+- What: `twoStepVerificationConfiguration` (the "is a password set" read of Settings and the profile) goes through `_internal_sharedPasswordRequest`, which joins identical in-flight reads per `Network` (no caching, `InFlightReadSharer` over `RequestCoalescer` with lifetime 0). `twoStepAuthData` stays unshared: its SRP parameters are single-use. iPhone log of 202612160518: three at launch, one `FLOOD_WAIT_10`.
+- Where: `TelegramEngine/Auth/TwoStepVerification.swift`, `Utils/InFlightReadSharer.swift`. Shared core, also the Mac.
+- Upstream: no (upstream sends one per caller). Sync: keep the shared request in `_internal_twoStepVerificationConfiguration` when merging; never share `_internal_twoStepAuthData` (single-use SRP).
+
 #### Core: Telegram for macOS 13.5.0 patch, layer 237 (r1215/core237)
 - What: the core carries Telegram for macOS 13.5.0's core patch (telegram-macos 46a3378e) on top of release-13.5: layer 237 (`Serialization.currentLayer`), News's server-side settings (`FeedSettings.swift`, `FeedChannelCounts.swift`), the second Lean sync core ("one machine": `SyncCoreHost2`, `SyncCoreHosting`, `SyncCore/One`, `SyncCore/Sched`), Lean runtime and toolchain 4.36.0, `OggOpusDecoder`, `FFMpegAudioSamples`, the audio-session recording policy (Bluetooth only as A2DP output while "Recording: respect system microphone" is on), the MediaBox content and encryption-migration rewrite, a saved-messages index view, the device-contact import info table. Where it met our code the merge kept ours: our MediaBox rescan and shortest-store-time functions, `syncCoreVariant` in `AccountStateManager` next to `feedLiveReferences` and `readStatePushLedger`, the hardware-decode parameters of `FFMpegFileReader`, feed cache settings entry kind 7 (5 and 6 are our stored-post records).
 - Where: `submodules/TelegramCore`, `Postbox`, `TelegramAudio`, `MediaPlayer`, `OpusBinding`, `build-system/lean`, `MODULE.bazel` (Lean 4.36.0), commits 48f71397c, 30dbfbcf5, 54b3c9083, 3e2f7ef7d.

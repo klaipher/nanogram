@@ -539,4 +539,13 @@ final class RustEngineMappingTests: XCTestCase {
         XCTAssertTrue(rustEngineFailureIsAnswerUnderKey(code: 500, text: "PROTOCOL_ERROR_BAD_MSG_32"), "raised after the server's bad_msg_notifications under the key")
         XCTAssertTrue(rustEngineFailureIsAnswerUnderKey(code: 500, text: "RESPONSE_UNPACK_FAILED: gzip"))
     }
+
+    func testRetryDelayIsTheFloodWaitClampedOrTheServerErrorBackoff() {
+        XCTAssertEqual(rustEngineRetryDelaySeconds(floodWaitText: "FLOOD_WAIT_178", floodWaitSeconds: 178, serverErrors: 0), 178.0)
+        XCTAssertEqual(rustEngineRetryDelaySeconds(floodWaitText: "FLOOD_WAIT_0", floodWaitSeconds: 0, serverErrors: 0), 1.0, "a zero wait is held for the 1 s minimum")
+        XCTAssertEqual(rustEngineRetryDelaySeconds(floodWaitText: "FLOOD_WAIT_99999999", floodWaitSeconds: 99_999_999, serverErrors: 0), 1_209_600.0)
+        XCTAssertEqual(rustEngineRetryDelaySeconds(floodWaitText: nil, floodWaitSeconds: 0, serverErrors: 1), 2.0)
+        XCTAssertEqual(rustEngineRetryDelaySeconds(floodWaitText: nil, floodWaitSeconds: 0, serverErrors: 3), 8.0)
+        XCTAssertEqual(rustEngineRetryDelaySeconds(floodWaitText: nil, floodWaitSeconds: 0, serverErrors: 50), 16.0)
+    }
 }

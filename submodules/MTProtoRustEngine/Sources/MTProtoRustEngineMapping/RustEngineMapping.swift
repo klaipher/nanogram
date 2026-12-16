@@ -408,6 +408,18 @@ public func rustEngineRetryDecisionIsRetryable(code: Int32, floodWaitText: Strin
     return code == 500 || code == -500 || floodWaitText != nil
 }
 
+/// How long the engine holds a request before it resends it once the host answers a retry decision with
+/// "retry", in seconds. Mirrors `mtproto-core` `rpc/mod.rs`: a flood wait is its `X` clamped to 1 s ...
+/// 14 days (`MIN/MAX_FLOOD_WAIT_SECONDS`), a server error doubles from 2 s up to 16 s
+/// (`server_error_delay`). For logs only; the engine owns the real wait.
+public func rustEngineRetryDelaySeconds(floodWaitText: String?, floodWaitSeconds: Int, serverErrors: Int) -> Double {
+    if floodWaitText != nil {
+        return Double(min(max(floodWaitSeconds, 1), 14 * 24 * 60 * 60))
+    }
+    let doublings = min(max(serverErrors - 1, 0), 3)
+    return min(2.0 * Double(1 << doublings), 16.0)
+}
+
 /// `NetworkEngineErrorContext.floodWaitErrorText` from the event's `text2`, which is empty when unset.
 public func rustEngineOptionalText(_ text: String) -> String? {
     return text.isEmpty ? nil : text
