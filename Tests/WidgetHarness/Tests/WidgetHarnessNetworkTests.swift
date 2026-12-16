@@ -187,6 +187,9 @@ final class WidgetHarnessNetworkTests: XCTestCase {
         let id = self.messageIdValue(host, self.watchPath)
         let index = try XCTUnwrap(host.messageIndices(pathContaining: "widget-watch").first)
         host.scrollTo(messageIndex: index)
+        // The widget boots only once its bubble is on screen; wait for it to watch first, as `loadWatching` does, so a
+        // slow boot under parallel test load is not read as a missing subscription.
+        XCTAssertTrue(self.wait(root, timeout: 30.0) { _ in self.log(root, self.watchPath)?.hasPrefix("watching|") == true }, self.log(root, self.watchPath) ?? "no log")
         XCTAssertTrue(self.wait(root) { _ in self.polls.events.last == "subscribe \(id) 42" }, "\(self.polls.events)")
         // To the newest post (`scrollTo` counts messages oldest first: 0 is the watch post itself).
         host.scrollTo(messageIndex: Int.max)
