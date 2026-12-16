@@ -1059,7 +1059,15 @@ final class RustNetworkSession: NetworkEngineSession, RustEngineEventHandler {
         let errorContext = pending.errorState.applyRetryDecision(floodWaitSeconds: event.integer1, floodWaitErrorText: floodWaitText, serverErrors: event.integer2)
         let retryable = rustEngineRetryDecisionIsRetryable(code: event.code, floodWaitText: floodWaitText)
         let retry = retryable && pending.request.shouldContinueAfterError(NetworkEngineErrorContext(floodWaitSeconds: errorContext.floodWaitSeconds, floodWaitErrorText: errorContext.floodWaitErrorText, internalServerErrorCount: errorContext.internalServerErrorCount))
-        rustEngineLog("\(self.logPrefix) #\(event.requestId) \(pending.request.shortMetadata.description) \(event.code) \(event.text): \(retry ? "retry" : "fail") after \(self.elapsedMilliseconds(since: pending)) ms")
+        // The elapsed time is how long the call has been running, not the wait: the engine holds a retried
+        // request for the flood wait (or the server-error backoff) before it resends it.
+        let elapsed = self.elapsedMilliseconds(since: pending)
+        if retry {
+            let delay = rustEngineRetryDelaySeconds(floodWaitText: floodWaitText, floodWaitSeconds: Int(event.integer1), serverErrors: Int(event.integer2))
+            rustEngineLog("\(self.logPrefix) #\(event.requestId) \(pending.request.shortMetadata.description) \(event.code) \(event.text): retry, resend in \(Int(delay)) s (call running \(elapsed) ms)")
+        } else {
+            rustEngineLog("\(self.logPrefix) #\(event.requestId) \(pending.request.shortMetadata.description) \(event.code) \(event.text): fail after \(elapsed) ms")
+        }
         mt_session_decide_retry(engine, self.handle, event.requestId, retry ? 1 : 0)
     }
 
