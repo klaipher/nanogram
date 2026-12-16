@@ -170,9 +170,11 @@ struct Leftover {
 Leftover leftoverAfter(JSEnv& env, const char* code) {
     wr::Cx* ctx = env.runtime().context();
     env.eval(code);
+    wr_test::clobberStack();
     ctx->collectGarbage();
     const wr::HeapStatistics before = ctx->heapStatistics();
     env.eval(code);
+    wr_test::clobberStack();
     ctx->collectGarbage();
     const wr::HeapStatistics after = ctx->heapStatistics();
     return {after.objects - before.objects, after.allocations - before.allocations, after.bytes - before.bytes};

@@ -549,6 +549,7 @@ open class ListViewItemNode: ASDisplayNode, AccessibilityFocusableNode {
     /// One decision for every stored property of `ListViewItemNode` (a Mirror test compares the key set).
     public static let poolResetLedger: [String: ListViewItemNodePoolTreatment] = [
         "rotated": .constant,
+        "liveToken": .constant,
         "index": .reset,
         "appliedNeighbors": .reset,
         "isHighlightedInOverlay": .reset,

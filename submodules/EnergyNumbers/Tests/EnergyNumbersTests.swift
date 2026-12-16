@@ -273,7 +273,9 @@ final class EnergyNumbersTests: XCTestCase {
 
     func testClockReadingCountsSleepOnTheWallClockOnly() {
         let now = EnergyClockReading.now()
-        XCTAssertGreaterThanOrEqual(now.wall, now.awake, "the wall clock also counts the time the device slept")
+        // The two clocks are read one after the other and are the same clock until the device sleeps, so the second
+        // read can be a few hundred nanoseconds ahead of the first on a device that never slept.
+        XCTAssertGreaterThanOrEqual(now.wall + 0.01, now.awake, "the wall clock also counts the time the device slept")
         XCTAssertEqual(now.awake, ProcessInfo.processInfo.systemUptime, accuracy: 1.0, "awake time is systemUptime's clock")
     }
 

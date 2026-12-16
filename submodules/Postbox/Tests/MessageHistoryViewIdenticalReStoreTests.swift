@@ -144,7 +144,7 @@ final class MessageHistoryViewIdenticalReStoreTests: XCTestCase {
         let member = StoreMessage(id: .Id(MessageHistoryTableFixture.messageId(peer: 700, id: 120)), customStableId: nil, globallyUniqueId: nil, groupingKey: nil, threadId: nil, timestamp: 120, flags: [.Incoming], tags: [], globalTags: [], localTags: [], forwardInfo: nil, authorId: nil, text: "", attributes: [], media: [FixtureMedia(id: MediaId(namespace: 7, id: 1), label: "counter:mention")])
         self.fixture.transaction { transaction in
             let _ = transaction.addMessages([member], location: .Random)
-            transaction.resetMessageCounter(key, holeUpperBound: 100, count: 2, confirmed: true, answerMessageIds: [])
+            transaction.resetMessageCounter(key, holeUpperBound: 200, count: 2, confirmed: true, answerMessageIds: [])
         }
         self.fixture.transaction { transaction in
             let _ = transaction.addMessages([member], location: .Random)
@@ -152,7 +152,9 @@ final class MessageHistoryViewIdenticalReStoreTests: XCTestCase {
         let stats = self.fixture.transaction { transaction in
             return transaction.getMessageCounterStats(key)
         }
-        XCTAssertEqual(stats ?? nil, MessageCounterStats(count: 3, knownMembers: 1, lowest: 120, confirmed: true))
+        // The message lies in the reset's hole (the key forgot it at the reset), so the second store teaches it: a known
+        // member now, the count as the server gave it, and not confirmed (the server's count may or may not hold it).
+        XCTAssertEqual(stats ?? nil, MessageCounterStats(count: 2, knownMembers: 1, lowest: 120, confirmed: false))
     }
 
     /// A transaction whose stores were all identical is an empty transaction: nothing for the views, no commit.
