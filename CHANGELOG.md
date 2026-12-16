@@ -4,6 +4,28 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+## 13.5 (202612160518) — 2026-12-16 — bc5953bc5 (TestFlight; since 202612080040 / edca2b30f)
+
+Built from r1215/integration bc5953bc5 (`git log edca2b30f..bc5953bc5`, 195 commits; details below): the r1215 round.
+Tests before the build: the full suite (`tg test --suite all`, 353 targets) once; the 16 targets that failed to build
+or got no status because the disk filled up were rerun after the fixes and all passed (TelegramCore, MtProtoKit,
+ComposerHarness with its UI, forward-flow and app-context suites, NotificationService, av1_round_trip_test among them).
+The Release build then needed two fixes the test configuration does not compile: the Watch login prompt holds its
+alert as `ViewController` (13.5's `textAlertController` returns an `AlertScreen`, 0917278da) and the run-state marker
+uses a weak local instead of a nested `[weak self]` (Swift 6.4 ImplicitStrongCapture, bc5953bc5).
+Settings: Nanogram Features as its own section, the News switch (News for every account), Send Report as the one log
+button, Languages for Voice Messages, call switches and the transcription engine in Debug Settings. Apple Watch
+one-tap re-login from the iPhone with its hardening (ff9a25fcf). Crashes and kills: queued-transaction flush yields
+to a pause (fa8f031a6), a failing SQLite prepare is skipped (9419f0abe), the call camera preview leaves once
+(58a742e10), display-size photo decode (c943a4d6b, 7b6ae1dbc). Calls: loss-based BWE seeding (CALL-02) and the
+interruption safety net (CALL-03) with tgcalls 42040ea and webrtc 2bd3e3a. Memory, disk and battery: emoji panel data
+released when covered or in the background (f38392782, bad225e60), off-screen video stops decoding (c20e9d420), fewer
+redundant writes (940b650a6, 830d19baf), launch (f8b832c85). The Telegram for macOS 13.5.0 core patch (48f71397c:
+layer 237, Lean 4.36.0), and the dependency round: BoringSSL 0.20261208.0, SQLCipher 4.22.0, Rust 1.100.1, td
+1.8.71, Meson 1.12.1, rules_swift 4.5.0; SVT-AV1 stays at 4.2.0 (4.3.1 failed the AV1 round-trip quality test,
+reverted in a53a544c1). nanogram-deps 794c7e9. What to Test: the text in the r1215 release notes (Settings, News,
+Send Report, Watch sign-in, calls, crash fixes, memory and battery).
+
 - **SVT-AV1 stays at 4.2.0 for this release: the 4.3.1 bump (740b7bd7e) is reverted in a53a544c1.** The full test suite showed `//submodules/TgVoipWebrtc:av1_round_trip_test` failing on 4.3.1: `Av1RoundTripTest.cpp:228: CHECK_TRUE(minPsnr > 25.0)` at 640x360, preset 11, CBR 800 kbps, low delay (the call settings), with `Svt[error]: deinit called without sending EOS!`. That is a call-video quality regression on our settings (4.3.0 retuned the RTC presets). Next round: find whether the drop is the retune (preset or hierarchical levels), the first frames after a key frame, or the test's EOS handling, then bump again with a device AV1 call check.
 - **Build: `GroupCallContext` loses the iOS-only live-caption entry points; `CallUITest_xcodeproj` loses `build_mode` (test-suite fixes, r1215).** The macOS core patch (48f71397c) added `setCaptionAudioEnabled`, `takeCaptionAudio` and `captionAudioStatistics` under `#if os(iOS)`, but the iOS `GroupCallThreadLocalContext` of the pinned tgcalls has no such methods (the caption tap exists only in `tgcalls/macos`, with its own sink, `setCaptionAudioSink`) and nothing called them, so `TelegramVoip` did not compile on iOS and every test target that links it failed to build. `rules_xcodeproj` (pinned main) has no `build_mode` attribute, which made the `Tests/CallUITest` package fail to load. No behaviour change.
 - **Tests: five host/simulator tests that were red on the round, fixed (r1215).** `ListViewItemNode.poolResetLedger` lists `liveToken` (a per-node constant added by the memory-diagnostics round; the Mirror test `testLedgerMatchesStoredProperties` caught the missing entry). `MessageHistoryViewIdenticalReStoreTests.testTheCountersStillLearnAnIdenticallyStoredMessage` now stores the message inside the reset's hole (id 120, hole up to 200): a message above the hole is a known non-member by design (`MessageCountersIndex.prior`, `wasMember`), so the old setup could never be learned, with or without the identical-store skip; the expected stats are count 2, one known member, not confirmed. `EnergyNumbersTests.testClockReadingCountsSleepOnTheWallClockOnly` allows 10 ms between the two clock reads (they are one clock on a device that never slept, read one after the other). `leftoverAfter` in the WidgetRuntime binding tests zeroes the stack before each collection (`wr_test::clobberStack`), as `Tests/JSC/Expectations.md` prescribes for counted collections: JSC scans the native stack conservatively and a stale slot kept one object (88 bytes) alive. No product behaviour change.
