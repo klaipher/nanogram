@@ -163,15 +163,68 @@ def upstream_imports(base, head):
     return git('rev-list', '--grep', '^Upstream-Commit: ', '{}..{}'.format(base, head), check=False).split()
 
 
+UPSTREAM_PATCHES = os.path.join(LINT_DIR, 'upstream-patches.txt')
+
+
+def upstream_patch_commits(path=UPSTREAM_PATCHES):
+    """Commits that apply Telegram's own code outside `tg sync-upstream` (the core patch Telegram for macOS ships for
+    its telegram-ios pin), one full or abbreviated sha per line, `#` comments. Their lines are upstream's code."""
+    if not os.path.exists(path):
+        return []
+    commits = []
+    with open(path, encoding='utf-8') as f:
+        for line in f:
+            word = line.split('#', 1)[0].strip()
+            if word:
+                commits.append(word)
+    return commits
+
+
+def lines_blamed_on(commits, head, changed):
+    """path -> the lines of `changed` that `git blame head` attributes to one of `commits` (still as they applied them)."""
+    if not commits:
+        return {}
+    full = set()
+    for c in commits:
+        sha = git('rev-parse', '--verify', '--quiet', c + '^{commit}', check=False).strip()
+        if sha:
+            full.add(sha)
+    if not full:
+        return {}
+    touched = set()
+    for sha in full:
+        touched.update(git('diff-tree', '--no-commit-id', '--name-only', '-r', '-m', '--root', sha, check=False).split())
+    result = {}
+    for path, lines in changed.items():
+        if path not in touched:
+            continue
+        out = git('blame', '--porcelain', head, '--', path, check=False)
+        theirs = set()
+        for row in out.split('\n'):
+            parts = row.split(' ')
+            if len(parts) >= 3 and len(parts[0]) == 40 and parts[0] in full:
+                try:
+                    theirs.add(int(parts[2]))
+                except ValueError:
+                    pass
+        hit = lines & theirs
+        if hit:
+            result[path] = hit
+    return result
+
+
 def changed_lines_ours(base, head):
     """Changed lines of base..head that are ours: a line that equals the imported upstream snapshot is upstream's
-    code, which we take as it is (an upstream release merge would otherwise lint all of Telegram's new code)."""
+    code, which we take as it is (an upstream release merge would otherwise lint all of Telegram's new code). Lines
+    that a listed upstream patch commit wrote and nobody changed since (upstream-patches.txt) are upstream's too."""
     changed = changed_lines_commits(base, head)
     for imported in upstream_imports(base, head):
         theirs = changed_lines_commits(imported, head)
         changed = {p: l & theirs.get(p, set()) for p, l in changed.items()}
         changed = {p: l for p, l in changed.items() if l}
-    return changed
+    patched = lines_blamed_on(upstream_patch_commits(), head, changed)
+    changed = {p: l - patched.get(p, set()) for p, l in changed.items()}
+    return {p: l for p, l in changed.items() if l}
 
 
 # --- Violations ------------------------------------------------------------------

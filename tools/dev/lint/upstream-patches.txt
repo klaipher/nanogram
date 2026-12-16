@@ -1,0 +1,6 @@
+# Commits that apply Telegram's own code outside `tg sync-upstream`: the core patch Telegram for macOS ships for its
+# telegram-ios pin (scripts/telegram-ios-macos.patch in Telegram-Mac). tglint treats the lines these commits wrote, and
+# nobody has changed since, as upstream's code (git blame at the pushed commit). Add a commit only when it applies
+# Telegram's patch as it is; our own fixes go in separate commits so they stay linted.
+4c07ad729  # Telegram for macOS 13.2 core patch
+48f71397c  # Telegram for macOS 13.5.0 core patch, part 1 (layer 237, Lean 4.36.0)

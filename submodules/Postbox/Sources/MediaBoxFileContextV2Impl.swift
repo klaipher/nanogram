@@ -707,7 +707,10 @@ public final class MediaBoxFileContextV2Impl: MediaBoxFileContext {
                         let pieceCount = Int(piece.upperBound - piece.lowerBound)
                         if fd.seek(position: piece.lowerBound) {
                             let written = data.withUnsafeBytes { rawBytes -> Int in
-                                let bytes = rawBytes.baseAddress!.assumingMemoryBound(to: UInt8.self)
+                                guard let baseAddress = rawBytes.baseAddress else {
+                                    return 0
+                                }
+                                let bytes = baseAddress.assumingMemoryBound(to: UInt8.self)
                                 
                                 return fd.write(bytes.advanced(by: pieceOffsetInData), count: pieceCount)
                             }
