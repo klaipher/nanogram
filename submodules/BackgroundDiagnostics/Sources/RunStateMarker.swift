@@ -41,7 +41,7 @@ extension RunStateMarker {
         var value = timeval()
         var size = MemoryLayout<timeval>.size
         var mib: [Int32] = [CTL_KERN, KERN_BOOTTIME]
-        guard sysctl(&mib, 2, &value, &size, nil, 0) == 0 else {
+        guard unsafe sysctl(&mib, 2, &value, &size, nil, 0) == 0 else {
             return 0.0
         }
         return Double(value.tv_sec) + Double(value.tv_usec) / 1_000_000.0

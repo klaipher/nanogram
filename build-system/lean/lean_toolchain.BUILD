@@ -1,4 +1,4 @@
-# The Lean v4.34.1 release (MODULE.bazel, lean_toolchain). Only what the build runs is exposed: the `lean` binary,
+# The Lean v4.36.0 release (MODULE.bazel, lean_toolchain). Only what the build runs is exposed: the `lean` binary,
 # the dylibs it loads from lib/lean (rpath @executable_path/../lib/lean), and the standard library's sources and
 # compiled modules.
 

@@ -9,6 +9,10 @@ def _lean_stdlib_modules_impl(rctx):
     sysroot = init_source.dirname.dirname.dirname
     script = rctx.path(Label("//build-system/lean:closure.py"))
     rctx.watch(script)
+    # The list is a function of the toolchain's sources: watch them, so a toolchain bump regenerates it. Watching only
+    # the script left a list from the previous toolchain cached (Lean 4.36.0 dropped Init.Grind.Homo.{Nat,List,Int},
+    # Init.Grind.ToIntLemmas, Init.Grind.Ring.ToInt and Init.GrindInstances.ToInt, and the C generation failed on them).
+    rctx.watch_tree(sysroot.get_child("src").get_child("lean"))
     result = rctx.execute(["python3", str(script), "--sysroot", str(sysroot), "--roots", ",".join(rctx.attr.roots)])
     if result.return_code != 0:
         fail("closure.py failed: " + result.stderr)
