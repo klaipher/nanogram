@@ -67,6 +67,85 @@ private func fetchFeedSponsoredMessages(account: Account, feed: EngineFeedSponso
     #endif
 }
 
+/// Runs the News feeds' ads requests one at a time (Nanogram, 2026-12-16). For you's and Added's ads are different
+/// requests (`for_you` set or not) and both go out when News is first shown, back to back; the server answered the
+/// second with `420 FLOOD_WAIT_3`. The second now starts when the first has answered. Used on the main queue only.
+final class FeedSponsoredRequestGate {
+    private final class Ticket {
+        var start: (() -> Void)?
+        var isStarted = false
+        var isFinished = false
+    }
+
+    private var isBusy = false
+    private var waiting: [Ticket] = []
+
+    /// `signal`, started when every earlier one of this gate has completed or been disposed.
+    func serialized<T>(_ signal: Signal<T, NoError>) -> Signal<T, NoError> {
+        return Signal { subscriber in
+            let disposable = MetaDisposable()
+            let ticket = Ticket()
+            ticket.start = { [weak self, weak ticket] in
+                guard let ticket else {
+                    return
+                }
+                ticket.isStarted = true
+                disposable.set(signal.start(next: { value in
+                    subscriber.putNext(value)
+                }, completed: {
+                    subscriber.putCompletion()
+                    self?.finish(ticket)
+                }))
+            }
+            self.enqueue(ticket)
+            return ActionDisposable { [weak self] in
+                disposable.dispose()
+                self?.finish(ticket)
+            }
+        }
+    }
+
+    private func enqueue(_ ticket: Ticket) {
+        if self.isBusy {
+            self.waiting.append(ticket)
+        } else {
+            self.isBusy = true
+            ticket.start?()
+        }
+    }
+
+    private func finish(_ ticket: Ticket) {
+        if ticket.isFinished {
+            return
+        }
+        ticket.isFinished = true
+        ticket.start = nil
+        if !ticket.isStarted {
+            self.waiting.removeAll(where: { $0 === ticket })
+            return
+        }
+        if self.waiting.isEmpty {
+            self.isBusy = false
+        } else {
+            self.waiting.removeFirst().start?()
+        }
+    }
+}
+
+private let feedSponsoredRequestGates = Atomic<[AccountRecordId: FeedSponsoredRequestGate]>(value: [:])
+
+/// The one gate of an account's feed ads requests.
+private func feedSponsoredRequestGate(accountId: AccountRecordId) -> FeedSponsoredRequestGate {
+    let gates = feedSponsoredRequestGates.modify { gates in
+        var gates = gates
+        if gates[accountId] == nil {
+            gates[accountId] = FeedSponsoredRequestGate()
+        }
+        return gates
+    }
+    return gates[accountId] ?? FeedSponsoredRequestGate()
+}
+
 /// The context's work, on its queue. Every seam answers on that queue (the production ones are delivered there), so
 /// the tests drive it synchronously.
 final class FeedSponsoredMessagesContextImpl {
@@ -239,6 +318,7 @@ public final class FeedSponsoredMessagesContext {
     init(account: Account, feed: EngineFeedSponsoredMessagesFeed, requestsHeld: Bool) {
         let queue = self.queue
         let entryId = feedSponsoredMessagesEntryId(feed)
+        let gate = feedSponsoredRequestGate(accountId: account.id)
         self.impl = QueueLocalObject(queue: queue, generate: {
             return FeedSponsoredMessagesContextImpl(
                 queue: queue,
@@ -262,8 +342,7 @@ public final class FeedSponsoredMessagesContext {
                     }.start()
                 },
                 request: {
-                    return fetchFeedSponsoredMessages(account: account, feed: feed)
-                    |> deliverOn(queue)
+                    return gate.serialized(fetchFeedSponsoredMessages(account: account, feed: feed) |> deliverOn(queue))
                 }
             )
         })
