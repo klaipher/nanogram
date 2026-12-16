@@ -275,8 +275,9 @@ reset is pending.
 `docs/superpowers/plans/2026-10-27-lean-sync-core-m2a.md`) instead of `StateOperationQueue` and the runners, which stay
 empty. The flag is fixed for a manager's life; tests choose it with `LEAN_SYNC_CORE=1`
 (`StateSyncFixture.useLeanSyncCore`), and the truth server's `TruthFlipTests` alternate it at every launch over one
-Postbox. In the app it is the server's: the app configuration's `ios_lean_sync_core` (`LeanSyncCoreSwitch.swift`:
-true, a non-zero number, "1", "true" and "yes" are on, anything else is off, failing closed), in every build. Debug
+Postbox. In the app it is the server's, on by default (owner, 2026-12-16): the app configuration's `ios_lean_sync_core`
+(`LeanSyncCoreSwitch.swift`: absent is on, `leanSyncCoreOnWhenKeyAbsent`; true, a non-zero number, "1", "true" and "yes"
+are on; false, 0 and any other value are off, failing closed), in every build. Debug
 Settings ▸ "Lean sync core [Restart App]" (`LeanSyncCoreSettings.useLeanSyncCore`) overrides it, in every build too:
 Server key (nil, also when nothing is stored), On, Off. The override is the app's, in the account manager's shared data
 as the network engine's switch is, so it applies to every account and Clear Database keeps it; the key is each

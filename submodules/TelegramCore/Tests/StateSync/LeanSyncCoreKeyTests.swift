@@ -26,9 +26,33 @@ final class LeanSyncCoreKeyTests: XCTestCase {
         XCTAssertEqual(LeanSyncCoreVariant.oneMachine.pathName, "one")
     }
 
-    func testAnAbsentKeyIsOff() {
-        XCTAssertFalse(leanSyncCoreKeyEnabled(appConfiguration: self.configuration(nil)))
-        XCTAssertFalse(leanSyncCoreKeyEnabled(appConfiguration: .defaultValue))
+    /// Owner decision 2026-12-16: an absent key (a configuration without it, or none yet) is the Lean sync core.
+    func testAnAbsentKeyIsOn() {
+        XCTAssertTrue(leanSyncCoreKeyEnabled(appConfiguration: self.configuration(nil)))
+        XCTAssertTrue(leanSyncCoreKeyEnabled(appConfiguration: .defaultValue))
+        XCTAssertEqual(leanSyncCoreKeyVariant(appConfiguration: self.configuration(nil)), .core)
+        XCTAssertEqual(leanSyncCoreKeyVariant(appConfiguration: .defaultValue), .core)
+    }
+
+    /// The four cases of the default: no choice and no key is the core; the server key off is the old path; the local
+    /// Off is the old path; the local On is the core (the Mac's first-launch forcing is the last one, now redundant).
+    func testTheDefaultResolution() {
+        func variant(_ configuration: AppConfiguration, _ override: Bool?, last: LeanSyncCoreVariant? = nil) -> LeanSyncCoreVariant {
+            return resolveLeanSyncCoreVariant(appConfiguration: configuration, settings: override.map { LeanSyncCoreSettings(useLeanSyncCore: $0) }, lastServerKey: last)
+        }
+        XCTAssertEqual(variant(self.configuration(nil), nil), .core, "no choice, no key")
+        XCTAssertEqual(variant(.defaultValue, nil), .core, "no choice, no configuration")
+        XCTAssertEqual(variant(self.configuration(false), nil), .old, "the server key off")
+        XCTAssertEqual(variant(self.configuration(0), nil), .old, "the server key 0")
+        XCTAssertEqual(variant(self.configuration(true), nil), .core)
+        XCTAssertEqual(variant(self.configuration(nil), false), .old, "local Off")
+        XCTAssertEqual(variant(self.configuration(false), false), .old)
+        XCTAssertEqual(variant(self.configuration(false), true), .core, "local On")
+        XCTAssertEqual(variant(self.configuration(nil), true), .core)
+        XCTAssertEqual(variant(.defaultValue, nil, last: .old), .old, "no configuration yet: the account's last key, off")
+        XCTAssertEqual(variant(self.configuration(nil), nil, last: .old), .core, "the store's own configuration wins over the last key")
+        XCTAssertTrue(resolveUseLeanSyncCore(appConfiguration: self.configuration(nil), settings: nil, lastServerKey: nil))
+        XCTAssertFalse(resolveUseLeanSyncCore(appConfiguration: self.configuration(false), settings: nil, lastServerKey: nil))
     }
 
     func testTrueValuesTurnItOn() {
@@ -63,6 +87,7 @@ final class LeanSyncCoreKeyTests: XCTestCase {
         XCTAssertFalse(resolve(on, false))
         XCTAssertTrue(resolve(on, nil))
         XCTAssertFalse(resolve(off, nil))
+        XCTAssertTrue(resolve(self.configuration(nil), nil), "no key follows the default, on")
         XCTAssertTrue(resolveUseLeanSyncCore(appConfiguration: on, settings: nil, lastServerKey: nil))
     }
 
@@ -107,6 +132,8 @@ final class LeanSyncCoreKeyTests: XCTestCase {
             let _ = fixture.close()
         }
         let account = self.makeRecords(fixture, 1)[0]
+        XCTAssertEqual(self.stored(fixture, accountId: account), true, "nothing recorded: the default, on")
+        self.recordKey(fixture, account, false)
         XCTAssertEqual(self.stored(fixture, accountId: account), false)
         self.recordKey(fixture, account, true)
         XCTAssertEqual(self.stored(fixture, accountId: account), true)
@@ -116,8 +143,9 @@ final class LeanSyncCoreKeyTests: XCTestCase {
         self.setOverride(fixture, false)
         XCTAssertEqual(self.stored(fixture, accountId: account), false, "the override wins")
         self.setOverride(fixture, nil)
+        self.recordKey(fixture, account, false)
         fixture.seedAppConfiguration(["other_key": 1])
-        XCTAssertEqual(self.stored(fixture, accountId: account), false, "the store's own configuration, without the key, wins")
+        XCTAssertEqual(self.stored(fixture, accountId: account), true, "the store's own configuration, without the key, wins: the default")
     }
 
     /// A new account (a login's record) has no key of its own: it opens on the newest key any account got, the device's
@@ -169,13 +197,22 @@ final class LeanSyncCoreKeyTests: XCTestCase {
         defer {
             let _ = fixture.close()
         }
-        XCTAssertEqual(self.stored(fixture), false)
+        XCTAssertEqual(self.stored(fixture), true, "no key, no choice: the core")
+        fixture.seedAppConfiguration(["ios_lean_sync_core": false])
+        XCTAssertEqual(self.stored(fixture), false, "the server key off")
+        self.setOverride(fixture, true)
+        XCTAssertEqual(self.stored(fixture), true, "local On")
+        self.setOverride(fixture, nil)
         fixture.seedAppConfiguration(["ios_lean_sync_core": true])
         XCTAssertEqual(self.stored(fixture), true)
         self.setOverride(fixture, false)
-        XCTAssertEqual(self.stored(fixture), false)
+        XCTAssertEqual(self.stored(fixture), false, "local Off")
         self.setOverride(fixture, nil)
         XCTAssertEqual(self.stored(fixture), true)
+        fixture.seedAppConfiguration(["other_key": 1])
+        XCTAssertEqual(self.stored(fixture), true, "a configuration without the key")
+        self.setOverride(fixture, false)
+        XCTAssertEqual(self.stored(fixture), false, "local Off over an absent key")
     }
 
     /// The override is the app's, as the network engine's switch is: it lives in the account manager's shared data, so
@@ -186,17 +223,17 @@ final class LeanSyncCoreKeyTests: XCTestCase {
         defer {
             let _ = fixture.close()
         }
-        XCTAssertEqual(self.stored(fixture), false)
-        self.setOverride(fixture, true)
         XCTAssertEqual(self.stored(fixture), true)
+        self.setOverride(fixture, false)
+        XCTAssertEqual(self.stored(fixture), false)
         XCTAssertEqual(fixture.wait(fixture.accountManager.transaction { transaction -> Bool? in
             return transaction.getSharedData(SharedDataKeys.leanSyncCoreSettings)?.get(LeanSyncCoreSettings.self)?.useLeanSyncCore
-        }) ?? nil, true)
+        }) ?? nil, false)
         XCTAssertNil(fixture.transaction { transaction -> PreferencesEntry? in
             return transaction.getPreferencesEntry(key: PreferencesKeys.stateSyncDebugSettings)
         } ?? nil)
         self.setOverride(fixture, nil)
-        XCTAssertEqual(self.stored(fixture), false)
+        XCTAssertEqual(self.stored(fixture), true)
     }
 
     /// A login has no account record yet (`switchToAuthorizedAccount` makes it, under the login's id): the key it got
@@ -218,7 +255,7 @@ final class LeanSyncCoreKeyTests: XCTestCase {
         for value: Any in [false, 0, "no"] {
             XCTAssertEqual(leanSyncCoreKeyVariant(appConfiguration: self.configuration(value)), .old, "\(value)")
         }
-        XCTAssertEqual(leanSyncCoreKeyVariant(appConfiguration: self.configuration(nil)), .old)
+        XCTAssertEqual(leanSyncCoreKeyVariant(appConfiguration: self.configuration(nil)), .core)
     }
 
     /// A one machine override reads as on (the core path) in a build that knows no `variant`; one written without the

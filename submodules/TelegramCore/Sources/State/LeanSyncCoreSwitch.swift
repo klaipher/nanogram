@@ -5,7 +5,7 @@ internal import TelegramApi
 
 // The Lean sync core's switch (the M2b plan's decision 8): the app configuration's `ios_lean_sync_core`, read when an
 // account is opened (`accountWithId`, and the notification extension's `standaloneStateManager`), so a change applies at
-// the next launch, as the Rust engine's kill switch does. Absent or false: the old path. The Debug Settings override
+// the next launch, as the Rust engine's kill switch does. Absent: the core path (the default since 2026-12-16); false: the old path. The Debug Settings override
 // (`LeanSyncCoreSettings.useLeanSyncCore`) wins in every build: true or false force a path, nil follows the key. The key
 // is each account's (its stored app configuration); the override is the app's, in the account manager's shared data as
 // the network engine's switch is, so it applies to every account and outlives an account's database (Debug Settings ▸
@@ -107,12 +107,18 @@ func leanSyncCoreSettings(transaction: AccountManagerModifier<TelegramAccountMan
     return transaction.getSharedData(SharedDataKeys.leanSyncCoreSettings)?.get(LeanSyncCoreSettings.self)
 }
 
-/// `ios_lean_sync_core`: true, a non-zero number, "1", "true" and "yes" are on; anything else (absent, false, 0, null,
-/// another string, an array or object) is off. It turns a path on, so it fails closed, unlike a kill switch such as
-/// `mtproto_engine_rust_disabled`, whose unknown values disable.
+/// Nanogram (owner decision 2026-12-16): the Lean sync core is the default. An ABSENT key (no configuration yet, or a
+/// configuration without `ios_lean_sync_core`) is on; the server saying off (false, 0, "0", ...), and a value this
+/// does not recognise, still force the old path.
+let leanSyncCoreOnWhenKeyAbsent = true
+
+/// `ios_lean_sync_core`: absent is `leanSyncCoreOnWhenKeyAbsent` (on); true, a non-zero number, "1", "true" and "yes"
+/// are on; anything else (false, 0, null, another string, an array or object) is off. A present value turns a path on
+/// only when it is recognised, so it fails closed, unlike a kill switch such as `mtproto_engine_rust_disabled`, whose
+/// unknown values disable.
 func leanSyncCoreKeyEnabled(appConfiguration: AppConfiguration) -> Bool {
     guard let data = appConfiguration.data, let value = data["ios_lean_sync_core"] else {
-        return false
+        return leanSyncCoreOnWhenKeyAbsent
     }
     switch value {
     case let value as Bool:
