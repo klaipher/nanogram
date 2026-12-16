@@ -60,7 +60,7 @@ final class RunStateMarkerTests: XCTestCase {
         let store = RunStateMarkerStore(path: path)
         let template = "{\"launchId\":\"a\",\"build\":\"b\",\"phase\":\"background\",\"inCall\":false,\"terminated\":false,\"updatedAt\":%@,\"bootTime\":%@,\"footprintMB\":%@,\"headroomMB\":-9223372036854775808,\"lowPowerMode\":false,\"thermalState\":99999999999}"
         for (updatedAt, bootTime, footprint) in [("1e308", "-1e308", "9223372036854775807"), ("-1e308", "1e308", "-1"), ("1e999", "0", "0"), ("\"NaN\"", "0", "0"), ("-0.0", "-0.0", "1e30")] {
-            try String(format: template, updatedAt, bootTime, footprint).write(toFile: path, atomically: true, encoding: .utf8)
+            try fill(template, [updatedAt, bootTime, footprint]).write(toFile: path, atomically: true, encoding: .utf8)
             let loaded = store.load()
             _ = PreviousRunVerdict.line(previous: loaded, now: Date().timeIntervalSince1970, bootTime: RunStateMarker.deviceBootTime())
         }
@@ -125,4 +125,19 @@ final class RunStateMarkerTests: XCTestCase {
         try Data("not json".utf8).write(to: URL(fileURLWithPath: path))
         XCTAssertNil(store.load())
     }
+}
+
+/// `%@` placeholders filled in order, without `String(format:)` (a C variadic, unsafe under strict memory safety).
+private func fill(_ template: String, _ values: [String]) -> String {
+    var result = ""
+    var rest = Substring(template)
+    for value in values {
+        guard let range = rest.range(of: "%@") else {
+            break
+        }
+        result += rest[rest.startIndex..<range.lowerBound]
+        result += value
+        rest = rest[range.upperBound...]
+    }
+    return result + rest
 }
