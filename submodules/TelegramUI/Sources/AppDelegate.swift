@@ -1654,13 +1654,16 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                     #endif
                     
                     if firstTime {
+                        // A weak local, not `[weak self]`: this closure's own `self` is a strong capture, and Swift 6.4
+                        // rejects a weak capture list that differs from it (ImplicitStrongCapture).
+                        weak let weakSelf = self
                         self.runStateSharedCallDisposable.set((context.context.sharedContext.hasOngoingCall.get()
-                        |> deliverOnMainQueue).start(next: { [weak self] value in
-                            guard let self, self.runStateSharedCall != value else {
+                        |> deliverOnMainQueue).start(next: { value in
+                            guard let strongSelf = weakSelf, strongSelf.runStateSharedCall != value else {
                                 return
                             }
-                            self.runStateSharedCall = value
-                            self.writeRunState()
+                            strongSelf.runStateSharedCall = value
+                            strongSelf.writeRunState()
                         }))
                     }
                     
