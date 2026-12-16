@@ -208,4 +208,17 @@ final class BackgroundTaskReleaseTests: XCTestCase {
         XCTAssertEqual(BackgroundTaskRelease.drainTimeout(backgroundTimeRemaining: Double.greatestFiniteMagnitude, maximum: maximum), 3.0)
         XCTAssertEqual(BackgroundTaskRelease.drainTimeout(backgroundTimeRemaining: Double.nan, maximum: maximum), 1.0)
     }
+
+    /// A push completion's wait follows its handler's own deadline: the push timer's moment (5 s left) keeps the old
+    /// 3 s, an earlier release waits longer, never past `taskMaximumWait`, never under `minimumWait`; no deadline known
+    /// keeps the fixed cap (r1215 CR-2).
+    func testPushCompletionWaitFollowsTheHandlersDeadline() {
+        XCTAssertEqual(BackgroundTaskRelease.completionWait(secondsToDeadline: 5.0), 3.0)
+        XCTAssertEqual(BackgroundTaskRelease.completionWait(secondsToDeadline: 19.0), 17.0)
+        XCTAssertEqual(BackgroundTaskRelease.completionWait(secondsToDeadline: 29.0), 25.0)
+        XCTAssertEqual(BackgroundTaskRelease.completionWait(secondsToDeadline: 2.5), 1.0)
+        XCTAssertEqual(BackgroundTaskRelease.completionWait(secondsToDeadline: -4.0), 1.0)
+        XCTAssertEqual(BackgroundTaskRelease.completionWait(secondsToDeadline: nil), BackgroundTaskRelease.completionMaximumWait)
+        XCTAssertEqual(BackgroundTaskRelease.completionWait(secondsToDeadline: Double.nan), BackgroundTaskRelease.completionMaximumWait)
+    }
 }

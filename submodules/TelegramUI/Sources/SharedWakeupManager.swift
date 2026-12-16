@@ -97,6 +97,8 @@ public final class SharedWakeupManager {
     private var pendingStoryUploadsDisposable: Disposable?
     private var currentTask: (UIBackgroundTaskIdentifier, Double, SwiftSignalKit.Timer)?
     private var currentExternalCompletion: (() -> Void, SwiftSignalKit.Timer)?
+    /// `systemUptime` by which the current push completion must have been called (its handler's own deadline).
+    private var currentExternalCompletionDeadline: Double?
     private var currentExternalCompletionValidationTimer: SwiftSignalKit.Timer?
     
     private var managedPausedInBackgroundPlayer: Disposable?
@@ -1037,12 +1039,21 @@ public final class SharedWakeupManager {
         }
     }
     
-    func replaceCurrentExtensionWithExternalTime(completion: @escaping () -> Void, timeout: Double) {
+    /// How long a released push completion may wait for a running transaction: until `expirationMargin` before the
+    /// handler's deadline (`BackgroundTaskRelease.completionWait`), not a fixed 3 s.
+    private func currentExternalCompletionWait() -> Double {
+        let secondsToDeadline = self.currentExternalCompletionDeadline.map { $0 - ProcessInfo.processInfo.systemUptime }
+        return BackgroundTaskRelease.completionWait(secondsToDeadline: secondsToDeadline)
+    }
+    
+    func replaceCurrentExtensionWithExternalTime(completion: @escaping () -> Void, timeout: Double, handlerEntryUptime: Double? = nil) {
         if let (currentCompletion, timer) = self.currentExternalCompletion {
             currentCompletion()
             timer.invalidate()
             self.currentExternalCompletion = nil
         }
+        // The deadline counts from the handler's entry when the caller knows it, else from this call.
+        self.currentExternalCompletionDeadline = (handlerEntryUptime ?? ProcessInfo.processInfo.systemUptime) + timeout
         let timer = SwiftSignalKit.Timer(timeout: timeout - 5.0, repeat: false, completion: { [weak self] in
             guard let strongSelf = self else {
                 return
@@ -1055,7 +1066,7 @@ public final class SharedWakeupManager {
             // The push's completion lets iOS suspend the app: writes stop first.
             strongSelf.checkTasks()
             if let completion = completion?.0 {
-                strongSelf.releaseBackgroundTime(maximumWait: BackgroundTaskRelease.completionMaximumWait, completion)
+                strongSelf.releaseBackgroundTime(maximumWait: strongSelf.currentExternalCompletionWait(), completion)
             }
         }, queue: Queue.mainQueue())
         self.currentExternalCompletion = (completion, timer)
@@ -1211,7 +1222,7 @@ public final class SharedWakeupManager {
             self.releaseBackgroundTask(endTaskAfterTransactionsComplete)
         }
         if let externalCompletionToRelease {
-            self.releaseBackgroundTime(maximumWait: BackgroundTaskRelease.completionMaximumWait, externalCompletionToRelease)
+            self.releaseBackgroundTime(maximumWait: self.currentExternalCompletionWait(), externalCompletionToRelease)
         }
         
         /*if !self.inForeground && pendingMessageCount != 0 && !self.hasActiveAudioSession {

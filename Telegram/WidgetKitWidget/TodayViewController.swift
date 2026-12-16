@@ -52,6 +52,8 @@ private func setupSharedLogger(rootPath: String, path: String) {
     if !installedSharedLogger {
         installedSharedLogger = true
         Logger.setSharedLogger(Logger(rootPath: rootPath, basePath: path))
+        // The short log is written whatever "Log to File" says: a report then shows that the extension ran (r1215 DR-13).
+        Logger.shared.shortLog("WidgetExtension", "WidgetExtension started, pid \(ProcessInfo.processInfo.processIdentifier)")
     }
 }
 

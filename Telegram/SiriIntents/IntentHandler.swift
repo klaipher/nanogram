@@ -136,6 +136,8 @@ private final class SiriExtensionEnvironment {
         let _ = try? FileManager.default.createDirectory(atPath: logsPath, withIntermediateDirectories: true, attributes: nil)
         // Once per process (this environment is made once): the shared logger is never replaced under a handler.
         Logger.setSharedLogger(Logger(rootPath: rootPath, basePath: logsPath))
+        // The short log is written whatever "Log to File" says: a report then shows that the extension ran (r1215 DR-13).
+        Logger.shared.shortLog("SiriIntents", "SiriIntents started, pid \(ProcessInfo.processInfo.processIdentifier)")
         
         initializeAccountManagement()
         

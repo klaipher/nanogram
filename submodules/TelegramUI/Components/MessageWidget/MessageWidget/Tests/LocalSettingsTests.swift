@@ -27,6 +27,18 @@ final class LocalSettingsTests: XCTestCase {
         XCTAssertFalse(MessageWidgetLocalSettings.widgetsRun(defaults: defaults))
     }
 
+    /// Debug ▸ Reset Debug Settings turns the Bot Widgets switch (and the stored wallet flag) back off (r1215 SET-12).
+    func testResetToDefaultsTurnsWidgetsAndWalletOff() {
+        let defaults = self.freshDefaults()
+        MessageWidgetLocalSettings.setWidgetsEnabled(true, defaults: defaults)
+        MessageWidgetLocalSettings.setWalletEnabled(true, defaults: defaults)
+        MessageWidgetLocalSettings.resetToDefaults(defaults: defaults)
+        XCTAssertFalse(MessageWidgetLocalSettings.widgetsEnabled(defaults: defaults))
+        XCTAssertFalse(MessageWidgetLocalSettings.walletEnabled(defaults: defaults))
+        MessageWidgetLocalSettings.resetToDefaults(defaults: defaults)
+        XCTAssertFalse(MessageWidgetLocalSettings.widgetsEnabled(defaults: defaults), "a reset of a default state changes nothing")
+    }
+
     func testTheStoredSwitchTurnsWidgetsOnAndOff() {
         let defaults = self.freshDefaults()
         MessageWidgetLocalSettings.setWidgetsEnabled(true, defaults: defaults)

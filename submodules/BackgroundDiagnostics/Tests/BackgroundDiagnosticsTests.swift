@@ -133,3 +133,20 @@ final class BackgroundDiagnosticsReportTests: XCTestCase {
         XCTAssertEqual(report.logLine, "Background diagnostic: after 61.0 s; footprint unavailable; background time remaining none; background tasks []; audio session active")
     }
 }
+
+final class ResumeFirstFrameReportTests: XCTestCase {
+    func testLineNamesWhatTheFrameWaitedFor() {
+        let report = ResumeFirstFrameReport(totalSeconds: 0.105, handlerSeconds: 0.012, secondsUntilActive: 0.04, secondsInBackground: 312.04, thermalState: "fair", lowPowerMode: true, logToFile: false, footprintBytes: 850 * 1024 * 1024)
+        XCTAssertEqual(report.logLine, "Resume first frame: 105 ms; foreground handler 12 ms; until active 40 ms; active to frame 65 ms; away 312.0 s; thermal fair; low power on; log to file off; footprint 850.0 MB")
+    }
+
+    func testFrameBeforeActiveAndUnknownValues() {
+        let report = ResumeFirstFrameReport(totalSeconds: 0.048, handlerSeconds: nil, secondsUntilActive: nil, secondsInBackground: nil, thermalState: "nominal", lowPowerMode: false, logToFile: true, footprintBytes: nil)
+        XCTAssertEqual(report.logLine, "Resume first frame: 48 ms; frame before active; thermal nominal; low power off; log to file on")
+    }
+
+    func testNegativeAndNonFiniteDurationsPrintAQuestionMark() {
+        let report = ResumeFirstFrameReport(totalSeconds: -1.0, handlerSeconds: .nan, secondsUntilActive: nil, secondsInBackground: .infinity, thermalState: "nominal", lowPowerMode: false, logToFile: false, footprintBytes: nil)
+        XCTAssertEqual(report.logLine, "Resume first frame: ?; foreground handler ?; frame before active; away ?; thermal nominal; low power off; log to file off")
+    }
+}

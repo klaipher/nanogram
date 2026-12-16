@@ -465,7 +465,9 @@ public struct ExperimentalUISettings: Codable, Equatable {
 public extension ExperimentalUISettings {
     /// Debug ▸ Reset Debug Settings: every Debug switch back to its default, keeping the fields Settings ▸ Nanogram
     /// Features owns (the legacy on-device transcription flag, Widgets/Live Activities/Shortcuts). The four call
-    /// switches live in Debug Settings again since 2026-12-15, so they are reset like the others.
+    /// switches live in Debug Settings again since 2026-12-15, so they are reset like the others. The Bot Widgets switch
+    /// is not in these settings (UserDefaults); the Reset Debug Settings row turns it off through
+    /// `MessageWidgetLocalSettings.resetToDefaults()`.
     func resettingDebugSwitches() -> ExperimentalUISettings {
         var result = ExperimentalUISettings.defaultSettings
         result.localTranscription = self.localTranscription
