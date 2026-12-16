@@ -60,8 +60,10 @@ static int64_t MTTestCounterAtKey(NSString *path, int key) {
     [manager addIncomingBytes:100 interface:MTNetworkUsageManagerInterfaceWWAN];
     [manager addOutgoingBytes:40 interface:MTNetworkUsageManagerInterfaceOther];
     [[NSNotificationCenter defaultCenter] postNotificationName:@"UIApplicationDidEnterBackgroundNotification" object:nil];
+    // The adds reach the pending bytes on the manager's queue, so the background flush can land between them; a byte
+    // added after it goes out with the background's 1 s window. Wait for both counters, not only the first.
     NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:3.0];
-    while (MTTestCounterAtKey(path, 0) != 100 && [deadline timeIntervalSinceNow] > 0.0) {
+    while ((MTTestCounterAtKey(path, 0) != 100 || MTTestCounterAtKey(path, 3) != 40) && [deadline timeIntervalSinceNow] > 0.0) {
         [NSThread sleepForTimeInterval:0.05];
     }
     XCTAssertEqual(MTTestCounterAtKey(path, 0), 100);
