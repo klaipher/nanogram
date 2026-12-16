@@ -26,7 +26,7 @@ final class HistoryRulingsM5bTests: StateSyncTestCase {
         self.fixture.transaction { transaction -> Void in
             transaction.setPeerChatState(channel, state: ChannelState(pts: 60, invalidatedPts: 60, synchronizedUntilMessageId: nil))
             let messages = [10, 11].map { id -> StoreMessage in
-                return StoreMessage(id: MessageId(peerId: channel, namespace: Namespaces.Message.Cloud, id: Int32(id)), customStableId: nil, globallyUniqueId: nil, groupingKey: nil, threadId: threadId, timestamp: self.baseDate + Int32(id) - 10, flags: [.Incoming], tags: tags, globalTags: [], localTags: [], forwardInfo: nil, authorId: nil, text: "post", attributes: [], media: [])
+                return StoreMessage(id: MessageId(peerId: channel, namespace: Namespaces.Message.Cloud, id: Int32(id)), customStableId: nil, globallyUniqueId: nil, groupingKey: nil, threadId: threadId, timestamp: self.baseDate + Int32(id) - 10, flags: [.Incoming], tags: tags, globalTags: [], localTags: [], forwardInfo: nil, authorId: nil, text: "post", attributes: [], media: []) // swiftlint:disable:this int32_timestamp_arithmetic (fixed test date far below Int32.max)
             }
             let _ = transaction.addMessages(messages, location: .UpperHistoryBlock)
         }
@@ -175,7 +175,7 @@ final class HistoryRulingsM5bTests: StateSyncTestCase {
         let channel = self.seedStaleChannel(tags: [.pinned])
         self.launchIdle()
         self.server.on("messages.search", .hold)
-        self.server.always(Name.channelsGetMessages, { _ in .result(StateSyncApi.channelMessages(pts: 60, [StateSyncApi.channelPost(id: 11, channelId: 301, date: self.baseDate + 1)], chats: self.chats)) })
+        self.server.always(Name.channelsGetMessages, { _ in .result(StateSyncApi.channelMessages(pts: 60, [StateSyncApi.channelPost(id: 11, channelId: 301, date: self.baseDate + 1)], chats: self.chats)) }) // swiftlint:disable:this int32_timestamp_arithmetic (fixed test date far below Int32.max)
         let id = self.messageId(channel, 11)
 
         var released = false
