@@ -374,6 +374,18 @@ class UpstreamImportRangeTests(RepoTestCase):
         self.assertEqual(tglint.changed_lines_ours(base, head),
                          {'submodules/P/Sources/P.swift': {3}, 'submodules/Q/Sources/Q.swift': {1}})
 
+    def test_lines_a_listed_core_patch_wrote_are_not_ours_until_changed(self):
+        write(self.repo, 'submodules/P/Sources/P.swift', 'let a = 1\n')
+        base = commit_all(self.repo)
+        write(self.repo, 'submodules/P/Sources/P.swift', 'let a = 1\nlet up = [1].first!\nlet up2 = [2].first!\n')
+        patch = commit_all(self.repo, 'Core: apply Telegram for macOS core patch')
+        write(self.repo, 'submodules/P/Sources/P.swift', 'let a = 1\nlet up = [1].first!\nlet up2 = [9].first!\nlet mine = [3].first!\n')
+        head = commit_all(self.repo)
+        self.assertEqual(tglint.changed_lines_ours(base, head, patches=[patch]),
+                         {'submodules/P/Sources/P.swift': {3, 4}})
+        self.assertEqual(tglint.changed_lines_ours(base, head, patches=[]),
+                         {'submodules/P/Sources/P.swift': {2, 3, 4}})
+
     def test_without_an_import_every_changed_line_is_ours(self):
         write(self.repo, 'submodules/P/Sources/P.swift', 'let a = 1\n')
         base = commit_all(self.repo)

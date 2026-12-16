@@ -4,6 +4,7 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- **tglint: Telegram's macOS core patch counts as upstream code; our lint findings in the round fixed** (2026-12-16, pre-push). The pre-push lint exempted only `tg sync-upstream` imports, so the push of the 13.5 round stopped on 32 findings in lines the Telegram for macOS 13.5.0 core patch (48f71397c) brought in (force unwraps in MediaBox, Network and SecretChatRekeySession, Int32 date sums in its SyncCore tests). `tools/dev/lint/upstream-patches.txt` now lists the commits that apply that patch as it is (4c07ad729 for 13.2, 48f71397c for 13.5.0); a line `git blame` at the pushed commit still attributes to one of them is upstream's, any later change to it is linted again (`changed_lines_ours`, test `test_lines_a_listed_core_patch_wrote_are_not_ours_until_changed`). Ours, fixed: the MediaBox plain-partial write no longer force-unwraps the buffer base (returns 0 bytes written for an empty buffer), and the history-rulings test fixture's fixed date sums carry the lint marker.
 ## 13.5 (202612160518) — 2026-12-16 — bc5953bc5 (TestFlight; since 202612080040 / edca2b30f)
 
 Built from r1215/integration bc5953bc5 (`git log edca2b30f..bc5953bc5`, 195 commits; details below): the r1215 round.

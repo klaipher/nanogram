@@ -213,7 +213,7 @@ def lines_blamed_on(commits, head, changed):
     return result
 
 
-def changed_lines_ours(base, head):
+def changed_lines_ours(base, head, patches=None):
     """Changed lines of base..head that are ours: a line that equals the imported upstream snapshot is upstream's
     code, which we take as it is (an upstream release merge would otherwise lint all of Telegram's new code). Lines
     that a listed upstream patch commit wrote and nobody changed since (upstream-patches.txt) are upstream's too."""
@@ -222,7 +222,7 @@ def changed_lines_ours(base, head):
         theirs = changed_lines_commits(imported, head)
         changed = {p: l & theirs.get(p, set()) for p, l in changed.items()}
         changed = {p: l for p, l in changed.items() if l}
-    patched = lines_blamed_on(upstream_patch_commits(), head, changed)
+    patched = lines_blamed_on(upstream_patch_commits() if patches is None else patches, head, changed)
     changed = {p: l - patched.get(p, set()) for p, l in changed.items()}
     return {p: l for p, l in changed.items() if l}
 
