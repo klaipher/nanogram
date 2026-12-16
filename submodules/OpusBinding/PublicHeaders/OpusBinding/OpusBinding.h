@@ -4,3 +4,4 @@
 #import <OpusBinding/OggOpusPCMDecoder.h>
 #import <OpusBinding/TGDataItem.h>
 #import <OpusBinding/TGOggOpusWriter.h>
+#import <OpusBinding/OggOpusDecoder.h>
