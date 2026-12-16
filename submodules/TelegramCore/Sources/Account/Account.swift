@@ -498,7 +498,7 @@ public struct TwoStepAuthData {
 }
 
 func _internal_twoStepAuthData(_ network: Network, automaticFloodWait: Bool = true) -> Signal<TwoStepAuthData, MTRpcError> {
-    return network.request(Api.functions.account.getPassword(), automaticFloodWait: automaticFloodWait)
+    return _internal_sharedPasswordRequest(network: network, automaticFloodWait: automaticFloodWait)
     |> map { config -> TwoStepAuthData in
         switch config {
             case let .password(passwordData):
