@@ -33,6 +33,7 @@ final class InFlightReadSharer<Key: Hashable, Value, Failure>: @unchecked Sendab
             return .single((value: Outcome.failure(error), retryAfter: 0.0))
         }
         return self.coalescer.signal(key: key, fallback: .ended, fetch: wrapped)
+        |> castError(Failure.self)
         |> mapToSignal { outcome -> Signal<Value, Failure> in
             switch outcome {
             case let .value(value):

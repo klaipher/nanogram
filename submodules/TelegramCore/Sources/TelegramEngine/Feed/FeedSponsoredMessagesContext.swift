@@ -82,10 +82,12 @@ final class FeedSponsoredRequestGate {
 
     /// `signal`, started when every earlier one of this gate has completed or been disposed.
     func serialized<T>(_ signal: Signal<T, NoError>) -> Signal<T, NoError> {
+        // A weak local, not `[weak self]` inside the outer closure (Swift 6.4 rejects mixing the two captures).
+        weak let weakSelf = self
         return Signal { subscriber in
             let disposable = MetaDisposable()
             let ticket = Ticket()
-            ticket.start = { [weak self, weak ticket] in
+            ticket.start = { [weak ticket] in
                 guard let ticket else {
                     return
                 }
@@ -94,13 +96,13 @@ final class FeedSponsoredRequestGate {
                     subscriber.putNext(value)
                 }, completed: {
                     subscriber.putCompletion()
-                    self?.finish(ticket)
+                    weakSelf?.finish(ticket)
                 }))
             }
-            self.enqueue(ticket)
-            return ActionDisposable { [weak self] in
+            weakSelf?.enqueue(ticket)
+            return ActionDisposable {
                 disposable.dispose()
-                self?.finish(ticket)
+                weakSelf?.finish(ticket)
             }
         }
     }
