@@ -1,5 +1,10 @@
 # tgcalls: local call switches (batches A and B) and review fixes
 
+> 2026-12-16 (owner decisions): `callsLivestreamHardwareDecoding` is removed (dead since 13.5; `LivestreamDecodePolicy.h` and
+> `StreamRenderPolicy.h` are deleted), `callsNativeCapturePath` and `callsSystemNoiseSuppression` are always on with no switch
+> (automatic fallbacks unchanged: `CaptureFramePolicy.h`, `SystemVoiceProcessingLatch`). The entries below that describe those
+> three as switches are historical.
+
 ## Local call-video switches (Batch A, 2026-11)
 
 Three switches reach tgcalls through `tgcalls::CallsRuntimeSwitches` (process-wide atomics,

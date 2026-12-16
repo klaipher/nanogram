@@ -74,19 +74,6 @@ private extension ExperimentalUISettings.VideoMessageCameraMode {
     }
 }
 
-private extension ExperimentalUISettings.RoundVideoCameraMatrix {
-    var debugTitle: String {
-        switch self {
-        case .bt709:
-            return "BT.709 (default)"
-        case .cameraTag:
-            return "Camera tag (old)"
-        case .bt601:
-            return "BT.601"
-        }
-    }
-}
-
 private extension ExperimentalUISettings.StickerRendererMode {
     var debugTitle: String {
         switch self {
@@ -180,7 +167,6 @@ enum DebugControllerEntry: ItemListNodeEntry {
     case respectSystemMicrophone(Bool)
     case videoMessageCameraMode(ExperimentalUISettings.VideoMessageCameraMode)
     case videoMessageCloseFocus(Bool)
-    case videoMessageCameraMatrix(ExperimentalUISettings.RoundVideoCameraMatrix)
     case compressedEmojiCache(Bool)
     case checkSerializedData(Bool)
     case enableQuickReactionSwitch(Bool)
@@ -201,10 +187,7 @@ enum DebugControllerEntry: ItemListNodeEntry {
     case simPlanStatusInfo
     case useLeanSyncCore(Bool?)
     case callsHeader(PresentationTheme)
-    case callsLivestreamHardwareDecoding(Bool)
-    case callsNativeCapturePath(Bool)
     // Moved here from Settings > Nanogram Features (owner, 2026-12-15): same stored keys and defaults.
-    case callsSystemNoiseSuppression(Bool)
     case callsAdvancedDucking(Bool)
     case callsGroupNoiseMode(Int32)
     case callsThermalVideoLadder(Bool)
@@ -233,13 +216,13 @@ enum DebugControllerEntry: ItemListNodeEntry {
             return DebugControllerSection.web.rawValue
         case .experimentsHeader, .experimentsInfo, .keepChatNavigationStack, .skipReadHistory, .alwaysDisplayTyping, .crashOnSlowQueries, .crashOnMemoryPressure:
             return DebugControllerSection.experiments.rawValue
-        case .compressedEmojiCache, .checkSerializedData, .enableQuickReactionSwitch, .fakeGlass, .inputDecEngineEditor, .forceListViewImplChatBackend, .coreListScrollTrace, .respectSystemMicrophone, .videoMessageCameraMode, .videoMessageCloseFocus, .videoMessageCameraMatrix, .groupCallCustomEngine:
+        case .compressedEmojiCache, .checkSerializedData, .enableQuickReactionSwitch, .fakeGlass, .inputDecEngineEditor, .forceListViewImplChatBackend, .coreListScrollTrace, .respectSystemMicrophone, .videoMessageCameraMode, .videoMessageCloseFocus, .groupCallCustomEngine:
             return DebugControllerSection.experiments.rawValue
         case .chatListLegacy, .settingsV2, .profileV2, .speechModels, .concurrentAudioSession, .deleteLocalTranscriptions, .callVideoDebugControls, .groupCallScreenShareAsCamera, .groupCallAv1ScreenSharing, .groupCallDredLoss, .callDred:
             return DebugControllerSection.experiments.rawValue
         case .simBindingHeader, .simPlanStatusCheck, .simPlanStatusInfo:
             return DebugControllerSection.simBinding.rawValue
-        case .callsHeader, .callsLivestreamHardwareDecoding, .callsNativeCapturePath, .callsSystemNoiseSuppression, .callsAdvancedDucking, .callsGroupNoiseMode, .callsThermalVideoLadder, .transcriptionEngine, .transcriptionEngineInfo:
+        case .callsHeader, .callsAdvancedDucking, .callsGroupNoiseMode, .callsThermalVideoLadder, .transcriptionEngine, .transcriptionEngineInfo:
             return DebugControllerSection.streamsAndCalls.rawValue
         case .performanceHeader, .frameHitchLog:
             return DebugControllerSection.performance.rawValue
@@ -297,10 +280,6 @@ enum DebugControllerEntry: ItemListNodeEntry {
             // Appended right after `videoMessageCameraMode` (moved from 26 to 25 to make room); see the
             // ordering note at `springSendAnimation`.
             return 26
-        case .videoMessageCameraMatrix:
-            // Appended right after `videoMessageCloseFocus` (the two crash switches after it moved up by one
-            // to make room); see the ordering note at `springSendAnimation`.
-            return 27
         case .crashOnSlowQueries:
             return 28
         case .crashOnMemoryPressure:
@@ -369,7 +348,7 @@ enum DebugControllerEntry: ItemListNodeEntry {
             return 62
         case .chatListLegacy:
             // Upstream 13.5's rows from here to `callDred`, appended after `chatSideListLegacy` (87) in this order, with
-            // upstream's ids where they are free here (91 is `callsLivestreamHardwareDecoding`, so `profileV2` is 95).
+            // upstream's ids where they are free here (91 was the removed `callsLivestreamHardwareDecoding`, so `profileV2` is 95).
             return 93
         case .settingsV2:
             return 94
@@ -404,13 +383,6 @@ enum DebugControllerEntry: ItemListNodeEntry {
         case .callsHeader:
             // The "Streams & Calls" section is its own section, so these ids only order it inside itself.
             return 90
-        case .callsLivestreamHardwareDecoding:
-            return 91
-        case .callsNativeCapturePath:
-            return 92
-        case .callsSystemNoiseSuppression:
-            // Appended after `callsNativeCapturePath`; the ids only order this section (170 and up are free).
-            return 170
         case .callsAdvancedDucking:
             return 171
         case .callsGroupNoiseMode:
@@ -863,33 +835,6 @@ enum DebugControllerEntry: ItemListNodeEntry {
                     return settings
                 }).start()
             })
-        case let .videoMessageCameraMatrix(value):
-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: "Circle Colour Decode", label: value.debugTitle, sectionId: self.section, style: .blocks, action: {
-                let presentationData = arguments.sharedContext.currentPresentationData.with { $0 }
-                let actionSheet = ActionSheetController(presentationData: presentationData)
-                var items: [ActionSheetItem] = [
-                    ActionSheetTextItem(title: "The YCbCr matrix the Modern pipeline decodes the camera's frames with. The camera tags them BT.601; BT.709 matches Legacy and the official app. Reopen the circle camera to apply.")
-                ]
-                for matrix in ExperimentalUISettings.RoundVideoCameraMatrix.allCases {
-                    items.append(ActionSheetButtonItem(title: matrix.debugTitle, color: .accent, action: { [weak actionSheet] in
-                        actionSheet?.dismissAnimated()
-                        let _ = updateExperimentalUISettingsInteractively(accountManager: arguments.sharedContext.accountManager, { settings in
-                            var settings = settings
-                            settings.videoMessageCameraMatrix = matrix
-                            return settings
-                        }).start()
-                    }))
-                }
-                actionSheet.setItemGroups([
-                    ActionSheetItemGroup(items: items),
-                    ActionSheetItemGroup(items: [
-                        ActionSheetButtonItem(title: presentationData.strings.Common_Cancel, color: .accent, font: .bold, action: { [weak actionSheet] in
-                            actionSheet?.dismissAnimated()
-                        })
-                    ])
-                ])
-                arguments.presentController(actionSheet, nil)
-            })
         case let .videoMessageCameraMode(value):
             return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: "Video Message Camera", label: value.debugTitle, sectionId: self.section, style: .blocks, action: {
                 let presentationData = arguments.sharedContext.currentPresentationData.with { $0 }
@@ -1262,30 +1207,6 @@ enum DebugControllerEntry: ItemListNodeEntry {
                 ])
                 arguments.presentController(actionSheet, nil)
             })
-        case let .callsLivestreamHardwareDecoding(value):
-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "Livestream hardware decoding", text: "Decodes live stream video with the video chip instead of the CPU. Falls back to the CPU on any error. Default: on. Applies to the next stream.", value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { value in
-                let _ = updateExperimentalUISettingsInteractively(accountManager: arguments.sharedContext.accountManager, { settings in
-                    var settings = settings
-                    settings.callsLivestreamHardwareDecoding = value
-                    return settings
-                }).start()
-            })
-        case let .callsNativeCapturePath(value):
-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "Native camera frames", text: "Camera frames go to the encoder without a CPU colour conversion. Default: on. Applies to the next camera start.", value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { value in
-                let _ = updateExperimentalUISettingsInteractively(accountManager: arguments.sharedContext.accountManager, { settings in
-                    var settings = settings
-                    settings.callsNativeCapturePath = value
-                    return settings
-                }).start()
-            })
-        case let .callsSystemNoiseSuppression(value):
-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "System Noise Suppression", text: "Lets the system voice-processing unit do all noise suppression and drops the extra software one. Default: on. Applies to the next call.", value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { value in
-                let _ = updateExperimentalUISettingsInteractively(accountManager: arguments.sharedContext.accountManager, { settings in
-                    var settings = settings
-                    settings.callsSystemNoiseSuppression = value
-                    return settings
-                }).start()
-            })
         case let .callsAdvancedDucking(value):
             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "Advanced Ducking", text: "Other audio is lowered only while someone speaks, and only a little. Default: off. Applies to the next call.", value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { value in
                 let _ = updateExperimentalUISettingsInteractively(accountManager: arguments.sharedContext.accountManager, { settings in
@@ -1492,7 +1413,6 @@ func debugControllerEntries(environment: DebugControllerEntriesEnvironment, them
     let useModernVideoMessagePipeline = (experimentalSettings.useModernVideoMessagePipeline ?? !environment.modernVideoMessagePipelineKilled) && experimentalSettings.videoMessageCameraMode != .legacy
     entries.append(.videoMessageCameraMode(useModernVideoMessagePipeline ? experimentalSettings.videoMessageCameraMode : .legacy))
     entries.append(.videoMessageCloseFocus(experimentalSettings.videoMessageCloseFocus))
-    entries.append(.videoMessageCameraMatrix(experimentalSettings.videoMessageCameraMatrix))
     #if DEBUG
     // Debug builds only (App Review 5.6): it crashes the app on purpose when a chat loads slowly.
     entries.append(.crashOnSlowQueries(theme, experimentalSettings.crashOnLongQueries))
@@ -1548,9 +1468,6 @@ func debugControllerEntries(environment: DebugControllerEntriesEnvironment, them
         // The glanceables switch is Settings > Nanogram Features. The call audio and video switches (noise suppression,
         // ducking, group noise mode, thermal limits) moved back here on 2026-12-15, with the transcription engine.
         entries.append(.callsHeader(theme))
-        entries.append(.callsLivestreamHardwareDecoding(experimentalSettings.callsLivestreamHardwareDecoding))
-        entries.append(.callsNativeCapturePath(experimentalSettings.callsNativeCapturePath))
-        entries.append(.callsSystemNoiseSuppression(experimentalSettings.callsSystemNoiseSuppression))
         entries.append(.callsAdvancedDucking(experimentalSettings.callsAdvancedDucking))
         entries.append(.callsGroupNoiseMode(experimentalSettings.callsGroupNoiseMode))
         entries.append(.callsThermalVideoLadder(experimentalSettings.callsThermalVideoLadder))

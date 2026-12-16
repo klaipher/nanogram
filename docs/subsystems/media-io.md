@@ -109,7 +109,7 @@
   says circles already tagged 709). Never tag with the camera's matrix: the shader has already
   decoded it. `//submodules/Camera/CameraNeo:CameraNeoTests` decodes red and a skin tone back.
 - **CameraNeo decodes the camera's 601-tagged buffers as BT.709** (`RoundVideoFrameProcessor.decodeMatrix`,
-  Debug Settings ▸ "Circle Colour Decode", `ExperimentalUISettings.videoMessageCameraMatrix`, default
+  (the Debug Settings row "Circle Colour Decode" and `ExperimentalUISettings.videoMessageCameraMatrix` were removed 2026-12-16; BT.709 only) default
   `.bt709`). The front camera's 420f buffers are tagged BT.601, but decoding them by that tag turned skin
   and lips ~7-9° towards magenta (neutrals unchanged) against Legacy, which asks the camera for BGRA, and
   the official app; re-decoding the same frames as 709 matched them to ~1 ΔE a*b*. That was measured on

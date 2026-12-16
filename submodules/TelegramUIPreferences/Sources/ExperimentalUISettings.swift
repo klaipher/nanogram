@@ -10,18 +10,6 @@ public struct ExperimentalUISettings: Codable, Equatable {
         case hdLanczos
     }
 
-    /// Debug Settings ▸ "Circle Colour Decode". The YCbCr matrix the modern round-video pipeline (CameraNeo)
-    /// decodes the camera's 8-bit 4:2:0 frames with. The camera tags them BT.601, but their colours match the
-    /// camera's own BGRA conversion (what Legacy records, and what the official app shows) only when decoded as
-    /// BT.709; decoding by the tag turned skin and lips ~7-9° towards magenta. `.cameraTag` is the old
-    /// behaviour. A BT.2020 tag (10-bit/HDR formats) is followed whatever the choice. Read when the camera
-    /// screen opens.
-    public enum RoundVideoCameraMatrix: String, CaseIterable {
-        case bt709
-        case cameraTag
-        case bt601
-    }
-
     /// Debug Settings ▸ "Stickers: renderer". Which renderer an animated sticker node uses, together
     /// with the matching frame cache: today's CPU path, the Metal renderer for large stickers only, or
     /// the Metal renderer for every sticker node. Read when a node is created.
@@ -115,21 +103,8 @@ public struct ExperimentalUISettings: Codable, Equatable {
     /// the back camera as a virtual device with the ultra-wide, so iOS can switch to it for close subjects,
     /// with the 1x framing kept (`Camera.RoundVideoCloseFocus`). Read when the camera screen opens.
     public var videoMessageCloseFocus: Bool
-    public var videoMessageCameraMatrix: RoundVideoCameraMatrix
     /// Debug Settings ▸ Performance ▸ Frame hitches: log with main-thread stacks. Off by default.
     public var frameHitchLog: Bool
-    /// Debug Settings ▸ "Streams & Calls" ▸ "Livestream hardware decoding". On by default (owner decision, 2026-11). Live stream video is decoded
-    /// with VideoToolbox instead of FFmpeg's software decoders (at most 2 sessions, per-stream fallback to
-    /// software on any error). Local only: nothing is negotiated or sent. Read when a call starts.
-    public var callsLivestreamHardwareDecoding: Bool
-    /// Debug Settings ▸ "Streams & Calls" ▸ "Native camera frames". On by default (owner decision, 2026-11). Camera frames reach the encoder as
-    /// NV12 pixel buffers instead of being converted to I420 on the CPU first. Local only.
-    public var callsNativeCapturePath: Bool
-    /// Debug Settings ▸ Streams & Calls ▸ "System Noise Suppression". On by default (owner decision, 2026-11). On iOS the call's microphone
-    /// signal comes from the system voice-processing unit, which already suppresses noise; with this on,
-    /// WebRTC's own noise suppression and high-pass filter are dropped from the outgoing audio instead of
-    /// running a second time. Kept whenever the system unit is not in use. Local only.
-    public var callsSystemNoiseSuppression: Bool
     /// Debug Settings ▸ Streams & Calls ▸ "Advanced Ducking". Off by default (no device evidence yet). iOS 17+: the voice-processing unit lowers
     /// other audio only while someone speaks and by the smallest amount. Local audio-unit setting.
     public var callsAdvancedDucking: Bool
@@ -239,11 +214,7 @@ public struct ExperimentalUISettings: Codable, Equatable {
         groupCallCaptionsLocale: String? = nil,
         concurrentAudioSession: Bool = true,
         videoMessageCloseFocus: Bool = true,
-        videoMessageCameraMatrix: RoundVideoCameraMatrix = .bt709,
         frameHitchLog: Bool = false,
-        callsLivestreamHardwareDecoding: Bool = true,
-        callsNativeCapturePath: Bool = true,
-        callsSystemNoiseSuppression: Bool = true,
         callsAdvancedDucking: Bool = false,
         callsGroupNoiseMode: Int32 = 2,
         callsThermalVideoLadder: Bool = true,
@@ -294,12 +265,8 @@ public struct ExperimentalUISettings: Codable, Equatable {
         self.groupCallCaptionsLocale = groupCallCaptionsLocale
         self.concurrentAudioSession = concurrentAudioSession
         self.videoMessageCloseFocus = videoMessageCloseFocus
-        self.videoMessageCameraMatrix = videoMessageCameraMatrix
         self.stickerRendererMode = stickerRendererMode
         self.frameHitchLog = frameHitchLog
-        self.callsLivestreamHardwareDecoding = callsLivestreamHardwareDecoding
-        self.callsNativeCapturePath = callsNativeCapturePath
-        self.callsSystemNoiseSuppression = callsSystemNoiseSuppression
         self.callsAdvancedDucking = callsAdvancedDucking
         self.callsGroupNoiseMode = callsGroupNoiseMode
         self.callsThermalVideoLadder = callsThermalVideoLadder
@@ -368,19 +335,14 @@ public struct ExperimentalUISettings: Codable, Equatable {
         // Stored under a new key since the default became on: every blob saved before that holds `false` under
         // the old "videoMessageCloseFocus" key whether or not the user touched the switch, so it is ignored.
         self.videoMessageCloseFocus = try container.decodeIfPresent(Bool.self, forKey: "videoMessageCloseFocusOn") ?? true
-        // A new key: blobs saved before it existed (and unknown values) get the BT.709 default.
-        self.videoMessageCameraMatrix = (try container.decodeIfPresent(String.self, forKey: "videoMessageCameraMatrix")).flatMap(RoundVideoCameraMatrix.init(rawValue:)) ?? .bt709
         self.frameHitchLog = try container.decodeIfPresent(Bool.self, forKey: "frameHitchLog") ?? false
-        // These four defaulted to off and became on (owner decision, 2026-11). The whole struct is saved on every change, so
+        // The call switches below defaulted to off and became on (owner decision, 2026-11). The whole struct is saved on every change, so
         // an install that ever opened Debug Settings holds an explicit `false` under the old keys that the user never
         // chose. They are read from new keys (as with advanced ducking): only a choice made after the change counts.
-        self.callsLivestreamHardwareDecoding = try container.decodeIfPresent(Bool.self, forKey: "callsLivestreamHardwareDecodingDefaultOn") ?? true
-        self.callsNativeCapturePath = try container.decodeIfPresent(Bool.self, forKey: "callsNativeCapturePathDefaultOn") ?? true
-        self.callsSystemNoiseSuppression = try container.decodeIfPresent(Bool.self, forKey: "callsSystemNoiseSuppressionDefaultOn") ?? true
         // A new key: it defaulted to on at first, so every blob saved under "callsAdvancedDucking" holds `true`
         // whether or not the user touched the switch. That value is ignored; the switch is off until A/B-tested.
         self.callsAdvancedDucking = try container.decodeIfPresent(Bool.self, forKey: "callsAdvancedDuckingOptIn") ?? false
-        // The keys of the removed switches (low-latency encoder, narrowband processing, keep audio mode, background video drop)
+        // The keys of the removed switches (livestream hardware decoding, native camera frames, system noise suppression, "Circle Colour Decode", low-latency encoder, narrowband processing, keep audio mode, background video drop)
         // are simply no longer read: those behaviours are always on.
         // Same for the group noise mode (it was 0, "both", unless chosen) and the thermal ladder.
         self.callsGroupNoiseMode = try container.decodeIfPresent(Int32.self, forKey: "callsGroupNoiseModeRNNoiseDefault") ?? 2
@@ -449,11 +411,7 @@ public struct ExperimentalUISettings: Codable, Equatable {
         try container.encode(self.concurrentAudioSession, forKey: "concurrentAudioSession")
         try container.encode(self.stickerRendererMode.rawValue, forKey: "stickerRendererMode")
         try container.encode(self.videoMessageCloseFocus, forKey: "videoMessageCloseFocusOn")
-        try container.encode(self.videoMessageCameraMatrix.rawValue, forKey: "videoMessageCameraMatrix")
         try container.encode(self.frameHitchLog, forKey: "frameHitchLog")
-        try container.encode(self.callsLivestreamHardwareDecoding, forKey: "callsLivestreamHardwareDecodingDefaultOn")
-        try container.encode(self.callsNativeCapturePath, forKey: "callsNativeCapturePathDefaultOn")
-        try container.encode(self.callsSystemNoiseSuppression, forKey: "callsSystemNoiseSuppressionDefaultOn")
         try container.encode(self.callsAdvancedDucking, forKey: "callsAdvancedDuckingOptIn")
         try container.encode(self.callsGroupNoiseMode, forKey: "callsGroupNoiseModeRNNoiseDefault")
         try container.encode(self.callsThermalVideoLadder, forKey: "callsThermalVideoLadderDefaultOn")

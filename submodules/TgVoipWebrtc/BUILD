@@ -956,12 +956,6 @@ cc_test(
 # that applies the decision is only compile-checked. The test mains are single-sourced under
 # tgcalls/tests/<name>/ and are the same files the macOS app's tgcalls runs (tests/<name>/run.sh).
 policy_cc_test(
-    name = "livestream_decode_policy_test",
-    src = "tgcalls/tests/livestream_decode_policy/LivestreamDecodePolicyTest.cpp",
-    headers = ["group/LivestreamDecodePolicy.h", "CallsRuntimeSwitches.h"],
-)
-
-policy_cc_test(
     name = "capture_frame_policy_test",
     src = "tgcalls/tests/capture_frame_policy/CaptureFramePolicyTest.cpp",
     headers = ["platform/darwin/CaptureFramePolicy.h"],
@@ -990,12 +984,6 @@ policy_cc_test(
     name = "audio_loss_policy_test",
     src = "tgcalls/tests/audio_loss_policy/AudioLossPolicyTest.cpp",
     headers = ["AudioLossPolicy.h"],
-)
-
-policy_cc_test(
-    name = "stream_render_policy_test",
-    src = "tgcalls/tests/stream_render_policy/StreamRenderPolicyTests.cpp",
-    headers = ["group/StreamRenderPolicy.h"],
 )
 
 policy_cc_test(

@@ -928,23 +928,14 @@ public final class OngoingCallContext {
         OngoingCallThreadLocalContextWebrtc.setupAudioSession()
     }
     
-    /// Local-only call video switches from Debug Settings. They change how this device decodes, captures
-    /// and encodes; nothing about them is negotiated or sent to the peer. Process-wide, applied when the
-    /// setting changes and read by the engine when a call or stream starts.
-    public static func applyVideoExperiments(livestreamHardwareDecoding: Bool, nativeCapturePath: Bool) {
-        OngoingCallThreadLocalContextWebrtc.setLivestreamHardwareDecoding(livestreamHardwareDecoding)
-        OngoingCallThreadLocalContextWebrtc.setNativeCapturePath(nativeCapturePath)
-    }
-
-    /// Local-only call audio switches from Debug Settings (same rules as the video ones): they change how this
+    /// Local-only call audio switches from Debug Settings (local only, process-wide): they change how this
     /// device processes and routes its own audio, never what is negotiated or sent.
-    public static func applyAudioExperiments(systemNoiseSuppression: Bool, advancedDucking: Bool, groupNoiseMode: Int32) {
-        OngoingCallThreadLocalContextWebrtc.setSystemNoiseSuppression(systemNoiseSuppression)
+    public static func applyAudioExperiments(advancedDucking: Bool, groupNoiseMode: Int32) {
         OngoingCallThreadLocalContextWebrtc.setAdvancedDucking(advancedDucking)
         OngoingCallThreadLocalContextWebrtc.setGroupNoiseMode(groupNoiseMode)
     }
 
-    /// Local-only call power switches from Debug Settings (same rules as the video and audio ones).
+    /// Local-only call power switches from Debug Settings (same rules as the audio ones).
     public static func applyPowerExperiments(thermalVideoLadder: Bool) {
         OngoingCallThreadLocalContextWebrtc.setThermalVideoLadder(thermalVideoLadder)
     }

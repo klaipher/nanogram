@@ -49,18 +49,13 @@ final class ExperimentalUISettingsDefaultsTests: XCTestCase {
         XCTAssertEqual(try self.roundTrip(saved).stickerRendererMode, .cpu)
     }
 
-    /// Debug Settings ▸ "Circle Colour Decode": a new key, so existing installs (any revision) and unknown values
-    /// get the BT.709 default, and a choice is kept.
-    func testCircleColourDecodeDefaultsToBT709() throws {
-        XCTAssertEqual(ExperimentalUISettings.defaultSettings.videoMessageCameraMatrix, .bt709)
-        XCTAssertEqual(try self.decode("{}").videoMessageCameraMatrix, .bt709)
-        XCTAssertEqual(try self.decode(#"{"nanogramDefaultsRevision": 1, "videoMessageCameraMode": "vga"}"#).videoMessageCameraMatrix, .bt709)
-        XCTAssertEqual(try self.decode(#"{"videoMessageCameraMatrix": "unknown"}"#).videoMessageCameraMatrix, .bt709)
-        for matrix in ExperimentalUISettings.RoundVideoCameraMatrix.allCases {
-            var settings = ExperimentalUISettings.defaultSettings
-            settings.videoMessageCameraMatrix = matrix
-            XCTAssertEqual(try self.roundTrip(settings).videoMessageCameraMatrix, matrix)
-        }
+    /// The removed "Circle Colour Decode" and the three call switches made permanent (livestream hardware decoding,
+    /// native camera frames, system noise suppression) leave keys in old blobs; those blobs still decode.
+    func testBlobsWithTheKeysOfRemovedSwitchesStillDecode() throws {
+        let settings = try self.decode(#"{"videoMessageCameraMatrix": "cameraTag", "callsLivestreamHardwareDecodingDefaultOn": false, "callsNativeCapturePathDefaultOn": false, "callsSystemNoiseSuppressionDefaultOn": false, "videoMessageCameraMode": "vga"}"#)
+        XCTAssertEqual(settings.videoMessageCameraMode, .vga)
+        let saved = try self.roundTrip(settings)
+        XCTAssertEqual(saved, settings)
     }
 
     func testGPUForAllIsNotDowngraded() throws {

@@ -332,6 +332,9 @@ marked (check) were not re-verified against the code; correct them on the next c
 - Also: own URL scheme `nanogram://` (2026-11-15, owner request: launchers such as one sec open Nanogram even when official Telegram, which also claims `tg://`, is installed). `Telegram/BUILD` registers it as a third URL type; `NanogramAppScheme` (NanogramFeatures) makes `AppDelegate.openUrl` treat a bare `nanogram://` as "bring the app up" and `nanogram://x` as `tg://x`, so the scheme is never handed back to iOS (which would reopen the app).
 
 ### Call switch defaults (iOS)
+- Update 2026-12-16 (owner decisions on Debug Settings): livestream hardware decoding is cut (dead since 13.5), native camera
+  frames and system noise suppression are always on (no switch; the automatic fallbacks stay), and "Circle Colour Decode" is cut
+  (BT.709 stays). Their stored keys are ignored on decode. The text below describes the earlier state.
 - What: livestream hardware decoding, native camera frames, system noise suppression, the thermal video ladder and group
   noise = RNNoise only are on by default and stay switchable (system noise suppression, group noise, the thermal ladder and
   advanced ducking in Settings > Nanogram Features; livestream hardware decoding and native camera frames in Debug Settings >

@@ -30,8 +30,6 @@ final class DebugControllerEntriesTests: XCTestCase {
         settings.groupCallAv1ScreenSharing = on
         settings.groupCallDredLossOverride = on ? 5 : nil
         settings.callDredOverride = on ? true : nil
-        settings.callsLivestreamHardwareDecoding = !on
-        settings.callsNativeCapturePath = !on
         settings.concurrentAudioSession = !on
         settings.profileV2 = on
         settings.chatListLegacy = on
@@ -52,7 +50,6 @@ final class DebugControllerEntriesTests: XCTestCase {
         settings.useModernVideoMessagePipeline = on ? nil : false
         settings.videoMessageCameraMode = on ? .hdLanczos : .legacy
         settings.videoMessageCloseFocus = on
-        settings.videoMessageCameraMatrix = on ? .cameraTag : .bt709
         settings.stickerRendererMode = on ? .gpuAll : .cpu
         return settings
     }
@@ -75,14 +72,12 @@ final class DebugControllerEntriesTests: XCTestCase {
     /// Settings ▸ Nanogram Features owns.
     func testResetDebugSwitchesKeepsNanogramFeatures() {
         var settings = self.allSettings(true)
-        settings.callsSystemNoiseSuppression = !ExperimentalUISettings.defaultSettings.callsSystemNoiseSuppression
         settings.callsAdvancedDucking = !ExperimentalUISettings.defaultSettings.callsAdvancedDucking
         settings.callsThermalVideoLadder = !ExperimentalUISettings.defaultSettings.callsThermalVideoLadder
         settings.callsGroupNoiseMode = ExperimentalUISettings.defaultSettings.callsGroupNoiseMode + 1
         let reset = settings.resettingDebugSwitches()
         XCTAssertEqual(reset.localTranscription, settings.localTranscription)
         XCTAssertEqual(reset.nanogramGlanceables, settings.nanogramGlanceables)
-        XCTAssertEqual(reset.callsSystemNoiseSuppression, ExperimentalUISettings.defaultSettings.callsSystemNoiseSuppression)
         XCTAssertEqual(reset.callsAdvancedDucking, ExperimentalUISettings.defaultSettings.callsAdvancedDucking)
         XCTAssertEqual(reset.callsGroupNoiseMode, ExperimentalUISettings.defaultSettings.callsGroupNoiseMode)
         XCTAssertEqual(reset.callsThermalVideoLadder, ExperimentalUISettings.defaultSettings.callsThermalVideoLadder)
@@ -95,7 +90,6 @@ final class DebugControllerEntriesTests: XCTestCase {
     /// The call switches and the transcription engine picker moved here from Settings ▸ Nanogram Features (2026-12-15).
     func testCallSwitchesAndTranscriptionEngineAreDebugRowsInTheMainApp() {
         let list = self.entries(isMainApp: true, isDevAccount: false, engineKind: "mtproto", settings: ExperimentalUISettings.defaultSettings)
-        XCTAssertTrue(list.contains(where: { if case .callsSystemNoiseSuppression = $0 { return true } else { return false } }))
         XCTAssertTrue(list.contains(where: { if case .callsAdvancedDucking = $0 { return true } else { return false } }))
         XCTAssertTrue(list.contains(where: { if case .callsGroupNoiseMode = $0 { return true } else { return false } }))
         XCTAssertTrue(list.contains(where: { if case .callsThermalVideoLadder = $0 { return true } else { return false } }))
@@ -185,33 +179,6 @@ final class DebugControllerEntriesTests: XCTestCase {
             XCTAssertTrue(index + 1 < entries.count)
             XCTAssertEqual(entries[index + 1].stableId, DebugControllerEntry.videoMessageCloseFocus(false).stableId)
         }
-    }
-
-    func testCircleColourDecodeRowFollowsTheCloseFocusSwitch() {
-        for isMainApp in [true, false] {
-            for on in [true, false] {
-                let entries = self.entries(isMainApp: isMainApp, isDevAccount: false, engineKind: nil, settings: self.allSettings(on))
-                guard let index = entries.firstIndex(where: { $0.stableId == DebugControllerEntry.videoMessageCloseFocus(false).stableId }) else {
-                    XCTFail("no Circle Close Focus row")
-                    continue
-                }
-                XCTAssertTrue(index + 1 < entries.count)
-                let expected: DebugControllerEntry = .videoMessageCameraMatrix(on ? .cameraTag : .bt709)
-                XCTAssertEqual(entries[index + 1].stableId, expected.stableId)
-                guard case let .videoMessageCameraMatrix(value) = entries[index + 1] else {
-                    XCTFail("Circle Colour Decode row missing")
-                    continue
-                }
-                XCTAssertEqual(value, on ? .cameraTag : .bt709)
-            }
-        }
-        let defaults = self.entries(isMainApp: true, isDevAccount: false, engineKind: nil, settings: .defaultSettings)
-        XCTAssertTrue(defaults.contains(where: {
-            if case .videoMessageCameraMatrix(.bt709) = $0 {
-                return true
-            }
-            return false
-        }))
     }
 
     /// The PERFORMANCE section keeps the ids it had (ids of retired switches are not reused) and sits in the main app
@@ -348,18 +315,11 @@ final class ExperimentalUISettingsCompatibilityTests: XCTestCase {
         XCTAssertFalse(decoded.videoMessageCloseFocus)
     }
 
-    func testCircleColourDecodeDefaultsToBT709AndInOldBlobs() throws {
-        XCTAssertEqual(ExperimentalUISettings.defaultSettings.videoMessageCameraMatrix, .bt709)
-        let settings = try EngineDecoder.decode(ExperimentalUISettings.self, from: try EngineEncoder.encode(OldSettings()))
-        XCTAssertEqual(settings.videoMessageCameraMatrix, .bt709)
-    }
-
     func testRoundTrip() throws {
         var settings = ExperimentalUISettings.defaultSettings
         settings.forceListViewImplChatBackend = true
         settings.enableVoipTcp = true
         settings.videoMessageCloseFocus = false
-        settings.videoMessageCameraMatrix = .cameraTag
         let decoded = try EngineDecoder.decode(ExperimentalUISettings.self, from: try EngineEncoder.encode(settings))
         XCTAssertEqual(decoded, settings)
     }

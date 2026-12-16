@@ -4,9 +4,9 @@ import TelegramPresentationData
 import TelegramUIPreferences
 @testable import DebugSettingsUI
 
-/// The local-only call and live stream switches; none changes what is negotiated or sent. All six live in the Debug
-/// Settings section "Streams & Calls" (the four user-facing ones were in Settings > Nanogram Features from 2026-11-14
-/// to 2026-12-15 and keep their stored values). Four start on and group noise suppression
+/// The local-only call and live stream switches; none changes what is negotiated or sent. The three that remain live in
+/// the Debug Settings section "Streams & Calls" (livestream hardware decoding, native camera frames and system noise
+/// suppression were cut or made permanent on 2026-12-16). The thermal limits start on and group noise suppression
 /// starts as "RNNoise only" (owner decision, 2026-11); advanced ducking stays off. Bug fixes and low-risk wins have no switch any more, and the experiments the owner removed
 /// (thread priorities, keeping the videoChat audio session mode) are gone with their old behaviour: their old keys
 /// are just ignored.
@@ -37,9 +37,6 @@ final class CallsSwitchesTests: XCTestCase {
 
     func testDefaultsAreTheOwnersChoice() {
         let settings = ExperimentalUISettings.defaultSettings
-        XCTAssertTrue(settings.callsLivestreamHardwareDecoding)
-        XCTAssertTrue(settings.callsNativeCapturePath)
-        XCTAssertTrue(settings.callsSystemNoiseSuppression)
         XCTAssertTrue(settings.callsThermalVideoLadder)
         XCTAssertEqual(settings.callsGroupNoiseMode, 2)
         XCTAssertFalse(settings.callsAdvancedDucking)
@@ -47,9 +44,6 @@ final class CallsSwitchesTests: XCTestCase {
 
     func testSettingsFromBeforeTheSwitchesDecodeAsTheDefaults() throws {
         let settings = try EngineDecoder.decode(ExperimentalUISettings.self, from: try EngineEncoder.encode(EmptyBlob()))
-        XCTAssertTrue(settings.callsLivestreamHardwareDecoding)
-        XCTAssertTrue(settings.callsNativeCapturePath)
-        XCTAssertTrue(settings.callsSystemNoiseSuppression)
         XCTAssertTrue(settings.callsThermalVideoLadder)
         XCTAssertEqual(settings.callsGroupNoiseMode, 2)
         XCTAssertFalse(settings.callsAdvancedDucking)
@@ -69,9 +63,6 @@ final class CallsSwitchesTests: XCTestCase {
             }
         }
         let settings = try EngineDecoder.decode(ExperimentalUISettings.self, from: try EngineEncoder.encode(OldOffBlob()))
-        XCTAssertTrue(settings.callsLivestreamHardwareDecoding)
-        XCTAssertTrue(settings.callsNativeCapturePath)
-        XCTAssertTrue(settings.callsSystemNoiseSuppression)
         XCTAssertTrue(settings.callsThermalVideoLadder)
         XCTAssertEqual(settings.callsGroupNoiseMode, 2)
     }
@@ -79,15 +70,9 @@ final class CallsSwitchesTests: XCTestCase {
     /// A choice made after the change is stored under the new keys and survives a save and a load, off included.
     func testAChoiceMadeAfterTheChangeIsKept() throws {
         var settings = ExperimentalUISettings.defaultSettings
-        settings.callsLivestreamHardwareDecoding = false
-        settings.callsNativeCapturePath = false
-        settings.callsSystemNoiseSuppression = false
         settings.callsThermalVideoLadder = false
         settings.callsGroupNoiseMode = 0
         let decoded = try EngineDecoder.decode(ExperimentalUISettings.self, from: try EngineEncoder.encode(settings))
-        XCTAssertFalse(decoded.callsLivestreamHardwareDecoding)
-        XCTAssertFalse(decoded.callsNativeCapturePath)
-        XCTAssertFalse(decoded.callsSystemNoiseSuppression)
         XCTAssertFalse(decoded.callsThermalVideoLadder)
         XCTAssertEqual(decoded.callsGroupNoiseMode, 0)
     }
@@ -109,7 +94,6 @@ final class CallsSwitchesTests: XCTestCase {
     /// stored values of the switches that remain.
     func testBlobsWithTheKeysOfRemovedSwitchesStillDecode() throws {
         let settings = try EngineDecoder.decode(ExperimentalUISettings.self, from: try EngineEncoder.encode(BlobWithRemovedSwitches()))
-        XCTAssertTrue(settings.callsLivestreamHardwareDecoding)
         XCTAssertEqual(settings.callsGroupNoiseMode, 2)
     }
 
@@ -120,27 +104,14 @@ final class CallsSwitchesTests: XCTestCase {
         let decoded = try EngineDecoder.decode(ExperimentalUISettings.self, from: try EngineEncoder.encode(settings))
         XCTAssertTrue(decoded.callsAdvancedDucking)
         XCTAssertEqual(decoded.callsGroupNoiseMode, 1)
-        XCTAssertTrue(decoded.callsLivestreamHardwareDecoding)
-        XCTAssertTrue(decoded.callsNativeCapturePath)
-        XCTAssertTrue(decoded.callsSystemNoiseSuppression)
         XCTAssertTrue(decoded.callsThermalVideoLadder)
-        var onlyOne = ExperimentalUISettings.defaultSettings
-        onlyOne.callsLivestreamHardwareDecoding = false
-        let decodedOne = try EngineDecoder.decode(ExperimentalUISettings.self, from: try EngineEncoder.encode(onlyOne))
-        XCTAssertFalse(decodedOne.callsLivestreamHardwareDecoding)
-        XCTAssertTrue(decodedOne.callsNativeCapturePath)
-        XCTAssertEqual(decodedOne.callsGroupNoiseMode, 2)
     }
 
     /// The call and stream switches sit in their own section, behind its header, in this order, and none is left in the
-    /// general experiments section. All six are Debug Settings > Streams & Calls rows since 2026-12-15 (system noise
-    /// suppression, advanced ducking, group noise suppression and thermal video limits moved back from Nanogram Features).
+    /// general experiments section. All three are Debug Settings > Streams & Calls rows since 2026-12-15 (advanced ducking, group noise suppression and thermal video limits moved back from Nanogram Features).
     func testAllCallSwitchesAreInOneSectionBehindTheirHeader() {
         let expected: [DebugControllerEntry] = [
             .callsHeader(defaultPresentationTheme),
-            .callsLivestreamHardwareDecoding(false),
-            .callsNativeCapturePath(false),
-            .callsSystemNoiseSuppression(false),
             .callsAdvancedDucking(false),
             .callsGroupNoiseMode(2),
             .callsThermalVideoLadder(false),

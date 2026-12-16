@@ -144,17 +144,12 @@ public final class PresentationCallManagerImpl: PresentationCallManager {
         self.isMediaPlaying = isMediaPlaying
         self.resumeMediaPlayback = resumeMediaPlayback
         
-        // The call video switches in Debug Settings reach the engine through process-wide flags, so they
+        // The call switches in Debug Settings reach the engine through process-wide flags, so they
         // follow the setting while it changes, not only at the start of a call.
         self.videoExperimentsDisposable = (accountManager.sharedData(keys: [ApplicationSpecificSharedDataKeys.experimentalUISettings])
         |> deliverOnMainQueue).start(next: { sharedData in
             let settings = sharedData.entries[ApplicationSpecificSharedDataKeys.experimentalUISettings]?.get(ExperimentalUISettings.self) ?? .defaultSettings
-            OngoingCallContext.applyVideoExperiments(
-                livestreamHardwareDecoding: settings.callsLivestreamHardwareDecoding,
-                nativeCapturePath: settings.callsNativeCapturePath
-            )
             OngoingCallContext.applyAudioExperiments(
-                systemNoiseSuppression: settings.callsSystemNoiseSuppression,
                 advancedDucking: settings.callsAdvancedDucking,
                 groupNoiseMode: settings.callsGroupNoiseMode
             )
