@@ -1219,28 +1219,6 @@ public final class OngoingGroupCallContext {
             self.context.setIsMuted(isMuted)
         }
 
-        // Live captions: iOS's context only (Telegram-Mac's has a caption sink of its own).
-        #if os(iOS)
-        func setCaptionAudioEnabled(_ enabled: Bool) {
-            self.context.setCaptionAudioEnabled(enabled)
-        }
-
-        func takeCaptionAudio() -> [UInt32: [Float]] {
-            var result: [UInt32: [Float]] = [:]
-            for (key, data) in self.context.takeCaptionAudio() {
-                let count = data.count / MemoryLayout<Float>.size
-                result[key.uint32Value] = data.withUnsafeBytes { buffer in
-                    return Array(buffer.bindMemory(to: Float.self).prefix(count))
-                }
-            }
-            return result
-        }
-
-        func captionAudioStatistics() -> String? {
-            return self.context.captionAudioStatistics()
-        }
-        #endif
-
         func setIsNoiseSuppressionEnabled(_ isNoiseSuppressionEnabled: Bool) {
             self.isNoiseSuppressionEnabled.set(isNoiseSuppressionEnabled)
             self.context.setIsNoiseSuppressionEnabled(isNoiseSuppressionEnabled)
@@ -1510,31 +1488,6 @@ public final class OngoingGroupCallContext {
             impl.setIsMuted(isMuted)
         }
     }
-
-    #if os(iOS)
-    /// Live captions: the call's caption audio tap on or off (off costs the audio threads nothing).
-    public func setCaptionAudioEnabled(_ enabled: Bool) {
-        self.impl.with { impl in
-            impl.setCaptionAudioEnabled(enabled)
-        }
-    }
-
-    /// Every speaker's audio since the last call, by SSRC (0: the user's microphone), 16 kHz mono. Waits for the
-    /// context's queue: call it from a worker, never from that queue.
-    public func takeCaptionAudio() -> [UInt32: [Float]] {
-        return self.impl.syncWith { impl in
-            return impl.takeCaptionAudio()
-        }
-    }
-
-    /// The caption audio tap's counts for the captions' log (rings claimed, frames dropped), nil without a tap. Waits
-    /// for the context's queue, as `takeCaptionAudio` does.
-    public func captionAudioStatistics() -> String? {
-        return self.impl.syncWith { impl in
-            return impl.captionAudioStatistics()
-        }
-    }
-    #endif
 
     public func setIsNoiseSuppressionEnabled(_ isNoiseSuppressionEnabled: Bool) {
         self.impl.with { impl in
