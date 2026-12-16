@@ -340,7 +340,7 @@ private func synchronizeChatInputState(transaction: Transaction, postbox: Postbo
             var request = requestRetryingTransientErrors(attempt, once: once, logTag: "SynchronizeChatInputState", describe: { "messages.saveDraft" })
             if once == nil {
                 // On the core path the outbox's 2 s timer comes before the send (the tag's delay), the upload in it.
-                request = request |> delay(2.0, queue: Queue.concurrentDefaultQueue())
+                request = request |> delay(OutboxSendDelay.seconds, queue: Queue.concurrentDefaultQueue())
             }
             return request
             |> `catch` { _ -> Signal<Api.Bool, NoError> in
@@ -352,5 +352,21 @@ private func synchronizeChatInputState(transaction: Transaction, postbox: Postbo
         }
     } else {
         return .complete()
+    }
+}
+
+/// How long the outbox waits before it sends a draft or the pinned-chat order (fast edits in that time go out as one
+/// request). Two seconds in the app; the state-sync tests shorten it, as they shorten the gap wait, so a session does
+/// not idle on it at every step.
+enum OutboxSendDelay {
+    static let defaultSeconds: Double = 2.0
+    private static let value = Atomic<Double>(value: OutboxSendDelay.defaultSeconds)
+
+    static var seconds: Double {
+        return value.with { $0 }
+    }
+
+    static func setForTesting(_ seconds: Double) {
+        let _ = value.swap(seconds)
     }
 }

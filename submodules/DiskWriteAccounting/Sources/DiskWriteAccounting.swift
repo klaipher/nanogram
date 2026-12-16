@@ -110,6 +110,8 @@ public enum DiskWriteCategory {
     public static let mediaBoxCachedRepresentation = "mediaBox.cachedRepresentation"
     public static let mediaBoxMap = "mediaBox.map"
     public static let animationCache = "animationCache"
+    /// `.stickerframecachev*` files of `AnimatedStickerNode` (LZ4/DCT frames of animated and video stickers, reactions, emoji).
+    public static let stickerFrameCache = "stickerFrameCache"
     public static let directMediaImageCache = "directMediaImageCache"
     public static let tempBoxHLS = "tempBox.hls"
     public static let logs = "logs"

@@ -616,8 +616,8 @@ public func automaticEnergyUsageShouldBeOn(activationThreshold: Int32, batteryLe
 }
 
 public func automaticEnergyUsageShouldBeOnNow(settings: MediaAutoDownloadSettings) -> Bool {
-    // Also while the system asks to save energy (audit B-3, every device type: thermal state, Low Power Mode, iOS 27
-    // reduced resource usage; `SystemEnergyConditionsMonitor`). Never when the user chose "Off". The order is
+    // Also while the system asks to save energy (audit B-3, every device type: thermal state and Low Power Mode;
+    // `SystemEnergyConditionsMonitor`; iOS 27's reduced resource usage is logged only, owner decision 2026-12-16). Never when the user chose "Off". The order is
     // `automaticEnergySavingIsOn`'s (Display); the battery half is upstream 13.5's rounded rule above, which reads
     // 0.153 as 15 % where the older `<= threshold / 100` comparison read it as above 15 %.
     let activationThreshold = settings.energyUsageSettings.activationThreshold

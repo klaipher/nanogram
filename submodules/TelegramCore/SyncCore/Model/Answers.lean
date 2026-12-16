@@ -554,10 +554,12 @@ def Server.editFolders (server : Server) (peers : Array FolderPeer) : Server × 
       some entry)
 
 /-- `messages.reorderPinnedDialogs` of the root list with `force` (`TruthWorld.reorderPinned`): the pinned chats become
-the order's chats the server has, in order, each once. -/
+the order's chats the server has and keeps in the root list, in order, each once; an archived chat is left out (a pin
+is in the chat's folder, so the root list cannot pin a chat the archive holds). -/
 def Server.reorderPinned (server : Server) (order : Array Peer) : Server :=
-  { server with pinned := order.toList.foldl (fun acc chat =>
-      if server.knownChats.contains chat && !acc.contains chat then acc ++ [chat] else acc) [] }
+  let keeps := fun (acc : List Peer) (chat : Peer) =>
+    server.knownChats.contains chat && !server.archived.contains chat && !acc.contains chat
+  { server with pinned := order.toList.foldl (fun acc chat => if keeps acc chat then acc ++ [chat] else acc) [] }
 
 /-- The pinned chats set elsewhere (`TruthWorld.pinnedElsewhere`): the new order, none when it did not change. -/
 def Server.pinnedElsewhere (server : Server) (order : Array Peer) : Server × Option (Array Peer) :=

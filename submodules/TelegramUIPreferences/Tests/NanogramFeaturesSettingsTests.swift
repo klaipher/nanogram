@@ -45,6 +45,36 @@ final class NanogramFeaturesSettingsTests: XCTestCase {
         XCTAssertEqual(decoded, settings)
     }
 
+    // MARK: - Video call codec (owner decision 2026-12-15)
+
+    func testCallVideoCodecIsAutoByDefaultAndWhenTheKeyIsMissing() throws {
+        XCTAssertEqual(NanogramFeaturesSettings.defaultSettings.callVideoCodec, .auto)
+        let settings = try JSONDecoder().decode(NanogramFeaturesSettings.self, from: Data("{\"searchOperators\":false,\"news\":true}".utf8))
+        XCTAssertEqual(settings.callVideoCodec, .auto)
+    }
+
+    func testUnknownCallVideoCodecValueReadsAsAuto() throws {
+        let settings = try JSONDecoder().decode(NanogramFeaturesSettings.self, from: Data("{\"callVideoCodec\":99}".utf8))
+        XCTAssertEqual(settings.callVideoCodec, .auto)
+    }
+
+    func testSaveBatteryCallVideoCodecSurvivesARoundTrip() throws {
+        var settings = NanogramFeaturesSettings.defaultSettings
+        settings.callVideoCodec = .saveBattery
+        let decoded = try JSONDecoder().decode(NanogramFeaturesSettings.self, from: JSONEncoder().encode(settings))
+        XCTAssertEqual(decoded.callVideoCodec, .saveBattery)
+        XCTAssertEqual(decoded, settings)
+        let postbox = try EngineDecoder.decode(NanogramFeaturesSettings.self, from: try EngineEncoder.encode(settings))
+        XCTAssertEqual(postbox, settings)
+    }
+
+    func testAv1SendAllowedDecision() {
+        XCTAssertTrue(av1SendAllowed(power: true, codec: .auto))
+        XCTAssertFalse(av1SendAllowed(power: false, codec: .auto))
+        XCTAssertFalse(av1SendAllowed(power: true, codec: .saveBattery))
+        XCTAssertFalse(av1SendAllowed(power: false, codec: .saveBattery))
+    }
+
     // MARK: - News (owner decision 2026-12-15)
 
     func testNewsIsOnByDefaultAndWhenTheKeyIsMissing() throws {

@@ -587,14 +587,15 @@ final class TruthSessionTests: XCTestCase {
     /// Seeds 1…25: every random session ends with the app holding what the server holds. A channel message left for
     /// the app's history validation (`validationPending`) is reported, not failed.
     func testRandomSessionsSmoke() {
-        var failures: [String] = []
-        for seed in UInt64(1) ... 25 {
+        let failures = truthRunSeeds(first: 1, last: 25) { seed -> [String] in
+            var failures: [String] = []
             let session = makeTruthSession(seed: seed)
             let result = self.session(seed: seed, steps: session.steps, ptsTotalLimit: session.ptsTotalLimit)
             if result.found.contains(where: { $0.kind != .validationPending }) {
                 failures.append("seed \(seed): \(result.found.prefix(3)) (replay: TRUTH_REPLAY_SEED=\(seed))")
             }
-        }
+            return failures
+        }.flatMap { $0 }
         XCTAssertEqual(failures, [])
     }
     /// Seeds 1…3 with every answer and push 0…50 ms late: pushes land while requests are in flight and answers
@@ -614,14 +615,15 @@ final class TruthSessionTests: XCTestCase {
     /// Topic lists (M5c): seeds 1…5 of the small world with a forum and saved messages; each session ends with every
     /// topic list holding what the server lists.
     func testTopicListSessionsSmoke() {
-        var failures: [String] = []
-        for seed in UInt64(1) ... 5 {
+        let failures = truthRunSeeds(first: 1, last: 5) { seed -> [String] in
+            var failures: [String] = []
             let session = makeTruthSession(seed: seed, shape: TruthShape.small.withTopicLists, topicListSteps: true)
             let result = self.session(seed: seed, steps: session.steps, ptsTotalLimit: session.ptsTotalLimit, shape: TruthShape.small.withTopicLists)
             if result.found.contains(where: { $0.kind != .validationPending }) {
                 failures.append("seed \(seed): \(result.found.prefix(3))")
             }
-        }
+            return failures
+        }.flatMap { $0 }
         XCTAssertEqual(failures, [])
     }
 
@@ -629,14 +631,15 @@ final class TruthSessionTests: XCTestCase {
     /// marks the server's and no read lost.
     func testReadStateSessionsSmoke() {
         let shape = TruthShape.small.withTopicLists.withReadStates
-        var failures: [String] = []
-        for seed in UInt64(1) ... 5 {
+        let failures = truthRunSeeds(first: 1, last: 5) { seed -> [String] in
+            var failures: [String] = []
             let session = makeTruthSession(seed: seed, shape: shape, topicListSteps: true, readStateSteps: true)
             let result = self.session(seed: seed, steps: session.steps, ptsTotalLimit: session.ptsTotalLimit, shape: shape)
             if result.found.contains(where: { $0.kind != .validationPending }) {
                 failures.append("seed \(seed): \(result.found.prefix(3))")
             }
-        }
+            return failures
+        }.flatMap { $0 }
         XCTAssertEqual(failures, [])
     }
 
@@ -644,14 +647,15 @@ final class TruthSessionTests: XCTestCase {
     /// on the server (or refused for sure) and every change made elsewhere the app was told reflected.
     func testOutboxSessionsSmoke() {
         let shape = TruthShape.small.withOutbox
-        var failures: [String] = []
-        for seed in UInt64(1) ... 5 {
+        let failures = truthRunSeeds(first: 1, last: 5) { seed -> [String] in
+            var failures: [String] = []
             let session = makeTruthSession(seed: seed, shape: shape, topicListSteps: false, readStateSteps: false, outboxSteps: true)
             let result = self.session(seed: seed, steps: session.steps, ptsTotalLimit: session.ptsTotalLimit, shape: shape)
             if result.found.contains(where: { $0.kind != .validationPending }) {
                 failures.append("seed \(seed): \(result.found.prefix(3))")
             }
-        }
+            return failures
+        }.flatMap { $0 }
         XCTAssertEqual(failures, [])
     }
 
@@ -872,15 +876,16 @@ final class TruthSessionTests: XCTestCase {
     /// Monoforums (decision 8): seeds 1…5 of the small world with a monoforum and its steps; each session ends with the
     /// monoforum's list the server's.
     func testMonoforumSessionsSmoke() {
-        var failures: [String] = []
         let shape = TruthShape.small.withMonoforums
-        for seed in UInt64(1) ... 5 {
+        let failures = truthRunSeeds(first: 1, last: 5) { seed -> [String] in
+            var failures: [String] = []
             let session = makeTruthSession(seed: seed, shape: shape, monoforumSteps: true)
             let result = self.session(seed: seed, steps: session.steps, ptsTotalLimit: session.ptsTotalLimit, shape: shape)
             if result.found.contains(where: { $0.kind != .validationPending }) {
                 failures.append("seed \(seed): \(result.found.prefix(3))")
             }
-        }
+            return failures
+        }.flatMap { $0 }
         XCTAssertEqual(failures, [])
     }
 
@@ -1016,15 +1021,16 @@ final class TruthSessionTests: XCTestCase {
 
     /// Chat folders (decision 4): seeds 1…5 of the small world with folders and their steps.
     func testChatFolderSessionsSmoke() {
-        var failures: [String] = []
         let shape = TruthShape.small.withFolders
-        for seed in UInt64(1) ... 5 {
+        let failures = truthRunSeeds(first: 1, last: 5) { seed -> [String] in
+            var failures: [String] = []
             let session = makeTruthSession(seed: seed, shape: shape, folderSteps: true)
             let result = self.session(seed: seed, steps: session.steps, ptsTotalLimit: session.ptsTotalLimit, shape: shape)
             if result.found.contains(where: { $0.kind != .validationPending }) {
                 failures.append("seed \(seed): \(result.found.prefix(3))")
             }
-        }
+            return failures
+        }.flatMap { $0 }
         XCTAssertEqual(failures, [])
     }
 
@@ -1158,30 +1164,35 @@ final class TruthSessionTests: XCTestCase {
     /// Drafts made elsewhere (decision 9): seeds 1…5 of the small world with drafts and their steps, and 1…3 with
     /// differences that carry what has no pts.
     func testDraftSessionsSmoke() {
-        var failures: [String] = []
-        for (shape, seeds) in [(TruthShape.small.withDrafts, UInt64(1) ... 5), (TruthShape.small.withDrafts.withDifferenceCarries, UInt64(1) ... 3)] {
-            for seed in seeds {
-                let session = makeTruthSession(seed: seed, shape: shape, draftSteps: true)
-                let result = self.session(seed: seed, steps: session.steps, ptsTotalLimit: session.ptsTotalLimit, shape: shape)
-                if result.found.contains(where: { $0.kind != .validationPending }) {
-                    failures.append("seed \(seed)\(shape.differenceCarries ? " carrying" : ""): \(result.found.prefix(3))")
-                }
-            }
+        let runs: [(shape: TruthShape, seed: UInt64)] = [(TruthShape.small.withDrafts, UInt64(1) ... 5), (TruthShape.small.withDrafts.withDifferenceCarries, UInt64(1) ... 3)].flatMap { entry in
+            return entry.1.map { (shape: entry.0, seed: $0) }
         }
+        // The runs are numbered, so `truthRunSeeds` runs each of them in turn through its pool.
+        let failures = truthRunSeeds(first: 0, last: UInt64(runs.count - 1)) { index -> [String] in
+            let (shape, seed) = runs[Int(index)]
+            var failures: [String] = []
+            let session = makeTruthSession(seed: seed, shape: shape, draftSteps: true)
+            let result = self.session(seed: seed, steps: session.steps, ptsTotalLimit: session.ptsTotalLimit, shape: shape)
+            if result.found.contains(where: { $0.kind != .validationPending }) {
+                failures.append("seed \(seed)\(shape.differenceCarries ? " carrying" : ""): \(result.found.prefix(3))")
+            }
+            return failures
+        }.flatMap { $0 }
         XCTAssertEqual(failures, [])
     }
 
     /// Pinned saved chats (decision 7): seeds 1…5 of the small world with saved messages, their pins and its steps.
     func testPinnedSavedSessionsSmoke() {
-        var failures: [String] = []
         let shape = TruthShape.small.withTopicLists.withPinnedSaved
-        for seed in UInt64(1) ... 5 {
+        let failures = truthRunSeeds(first: 1, last: 5) { seed -> [String] in
+            var failures: [String] = []
             let session = makeTruthSession(seed: seed, shape: shape, pinnedSavedSteps: true)
             let result = self.session(seed: seed, steps: session.steps, ptsTotalLimit: session.ptsTotalLimit, shape: shape)
             if result.found.contains(where: { $0.kind != .validationPending }) {
                 failures.append("seed \(seed): \(result.found.prefix(3))")
             }
-        }
+            return failures
+        }.flatMap { $0 }
         XCTAssertEqual(failures, [])
     }
 
@@ -1211,29 +1222,31 @@ final class TruthSessionTests: XCTestCase {
 
     /// Stories (decision 5): seeds 1…5 of the small world with stories and their steps.
     func testStorySessionsSmoke() {
-        var failures: [String] = []
         let shape = TruthShape.small.withStories
-        for seed in UInt64(1) ... 5 {
+        let failures = truthRunSeeds(first: 1, last: 5) { seed -> [String] in
+            var failures: [String] = []
             let session = makeTruthSession(seed: seed, shape: shape, storySteps: true)
             let result = self.session(seed: seed, steps: session.steps, ptsTotalLimit: session.ptsTotalLimit, shape: shape)
             if result.found.contains(where: { $0.kind != .validationPending }) {
                 failures.append("seed \(seed): \(result.found.prefix(3))")
             }
-        }
+            return failures
+        }.flatMap { $0 }
         XCTAssertEqual(failures, [])
     }
 
     /// Stickers and custom emoji (decision 6): seeds 1…5 of the small world with stickers and their steps.
     func testStickerSessionsSmoke() {
-        var failures: [String] = []
         let shape = TruthShape.small.withStickers
-        for seed in UInt64(1) ... 5 {
+        let failures = truthRunSeeds(first: 1, last: 5) { seed -> [String] in
+            var failures: [String] = []
             let session = makeTruthSession(seed: seed, shape: shape, stickerSteps: true)
             let result = self.session(seed: seed, steps: session.steps, ptsTotalLimit: session.ptsTotalLimit, shape: shape)
             if result.found.contains(where: { $0.kind != .validationPending }) {
                 failures.append("seed \(seed): \(result.found.prefix(3))")
             }
-        }
+            return failures
+        }.flatMap { $0 }
         XCTAssertEqual(failures, [])
     }
 
@@ -1348,15 +1361,16 @@ final class TruthSessionTests: XCTestCase {
     /// The refresh entries (launch sync time, Part 4a): seeds 1…5 of the small world with them and their steps.
     func testRefreshSessionsSmoke() throws {
         try XCTSkipUnless(StateSyncFixture.useLeanSyncCore, "the refresh machine runs on the core path only")
-        var failures: [String] = []
         let shape = TruthShape.small.withRefresh
-        for seed in UInt64(1) ... 5 {
+        let failures = truthRunSeeds(first: 1, last: 5) { seed -> [String] in
+            var failures: [String] = []
             let session = makeTruthSession(seed: seed, shape: shape, refreshSteps: true)
             let result = self.session(seed: seed, steps: session.steps, ptsTotalLimit: session.ptsTotalLimit, shape: shape)
             if result.found.contains(where: { $0.kind != .validationPending }) {
                 failures.append("seed \(seed): \(result.found.prefix(3))")
             }
-        }
+            return failures
+        }.flatMap { $0 }
         XCTAssertEqual(failures, [])
     }
 

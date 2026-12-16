@@ -1791,6 +1791,7 @@ public final class EmojiPagerContentComponent: Component {
         private var isUpdating: Bool = false
         private var pagerEnvironment: PagerComponentChildEnvironment?
         private var keyboardChildEnvironment: EntityKeyboardChildEnvironment?
+        private var playbackSettingsDisposable: Disposable?
         private var activeItemUpdated: ActionSlot<(AnyHashable, AnyHashable?, ComponentTransition)>?
         private var itemLayout: ItemLayout?
         
@@ -2008,6 +2009,21 @@ public final class EmojiPagerContentComponent: Component {
         
         required init?(coder: NSCoder) {
             fatalError("init(coder:) has not been implemented")
+        }
+        
+        deinit {
+            self.playbackSettingsDisposable?.dispose()
+        }
+        
+        // Power Saving can switch looping off and on again while the panel stays open.
+        private func applyPlaybackSettings(_ settings: EntityKeyboardPlaybackSettings) {
+            guard let component = self.component, let keyboardChildEnvironment = self.keyboardChildEnvironment else {
+                return
+            }
+            let allowPlayback = settings.allowsPlayback(isStickers: component.itemLayoutType == .detailed)
+            for (_, itemLayer) in self.visibleItemLayers {
+                itemLayer.isVisibleForAnimations = keyboardChildEnvironment.isContentInFocus && allowPlayback
+            }
         }
         
         private var mirrorOverlayContainerView: UIView? {
@@ -4096,12 +4112,7 @@ public final class EmojiPagerContentComponent: Component {
                             placeholderView.layer.animateAlpha(from: 0.0, to: 1.0, duration: 0.1)
                         }
                         
-                        let allowPlayback: Bool
-                        if case .detailed = component.itemLayoutType {
-                            allowPlayback = component.context.sharedContext.energyUsageSettings.loopStickers
-                        } else {
-                            allowPlayback = component.context.sharedContext.energyUsageSettings.loopEmoji
-                        }
+                        let allowPlayback = EntityKeyboardPlaybackSettings(component.context.sharedContext.energyUsageSettings).allowsPlayback(isStickers: component.itemLayoutType == .detailed)
                         
                         itemLayer.isVisibleForAnimations = keyboardChildEnvironment.isContentInFocus && allowPlayback
                     }
@@ -4666,6 +4677,12 @@ public final class EmojiPagerContentComponent: Component {
             
             self.component = component
             self.state = state
+            
+            if self.playbackSettingsDisposable == nil {
+                self.playbackSettingsDisposable = entityKeyboardPlaybackSettingsUpdates(component.context.sharedContext.energyUsageSettingsUpdates).startStrict(next: { [weak self] settings in
+                    self?.applyPlaybackSettings(settings)
+                })
+            }
             
             if component.searchAlwaysActive {
                 self.isSearchActivated = true

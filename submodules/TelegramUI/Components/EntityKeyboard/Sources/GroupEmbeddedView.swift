@@ -7,6 +7,7 @@ import TelegramPresentationData
 import AnimationCache
 import MultiAnimationRenderer
 import PagerComponent
+import SwiftSignalKit
 
 final class GroupEmbeddedView: UIScrollView, UIScrollViewDelegate, PagerExpandableScrollView {
     private struct ItemLayout {
@@ -57,6 +58,7 @@ final class GroupEmbeddedView: UIScrollView, UIScrollViewDelegate, PagerExpandab
     private var currentSize: CGSize?
     private var items: [EmojiPagerContentComponent.Item]?
     private var isStickers: Bool = false
+    private var playbackSettingsDisposable: Disposable?
     
     private var itemLayout: ItemLayout?
     
@@ -81,6 +83,18 @@ final class GroupEmbeddedView: UIScrollView, UIScrollViewDelegate, PagerExpandab
     
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+    
+    deinit {
+        self.playbackSettingsDisposable?.dispose()
+    }
+    
+    // Power Saving can switch looping off and on again while the panel stays open.
+    private func applyPlaybackSettings(_ settings: EntityKeyboardPlaybackSettings) {
+        let allowPlayback = settings.allowsPlayback(isStickers: self.isStickers)
+        for (_, itemLayer) in self.visibleItemLayers {
+            itemLayer.isVisibleForAnimations = allowPlayback
+        }
     }
     
     func tapGesture(point: CGPoint) -> Bool {
@@ -155,7 +169,7 @@ final class GroupEmbeddedView: UIScrollView, UIScrollViewDelegate, PagerExpandab
                 let itemFrame = itemLayout.frame(at: index)
                 itemLayer.frame = itemFrame
                 
-                itemLayer.isVisibleForAnimations = self.isStickers ? context.sharedContext.energyUsageSettings.loopStickers : context.sharedContext.energyUsageSettings.loopEmoji
+                itemLayer.isVisibleForAnimations = EntityKeyboardPlaybackSettings(context.sharedContext.energyUsageSettings).allowsPlayback(isStickers: self.isStickers)
             }
         }
         
@@ -184,6 +198,12 @@ final class GroupEmbeddedView: UIScrollView, UIScrollViewDelegate, PagerExpandab
     ) {
         if self.theme === theme && self.currentInsets == insets && self.currentSize == size && self.items == items {
             return
+        }
+        
+        if self.playbackSettingsDisposable == nil {
+            self.playbackSettingsDisposable = entityKeyboardPlaybackSettingsUpdates(context.sharedContext.energyUsageSettingsUpdates).startStrict(next: { [weak self] settings in
+                self?.applyPlaybackSettings(settings)
+            })
         }
         
         self.context = context

@@ -496,6 +496,12 @@ public final class AccountViewTracker {
     private var featuredEmojiPacksContext: FeaturedStickerPacksContext?
     private let featuredStickerPacksDecodeCache = FeaturedPacksDecodeCache()
     private let featuredEmojiPacksDecodeCache = FeaturedPacksDecodeCache()
+    private let featuredPacksSharedLock = NSLock()
+    // One Postbox view per featured list for the account's lifetime, shared by every subscriber (a late one gets the
+    // latest value). Every chat open used to build its own view (about 86 ms on a device, r1215 iPhone log). A Promise
+    // never tears its source down, so a subscriber leaving while another arrives cannot leave either without values.
+    private var featuredStickerPacksShared: Promise<[FeaturedStickerPackItem]>?
+    private var featuredEmojiPacksShared: Promise<[FeaturedStickerPackItem]>?
     
     let chatHistoryPreloadManager: ChatHistoryPreloadManager
     
@@ -2472,16 +2478,54 @@ public final class AccountViewTracker {
         }
     }
     
+    private func sharedFeaturedStickerPacks(account: Account) -> Promise<[FeaturedStickerPackItem]> {
+        self.featuredPacksSharedLock.lock()
+        defer {
+            self.featuredPacksSharedLock.unlock()
+        }
+        if let current = self.featuredStickerPacksShared {
+            return current
+        }
+        let created = AccountViewTracker.makeSharedFeaturedPacks(postbox: account.postbox, listId: Namespaces.OrderedItemList.CloudFeaturedStickerPacks, decodeCache: self.featuredStickerPacksDecodeCache)
+        self.featuredStickerPacksShared = created
+        return created
+    }
+    
+    private func sharedFeaturedEmojiPacks(account: Account) -> Promise<[FeaturedStickerPackItem]> {
+        self.featuredPacksSharedLock.lock()
+        defer {
+            self.featuredPacksSharedLock.unlock()
+        }
+        if let current = self.featuredEmojiPacksShared {
+            return current
+        }
+        let created = AccountViewTracker.makeSharedFeaturedPacks(postbox: account.postbox, listId: Namespaces.OrderedItemList.CloudFeaturedEmojiPacks, decodeCache: self.featuredEmojiPacksDecodeCache)
+        self.featuredEmojiPacksShared = created
+        return created
+    }
+    
+    private static func makeSharedFeaturedPacks(postbox: Postbox, listId: Int32, decodeCache: FeaturedPacksDecodeCache) -> Promise<[FeaturedStickerPackItem]> {
+        let promise = Promise<[FeaturedStickerPackItem]>()
+        promise.set(Signal { subscriber in
+            return postbox.combinedView(keys: [.orderedItemList(id: listId)]).start(next: { next in
+                if let view = next.views[.orderedItemList(id: listId)] as? OrderedItemListView {
+                    subscriber.putNext(decodeCache.decode(view.items))
+                } else {
+                    subscriber.putNext([])
+                }
+            }, completed: {
+                subscriber.putCompletion()
+            })
+        })
+        return promise
+    }
+    
     public func featuredStickerPacks() -> Signal<[FeaturedStickerPackItem], NoError> {
         return Signal { subscriber in
             if let account = self.account {
-                let decodeCache = self.featuredStickerPacksDecodeCache
-                let view = account.postbox.combinedView(keys: [.orderedItemList(id: Namespaces.OrderedItemList.CloudFeaturedStickerPacks)]).start(next: { next in
-                    if let view = next.views[.orderedItemList(id: Namespaces.OrderedItemList.CloudFeaturedStickerPacks)] as? OrderedItemListView {
-                        subscriber.putNext(decodeCache.decode(view.items))
-                    } else {
-                        subscriber.putNext([])
-                    }
+                let shared = self.sharedFeaturedStickerPacks(account: account)
+                let view = shared.get().start(next: { next in
+                    subscriber.putNext(next)
                 }, completed: {
                     subscriber.putCompletion()
                 })
@@ -2526,13 +2570,9 @@ public final class AccountViewTracker {
     public func featuredEmojiPacks() -> Signal<[FeaturedStickerPackItem], NoError> {
         return Signal { subscriber in
             if let account = self.account {
-                let decodeCache = self.featuredEmojiPacksDecodeCache
-                let view = account.postbox.combinedView(keys: [.orderedItemList(id: Namespaces.OrderedItemList.CloudFeaturedEmojiPacks)]).start(next: { next in
-                    if let view = next.views[.orderedItemList(id: Namespaces.OrderedItemList.CloudFeaturedEmojiPacks)] as? OrderedItemListView {
-                        subscriber.putNext(decodeCache.decode(view.items))
-                    } else {
-                        subscriber.putNext([])
-                    }
+                let shared = self.sharedFeaturedEmojiPacks(account: account)
+                let view = shared.get().start(next: { next in
+                    subscriber.putNext(next)
                 }, completed: {
                     subscriber.putCompletion()
                 })

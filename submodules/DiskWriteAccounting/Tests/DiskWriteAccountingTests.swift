@@ -47,6 +47,21 @@ final class DiskWriteAccountingTests: XCTestCase {
         XCTAssertEqual(snapshot.formattedCategories(limit: 2), "a 3.0 MB (3 writes), b 2.0 KB (2 writes), others 10 B (1 writes)")
     }
 
+    // The r1215 report: 244 MB of writes no writer reported, and no line said when. Each line now sets the interval's
+    // writers against the kernel's count of the same interval.
+    func testAReportSaysWhatTheKernelCountedThatNoWriterReported() {
+        let accounting = DiskWriteAccounting()
+        let kernel = Atomic(value: UInt64(10 * 1024 * 1024))
+        let reporter = DiskWriteAccountingReporter(accounting: accounting, ledgerPath: nil, kernelLogicalWrites: { kernel.value })
+        accounting.add(DiskWriteCategory.stickerFrameCache, bytes: 1024 * 1024)
+        kernel.value += 3 * 1024 * 1024
+        let line = reporter.report(reason: "hourly", savesLedger: false)
+        XCTAssertTrue(line.contains("stickerFrameCache 1.0 MB"), line)
+        XCTAssertTrue(line.contains("; kernel 3.0 MB, unattributed 2.0 MB"), line)
+        let quiet = DiskWriteAccountingReporter(accounting: DiskWriteAccounting(), ledgerPath: nil)
+        XCTAssertFalse(quiet.report(reason: "hourly", savesLedger: false).contains("kernel"), "no kernel count, no note")
+    }
+
     func testReporterAccountsEachWriteOnceAndKeepsADailyLedger() throws {
         let directory = NSTemporaryDirectory() + "DiskWriteAccountingTests-" + UUID().uuidString
         try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
@@ -457,5 +472,27 @@ final class DiskWriteAccountingReportingTests: XCTestCase {
         XCTAssertEqual(first.build, "202612031543", "the app's reporter keys the launch and resume counters by its build")
         XCTAssertTrue(DiskWriteAccountingReporting.current === first)
         XCTAssertEqual(DiskWriteAccountingReporting.ledgerPath, NSTemporaryDirectory() + "a.json")
+    }
+}
+
+private final class Atomic<T>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: T
+
+    init(value: T) {
+        self.stored = value
+    }
+
+    var value: T {
+        get {
+            self.lock.lock()
+            defer { self.lock.unlock() }
+            return self.stored
+        }
+        set {
+            self.lock.lock()
+            self.stored = newValue
+            self.lock.unlock()
+        }
     }
 }

@@ -8,6 +8,17 @@ History of builds: [CHANGELOG.md](CHANGELOG.md). Last checked against `git diff 
 This file is a first version assembled from docs/local-development.md, CHANGELOG.md and the former CLAUDE.md. Entries
 marked (check) were not re-verified against the code; correct them on the next change in that area.
 
+### r1215 second fix round (iOS, 2026-12-16)
+
+- Power Saving's system trigger is the thermal state and Low Power Mode; iOS 27's reduced-resource-usage preference is logged, not acted on (upstream has neither: battery only).
+- Sticker/emoji keyboard panels follow `energyUsageSettingsUpdates` (upstream reads the settings only on update).
+- `contacts.getStatuses` once per 2 minutes from every trigger (upstream: the launch path has no window).
+- Featured sticker/emoji lists: one shared Postbox view per account (upstream: one per subscriber).
+- Nanogram Features > Video Call Codec: Save Battery stops sending AV1 (upstream: power policy only).
+- Store build: TON-staked dice off; Premium intro/demo/limit screens replaced by a neutral note; no speed-up Premium toast (upstream shows them, with purchases).
+- `OutboxSendDelay` makes the 2 s draft/pinned-chat outbox delay a tunable for tests (same 2 s in the app).
+- `ASCGImageBuffer` keeps sampled allocation sites for the memory log (diagnostics only).
+
 ### r1215 first fix round: how the app differs from upstream after it (iOS; shared core parts also on the Mac, 2026-12-15)
 
 #### Contacts: one presence request at launch (2026-12-16)

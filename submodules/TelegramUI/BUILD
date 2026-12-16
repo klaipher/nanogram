@@ -87,6 +87,7 @@ swift_library(
         "//submodules/NanogramGlance:NanogramGlance",
         "//submodules/NanogramAppIntents:NanogramAppIntents",
         "//submodules/DiskWriteAccounting",
+        "//submodules/EnergyNumbers",
         "//third-party/recaptcha:RecaptchaEnterprise",
         "//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit",
         "//submodules/SSignalKit/SSignalKit:SSignalKit",

@@ -89,6 +89,8 @@ final class EntityKeyboardAnimationTopPanelComponent: Component {
         var placeholderView: EmojiPagerContentComponent.View.ItemPlaceholderView?
         var component: EntityKeyboardAnimationTopPanelComponent?
         var titleView: ComponentView<Empty>?
+        private var isContentInFocus: Bool = false
+        private var playbackSettingsDisposable: Disposable?
         
         override init(frame: CGRect) {
             super.init(frame: frame)
@@ -98,6 +100,15 @@ final class EntityKeyboardAnimationTopPanelComponent: Component {
         
         required init?(coder: NSCoder) {
             fatalError("init(coder:) has not been implemented")
+        }
+        
+        deinit {
+            self.playbackSettingsDisposable?.dispose()
+        }
+        
+        // Power Saving can switch looping off and on again while the panel stays open.
+        private func applyPlaybackSettings(_ settings: EntityKeyboardPlaybackSettings) {
+            self.itemLayer?.isVisibleForAnimations = self.isContentInFocus && settings.allowsPlayback(isStickers: false)
         }
         
         @objc private func tapGesture(_ recognizer: UITapGestureRecognizer) {
@@ -110,6 +121,13 @@ final class EntityKeyboardAnimationTopPanelComponent: Component {
             self.component = component
             
             let itemEnvironment = environment[EntityKeyboardTopPanelItemEnvironment.self].value
+            self.isContentInFocus = itemEnvironment.isContentInFocus
+            
+            if self.playbackSettingsDisposable == nil {
+                self.playbackSettingsDisposable = entityKeyboardPlaybackSettingsUpdates(component.context.sharedContext.energyUsageSettingsUpdates).startStrict(next: { [weak self] settings in
+                    self?.applyPlaybackSettings(settings)
+                })
+            }
             
             let dimensions: CGSize = component.item.dimensions
             let displaySize = dimensions.aspectFitted(CGSize(width: 44.0, height: 44.0))
@@ -176,7 +194,7 @@ final class EntityKeyboardAnimationTopPanelComponent: Component {
                     itemLayer.layerTintColor = component.customTintColor?.cgColor ?? color.cgColor
                 }
                 
-                itemLayer.isVisibleForAnimations = itemEnvironment.isContentInFocus && component.context.sharedContext.energyUsageSettings.loopEmoji
+                itemLayer.isVisibleForAnimations = itemEnvironment.isContentInFocus && EntityKeyboardPlaybackSettings(component.context.sharedContext.energyUsageSettings).allowsPlayback(isStickers: false)
             }
             
             if itemEnvironment.isExpanded {

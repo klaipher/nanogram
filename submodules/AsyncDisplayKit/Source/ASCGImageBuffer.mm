@@ -13,6 +13,9 @@
 #import <mach/mach_init.h>
 #import <mach/vm_map.h>
 #import <mach/vm_statistics.h>
+#import <execinfo.h>
+#import <dlfcn.h>
+#import <os/lock.h>
 
 static const NSInteger kBucketCount = 6;
 static std::atomic<int64_t> gLiveCounts[kBucketCount];
@@ -33,6 +36,144 @@ static void ASCGImageBufferCount(NSUInteger length, int64_t sign)
   NSInteger bucket = ASCGImageBufferBucketForLength(length);
   gLiveCounts[bucket].fetch_add(sign, std::memory_order_relaxed);
   gLiveBytes[bucket].fetch_add(sign * (int64_t)length, std::memory_order_relaxed);
+}
+
+// Who allocates the buffers that stay alive (the r1215 report: 25 600 and 16 384 byte buffers piling up at ~24 a
+// second in one chat, while the animation renderer frees all of its frames). One in kSiteSampleEvery buffers of 12-28 KB
+// records its call stack; a site counts its sampled buffers that are still alive. The memory log prints the sites
+// holding the most, as image+offset frames to symbolize with the build's dSYM.
+static const int kSiteFrames = 16;
+static const int kSiteSkipFrames = 2;
+static const int kMaxSites = 64;
+static const uint32_t kSiteSampleEvery = 8;
+
+typedef struct {
+  uint64_t hash;
+  NSUInteger length;
+  void *frames[kSiteFrames];
+  int frameCount;
+  int64_t live;
+  int64_t total;
+} ASCGImageBufferSite;
+
+static ASCGImageBufferSite gSites[kMaxSites];
+static int gSiteCount = 0;
+static os_unfair_lock gSitesLock = OS_UNFAIR_LOCK_INIT;
+static std::atomic<uint32_t> gSiteSampleCounter;
+
+static int ASCGImageBufferSampleSite(NSUInteger length)
+{
+  if (length < 12288 || length > 28672) {
+    return -1;
+  }
+  if (gSiteSampleCounter.fetch_add(1, std::memory_order_relaxed) % kSiteSampleEvery != 0) {
+    return -1;
+  }
+  void *raw[kSiteFrames + kSiteSkipFrames];
+  int rawCount = backtrace(raw, kSiteFrames + kSiteSkipFrames);
+  int frameCount = rawCount > kSiteSkipFrames ? rawCount - kSiteSkipFrames : 0;
+  uint64_t hash = 1469598103934665603ULL ^ (uint64_t)length;
+  for (int i = 0; i < frameCount; i++) {
+    hash = (hash ^ (uint64_t)(uintptr_t)raw[kSiteSkipFrames + i]) * 1099511628211ULL;
+  }
+  int index = -1;
+  os_unfair_lock_lock(&gSitesLock);
+  for (int i = 0; i < gSiteCount; i++) {
+    if (gSites[i].hash == hash && gSites[i].length == length) {
+      index = i;
+      break;
+    }
+  }
+  if (index < 0 && gSiteCount < kMaxSites) {
+    index = gSiteCount;
+    gSiteCount += 1;
+  } else if (index < 0) {
+    // The table is full: a site with no live buffer left is reused (no buffer holds its index), so a leak that starts
+    // late in a long session still gets a slot.
+    for (int i = 0; i < gSiteCount; i++) {
+      if (gSites[i].live == 0) {
+        index = i;
+        break;
+      }
+    }
+  }
+  if (index >= 0 && (gSites[index].hash != hash || gSites[index].length != length || gSites[index].total == 0)) {
+    ASCGImageBufferSite *site = &gSites[index];
+    site->total = 0;
+    site->live = 0;
+    site->hash = hash;
+    site->length = length;
+    site->frameCount = frameCount;
+    for (int i = 0; i < frameCount; i++) {
+      site->frames[i] = raw[kSiteSkipFrames + i];
+    }
+  }
+  if (index >= 0) {
+    gSites[index].live += 1;
+    gSites[index].total += 1;
+  }
+  os_unfair_lock_unlock(&gSitesLock);
+  return index;
+}
+
+static void ASCGImageBufferReleaseSite(int index)
+{
+  if (index < 0) {
+    return;
+  }
+  os_unfair_lock_lock(&gSitesLock);
+  gSites[index].live -= 1;
+  os_unfair_lock_unlock(&gSitesLock);
+}
+
+static NSString *ASCGImageBufferDescribeFrame(void *address)
+{
+  Dl_info info;
+  if (dladdr(address, &info) == 0 || info.dli_fname == NULL) {
+    return [NSString stringWithFormat:@"%p", address];
+  }
+  const char *slash = strrchr(info.dli_fname, '/');
+  const char *image = slash ? slash + 1 : info.dli_fname;
+  uintptr_t offset = (uintptr_t)address - (uintptr_t)info.dli_fbase;
+  if (info.dli_sname != NULL) {
+    return [NSString stringWithFormat:@"%s+0x%lx(%s)", image, (unsigned long)offset, info.dli_sname];
+  }
+  return [NSString stringWithFormat:@"%s+0x%lx", image, (unsigned long)offset];
+}
+
+NSString *ASCGImageBufferTopSites(NSInteger maxSites, int64_t minSampledLive)
+{
+  ASCGImageBufferSite copy[kMaxSites];
+  int count = 0;
+  os_unfair_lock_lock(&gSitesLock);
+  for (int i = 0; i < gSiteCount; i++) {
+    if (gSites[i].live >= minSampledLive && gSites[i].live > 0) {
+      copy[count] = gSites[i];
+      count += 1;
+    }
+  }
+  os_unfair_lock_unlock(&gSitesLock);
+  // The few holding the most, largest first.
+  NSMutableArray<NSString *> *lines = [NSMutableArray array];
+  for (NSInteger n = 0; n < maxSites; n++) {
+    int best = -1;
+    for (int i = 0; i < count; i++) {
+      if (copy[i].live > 0 && (best < 0 || copy[i].live > copy[best].live)) {
+        best = i;
+      }
+    }
+    if (best < 0) {
+      break;
+    }
+    ASCGImageBufferSite site = copy[best];
+    copy[best].live = 0;
+    NSMutableArray<NSString *> *frames = [NSMutableArray array];
+    for (int i = 0; i < site.frameCount; i++) {
+      [frames addObject:ASCGImageBufferDescribeFrame(site.frames[i])];
+    }
+    [lines addObject:[NSString stringWithFormat:@"%luB live~%lld made~%lld at %@", (unsigned long)site.length, (long long)(site.live * kSiteSampleEvery), (long long)(site.total * kSiteSampleEvery), [frames componentsJoinedByString:@" < "]]];
+  }
+  return [lines componentsJoinedByString:@" | "];
 }
 
 NSInteger ASCGImageBufferBucketCount(void)
@@ -82,11 +223,13 @@ void ASCGImageBufferLiveStats(NSInteger bucket, int64_t *outCount, int64_t *outB
   BOOL _createdData;
   BOOL _isVM;
   NSUInteger _length;
+  int _site;
 }
 
 - (instancetype)initWithLength:(NSUInteger)length
 {
   if (self = [super init]) {
+    _site = -1;
     _length = length;
     if (length == 0) {
       return nil;
@@ -109,6 +252,7 @@ void ASCGImageBufferLiveStats(NSInteger bucket, int64_t *outCount, int64_t *outB
       }
     }
     ASCGImageBufferCount(_length, 1);
+    _site = ASCGImageBufferSampleSite(_length);
   }
   return self;
 }
@@ -116,7 +260,7 @@ void ASCGImageBufferLiveStats(NSInteger bucket, int64_t *outCount, int64_t *outB
 - (void)dealloc
 {
   if (!_createdData) {
-    [ASCGImageBuffer deallocateBuffer:_mutableBytes length:_length isVM:_isVM];
+    [ASCGImageBuffer deallocateBuffer:_mutableBytes length:_length isVM:_isVM site:_site];
   }
 }
 
@@ -133,13 +277,14 @@ void ASCGImageBufferLiveStats(NSInteger bucket, int64_t *outCount, int64_t *outB
   
   // Wrap in an NSData
   BOOL isVM = _isVM;
+  int site = _site;
   NSData *d = [[NSData alloc] initWithBytesNoCopy:_mutableBytes length:_length deallocator:^(void * _Nonnull bytes, NSUInteger length) {
-    [ASCGImageBuffer deallocateBuffer:bytes length:length isVM:isVM];
+    [ASCGImageBuffer deallocateBuffer:bytes length:length isVM:isVM site:site];
   }];
   return CGDataProviderCreateWithCFData((__bridge CFDataRef)d);
 }
 
-+ (void)deallocateBuffer:(void *)buf length:(NSUInteger)length isVM:(BOOL)isVM
++ (void)deallocateBuffer:(void *)buf length:(NSUInteger)length isVM:(BOOL)isVM site:(int)site
 {
   if (isVM) {
     __unused kern_return_t result = vm_deallocate(mach_task_self(), (vm_address_t)buf, length);
@@ -149,6 +294,7 @@ void ASCGImageBufferLiveStats(NSInteger bucket, int64_t *outCount, int64_t *outB
   }
   if (buf != NULL) {
     ASCGImageBufferCount(length, -1);
+    ASCGImageBufferReleaseSite(site);
   }
 }
 

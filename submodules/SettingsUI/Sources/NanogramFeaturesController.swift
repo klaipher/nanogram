@@ -42,6 +42,7 @@ private enum NanogramFeaturesSection: Int32 {
     case botWidgets
     case voice
     case voiceTranscription
+    case callVideoCodec
 }
 
 /// Settings ▸ Nanogram Features (its own section right after Chat Folders since 2026-12-15). The titles and footers
@@ -82,6 +83,10 @@ enum NanogramFeaturesEntry: ItemListNodeEntry {
     case transcriptionServerButton(Bool)
     case transcriptionServerFooter
 
+    case callVideoCodecHeader
+    case callVideoCodec(NanogramCallVideoCodec, Bool)
+    case callVideoCodecFooter
+
     var section: ItemListSectionId {
         switch self {
         case .searchHeader, .searchOperators, .searchFooter:
@@ -100,6 +105,8 @@ enum NanogramFeaturesEntry: ItemListNodeEntry {
             return NanogramFeaturesSection.voice.rawValue
         case .voiceTranscriptionHeader, .transcriptionServerButton, .transcriptionServerFooter:
             return NanogramFeaturesSection.voiceTranscription.rawValue
+        case .callVideoCodecHeader, .callVideoCodec, .callVideoCodecFooter:
+            return NanogramFeaturesSection.callVideoCodec.rawValue
         }
     }
 
@@ -155,6 +162,12 @@ enum NanogramFeaturesEntry: ItemListNodeEntry {
             return 51
         case .transcriptionServerFooter:
             return 52
+        case .callVideoCodecHeader:
+            return 60
+        case let .callVideoCodec(codec, _):
+            return 61 + codec.rawValue
+        case .callVideoCodecFooter:
+            return 70
         }
     }
 
@@ -272,6 +285,25 @@ enum NanogramFeaturesEntry: ItemListNodeEntry {
             })
         case .transcriptionServerFooter:
             return ItemListTextItem(presentationData: presentationData, text: .plain(strings.NanogramFeatures_Voice_ServerButtonInfo), sectionId: self.section)
+        case .callVideoCodecHeader:
+            return ItemListSectionHeaderItem(presentationData: presentationData, text: strings.NanogramFeatures_CallVideoCodec_Header, sectionId: self.section)
+        case let .callVideoCodec(codec, isSelected):
+            let title: String
+            switch codec {
+            case .auto:
+                title = strings.NanogramFeatures_CallVideoCodec_Auto
+            case .saveBattery:
+                title = strings.NanogramFeatures_CallVideoCodec_SaveBattery
+            }
+            return ItemListCheckboxItem(presentationData: presentationData, systemStyle: .glass, title: title, style: .left, checked: isSelected, zeroSeparatorInsets: false, sectionId: self.section, action: {
+                arguments.updateFeatures { settings in
+                    var settings = settings
+                    settings.callVideoCodec = codec
+                    return settings
+                }
+            })
+        case .callVideoCodecFooter:
+            return ItemListTextItem(presentationData: presentationData, text: .plain(strings.NanogramFeatures_CallVideoCodec_Info), sectionId: self.section)
         }
     }
 }
@@ -314,6 +346,11 @@ func nanogramFeaturesControllerEntries(features: NanogramFeaturesSettings, exper
     entries.append(.voiceTranscriptionHeader)
     entries.append(.transcriptionServerButton(features.transcribeOnServerButton))
     entries.append(.transcriptionServerFooter)
+
+    entries.append(.callVideoCodecHeader)
+    entries.append(.callVideoCodec(.auto, features.callVideoCodec == .auto))
+    entries.append(.callVideoCodec(.saveBattery, features.callVideoCodec == .saveBattery))
+    entries.append(.callVideoCodecFooter)
     return entries
 }
 

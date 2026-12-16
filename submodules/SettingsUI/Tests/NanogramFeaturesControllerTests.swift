@@ -32,7 +32,7 @@ final class NanogramFeaturesControllerTests: XCTestCase {
         for (lhs, rhs) in zip(entries, entries.dropFirst()) {
             XCTAssertTrue(lhs < rhs, "\(lhs.stableId) before \(rhs.stableId)")
         }
-        XCTAssertEqual(entries.count, 25)
+        XCTAssertEqual(entries.count, 29)
     }
 
     /// The News switch (owner decision 2026-12-15) is on the screen with its header and footer, shows the stored choice,
@@ -52,6 +52,26 @@ final class NanogramFeaturesControllerTests: XCTestCase {
         XCTAssertEqual(newsValue(off), false)
         let ids = nanogramFeaturesControllerEntries(features: .defaultSettings, experimental: .defaultSettings).map { $0.stableId }
         XCTAssertEqual(ids.firstIndex(of: 3).map { ids[$0 + 1] }, 4)
+    }
+
+    /// Video call codec (owner decision 2026-12-15): two choices with a header and footer, the stored one checked.
+    func testVideoCallCodecChoicesShowTheStoredChoice() {
+        func checked(_ features: NanogramFeaturesSettings) -> [NanogramCallVideoCodec] {
+            var result: [NanogramCallVideoCodec] = []
+            for entry in nanogramFeaturesControllerEntries(features: features, experimental: .defaultSettings) {
+                if case let .callVideoCodec(codec, isSelected) = entry, isSelected {
+                    result.append(codec)
+                }
+            }
+            return result
+        }
+        XCTAssertEqual(checked(.defaultSettings), [.auto])
+        var saving = NanogramFeaturesSettings.defaultSettings
+        saving.callVideoCodec = .saveBattery
+        XCTAssertEqual(checked(saving), [.saveBattery])
+        let entries = nanogramFeaturesControllerEntries(features: .defaultSettings, experimental: .defaultSettings)
+        XCTAssertTrue(entries.contains { if case .callVideoCodecHeader = $0 { return true } else { return false } })
+        XCTAssertTrue(entries.contains { if case .callVideoCodecFooter = $0 { return true } else { return false } })
     }
 
     func testStableIdsAreUnique() {

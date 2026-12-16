@@ -47,7 +47,7 @@ Nanogram runs no message servers of its own: your messages travel between your d
 FAST AND LIGHT
 - Smoother scrolling, quicker chat opening and less battery use in the background
 - Smaller storage use, with caches that clean up after themselves
-- Calls with better audio, including optional noise suppression and a thermal limit for video when the phone gets hot
+- Calls with better audio, and a choice of video call codec to save battery: Settings > Nanogram Features
 
 PRIVATE BY DESIGN
 - Voice messages can be turned into text on your device, and messages can be translated on your device, so the content stays on the phone

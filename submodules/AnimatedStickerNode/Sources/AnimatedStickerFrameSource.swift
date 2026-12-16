@@ -6,6 +6,7 @@ import MediaResources
 import LottieBinding
 import GZip
 import ManagedFile
+import DiskWriteAccounting
 import AnimationCompression
 import TelegramCore
 
@@ -461,6 +462,7 @@ final class AnimatedStickerDirectFrameSourceCache {
                             let _ = strongSelf.file.write(baseAddress, count: Int(length))
                         }
                     }
+                    DiskWriteAccounting.shared.add(DiskWriteCategory.stickerFrameCache, bytes: Int(length) + 8)
                 }
             })
         }
@@ -504,6 +506,7 @@ final class AnimatedStickerDirectFrameSourceCache {
                         let _ = strongSelf.file.write(baseAddress, count: Int(length))
                     }
                 }
+                DiskWriteAccounting.shared.add(DiskWriteCategory.stickerFrameCache, bytes: Int(length) + 8)
             }
         }
     }

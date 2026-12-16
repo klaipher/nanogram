@@ -974,10 +974,14 @@ final class TruthWorld {
     }
 
     /// `messages.reorderPinnedDialogs` of the root list with `force`: its pinned chats become `order`'s chats the world
-    /// has, in order, each once.
+    /// has and keeps in the root list, in order, each once. An archived chat is left out: a chat is in one folder and a
+    /// pin is in the chat's folder (archiving unpins it, and TDLib's `updateDialogPinned` moves the chat to the pin's
+    /// folder), so the root list cannot pin a chat the archive holds. An app that pinned a chat archived elsewhere before
+    /// it was told sends one (truth flip seed 64, the 50 ms outbox delay): kept, the world held the chat pinned in the
+    /// root list and archived at once, which no app state matches.
     func reorderPinned(_ order: [TruthPeer]) {
         var result: [TruthPeer] = []
-        for chat in order where self.allChats.contains(chat) && !result.contains(chat) {
+        for chat in order where self.allChats.contains(chat) && !self.archived.contains(chat) && !result.contains(chat) {
             result.append(chat)
         }
         self.pinned = result

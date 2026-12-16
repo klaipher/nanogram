@@ -83,6 +83,60 @@ public enum EnergyActivity: String, Codable, Sendable, CaseIterable {
     }
 }
 
+/// What the process used while it was in each activity: CPU seconds, wake-ups and logical disk writes. The totals alone
+/// cannot say whether 1638 wake-ups a minute are the screen being on or a background task; this can.
+public struct EnergyActivityCounters: Codable, Equatable, Sendable {
+    public var cpuSeconds: Double = 0
+    public var wakeups: UInt64 = 0
+    public var diskWriteBytes: UInt64 = 0
+
+    public init(cpuSeconds: Double = 0, wakeups: UInt64 = 0, diskWriteBytes: UInt64 = 0) {
+        self.cpuSeconds = cpuSeconds
+        self.wakeups = wakeups
+        self.diskWriteBytes = diskWriteBytes
+    }
+}
+
+/// Splits the growth of the process counters between readings by the activity the app was in until the later reading.
+public struct EnergyActivityCounterSplit: Sendable {
+    public private(set) var byActivity: [EnergyActivity: EnergyActivityCounters] = [:]
+    private var last: EnergyCounters?
+
+    public init() {
+    }
+
+    /// `now` was read when `activity` (the one that ended, or the current one on a report) had lasted since the
+    /// previous call. A counter that went down (never within one process) adds nothing.
+    public mutating func attribute(_ now: EnergyCounters, to activity: EnergyActivity?) {
+        defer {
+            self.last = now
+        }
+        guard let last = self.last, let activity else {
+            return
+        }
+        func grew(_ a: UInt64?, _ b: UInt64?) -> UInt64 {
+            guard let a, let b, a >= b else {
+                return 0
+            }
+            return a - b
+        }
+        var entry = self.byActivity[activity] ?? EnergyActivityCounters()
+        entry.cpuSeconds += max(0, (now.cpuUserSeconds + now.cpuSystemSeconds) - (last.cpuUserSeconds + last.cpuSystemSeconds))
+        entry.wakeups &+= grew(now.wakeups, last.wakeups)
+        entry.diskWriteBytes &+= grew(now.diskWriteBytes, last.diskWriteBytes)
+        self.byActivity[activity] = entry
+    }
+
+    public func lines() -> [String] {
+        return EnergyActivity.allCases.compactMap { activity in
+            guard let entry = self.byActivity[activity] else {
+                return nil
+            }
+            return "\(activity.rawValue): CPU \(energyDecimal(entry.cpuSeconds)) s, wake-ups \(entry.wakeups), disk writes \(entry.diskWriteBytes / 1024) KB"
+        }
+    }
+}
+
 /// Wall-clock seconds per activity.
 public struct EnergyActivitySeconds: Codable, Equatable, Sendable {
     public var foreground: Double
@@ -605,6 +659,7 @@ public final class EnergyMonitor: @unchecked Sendable {
     private var tracker: EnergyRunTracker?
     /// An activity noted before `start`.
     private var pendingActivity: EnergyActivity?
+    private var activityCounters = EnergyActivityCounterSplit()
     private var ledger = EnergyLedger()
     private var bases: [String: EnergyTotals] = [:]
 
@@ -641,6 +696,9 @@ public final class EnergyMonitor: @unchecked Sendable {
             self.ledger = stored
         }
         self.bases = self.ledger.beginRun(states: self.states())
+        // The run counts from the process start (`.zero`), so does the split: the time before `start` goes to the
+        // activity the run starts in.
+        self.activityCounters.attribute(.zero, to: nil)
         self.tracker = EnergyRunTracker(clock: self.clock(), context: context, counters: .zero, activity: self.pendingActivity ?? activity)
         self.pendingActivity = nil
         self.saveLocked()
@@ -658,6 +716,10 @@ public final class EnergyMonitor: @unchecked Sendable {
             return
         }
         if tracker.activity != activity {
+            // The counters of the time until now belong to the activity that ends.
+            if let counters = self.readCounters() {
+                self.activityCounters.attribute(counters, to: tracker.activity)
+            }
             tracker.setActivity(activity, clock: self.clock())
         }
     }
@@ -696,8 +758,16 @@ public final class EnergyMonitor: @unchecked Sendable {
         let startContext = self.tracker?.startContext
         let states = self.states()
         let ledger = self.ledger
+        // The time since the last activity change belongs to the current activity.
+        self.activityCounters.attribute(refreshed.counters, to: self.tracker?.activity)
+        let byActivity = self.activityCounters.lines()
         self.lock.unlock()
-        return EnergyMonitor.reportText(title: self.title, run: refreshed.run, context: context, startContext: startContext, states: states, ledger: ledger, defaultStates: self.defaultStates, footprintBytes: refreshed.counters.footprintBytes, peakFootprintBytes: refreshed.counters.peakFootprintBytes, launchLines: launchLines(refreshed.run))
+        var extraLines = launchLines(refreshed.run)
+        if !byActivity.isEmpty {
+            extraLines.append("By activity:")
+            extraLines.append(contentsOf: byActivity.map { "  " + $0 })
+        }
+        return EnergyMonitor.reportText(title: self.title, run: refreshed.run, context: context, startContext: startContext, states: states, ledger: ledger, defaultStates: self.defaultStates, footprintBytes: refreshed.counters.footprintBytes, peakFootprintBytes: refreshed.counters.peakFootprintBytes, launchLines: extraLines)
     }
 
     /// Short lines for a settings screen: the launch, then each switch's window next to the other state's last one.

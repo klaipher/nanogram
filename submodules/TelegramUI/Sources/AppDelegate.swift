@@ -64,6 +64,7 @@ import MTProtoRustEngine
 import BackgroundDiagnostics
 import HeapCensus
 import DiskWriteAccounting
+import EnergyNumbers
 import DCTAnimationCacheImpl
 import DCTMultiAnimationRendererImpl
 import ChatControllerInteraction
@@ -2555,6 +2556,12 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         DispatchQueue.global(qos: .utility).async {
             let report = MemoryDetailReport.collect()
             Logger.shared.log("App \(episodeId)", report.logLine)
+            // Where the live 12-28 KB bitmaps were made, once a site holds ~500 of them (64 sampled): the r1215 leak of
+            // 80x80 px buffers in one chat that the animation renderer does not hold.
+            let sites = ASCGImageBufferTopSites(3, 64)
+            if !sites.isEmpty {
+                Logger.shared.log("App \(episodeId)", "Memory bitmap sites: \(sites)")
+            }
         }
     }
     
@@ -2741,7 +2748,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     /// counters are always on; the log line reaches the file only with "Log to File" on. The launch and resume
     /// histograms in that ledger are filed under this build, so a day with an update keeps the builds apart.
     private func startDiskWriteReports(ledgerPath: String) {
-        DiskWriteAccountingReporting.install(ledgerPath: ledgerPath, build: Bundle.main.infoDictionary?[kCFBundleVersionKey as String] as? String)
+        // The kernel's logical writes too, so each line says how much of the interval's writes no writer reported.
+        DiskWriteAccountingReporting.install(ledgerPath: ledgerPath, build: Bundle.main.infoDictionary?[kCFBundleVersionKey as String] as? String, kernelLogicalWrites: { EnergySampler.read()?.diskWriteBytes })
         self.diskWriteReportTimer?.invalidate()
         let timer = Foundation.Timer(timeInterval: 60.0 * 60.0, repeats: true, block: { [weak self] _ in
             self?.reportDiskWrites(reason: "hourly")

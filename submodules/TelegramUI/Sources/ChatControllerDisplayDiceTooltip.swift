@@ -9,9 +9,14 @@ import UndoUI
 import EmojiGameStakeScreen
 import ChatPresentationInterfaceState
 import TelegramStringFormatting
+import InAppPurchaseManager
 
 extension ChatControllerImpl {
     func presentEmojiGameStake() {
+        // Store build: TON-staked dice is off on every route (the tooltip entry and anything that reaches this call).
+        guard StorePurchasePolicy.current.allows(.stakedDice) else {
+            return
+        }
         let _ = (self.context.engine.data.get(TelegramEngine.EngineData.Item.Configuration.EmojiGame())
         |> deliverOnMainQueue).start(next: { [weak self] gameInfo in
             guard let self, case let .available(info) = gameInfo else {
@@ -65,7 +70,7 @@ extension ChatControllerImpl {
             let value: String?
             var changeAction: String?
             var tonAmount: Int64?
-            if canSendMessages, emoji == "🎲", case let .available(info) = gameInfo {
+            if StorePurchasePolicy.current.offersDiceStake(canSendMessages: canSendMessages, emoji: emoji, gameInfoAvailable: gameInfo != .unavailable), case let .available(info) = gameInfo {
                 let currentStake = info.previousStake
                 value = "\(self.presentationData.strings.Conversation_Dice_Stake)  $ \(formatTonAmountText(currentStake, dateTimeFormat: self.presentationData.dateTimeFormat))"
                 changeAction = self.presentationData.strings.Conversation_Dice_Change

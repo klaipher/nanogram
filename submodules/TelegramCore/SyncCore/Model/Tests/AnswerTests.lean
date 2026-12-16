@@ -265,6 +265,8 @@ def o3 : Server := (askExt o2 (.editPeerFolders #[{ peer := .user 202, folderId 
   | _ => false
 -- Archiving a pinned chat unpins it.
 #guard ((askExt o2 (.editPeerFolders #[{ peer := .user 201, folderId := 1 }])).1.pinned) == [.chat 801]
+-- The root list's order leaves an archived chat out (an app that pinned it before it was told of the archive).
+#guard ((askExt o3 (.reorderPinnedDialogs 0 #[.user 202, .chat 801, .user 201])).1.pinned) == [.chat 801, .user 201]
 -- Drafts: set, cleared; elsewhere only when it changes.
 #guard ((askExt o3 (.saveDraft (.user 201) "hi")).1.draftOf (.user 201)) == "hi"
 #guard ((((askExt o3 (.saveDraft (.user 201) "hi")).1.saveDraft (.user 201) "").draftOf (.user 201))) == ""

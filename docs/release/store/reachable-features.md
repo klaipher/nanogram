@@ -8,7 +8,9 @@ only when the submitted build has the feature on screen; a feature the build doe
 | Feature | Path | Notes |
 |---|---|---|
 | Sign in, messages, calls, groups, channels, bots, secret chats | Sign-in screen, chat list | Phone number and Telegram login code |
-| Nanogram options | Settings > Nanogram Features | Search operators, links, on-device translation, calls, voice enhancement, News, the Transcribe on Server button |
+| Nanogram options | Settings > Nanogram Features | Search operators, links, on-device translation, voice enhancement, News, the Transcribe on Server button, Video Call Codec |
+| On-device translation | A chat where Telegram offers translation (Telegram Premium, or a channel with automatic translation) | The text is translated on the device; the switch is in Settings > Nanogram Features |
+| Video Call Codec | Settings > Nanogram Features > Video Call Codec | Auto (default, as Telegram) or Save Battery (hardware codec only for sending) |
 | News | News tab in the tab bar, every account | Visible to every account. Settings > Nanogram Features > News turns the whole News part off and on |
 | Voice transcription | Settings > Data and Storage > Transcription (the "Voice Message Transcription" section) | On by default; on-device. The row is shown only when on-device speech models are offered on the device (Telegram's model list is available, Telegram's configuration has not switched it off, and the device can run the models); state it in the server-configuration paragraph |
 | Home Screen widgets, Lock Screen widgets, Live Activities, Shortcuts | Settings > Nanogram Features > "Widgets, Live Activities, Shortcuts", then the Home Screen widget gallery | The switch starts in the off position |

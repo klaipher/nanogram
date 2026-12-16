@@ -1356,7 +1356,8 @@ private func nanogramFeaturesSearchableItems(context: AccountContext) -> [Settin
         ("widgets", strings.NanogramFeatures_Widgets_Switch, ["Widget", "Live Activity", "Shortcuts", "Siri"]),
         ("bot-widgets", strings.NanogramFeatures_BotWidgets_Switch, ["Bot", "Mini App"]),
         ("enhance-voice", strings.NanogramFeatures_Voice_Enhance, ["Voice Message", "Speech Enhancement"]),
-        ("transcribe-on-server", strings.NanogramFeatures_Voice_ServerButton, ["Transcribe", "Voice Transcription"])
+        ("transcribe-on-server", strings.NanogramFeatures_Voice_ServerButton, ["Transcribe", "Voice Transcription"]),
+        ("call-video-codec", strings.NanogramFeatures_CallVideoCodec_Header, ["Video Call", "AV1", "H.265", "HEVC", "Save Battery", "Codec"])
     ]
     var items: [SettingsSearchableItem] = [
         SettingsSearchableItem(

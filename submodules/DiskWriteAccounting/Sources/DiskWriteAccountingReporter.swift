@@ -164,17 +164,23 @@ public final class DiskWriteAccountingReporter: @unchecked Sendable {
     private let lock = NSLock()
     private var lastSnapshot = DiskWriteSnapshot()
     private var lastReportDate: Date
+    /// The kernel's own count of what the process wrote (`ri_logical_writes`), so a report line can say how much of it
+    /// no writer reported. Nil in tests and where it cannot be read.
+    private let kernelLogicalWrites: (@Sendable () -> UInt64?)?
+    private var lastKernelLogicalWrites: UInt64?
     private var ledger: DiskWriteLedger?
     /// The in-memory ledger has totals the file does not (a report that did not save).
     private var hasUnsavedChanges = false
 
-    public init(accounting: DiskWriteAccounting = .shared, ledgerPath: String?, now: @escaping @Sendable () -> Date = { Date() }, build: String? = nil) {
+    public init(accounting: DiskWriteAccounting = .shared, ledgerPath: String?, now: @escaping @Sendable () -> Date = { Date() }, build: String? = nil, kernelLogicalWrites: (@Sendable () -> UInt64?)? = nil) {
         self.accounting = accounting
         self.ledgerPath = ledgerPath
         self.build = build
         self.now = now
         self.launchDate = now()
         self.lastReportDate = self.launchDate
+        self.kernelLogicalWrites = kernelLogicalWrites
+        self.lastKernelLogicalWrites = kernelLogicalWrites?()
     }
 
     public static func dayKey(_ date: Date) -> String {
@@ -191,9 +197,20 @@ public final class DiskWriteAccountingReporter: @unchecked Sendable {
     public func report(reason: String, savesLedger: Bool = true) -> String {
         let current = self.accounting.snapshot()
         let date = self.now()
-
         self.lock.lock()
+        // Read under the lock: two reports at once (the hourly one and a background one) must not move the baseline back.
+        let kernelNow = self.kernelLogicalWrites?()
         let delta = current.subtracting(self.lastSnapshot)
+        // What the kernel counted in this interval against what the writers reported: the rest is unattributed, and
+        // the line says in which interval (foreground, background, launch) it grew.
+        var kernelNote = ""
+        if let kernelNow {
+            if let previous = self.lastKernelLogicalWrites, kernelNow >= previous {
+                let kernelDelta = Int64(clamping: kernelNow - previous)
+                kernelNote = "; kernel \(DiskWriteSnapshot.formatBytes(kernelDelta)), unattributed \(DiskWriteSnapshot.formatBytes(max(0, kernelDelta - delta.totalBytes)))"
+            }
+            self.lastKernelLogicalWrites = kernelNow
+        }
         let interval = date.timeIntervalSince(self.lastReportDate)
         self.lastSnapshot = current
         self.lastReportDate = date
@@ -215,7 +232,7 @@ public final class DiskWriteAccountingReporter: @unchecked Sendable {
         self.lock.unlock()
 
         let sinceLaunch = date.timeIntervalSince(self.launchDate)
-        return "Disk writes (\(reason)): \(DiskWriteSnapshot.formatBytes(delta.totalBytes)) in \(Int(interval / 60.0)) min; \(delta.formattedCategories()). Since launch \(DiskWriteSnapshot.formatBytes(current.totalBytes)) in \(Int(sinceLaunch / 60.0)) min; today \(DiskWriteSnapshot.formatBytes(today.totalBytes))"
+        return "Disk writes (\(reason)): \(DiskWriteSnapshot.formatBytes(delta.totalBytes)) in \(Int(interval / 60.0)) min; \(delta.formattedCategories())\(kernelNote). Since launch \(DiskWriteSnapshot.formatBytes(current.totalBytes)) in \(Int(sinceLaunch / 60.0)) min; today \(DiskWriteSnapshot.formatBytes(today.totalBytes))"
     }
 
     /// `report(reason:)` before iOS may suspend the app, which can then kill it without any later report (a process
@@ -273,7 +290,7 @@ public enum DiskWriteAccountingReporting {
 
     /// `build` (the app's `CFBundleVersion`) files the launch and resume counters per build; the first call wins.
     @discardableResult
-    public static func install(ledgerPath: String, build: String? = nil) -> DiskWriteAccountingReporter {
+    public static func install(ledgerPath: String, build: String? = nil, kernelLogicalWrites: (@Sendable () -> UInt64?)? = nil) -> DiskWriteAccountingReporter {
         let holder = DiskWriteAccountingReporting.holder
         holder.lock.lock()
         defer {
@@ -282,7 +299,7 @@ public enum DiskWriteAccountingReporting {
         if let reporter = holder.reporter {
             return reporter
         }
-        let reporter = DiskWriteAccountingReporter(ledgerPath: ledgerPath, build: build)
+        let reporter = DiskWriteAccountingReporter(ledgerPath: ledgerPath, build: build, kernelLogicalWrites: kernelLogicalWrites)
         holder.reporter = reporter
         holder.ledgerPath = ledgerPath
         return reporter

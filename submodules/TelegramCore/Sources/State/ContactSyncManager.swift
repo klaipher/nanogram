@@ -32,6 +32,23 @@ private enum ContactSyncOperationContent {
     case sync(importableContacts: [DeviceContactNormalizedPhoneNumber: ImportableDeviceContactData]?)
 }
 
+enum ContactPresencesRequestPolicy {
+    static let window: Double = 2.0 * 60.0
+    
+    /// contacts.getStatuses is sent at most once per window, whichever trigger asks (r1215 iPhone log: four in 13 s at
+    /// launch, then FLOOD_WAIT_3 and FLOOD_WAIT_53 stalled the request queue for 13 minutes).
+    static func isDue(lastRequest: Double?, now: Double) -> Bool {
+        guard let lastRequest = lastRequest else {
+            return true
+        }
+        // A clock set back is no reason to stop asking until it catches up.
+        if now < lastRequest {
+            return true
+        }
+        return now > lastRequest + window
+    }
+}
+
 private final class ContactSyncManagerImpl {
     private let queue: Queue
     private let postbox: Postbox
@@ -68,8 +85,11 @@ private final class ContactSyncManagerImpl {
             strongSelf.addOperation(.waitForUpdatedState)
             // Nanogram: this request counts for the 2-minute window below, so the first significant state update after
             // launch does not send a second contacts.getStatuses right behind it (r1215 iPhone log: FLOOD_WAIT_53).
-            strongSelf.lastContactPresencesRequestTimestamp = CFAbsoluteTimeGetCurrent()
-            strongSelf.addOperation(.updatePresences)
+            let now = CFAbsoluteTimeGetCurrent()
+            if ContactPresencesRequestPolicy.isDue(lastRequest: strongSelf.lastContactPresencesRequestTimestamp, now: now) {
+                strongSelf.lastContactPresencesRequestTimestamp = now
+                strongSelf.addOperation(.updatePresences)
+            }
             strongSelf.addOperation(.sync(importableContacts: importableContacts))
         }))
         self.significantStateUpdateCompletedDisposable.set((self.stateManager.significantStateUpdateCompleted
@@ -78,16 +98,7 @@ private final class ContactSyncManagerImpl {
                 return
             }
             let timestamp = CFAbsoluteTimeGetCurrent()
-            let shouldUpdate: Bool
-            if let lastContactPresencesRequestTimestamp = strongSelf.lastContactPresencesRequestTimestamp {
-                if timestamp > lastContactPresencesRequestTimestamp + 2.0 * 60.0 {
-                    shouldUpdate = true
-                } else {
-                    shouldUpdate = false
-                }
-            } else {
-                shouldUpdate = true
-            }
+            let shouldUpdate = ContactPresencesRequestPolicy.isDue(lastRequest: strongSelf.lastContactPresencesRequestTimestamp, now: timestamp)
             if shouldUpdate {
                 strongSelf.lastContactPresencesRequestTimestamp = timestamp
                 var found = false

@@ -446,4 +446,19 @@ final class EnergyNumbersTests: XCTestCase {
         XCTAssertGreaterThan(footprint, 0)
         XCTAssertGreaterThanOrEqual(peak, footprint)
     }
+
+    // The r1215 report had 1638 wake-ups a minute and no way to tell the screen being on from a background task: the
+    // counters' growth is split by the activity the app was in.
+    func testCountersAreSplitByActivity() {
+        var split = EnergyActivityCounterSplit()
+        split.attribute(EnergyCounters(diskWriteBytes: 0, wakeups: 10), to: nil)
+        split.attribute(EnergyCounters(cpuUserSeconds: 2, diskWriteBytes: 4096, wakeups: 110), to: .foreground)
+        split.attribute(EnergyCounters(cpuUserSeconds: 2.5, diskWriteBytes: 4096, wakeups: 120), to: .suspended)
+        XCTAssertEqual(split.byActivity[.foreground]?.wakeups, 100)
+        XCTAssertEqual(split.byActivity[.foreground]?.diskWriteBytes, 4096)
+        XCTAssertEqual(split.byActivity[.suspended]?.wakeups, 10)
+        XCTAssertEqual(split.byActivity[.suspended]?.cpuSeconds ?? 0, 0.5, accuracy: 0.001)
+        XCTAssertNil(split.byActivity[.backgroundAwake])
+        XCTAssertEqual(split.lines().first, "foreground: CPU 2.0 s, wake-ups 100, disk writes 4 KB")
+    }
 }

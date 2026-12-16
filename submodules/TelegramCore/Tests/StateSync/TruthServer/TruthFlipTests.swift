@@ -34,8 +34,9 @@ final class TruthFlipTests: XCTestCase {
     }
 
     private func runFlippingSessions(first: UInt64, last: UInt64, flipVariants: [LeanSyncCoreVariant]?) {
-        var failures: [String] = []
-        for seed in first ... last {
+        let flipBaseDate = self.baseDate
+        let results = truthRunSeeds(first: first, last: last) { seed -> [String] in
+            var failures: [String] = []
             // Topic lists (M5c) on unless `TRUTH_TOPIC_LIST=0`: a forum and saved messages, and their steps.
             // Read state (M6a) on unless `TRUTH_READ_STATE=0`: the chats' and topics' read marks, and their steps.
             var shape: TruthShape = truthTopicListOn ? TruthShape.small.withTopicLists : .small
@@ -75,13 +76,13 @@ final class TruthFlipTests: XCTestCase {
                 shape = shape.withPinnedSaved
             }
             let session = makeTruthSession(seed: seed, shape: shape, chatListSteps: false, threadSteps: false, topicListSteps: truthTopicListOn, readStateSteps: truthReadStateOn, outboxSteps: truthOutboxOn, monoforumSteps: truthMonoforumsOn, folderSteps: truthFoldersOn)
-            let world = TruthWorld(seed: seed, initialMessagesPerChat: 3 ... 8, baseDate: self.baseDate, shape: shape)
+            let world = TruthWorld(seed: seed, initialMessagesPerChat: 3 ... 8, baseDate: flipBaseDate, shape: shape)
             let driver: TruthSessionDriver
             do {
                 driver = try TruthSessionDriver(world: world, ptsTotalLimit: session.ptsTotalLimit, seed: seed, flipsImplementation: true, flipVariants: flipVariants)
             } catch {
                 failures.append("seed \(seed): the session did not start: \(error)")
-                continue
+                return failures
             }
             driver.run(session.steps)
             driver.converge()
@@ -95,7 +96,9 @@ final class TruthFlipTests: XCTestCase {
             if !driver.close() {
                 failures.append("seed \(seed): the Postbox outlived the session")
             }
+            return failures
         }
+        let failures = results.flatMap { $0 }
         print("TRUTH flip summary seeds=\(first)-\(last) failing=\(failures.count)")
         XCTAssertEqual(failures, [])
     }

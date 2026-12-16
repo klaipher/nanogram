@@ -2787,8 +2787,9 @@ A session (`makeTruthSession(seed:shape:)`, 20 to 60 random steps) mixes:
   the same made elsewhere (`updatePinnedDialogs` and `updateDraftMessage` pushed, never logged; an archive move an entry
   of the account's pts, `updateFolderPeers`, in pushes and differences; the push lost one time in four); a failure of
   one of the seven outbox requests, transient (500) or definite (400). The truth server answers
-  `reorderPinnedDialogs` (force: the order's chats it has), `folders.editPeerFolders` (one `updateFolderPeers` entry for
-  the chats that moved), `saveDraft` (plain text; empty clears), `messages.deleteMessages` / `channels.deleteMessages`
+  `reorderPinnedDialogs` (force: the order's chats it has, an archived one left out: a pin is in the chat's folder),
+  `folders.editPeerFolders` (one `updateFolderPeers` entry for the chats that moved),
+  `saveDraft` (plain text; empty clears), `messages.deleteMessages` / `channels.deleteMessages`
   (the ids it still has, `affectedMessages`) and `messages.deleteHistory` (everything up to `max_id`, offset 0; a chat left
   empty keeps its old top as a history-cleared top); dialogs carry the pinned flag and `folder_id`, no draft. The session
   runs the pinned chats' and grouped peers' loops as `AccountTaskManager` does and the drafts' and deletions' as

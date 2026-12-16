@@ -45,9 +45,11 @@ public struct SystemEnergyConditions: Equatable {
     }
 }
 
-/// Whether the system asks the app to save energy: a serious or critical thermal state, Low Power Mode, or the iOS 27
-/// "reduced resource usage" preference (owner decision: all three). Upstream's Power Saving follows the battery level
-/// only, so a plugged-in device never entered it however hot it ran. The same on every device type.
+/// Whether the system asks the app to save energy: a serious or critical thermal state, or Low Power Mode. Upstream's
+/// Power Saving follows the battery level only, so a plugged-in device never entered it however hot it ran. The same on
+/// every device type. iOS 27's "reduced resource usage" preference is read for the log only (owner decision
+/// 2026-12-16): it stayed on for hours with a 35% battery and a cool device, and Power Saving then stopped every
+/// sticker and emoji in the panels.
 public func systemRequestsEnergySaving(_ conditions: SystemEnergyConditions) -> Bool {
     switch conditions.thermalState {
     case .serious, .critical:
@@ -55,7 +57,7 @@ public func systemRequestsEnergySaving(_ conditions: SystemEnergyConditions) -> 
     default:
         break
     }
-    return conditions.isLowPowerModeEnabled || conditions.prefersReducedResourceUsage
+    return conditions.isLowPowerModeEnabled
 }
 
 /// Whether automatic Power Saving is on. `activationThreshold` is the user's slider (Settings ▸ Power Saving): 4 or
@@ -163,8 +165,8 @@ public final class SystemEnergyConditionsMonitor {
 
     private let thermalLatch = Atomic<ThermalEnergySavingLatch>(value: ThermalEnergySavingLatch())
 
-    /// Whether the system asks to save energy right now: Low Power Mode or reduced resource usage as they are, the
-    /// thermal state through `ThermalEnergySavingLatch`.
+    /// Whether the system asks to save energy right now: Low Power Mode as it is, the thermal state through
+    /// `ThermalEnergySavingLatch`.
     public var requestsEnergySaving: Bool {
         guard self.observesSystemConditions else {
             return false
@@ -188,7 +190,7 @@ public final class SystemEnergyConditionsMonitor {
             latch.update(thermalState: conditions.thermalState, now: now, releaseDelay: releaseDelay)
             return latch
         }
-        let requests = latch.isOn || conditions.isLowPowerModeEnabled || conditions.prefersReducedResourceUsage
+        let requests = latch.isOn || conditions.isLowPowerModeEnabled
         return (requests, latch.releaseTime(releaseDelay: releaseDelay).map { max(0.0, $0 - now) })
     }
 

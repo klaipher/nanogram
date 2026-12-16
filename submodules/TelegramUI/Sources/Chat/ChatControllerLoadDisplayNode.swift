@@ -1,3 +1,4 @@
+import InAppPurchaseManager
 import Foundation
 import UIKit
 import SwiftSignalKit
@@ -4949,6 +4950,12 @@ extension ChatControllerImpl {
                     break
                 }
             
+                // Store build: no "Premium makes it faster" upsell toast (the speed limit itself still applies).
+                if !StorePurchasePolicy.current.allows(.premiumUpsellScreens) {
+                    self.context.account.network.markNetworkSpeedLimitDisplayed()
+                    return
+                }
+                
                 let timestamp = CFAbsoluteTimeGetCurrent()
                 if lastEventTimestamp + 10.0 < timestamp {
                     lastEventTimestamp = timestamp

@@ -20,7 +20,7 @@ final class TabletSecondBatchRulesTests: XCTestCase {
         XCTAssertTrue(systemRequestsEnergySaving(self.conditions(thermal: .serious)))
         XCTAssertTrue(systemRequestsEnergySaving(self.conditions(thermal: .critical)))
         XCTAssertTrue(systemRequestsEnergySaving(self.conditions(lowPower: true)))
-        XCTAssertTrue(systemRequestsEnergySaving(self.conditions(reduced: true)))
+        XCTAssertFalse(systemRequestsEnergySaving(self.conditions(reduced: true)), "reduced resource usage is logged only")
     }
 
     /// In automatic mode a system request turns Power Saving on with a full battery, and off again when it clears.

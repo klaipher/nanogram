@@ -2,6 +2,19 @@ import Foundation
 import TelegramCore
 import SwiftSignalKit
 
+/// Settings > Nanogram Features > Video call codec. Auto (the default) is Telegram's behaviour: the app may send AV1 on
+/// devices that allow it, under `Av1SendPowerPolicy`. Save Battery never sends AV1 (hardware H.265/H.264 only); receiving
+/// AV1 is unaffected.
+public enum NanogramCallVideoCodec: Int32, Equatable {
+    case auto = 0
+    case saveBattery = 1
+}
+
+/// Whether a call may send AV1: the power policy's answer, and not Save Battery.
+public func av1SendAllowed(power: Bool, codec: NanogramCallVideoCodec) -> Bool {
+    return power && codec != .saveBattery
+}
+
 /// Settings > Nanogram features: switches for Nanogram's own tweaks. Defaults are listed in the spec
 /// docs/specs/search-operators.md (search operators on, link hygiene off).
 public struct NanogramFeaturesSettings: Codable, Equatable {
@@ -27,13 +40,25 @@ public struct NanogramFeaturesSettings: Codable, Equatable {
     /// whatever the server's `news_feed` says (owner decision 2026-12-15).
     public var news: Bool
 
+    /// Video call codec: `NanogramCallVideoCodec`'s raw value (0 Auto, the default; 1 Save Battery). Follows changes during a call.
+    public var callVideoCodecRaw: Int32
+
+    public var callVideoCodec: NanogramCallVideoCodec {
+        get {
+            return NanogramCallVideoCodec(rawValue: self.callVideoCodecRaw) ?? .auto
+        }
+        set {
+            self.callVideoCodecRaw = newValue.rawValue
+        }
+    }
+
     public static let defaultTranscriptionLanguages = ["en", "ru", "uk"]
 
     public static var defaultSettings: NanogramFeaturesSettings {
         return NanogramFeaturesSettings(searchOperators: true, stripTrackingParameters: false, confirmTelegramLinks: false, onDeviceTranslation: false, voiceEnhancement: false)
     }
 
-    public init(searchOperators: Bool, stripTrackingParameters: Bool, confirmTelegramLinks: Bool, onDeviceTranslation: Bool = false, voiceEnhancement: Bool = false, transcriptionEngine: Int32 = 0, transcriptionLanguages: [String] = NanogramFeaturesSettings.defaultTranscriptionLanguages, transcribeOnServerButton: Bool = true, news: Bool = true) {
+    public init(searchOperators: Bool, stripTrackingParameters: Bool, confirmTelegramLinks: Bool, onDeviceTranslation: Bool = false, voiceEnhancement: Bool = false, transcriptionEngine: Int32 = 0, transcriptionLanguages: [String] = NanogramFeaturesSettings.defaultTranscriptionLanguages, transcribeOnServerButton: Bool = true, news: Bool = true, callVideoCodec: NanogramCallVideoCodec = .auto) {
         self.searchOperators = searchOperators
         self.stripTrackingParameters = stripTrackingParameters
         self.confirmTelegramLinks = confirmTelegramLinks
@@ -43,6 +68,7 @@ public struct NanogramFeaturesSettings: Codable, Equatable {
         self.transcriptionLanguages = transcriptionLanguages
         self.transcribeOnServerButton = transcribeOnServerButton
         self.news = news
+        self.callVideoCodecRaw = callVideoCodec.rawValue
     }
 
     public init(from decoder: Decoder) throws {
@@ -57,6 +83,7 @@ public struct NanogramFeaturesSettings: Codable, Equatable {
         self.transcriptionLanguages = try container.decodeIfPresent([String].self, forKey: "transcriptionLanguages") ?? defaults.transcriptionLanguages
         self.transcribeOnServerButton = try container.decodeIfPresent(Bool.self, forKey: "transcribeOnServerButton") ?? defaults.transcribeOnServerButton
         self.news = try container.decodeIfPresent(Bool.self, forKey: "news") ?? defaults.news
+        self.callVideoCodecRaw = try container.decodeIfPresent(Int32.self, forKey: "callVideoCodec") ?? defaults.callVideoCodecRaw
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -70,6 +97,7 @@ public struct NanogramFeaturesSettings: Codable, Equatable {
         try container.encode(self.transcriptionLanguages, forKey: "transcriptionLanguages")
         try container.encode(self.transcribeOnServerButton, forKey: "transcribeOnServerButton")
         try container.encode(self.news, forKey: "news")
+        try container.encode(self.callVideoCodecRaw, forKey: "callVideoCodec")
     }
 
     /// The value the app last read, for places that cannot wait for a signal (opening and copying a link).

@@ -14,6 +14,9 @@ public struct StorePurchasePolicy: Equatable {
         case tonTopUp
         case storeKitProductRequests
         case receiptRestore
+        // TON-staked dice (App Review 5.3/5.6: real-money gambling) and the Premium sales pitch screens.
+        case stakedDice
+        case premiumUpsellScreens
 
         // Never sold through Telegram's store products, so never blocked.
         case viewPremiumStatus
@@ -42,7 +45,7 @@ public struct StorePurchasePolicy: Equatable {
 
     public func allows(_ entryPoint: EntryPoint) -> Bool {
         switch entryPoint {
-        case .premiumSubscription, .premiumGiftPurchase, .premiumGiveawayPurchase, .starsTopUp, .starsGiftPurchase, .paidBoostPurchase, .tonTopUp, .storeKitProductRequests, .receiptRestore:
+        case .premiumSubscription, .premiumGiftPurchase, .premiumGiveawayPurchase, .starsTopUp, .starsGiftPurchase, .paidBoostPurchase, .tonTopUp, .storeKitProductRequests, .receiptRestore, .stakedDice, .premiumUpsellScreens:
             return !self.isStoreBuild
         case .viewPremiumStatus, .usePremiumFeatures, .spendOwnedStars, .receiveOrConvertGift, .physicalGoodsPayment, .redeemGiftCode:
             return true
@@ -56,4 +59,27 @@ public struct StorePurchasePolicy: Equatable {
     public var sellsStars: Bool {
         return self.allows(.starsTopUp)
     }
+
+    /// What the dice tooltip offers. The TON stake entry (value line, "Change" action and the stake amount that the
+    /// "Send" action would carry) exists only for a sendable plain dice with server game info, and never in a store build.
+    public func offersDiceStake(canSendMessages: Bool, emoji: String, gameInfoAvailable: Bool) -> Bool {
+        return self.allows(.stakedDice) && canSendMessages && emoji == "\u{1F3B2}" && gameInfoAvailable
+    }
+
+    /// The neutral note that replaces a Premium pitch screen in a store build. nil means "show the real screen":
+    /// non-store builds, users who already have Premium, and screens about something the user owns (a Premium gift).
+    public func premiumUpsellNote(isPremium: Bool, isOwnedGiftSource: Bool) -> PremiumUpsellNote? {
+        if self.allows(.premiumUpsellScreens) || isPremium || isOwnedGiftSource {
+            return nil
+        }
+        return PremiumUpsellNote.neutral
+    }
+}
+
+public struct PremiumUpsellNote: Equatable {
+    public let title: String
+    public let text: String
+    public let okTitle: String
+
+    public static let neutral = PremiumUpsellNote(title: "Telegram Premium", text: "This is a Telegram Premium feature.", okTitle: "OK")
 }

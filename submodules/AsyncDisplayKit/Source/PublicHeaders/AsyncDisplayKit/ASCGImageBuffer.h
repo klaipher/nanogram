@@ -23,6 +23,11 @@ AS_EXTERN NSString *ASCGImageBufferBucketName(NSInteger bucket);
 /// and their total bytes. Two relaxed atomic loads, no lock.
 AS_EXTERN void ASCGImageBufferLiveStats(NSInteger bucket, int64_t *_Nullable outCount, int64_t *_Nullable outBytes);
 
+/// The allocation sites holding the most live 12-28 KB buffers, from one buffer in eight sampled at creation: up to
+/// `maxSites` sites with at least `minSampledLive` sampled buffers alive, "<length>B live~<n> made~<n> at <frames>",
+/// frames as image+offset (symbolize with the build's dSYM), sites separated by " | ". Empty when none qualifies.
+AS_EXTERN NSString *ASCGImageBufferTopSites(NSInteger maxSites, int64_t minSampledLive);
+
 AS_SUBCLASSING_RESTRICTED
 @interface ASCGImageBuffer : NSObject
 

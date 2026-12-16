@@ -1371,12 +1371,27 @@ public final class PresentationCallImpl: PresentationCall {
                                 }
                             })
 
-                            self.av1SendPowerDisposable = (av1SendAllowedByPowerSignal()
+                            // The codec choice starts from the in-memory copy, so the verdict is set synchronously as soon as the call
+                            // context exists (the power signal emits at once); the stored setting follows, and a change mid-call applies.
+                            self.av1SendPowerDisposable = (combineLatest(queue: .mainQueue(),
+                                av1SendAllowedByPowerSignal(),
+                                (.single(NanogramFeaturesSettings.current.with { $0.callVideoCodec })
+                                |> then(self.context.sharedContext.accountManager.sharedData(keys: [ApplicationSpecificSharedDataKeys.nanogramFeaturesSettings])
+                                |> map { sharedData -> NanogramCallVideoCodec in
+                                    let settings = sharedData.entries[ApplicationSpecificSharedDataKeys.nanogramFeaturesSettings]?.get(NanogramFeaturesSettings.self) ?? NanogramFeaturesSettings.defaultSettings
+                                    return settings.callVideoCodec
+                                }))
+                                |> distinctUntilChanged
+                            )
+                            |> map { power, codec -> Bool in
+                                return av1SendAllowed(power: power, codec: codec)
+                            }
+                            |> distinctUntilChanged
                             |> deliverOnMainQueue).start(next: { [weak self] allowed in
                                 guard let self, let ongoingContext = self.ongoingContext else {
                                     return
                                 }
-                                Logger.shared.log("PresentationCall", "AV1 send allowed by power: \(allowed)")
+                                Logger.shared.log("PresentationCall", "AV1 send allowed (power policy and video call codec setting): \(allowed)")
                                 ongoingContext.setVideoSendAv1AllowedByPower(allowed)
                             })
                             if self.videoSendOverrides != OngoingCallVideoSendOverrides() {

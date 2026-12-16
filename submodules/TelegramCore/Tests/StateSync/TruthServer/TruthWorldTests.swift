@@ -310,6 +310,25 @@ final class TruthWorldTests: XCTestCase {
         XCTAssertTrue(dialogs(self.answer(.getPinnedDialogs(folderId: 1), world)).isEmpty)
     }
 
+    /// Truth flip seed 64: the app pins a chat archived elsewhere before it is told of the archive, and its outbox sends
+    /// the root list's order with the chat in it. The root list leaves the archived chat out (a pin is in the chat's
+    /// folder); the world held it pinned in the root list and archived at once, which no app state matches (the app
+    /// judged wrongFolder when it took the pin, wrongPinned when it took the archive).
+    func testTheRootListsOrderLeavesAnArchivedChatOut() {
+        let world = self.emptyWorld()
+        let _ = world.receive(in: .user(201), from: nil, text: "a")
+        let _ = world.receive(in: .user(202), from: nil, text: "b")
+        let _ = world.receive(in: .chat(801), from: nil, text: "c")
+        XCTAssertNotNil(world.editFolders([TruthFolderPeer(peer: .user(202), folderId: 1)]))
+        let _ = self.answer(.reorderPinnedDialogs(folderId: 0, order: [.user(202), .chat(801), .user(201)]), world)
+        XCTAssertEqual(world.pinned, [.chat(801), .user(201)])
+        XCTAssertEqual(world.archived, [.user(202)])
+        // Unarchived, the chat can be pinned in the root list again.
+        XCTAssertNotNil(world.editFolders([TruthFolderPeer(peer: .user(202), folderId: 0)]))
+        let _ = self.answer(.reorderPinnedDialogs(folderId: 0, order: [.user(202), .chat(801), .user(201)]), world)
+        XCTAssertEqual(world.pinned, [.user(202), .chat(801), .user(201)])
+    }
+
     /// The large shape: 129 chats, every quiet chat's messages older than any other chat's, and two long histories.
     func testTheLargeShapeHasMoreThanAPageOfChatsAndLongHistories() {
         let world = TruthWorld(seed: 1, initialMessagesPerChat: 3 ... 8, baseDate: self.baseDate, shape: .large)

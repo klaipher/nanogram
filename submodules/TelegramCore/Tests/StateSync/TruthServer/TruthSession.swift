@@ -1693,9 +1693,86 @@ extension TruthPeer {
     }
 }
 
+private final class TruthSeedRunState<Result>: @unchecked Sendable {
+    let lock = NSLock()
+    var next = 0
+    var results: [Result?]
+    init(count: Int) {
+        self.results = [Result?](repeating: nil, count: count)
+    }
+}
+
+/// Runs `body` for every seed in `first ... last`, at most `TRUTH_SEED_JOBS` (default 4) at a time, and returns the
+/// results in seed order. A session spends most of its wall time waiting on the app's own timers (the outbox's 2 s
+/// delays, retry backoffs), so sessions overlap well; each owns its Postbox directory, scripted server, clock and random
+/// source, so what a seed does does not depend on the others. `TRUTH_SEED_JOBS=1` runs them one after another.
+func truthRunSeeds<Result>(first: UInt64, last: UInt64, _ body: @escaping (UInt64) -> Result) -> [Result] {
+    let jobs = max(1, Int(ProcessInfo.processInfo.environment["TRUTH_SEED_JOBS"] ?? "") ?? 4)
+    let seeds = Array(first ... last)
+    let state = TruthSeedRunState<Result>(count: seeds.count)
+    let group = DispatchGroup()
+    for _ in 0 ..< min(jobs, seeds.count) {
+        group.enter()
+        // A thread per worker: a session blocks its thread on semaphores and sleeps, which must not starve a pool.
+        let thread = Thread {
+            while true {
+                state.lock.lock()
+                let index = state.next
+                state.next += 1
+                state.lock.unlock()
+                if index >= seeds.count {
+                    break
+                }
+                let result = body(seeds[index])
+                state.lock.lock()
+                state.results[index] = result
+                state.lock.unlock()
+            }
+            group.leave()
+        }
+        thread.stackSize = 16 * 1024 * 1024
+        thread.start()
+    }
+    group.wait()
+    return state.results.compactMap { $0 }
+}
+
 /// Runs one session: a fresh Postbox, scripted server and network, the truth server answering every request it
 /// knows from `world`, and the real `AccountStateManager`. Steps run to rest one after another, so a seed replays.
+/// While any session is open, the outbox sends a draft or the pinned-chat order after 50 ms instead of the app's 2 s:
+/// `converge` waits for the outbox to drain, and the 2 s timer was half of every seed's time. The final state compared
+/// does not depend on the delay (it only coalesces fast edits). Restored when the last open session closes, so the
+/// tests that time the delay itself see 2 s.
+enum TruthOutboxDelay {
+    private final class State: @unchecked Sendable {
+        let lock = NSLock()
+        var open = 0
+    }
+
+    private static let state = State()
+    static let seconds: Double = 0.05
+
+    static func acquire() {
+        state.lock.lock()
+        if state.open == 0 {
+            OutboxSendDelay.setForTesting(TruthOutboxDelay.seconds)
+        }
+        state.open += 1
+        state.lock.unlock()
+    }
+
+    static func release() {
+        state.lock.lock()
+        state.open -= 1
+        if state.open == 0 {
+            OutboxSendDelay.setForTesting(OutboxSendDelay.defaultSeconds)
+        }
+        state.lock.unlock()
+    }
+}
+
 final class TruthSessionDriver {
+    private var holdsShortOutboxDelay = false
     static let requestNames: [String] = [
         "updates.getState", "updates.getDifference", "updates.getChannelDifference", "messages.getHistory",
         "messages.getMessages", "channels.getMessages", "messages.getDialogs", "messages.getPinnedDialogs",
@@ -1930,13 +2007,25 @@ final class TruthSessionDriver {
             world.appConfigurationPtsTotalLimit = ptsTotalLimit
         }
         self.installAnswers()
+        TruthOutboxDelay.acquire()
+        self.holdsShortOutboxDelay = true
         if !freshLogin {
             self.seedAppInStepWithTheWorld()
         }
     }
 
+    deinit {
+        if self.holdsShortOutboxDelay {
+            TruthOutboxDelay.release()
+        }
+    }
+
     /// Releases the session. False when the Postbox outlived it, which the caller reports.
     func close() -> Bool {
+        if self.holdsShortOutboxDelay {
+            self.holdsShortOutboxDelay = false
+            TruthOutboxDelay.release()
+        }
         self.closeViews()
         self.topicListHoles?.dispose()
         self.topicListHoles = nil

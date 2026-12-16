@@ -8,7 +8,7 @@ import XCTest
 
 /// The read-metrics contract, one test per rule the audit of 2026-11-10 found broken in `MessageReadMetricsTracker`
 /// and `FeedEventReporter`. A test asserts what the contract says, so it fails while its defect is there; each prints
-/// what it measured as an `RM_CHECK|<id>|…` line. Real timers: the cap test alone takes seven minutes.
+/// what it measured as an `RM_CHECK|<id>|…` line. Real timers; the cap test runs its timeline at 1/40.
 final class ReadMetricsContractTests: XCTestCase {
     private let peer = PeerId(namespace: Namespaces.Peer.CloudChannel, id: ._internalFromInt64Value(77))
 
@@ -131,26 +131,30 @@ final class ReadMetricsContractTests: XCTestCase {
 
     // R5 under P8 (decided 2026-11-14). At the cap a read goes on at once if the user is active (input in the last
     // 15 s); else it is parked: one row, nothing more until the next input, which starts a new read.
+    // The timeline runs at 1/40 of real time, with the cap and the activity window shortened by the same factor
+    // (300 s -> 7.5 s, 15 s -> 0.375 s): every proportion holds and the test takes 11 s instead of 430 s. The grace
+    // period and the minimum view time stay real; no row here comes near them.
     func testR5AnIdleScreenSendsOneRowPerPostAndAReadWithInputGoesOn() {
         // idle; input at 400 s; input every 10 s; input at 100 s only
-        let trackers = (0 ..< 4).map { _ in MessageReadMetricsTracker(surface: .feed) }
+        let scale = 1.0 / 40.0
+        let trackers = (0 ..< 4).map { _ in MessageReadMetricsTracker(surface: .feed, maxPhaseDuration: MessageReadMetricsTracker.kMaxPhaseDuration * scale, userActivityTimeout: MessageReadMetricsTracker.kUserActivityTimeout * scale) }
         var metrics: [[TelegramMessageReadMetric]] = [[], [], [], []]
         let subscriptions = trackers.indices.map { i in trackers[i].completedMetrics.start(next: { metrics[i].append($0) }) }
-        var steps: [(Double, () -> Void)] = [(0.0, { trackers.forEach { $0.updateVisibleMessages([self.entry()]) } }), (400.0, { trackers[1].reportUserActivity() }), (100.0, { trackers[3].reportUserActivity() })]
-        steps += stride(from: 10.0, through: 420.0, by: 10.0).map { at in (at, { trackers[2].reportUserActivity() }) }
-        self.run(steps, until: 430.0)
+        var steps: [(Double, () -> Void)] = [(0.0, { trackers.forEach { $0.updateVisibleMessages([self.entry()]) } }), (400.0 * scale, { trackers[1].reportUserActivity() }), (100.0 * scale, { trackers[3].reportUserActivity() })]
+        steps += stride(from: 10.0, through: 420.0, by: 10.0).map { at in (at * scale, { trackers[2].reportUserActivity() }) }
+        self.run(steps, until: 430.0 * scale)
         for i in trackers.indices {
             metrics[i] += trackers[i].endAllPhases()
         }
         subscriptions.forEach { $0.dispose() }
-        print("RM_CHECK|R5|430 s: idle; idle, input at 400 s; input every 10 s; input at 100 s|idle [\(self.describe(metrics[0]))] woken [\(self.describe(metrics[1]))] reading [\(self.describe(metrics[2]))] touched [\(self.describe(metrics[3]))]")
+        print("RM_CHECK|R5|430 s at 1/40: idle; idle, input at 400 s; input every 10 s; input at 100 s|idle [\(self.describe(metrics[0]))] woken [\(self.describe(metrics[1]))] reading [\(self.describe(metrics[2]))] touched [\(self.describe(metrics[3]))]")
         XCTAssertEqual(metrics[0].count, 1, "an idle screen: one row, then parked")
         XCTAssertEqual(metrics[3].count, 1, "idle at the cap after input mid-read: parked at the first cap")
         XCTAssertEqual(metrics[1].count, 2, "the input at 400 s starts a new read")
-        XCTAssertEqual(Double(metrics[1].last?.timeInViewMs ?? 0), 30_000, accuracy: 1_000)
+        XCTAssertEqual(Double(metrics[1].last?.timeInViewMs ?? 0), 30_000 * scale, accuracy: 150, "the new read lasts the last 30 s")
         XCTAssertEqual(metrics[2].count, 2, "a read with input goes on at the cap")
-        XCTAssertEqual(Double(metrics[2].reduce(0) { $0 + $1.timeInViewMs }), 430_000, accuracy: 1_000, "the two rows touch")
-        XCTAssertGreaterThan(metrics[2].last?.activeTimeInViewMs ?? 0, 100_000, "active time over both")
+        XCTAssertEqual(Double(metrics[2].reduce(0) { $0 + $1.timeInViewMs }), 430_000 * scale, accuracy: 250, "the two rows touch")
+        XCTAssertGreaterThan(Double(metrics[2].last?.activeTimeInViewMs ?? 0), 100_000 * scale, "active time over both")
     }
 
     #if TELEGRAM_NEWS_FEED_API

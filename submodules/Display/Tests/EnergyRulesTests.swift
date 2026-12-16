@@ -4,7 +4,8 @@ import SwiftSignalKit
 @testable import Display
 
 /// Automatic Power Saving follows the system's energy signals on an iPhone too (first shipped for iPad, audit B-3):
-/// a serious or critical thermal state, Low Power Mode, and iOS 27's reduced-resource-usage request. The rules are
+/// a serious or critical thermal state and Low Power Mode (iOS 27's reduced-resource-usage request is logged only, owner
+/// decision 2026-12-16). The rules are
 /// the iPad's: the user's "Off" is never overridden, it turns off again when the signal clears (restoring the user's
 /// own switches), the thermal signal has hysteresis, and the battery alert describes only the battery.
 final class EnergyRulesTests: XCTestCase {
@@ -54,7 +55,7 @@ final class EnergyRulesTests: XCTestCase {
         XCTAssertTrue(systemRequestsEnergySaving(self.conditions(thermal: .serious)))
         XCTAssertTrue(systemRequestsEnergySaving(self.conditions(thermal: .critical)))
         XCTAssertTrue(systemRequestsEnergySaving(self.conditions(lowPower: true)))
-        XCTAssertTrue(systemRequestsEnergySaving(self.conditions(reduced: true)))
+        XCTAssertFalse(systemRequestsEnergySaving(self.conditions(reduced: true)), "reduced resource usage alone stays out of Power Saving")
     }
 
     /// The phone used to ignore every signal (`TabletSecondBatchRulesTests.test_phone_systemSignalsAreIgnored`, removed).
@@ -62,7 +63,7 @@ final class EnergyRulesTests: XCTestCase {
         for thermal: ProcessInfo.ThermalState in [.nominal, .fair, .serious, .critical] {
             for lowPower in [false, true] {
                 for reduced in [false, true] {
-                    let expected = thermal == .serious || thermal == .critical || lowPower || reduced
+                    let expected = thermal == .serious || thermal == .critical || lowPower
                     XCTAssertEqual(systemRequestsEnergySaving(self.conditions(thermal: thermal, lowPower: lowPower, reduced: reduced)), expected)
                 }
             }
@@ -109,10 +110,7 @@ final class EnergyRulesTests: XCTestCase {
         if #available(iOS 27.0, *) {
             current = self.conditions(reduced: true)
             center.post(name: UIApplication.systemPrefersReducedResourceUsageDidChangeNotification, object: nil)
-            XCTAssertEqual(values.last, true)
-            current = self.conditions()
-            center.post(name: UIApplication.systemPrefersReducedResourceUsageDidChangeNotification, object: nil)
-            XCTAssertEqual(values.last, false, "reduced resource usage clears at once")
+            XCTAssertEqual(values.last, false, "reduced resource usage does not turn Power Saving on")
         }
 
         current = self.conditions(thermal: .serious)
@@ -167,6 +165,14 @@ final class EnergyRulesTests: XCTestCase {
         XCTAssertTrue(automaticEnergySavingIsOn(activationThreshold: 15, batteryLevel: 1.0, systemRequests: monitor.requestsEnergySaving))
         current = self.conditions()
         XCTAssertFalse(automaticEnergySavingIsOn(activationThreshold: 15, batteryLevel: 1.0, systemRequests: monitor.requestsEnergySaving))
+    }
+
+    /// The r1215 report: a cool iPhone at 35% battery, the slider at 10%, and iOS 27 asking for reduced resource usage
+    /// for hours. Power Saving stays off; it used to turn on and stop every sticker and emoji in the panels.
+    func test_reducedResourceUsageAboveTheThreshold_staysOff() {
+        let requests = systemRequestsEnergySaving(self.conditions(reduced: true))
+        XCTAssertFalse(automaticEnergySavingIsOn(activationThreshold: 10, batteryLevel: 0.35, systemRequests: requests))
+        XCTAssertTrue(automaticEnergySavingIsOn(activationThreshold: 10, batteryLevel: 0.05, systemRequests: requests), "the battery rule still applies")
     }
 
     /// "Off" is the user's choice: a hot iPhone in Low Power Mode asking for reduced resource usage stays off.

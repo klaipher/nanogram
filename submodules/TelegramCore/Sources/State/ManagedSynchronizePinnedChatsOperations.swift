@@ -112,7 +112,7 @@ func managedSynchronizePinnedChatsOperations(postbox: Postbox, network: Network,
                     let _ = transaction.operationLogRemoveEntry(peerId: entry.peerId, tag: tag, tagLocalIndex: entry.tagLocalIndex)
                 })
                 
-                disposable.set((signal |> delay(2.0, queue: Queue.concurrentDefaultQueue())).start())
+                disposable.set((signal |> delay(OutboxSendDelay.seconds, queue: Queue.concurrentDefaultQueue())).start())
             }
         })
         
