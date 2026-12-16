@@ -29,7 +29,7 @@ final class WatchLoginApproval {
     private let foregroundDisposable = MetaDisposable()
     private let expiryDisposable = MetaDisposable()
     private var candidates: [AccountWithInfo] = []
-    private weak var presented: AlertController?
+    private weak var presented: ViewController?
 
     init(sharedContext: SharedAccountContextImpl) {
         self.sharedContext = sharedContext
@@ -92,7 +92,7 @@ final class WatchLoginApproval {
             case let .presentAlert(account):
                 self.present(account: account, presentationData: presentationData)
             case .dismissAlert:
-                self.presented?.dismissAnimated()
+                self.presented?.dismiss()
                 self.presented = nil
             case let .postNotification(account, sound):
                 self.postNotification(account: account, sound: sound, presentationData: presentationData)
