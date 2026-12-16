@@ -29,6 +29,8 @@ http_archive(
     build_file = "//build-system/lean:lean_toolchain.BUILD",
 )
 
+meson_python = use_repo_rule("//build-system/python:meson_python.bzl", "meson_python")
+
 # The import closure of the sync core's standard-library roots (build-system/lean/lean_stdlib.bzl).
 lean_stdlib_modules = use_repo_rule("//build-system/lean:lean_stdlib.bzl", "lean_stdlib_modules")
 
@@ -340,20 +342,22 @@ http_file(
     ],
 )
 
-# Meson stays on the 1.11 line on purpose: meson.py runs through its `#!/usr/bin/env python3` shebang with the system
-# Python (3.9 from Xcode, also the only Python in the tart VMs). 1.11.x still accepts Python >= 3.7 (it only prints an
-# end-of-life notice on 3.9); Meson 1.12 needs Python >= 3.10 and exits at once on 3.9.
+# Meson 1.12 needs Python >= 3.10, but the system Python (3.9 of Xcode, also the only one in the tart VMs) is older. It
+# therefore runs on `@meson_python`, a pinned python-build-standalone CPython (build-system/python/meson_python.bzl);
+# the genrule calls `python3 meson.py`, never the shebang, so no system Python, Homebrew or uv is involved at build time.
 _MESON_BUILD = """
 package(default_visibility = ["//visibility:public"])
 exports_files(["meson.py"])
 filegroup(name = "all", srcs = glob(["**"], exclude = ["test cases/**", "manual tests/**", "docs/**"]))
 """
 
+meson_python(name = "meson_python")
+
 http_archive(
     name = "meson",
-    sha256 = "698feae069cef3ecd4d7aaf281d7df359bdfcf555a9a1564383d3b913fa8a736",
-    strip_prefix = "meson-1.11.2",
-    urls = ["https://github.com/mesonbuild/meson/releases/download/1.11.2/meson-1.11.2.tar.gz"],
+    sha256 = "ab0a6ca09f8ef70c564c8241fb5a23957886a0b53fb58412b5e07eaf07dba743",
+    strip_prefix = "meson-1.12.1",
+    urls = ["https://github.com/mesonbuild/meson/releases/download/1.12.1/meson-1.12.1.tar.gz"],
     build_file_content = _MESON_BUILD,
 )
 

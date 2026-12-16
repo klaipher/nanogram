@@ -52,7 +52,7 @@ elif [ "$ARCH" = "macos_arm64" ]; then
   cmake -G"Unix Makefiles" -DCMAKE_TOOLCHAIN_FILE=toolchain.cmake -DCMAKE_OSX_SYSROOT="$SYSROOT" -DCMAKE_OSX_ARCHITECTURES=arm64 $COMMON_ARGS "$SOURCE_DIR"
   JOBS=$(/usr/sbin/sysctl -n hw.ncpu)
 elif [ "$ARCH" = "linux_arm64" ] || [ "$ARCH" = "linux_x86_64" ]; then
-  # Native Linux build with the system cmake, as dav1d's uses the system meson.
+  # Native Linux build with the system cmake (dav1d's meson runs on the pinned @meson_python).
   cmake -G"Unix Makefiles" -DCMAKE_POSITION_INDEPENDENT_CODE=ON $COMMON_ARGS "$SOURCE_DIR"
   JOBS=$(nproc)
 else

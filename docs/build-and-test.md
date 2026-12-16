@@ -23,8 +23,12 @@ The build needs `TELEGRAM_CODESIGNING_GIT_PASSWORD` in the environment. It is se
 
 **Native-library builds (genrules in `third-party/*` and `submodules/ffmpeg`).** The build tools are pinned external repos in
 `MODULE.bazel`, extracted once and listed in each genrule's `tools`: CMake 4.5.1 (`@cmake//:cmake`, only the CLI and its
-Modules/Templates), Ninja 1.13.2 (`@ninja//:ninja`), Meson 1.11.2 (`@meson//:meson.py`; the last line that runs on
-Xcode's Python 3.9, 1.12 needs 3.10). A genrule puts their absolute
+Modules/Templates), Ninja 1.13.2 (`@ninja//:ninja`), Meson 1.12.1 (`@meson//:meson.py`). Meson 1.12 needs Python 3.10 or newer, and the system Python (Xcode, tart VMs) is 3.9,
+so the dav1d genrule runs `python3 meson.py` on `@meson_python`: a python-build-standalone CPython 3.13.18 pinned by sha256
+(`build-system/python/meson_python.bzl`, one archive per host OS and arch, downloaded by Bazel on first use into the
+repository cache). No uv, Homebrew or system Python is needed at build time; `tg doctor` checks the pins
+(`tools/dev/native/check_meson_python.py`). `meson.py` is never run through its shebang. To bump the interpreter, change
+`PYTHON`, `TAG` and the four sha256 values (from the release's `SHA256SUMS`) together. A genrule puts their absolute
 directories at the front of `PATH`; nothing resolves a host `cmake`. The CMake-built libraries (libwebp, libjpeg-turbo,
 td, yasm, flatc) use `-G Ninja` and `cmake --build . --parallel N`. Every genrule fails on an unknown
 `$(TARGET_CPU)` and deletes its scratch tree (source copy, build tree, objects) once the declared outputs are copied out.

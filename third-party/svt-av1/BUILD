@@ -1,8 +1,8 @@
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
 
-# SVT-AV1 v4.2.0 at 9292ec8e32bce26f781f277ec8739b53426c4300 (https://gitlab.com/AOMediaCodec/SVT-AV1), the parts the
-# encoder library build needs. Built with its own CMake (static, Release in every configuration, RTC build).
+# SVT-AV1 v4.3.1 at 462771f87694e959cc1d3f9addde23d7015662e3 (https://github.com/AOMediaCodec/SVT-AV1, the canonical
+# repository since 4.3.0), unmodified, the parts the encoder library build needs. Built with its own CMake (static, Release in every configuration, RTC build).
 
 headers = [
     "EbConfigMacros.h",
