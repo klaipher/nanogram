@@ -2599,7 +2599,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 if !bitmapSites.isEmpty {
                     let reportedSites = bitmapSites
                     DispatchQueue.main.async { [weak self] in
-                        self?.runBitmapHolderReport(sites: reportedSites, episodeId: episodeId, deferrals: 0)
+                        self?.runBitmapHolderReport(sites: reportedSites, deferrals: 0)
                     }
                 }
             }
@@ -2610,7 +2610,10 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     /// scrolling or touching (BitmapHolderReportPolicy): a pass deferred for interaction is asked again after 2 s, up to 5
     /// times, then dropped until the next 30 s memory line. A run loop in a mode other than the default one is tracking
     /// (a scroll, a touch in progress).
-    private func runBitmapHolderReport(sites: [DCTBitmapSite], episodeId: String, deferrals: Int) {
+    private func runBitmapHolderReport(sites: [DCTBitmapSite], deferrals: Int) {
+        guard self.isInForegroundValue, Logger.shared.logToFile else {
+            return
+        }
         let isInteracting = RunLoop.main.currentMode != .default
         switch self.bitmapHolderReportPolicy.decide(siteLengths: sites.map { $0.length }, now: CFAbsoluteTimeGetCurrent(), isInteracting: isInteracting) {
         case .skipReportedRecently:
@@ -2620,9 +2623,10 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 return
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + BitmapHolderReportPolicy.retryDelay) { [weak self] in
-                self?.runBitmapHolderReport(sites: sites, episodeId: episodeId, deferrals: deferrals + 1)
+                self?.runBitmapHolderReport(sites: sites, deferrals: deferrals + 1)
             }
-        case .run:
+        case let .run(due):
+            let dueSites = sites.filter { due.contains($0.length) }
             var windowLayers: [CALayer] = []
             for scene in UIApplication.shared.connectedScenes {
                 if let windowScene = scene as? UIWindowScene {
@@ -2631,8 +2635,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                     }
                 }
             }
-            for line in DCTBitmapHolderDiagnostics.fullReport(windowLayers: windowLayers, sites: sites) {
-                Logger.shared.log("App \(episodeId)", line)
+            for line in DCTBitmapHolderDiagnostics.fullReport(windowLayers: windowLayers, sites: dueSites) {
+                Logger.shared.log("App \(self.episodeId)", line)
             }
         }
     }

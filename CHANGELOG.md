@@ -4,6 +4,9 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- **Bitmap diagnostics.** The deferred report reads the delegate’s episode ID directly, rechecks logging and foreground
+  state and visits only buffer sizes due for a report. A new size no longer triggers another layer walk for a recent one.
+
 - **Regression-hunt fixes (r1215): the Premium note cannot be bypassed, forum list retry, push release timer, News-off reporter, stickers in snapshots, records.**
   (H1/M1) The store build's neutral "This is a Telegram Premium feature." note was shown only by the three
   `SharedAccountContext.makePremium*Controller` factories, through `StorePremiumNoteController`, an invisible
@@ -82,6 +85,8 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
   screen pixels it fills (fitted rect from the source axes) instead of the full size. (S3) `mediaGridMessagePhoto` thumbnail size is
   `min(400, aspect-filled draw x scale)` instead of a fixed 400. Tests: `MediaPlayerScrubbingNodeSuspensionTests`,
   `LazyFramePreviewTests`, `CentralPageGateTests`, `InstantVideoPlaybackVisibilityTests`, `ViewingDecodeSizeTests`.
+
+## 13.5 (202612171623) — 2026-12-17 — 2ec25c972 (TestFlight, since 202612171419 / 3ae8dbceb)
 
 - **Review of the round-3 commit (e87d4f755), fixes.** (a) The display link is never asked for 15 Hz (`linkFramesPerSecond`:
   30 up to 30 fps, else 60): the link does not run below 30 Hz, and 15 only made halved 20/24/25 fps stickers alternate

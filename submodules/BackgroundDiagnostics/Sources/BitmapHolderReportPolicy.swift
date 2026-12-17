@@ -12,7 +12,7 @@ public struct BitmapHolderReportPolicy: Sendable, Equatable {
     public static let maximumDeferrals = 5
 
     public enum Decision: Sendable, Equatable {
-        case run
+        case run([Int])
         /// Every site was reported within `minimumInterval`.
         case skipReportedRecently
         /// The user is scrolling or touching: ask again after `retryDelay`.
@@ -43,6 +43,6 @@ public struct BitmapHolderReportPolicy: Sendable, Equatable {
         for length in due {
             self.lastReported[length] = now
         }
-        return .run
+        return .run(due)
     }
 }
