@@ -4,6 +4,28 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- **Emoji: the 64x64 px frames' bitmaps are freed again** (device build 202612170103, report 2026-12-17 08:58: the
+  16 384 byte buffers made by `ItemAnimationContext.Frame.init` (.rgba) per tick stayed alive, sampled live ~2960 of made
+  ~2976, the `<=16K` bucket at 3343 buffers / 50.6 MB, while the frames themselves were freed (frames live 12 of 11 376
+  made). The leak witnesses showed 17 of 17 checked 64x64 frames "BYTES OUTLIVE IMAGE": the CGImage freed, its data
+  provider still +2 (the two references Core Animation holds while an image is on screen) for ~2 min, one of them +0 at
+  death and +2 later, i.e. taken after the commit. Every other frame size (112x112 x5874, 96x96, 160x160) also showed +2
+  at death but its buffers were freed.) What sets the 64x64 frames apart: 64 rows of 256 bytes are exactly one 16 KB page,
+  and malloc gives a 16 384 byte block page aligned (64 of 64 in the simulator); 112x112 / 96x96 / 160x160 are page
+  aligned too but not whole pages. How: `dctFrameImageBytesPerRow` pads a frame image's row by one cache line (64 bytes;
+  16 or 4 for heights that are multiples of 256) when row x height would be a whole number of pages, so a 64x64 frame is
+  320 x 64 = 20 480 bytes (and 128x128 576 x 128); `Frame.init` copies the cache rows one by one into the padded rows, and
+  `imageFromYuva` (a tinted target shown a YUVA frame) uses the same rule. Other sizes are made exactly as before; nothing
+  shown changes (the image reads `width` pixels a row), cost a 64-row copy loop and 4 KB more per live 64x64 frame (~12
+  live). The simulator does not reproduce the hold: a standalone experiment app (CGImages made as `ASCGImageBuffer` makes
+  them, 24 layers in a real window scene, 90 commits each, 17 configurations: 64x64 at 256 / 272 byte rows, malloc /
+  16 KB-aligned / offset, with and without contentsSwizzle AAAA, sRGB / P3, 72, 80, 112, 128, 32 px) freed every buffer,
+  provider +2 while shown and released after, so the fix is confirmed only by the next device report: the 16 384 byte site
+  should be gone, renderer frames show up as a 20 480 byte site whose live stays near the frames live (tens) while made
+  grows, and the witnesses for 20480B read "released". The diagnostics stay. Tests: `FrameBufferPageLengthTests` (no
+  frame image of whole pages for 64x64 / 128x128 / YUVA-to-image, the same pixels as the cache frame, other sizes keep
+  their rows, the rule for awkward heights); `DCTMultiAnimationRendererImplTests` 95 tests, 0 failures (7 new).
+
 - **Crash fix: the memory log's leak-witness search no longer asks Core Animation for presentation layers.** `layer.presentation()` copies a layer through `init(layer:)`, which `MediaPlayerNodeLayer` does not implement, so TestFlight 202612170103 trapped in `MediaPlayerNodeLayer.init(layer:)` < `DCTWitnessSearch.walk(root:)` while a video preview played and the 64x64 site was over its threshold (TestFlight crash 2026-12-17 09:14). The walk reads model contents and animations only (`DCTFrameLeakWitnesses.swift`); test `testSearchDoesNotCopyLayersForPresentation`.
 
 ## 13.5 (202612170103) — 2026-12-17 — 9b8cc8a63 (TestFlight; since 202612162201 / d59a25d69)

@@ -313,6 +313,41 @@ func itemFrameAdvance(frameDuration: Double, remainingDuration: Double, advanceT
     return (updatedRemainingDuration, nil)
 }
 
+// The row length for a frame image's bitmap, at least `minimum`, chosen so the bitmap (row length x height) is never a
+// whole number of pages.
+//
+// r1215 device build 202612170103 (iPhone, iOS 27): the 64x64 frames' buffers (64 x 256 = 16 384 bytes, exactly one
+// 16 KB page; malloc gives a block of that size page aligned) were never freed: ~2960 alive of ~2976 made, 50 MB after a
+// few minutes of chats. Their images were freed, but the images' data providers stayed retained twice by Core
+// Animation (the two references it holds while an image is on screen) for as long as watched, appearing after the
+// layer was committed. Frames of every other size the renderer makes (112x112, 96x96, 160x160: page aligned too, not
+// a whole number of pages) dropped those references and were freed. The simulator does not reproduce it: there every
+// size, alignment and contentsSwizzle is released (17 configurations, 2160 frames each, all freed). So the only
+// property that tells the leaking frames apart is a bitmap of whole pages; a row padded by one cache line (64 bytes,
+// keeping the row alignment) makes 64x64 20 480 bytes, like the sizes that are freed. Nothing shown changes: the image
+// reads `width` pixels of each row. Heights where 64 bytes still give whole pages (multiples of 256) take a 16 or
+// 4 byte pad; where none helps (heights that are multiples of 4096) the row is kept.
+func dctFrameImageBytesPerRow(minimum: Int, height: Int, pageSize: Int = Int(getpagesize())) -> Int {
+    guard minimum > 0, height > 0, pageSize > 0 else {
+        return minimum
+    }
+    let (length, overflow) = minimum.multipliedReportingOverflow(by: height)
+    if overflow || length % pageSize != 0 {
+        return minimum
+    }
+    for pad in [64, 16, 4] {
+        let (rowBytes, rowOverflow) = minimum.addingReportingOverflow(pad)
+        if rowOverflow {
+            return minimum
+        }
+        let (paddedLength, paddedOverflow) = rowBytes.multipliedReportingOverflow(by: height)
+        if !paddedOverflow && paddedLength % pageSize != 0 {
+            return rowBytes
+        }
+    }
+    return minimum
+}
+
 final class ItemAnimationContext {
     final class Frame {
         let frame: AnimationCacheItemFrame
@@ -347,15 +382,31 @@ final class ItemAnimationContext {
 
             switch frame.format {
             case let .rgba(data, width, height, bytesPerRow):
-                guard let context = DrawingContext(size: CGSize(width: CGFloat(width), height: CGFloat(height)), scale: 1.0, opaque: false, bytesPerRow: bytesPerRow) else {
+                // Never a whole number of pages (dctFrameImageBytesPerRow): 64x64 frames otherwise leak on device.
+                let imageBytesPerRow = dctFrameImageBytesPerRow(minimum: bytesPerRow, height: height)
+                guard let context = DrawingContext(size: CGSize(width: CGFloat(width), height: CGFloat(height)), scale: 1.0, opaque: false, bytesPerRow: imageBytesPerRow) else {
                     return nil
                 }
+                let destination = context.bytes
 
-                data.withUnsafeBytes { bytes -> Void in
-                    memcpy(context.bytes, bytes.baseAddress!, height * bytesPerRow)
+                let copied = data.withUnsafeBytes { bytes -> Bool in
+                    guard let source = bytes.baseAddress, bytes.count >= height * bytesPerRow else {
+                        return false
+                    }
+                    if imageBytesPerRow == bytesPerRow {
+                        memcpy(destination, source, height * bytesPerRow)
+                    } else {
+                        for row in 0 ..< height {
+                            memcpy(destination.advanced(by: row * imageBytesPerRow), source.advanced(by: row * bytesPerRow), bytesPerRow)
+                        }
+                    }
+                    return true
+                }
+                guard copied else {
+                    return nil
                 }
                 // Read before generateImage: the context gives no bytes after it.
-                let bytesAddress = UInt(bitPattern: context.bytes)
+                let bytesAddress = UInt(bitPattern: destination)
 
                 guard let image = context.generateImage() else {
                     return nil
@@ -423,7 +474,8 @@ final class ItemAnimationContext {
             guard case let .yuva(y, u, v, a) = self.frame.format else {
                 return nil
             }
-            guard let context = DrawingContext(size: CGSize(width: CGFloat(y.width), height: CGFloat(y.height)), scale: 1.0, opaque: false) else {
+            let imageBytesPerRow = dctFrameImageBytesPerRow(minimum: DeviceGraphicsContextSettings.shared.bytesPerRow(forWidth: y.width), height: y.height)
+            guard let context = DrawingContext(size: CGSize(width: CGFloat(y.width), height: CGFloat(y.height)), scale: 1.0, opaque: false, bytesPerRow: imageBytesPerRow) else {
                 return nil
             }
             var destination = vImage_Buffer(data: context.bytes, height: vImagePixelCount(y.height), width: vImagePixelCount(y.width), rowBytes: context.bytesPerRow)
