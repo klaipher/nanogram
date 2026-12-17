@@ -53,7 +53,21 @@ public enum MessageWidgetLocalSettings {
     /// switch is not shown. The server's kill switch, the placement (the pill where the app has no extension) and
     /// Lockdown Mode come on top (`chatMessageWidgetRenderingEnabled`).
     public static func widgetsRun(defaults: UserDefaults = .standard, allowedByBuild: Bool) -> Bool {
-        return allowedByBuild && self.widgetsEnabled(defaults: defaults)
+        return self.buildAllowsWidgets(allowedByBuild) && self.widgetsEnabled(defaults: defaults)
+    }
+
+    /// `allowedByBuild`, or true in a process that runs widgets itself (`runWidgetsInThisProcess()`: only the widget
+    /// harness calls it; the app never does), so the harness, built like a store build, still runs its widgets.
+    public static func buildAllowsWidgets(_ allowedByBuild: Bool) -> Bool {
+        return allowedByBuild || self.processRunsWidgetsItself()
+    }
+
+    static func processRunsWidgetsItself() -> Bool {
+        self.processLock.lock()
+        defer {
+            self.processLock.unlock()
+        }
+        return self.processRunsWidgets
     }
 
     /// Whether widgets may get the wallet (`MessageWidgetWalletAvailability.isReady`). False in the app whatever is stored.

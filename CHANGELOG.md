@@ -4,6 +4,8 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- **Widget harness: widgets run again in the test host** (regression of ea3669350, found by the pre-push hook: 33 of 68 `WidgetHarnessTests` failed "the widget never ran", the harness is built like a store build). `MessageWidgetLocalSettings.buildAllowsWidgets(_:)` lifts the store gate only in a process that runs widgets itself (`runWidgetsInThisProcess()`, called by the harness alone); the app never calls it, so store and TestFlight builds still never run widgets. Used by `widgetsRun(allowedByBuild:)` and the pill reason. Test: `testOnlyAProcessThatRunsWidgetsItselfLiftsTheStoreGate`; `MessageWidgetTests` passed.
+
 - **CPU stickers show surfaces, not a bitmap per frame** (owner, 2026-12-17; study in ~/traces/render-study).
   `SoftwareAnimationRenderer` made, for every YUVA frame of a Lottie sticker, a new bitmap (`decodeYUVAToRGBA` into a new
   `DrawingContext`, a new `CGImage` as contents): 576 KB written and 36 page faults per frame at 384 px, and on device

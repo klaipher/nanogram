@@ -637,7 +637,7 @@ public final class ChatMessageWidgetBubbleContentNode: ChatMessageBubbleContentN
                     statusApply = nil
                 }
                 let presentationData = item.presentationData
-                let pillReason = chatMessageWidgetPillReason(placement: placement, localSwitchOn: MessageWidgetLocalSettings.widgetsRun(allowedByBuild: StorePurchasePolicy.current.runsBotWidgets), policy: HardenedMediaPolicy.current, buildAllowsWidgets: StorePurchasePolicy.current.runsBotWidgets)
+                let pillReason = chatMessageWidgetPillReason(placement: placement, localSwitchOn: MessageWidgetLocalSettings.widgetsRun(allowedByBuild: StorePurchasePolicy.current.runsBotWidgets), policy: HardenedMediaPolicy.current, buildAllowsWidgets: MessageWidgetLocalSettings.buildAllowsWidgets(StorePurchasePolicy.current.runsBotWidgets))
                 let pillStrings = chatMessageWidgetPillStrings(reason: pillReason, strings: presentationData.strings)
                 let pillColors = UnsupportedContentPillColors(
                     fill: selectDateFillStaticColor(theme: presentationData.theme.theme, wallpaper: presentationData.theme.wallpaper),

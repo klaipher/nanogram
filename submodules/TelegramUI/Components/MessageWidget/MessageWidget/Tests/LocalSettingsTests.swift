@@ -70,6 +70,14 @@ final class LocalSettingsTests: XCTestCase {
         XCTAssertFalse(MessageWidgetLocalSettings.widgetsRun(defaults: defaults, allowedByBuild: true))
     }
 
+    /// The store gate holds in the app: only a process that runs widgets itself (the widget harness, which calls
+    /// `runWidgetsInThisProcess()`; this test process never does) lifts it.
+    func testOnlyAProcessThatRunsWidgetsItselfLiftsTheStoreGate() {
+        XCTAssertFalse(MessageWidgetLocalSettings.processRunsWidgetsItself())
+        XCTAssertFalse(MessageWidgetLocalSettings.buildAllowsWidgets(false))
+        XCTAssertTrue(MessageWidgetLocalSettings.buildAllowsWidgets(true))
+    }
+
     /// The wallet stays off in the app whatever is stored: no screen offers it. This test process never calls
     /// `runWidgetsInThisProcess()`.
     func testTheAppNeverGivesWidgetsTheWallet() {
