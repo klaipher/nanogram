@@ -24,6 +24,8 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
   view) and the reply pattern tiles (`DCTSurfaceSnapshotSimpleLayer`) draw a CGImage of their surface, actions disabled,
   contents restored in the same transaction, so the delete-message dust snapshot keeps them.
 
+## 13.5 (202612171305) — 2026-12-17 — 61505a1b5 (TestFlight; since 202612171043 / c7a3d7643)
+
 - **Sticker review fixes (CPU surfaces, power-saving rate, display-link catch-up)** (owner, 2026-12-17; Opus review of dd37e3942 and 1b8de3d2d).
   A. CPU sticker surfaces are now pooled IOSurface-backed `32BGRA` pixel buffers, written with the same per-pixel
   `decodeYUVAToRGBA` the bitmap path uses (premultiplied, same bytes) and tagged with the bitmap path's colour space
