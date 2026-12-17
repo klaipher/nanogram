@@ -73,13 +73,10 @@ enum AnimatedStickerClockPolicy {
         return max(1, (contentFramesPerSecond + divisor - 1) / divisor)
     }
 
-    /// The rate the shared display link is asked for: 15 when every sticker shows at most 15 frames per second (halved 30
-    /// fps ones: the link then calls back every second refresh of the 30 Hz the system runs the screen at, and the
-    /// decode queue is not woken for the refreshes in between), 30 up to 30 fps, else 60.
+    /// The rate the shared display link is asked for: 30 up to 30 fps, else 60. (Never lower: the link does not run below
+    /// 30 Hz, and a 15 Hz request would only make the refreshes of rates that do not divide 15, such as a halved 20, 24 or
+    /// 25 fps sticker, alternate between short and long intervals. A refresh with nothing due costs no decode-queue hop.)
     static func linkFramesPerSecond(highestRate: Int) -> Int {
-        if highestRate > 30 {
-            return 60
-        }
-        return highestRate <= 15 ? 15 : 30
+        return highestRate > 30 ? 60 : 30
     }
 }

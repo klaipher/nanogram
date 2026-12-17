@@ -170,11 +170,11 @@ final class SoftwareAnimationRenderer: ASDisplayNode, AnimationRenderer {
         self.surfacePool.releaseUnused()
     }
     
-    /// The sticker paused or stopped: the buffers it does not show are given back, but one: the sticker comes back to
-    /// the screen sooner than not, and the frame after the one shown needs a free buffer (three new IOSurfaces on every
-    /// resume otherwise).
-    func releaseIdleResources() {
-        self.surfacePool.releaseUnused(keepingFree: 1)
+    /// The sticker paused or stopped: the buffers it does not show are given back, but one when it only paused: it comes
+    /// back to the screen sooner than not, and the frame after the one shown needs a free buffer (three new IOSurfaces on
+    /// every resume otherwise). A stopped one keeps the frame it shows only.
+    func releaseIdleResources(keepingAFreeBuffer: Bool) {
+        self.surfacePool.releaseUnused(keepingFree: keepingAFreeBuffer ? 1 : 0)
     }
     
     override func didLoad() {

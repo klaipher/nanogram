@@ -183,6 +183,34 @@ final class AnimatedStickerFrameScheduleTests: XCTestCase {
         return (advanced, shown, last)
     }
 
+    /// The refreshes a halved sticker is shown at, on a 60 Hz link: evenly spaced (within one refresh of the exact interval),
+    /// each moving the content on by the divisor, whether the source can skip or must decode what it passes.
+    func testHalvedStickersWhoseRateDoesNotDivideTheLinkAreShownAtEvenIntervals() {
+        for fps in [20, 24, 25, 30, 60] {
+            for canCatchUp in [true, false] {
+                var schedule = AnimatedStickerFrameSchedule()
+                schedule.catchesUp = true
+                let start: UInt64 = 1_000 * self.second + 7
+                schedule.setRateDivisor(2, now: start)
+                schedule.add(id: 1, framesPerSecond: fps, repeats: true, canCatchUp: canCatchUp, now: start)
+                var shownAt: [Int] = []
+                for tick in 0 ..< 600 {
+                    let now = start + UInt64(Double(tick) * 1e9 / 60.0)
+                    for due in schedule.takeDueFrames(now: now) {
+                        XCTAssertEqual(due.advance, 2, "\(fps) fps halved, canCatchUp \(canCatchUp), tick \(tick): the divisor, no extra frame")
+                        shownAt.append(tick)
+                    }
+                }
+                let intervals = zip(shownAt.dropFirst(), shownAt).map { $0 - $1 }
+                let exact = 60.0 * 2.0 / Double(fps)
+                XCTAssertGreaterThan(intervals.count, 50)
+                for interval in intervals {
+                    XCTAssertEqual(Double(interval), exact, accuracy: 1.0, "\(fps) fps halved, canCatchUp \(canCatchUp)")
+                }
+            }
+        }
+    }
+
     func testContentSpeedIsExactAtFullAndHalvedRateOnAnyLink() {
         for fps in [1, 12, 20, 24, 25, 30, 60] {
             for divisor in [1, 2] {

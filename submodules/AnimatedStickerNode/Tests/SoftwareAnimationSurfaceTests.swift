@@ -329,11 +329,26 @@ final class SoftwareAnimationSurfaceTests: XCTestCase {
         for index in 0 ..< 8 {
             self.render(renderer, data: makeYuvaFrame(width: self.width, height: self.height, seed: index))
         }
-        renderer.releaseIdleResources()
+        renderer.releaseIdleResources(keepingAFreeBuffer: true)
         let made = SoftwareAnimationSurfaceDiagnostics.snapshot.made
         self.render(renderer, data: makeYuvaFrame(width: self.width, height: self.height, seed: 30))
         XCTAssertEqual(SoftwareAnimationSurfaceDiagnostics.snapshot.made, made, "the first frame after a pause reuses the buffer kept")
         XCTAssertTrue(isSurface(renderer.layer.contents))
+    }
+
+    // A paused sticker keeps its shown buffer and a free one; a stopped one (a finished one-shot) the shown buffer only.
+    func testAStoppedRendererKeepsOnlyTheFrameItShowsWhereAPausedOneKeepsASpareToo() throws {
+        func aliveAfterRelease(keepingAFreeBuffer: Bool) -> Int {
+            let before = SoftwareAnimationSurfaceDiagnostics.snapshot.alive
+            let renderer = self.makeRenderer()
+            for index in 0 ..< 8 {
+                self.render(renderer, data: makeYuvaFrame(width: self.width, height: self.height, seed: index))
+            }
+            renderer.releaseIdleResources(keepingAFreeBuffer: keepingAFreeBuffer)
+            return SoftwareAnimationSurfaceDiagnostics.snapshot.alive - before
+        }
+        XCTAssertEqual(aliveAfterRelease(keepingAFreeBuffer: false), 1, "stopped: the shown buffer only")
+        XCTAssertEqual(aliveAfterRelease(keepingAFreeBuffer: true), 2, "paused: the shown buffer and a spare")
     }
 
     func testBackgroundAndMemoryWarningReleaseEveryPoolsFreeBuffers() throws {

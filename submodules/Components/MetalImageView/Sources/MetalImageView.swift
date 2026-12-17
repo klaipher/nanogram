@@ -278,7 +278,13 @@ open class MetalImageLayer: CALayer {
     /// `render(in:)` (the snapshot of a deleted message that turns to dust, a share image) draws a layer's `contents` itself,
     /// in the process, and may draw nothing for an IOSurface, as a CGImage never did: while it renders, the layer's contents
     /// are a copy of the surface it shows, put back in the same transaction.
+    /// The swap changes the model layer, so it is made on the main thread only (where the display link's `present` writes the
+    /// contents too); off it the layer draws as it is.
     override open func render(in ctx: CGContext) {
+        guard Thread.isMainThread else {
+            super.render(in: ctx)
+            return
+        }
         let contents = self.contents
         guard let contents, CFGetTypeID(contents as CFTypeRef) == IOSurfaceGetTypeID(), let image = self.currentFrameImage() else {
             super.render(in: ctx)

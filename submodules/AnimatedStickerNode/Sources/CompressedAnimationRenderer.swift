@@ -65,7 +65,7 @@ final class CompressedAnimationRenderer: ASDisplayNode, AnimationRenderer {
     }
     
     /// The sticker paused or stopped: the surfaces of the layer's pool that are not shown are given back.
-    func releaseIdleResources() {
+    func releaseIdleResources(keepingAFreeBuffer: Bool) {
         (self.layer as? MetalImageLayer)?.trimSurfaces()
     }
     

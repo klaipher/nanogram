@@ -425,11 +425,11 @@ final class AnimatedStickerDisplayLinkClockTests: XCTestCase {
         self.spin(0.05)
     }
 
-    func testHalvedThirtyFpsStickersAskForTheFifteenHertzLinkAndKeepTheirSpeed() {
+    func testHalvedThirtyFpsStickersAskForTheThirtyHertzLinkAndKeepTheirSpeed() {
         let fixture = self.makeFixture(divisor: 2)
         let playback = self.add(fixture, id: 1, framesPerSecond: 30)
         self.spin(0.05)
-        XCTAssertEqual(fixture.links.snapshot.requests, [15], "effective 15 fps: a 15 Hz link, not 30")
+        XCTAssertEqual(fixture.links.snapshot.requests, [30], "effective 15 fps: still the 30 Hz link, the lowest there is")
         // 30 Hz refreshes for two seconds: 15 shown frames a second, 30 content frames a second.
         _ = self.fireRefreshes(fixture, count: 60, interval: 1.0 / 30.0)
         playback.invalidate()
@@ -512,8 +512,9 @@ final class AnimatedStickerClockPolicyTests: XCTestCase {
     }
 
     func testLinkRateFollowsTheHighestContentRate() {
-        XCTAssertEqual(AnimatedStickerClockPolicy.linkFramesPerSecond(highestRate: 1), 15)
-        XCTAssertEqual(AnimatedStickerClockPolicy.linkFramesPerSecond(highestRate: 15), 15, "halved 30 fps stickers: the link calls back every second refresh of a 30 Hz screen")
+        XCTAssertEqual(AnimatedStickerClockPolicy.linkFramesPerSecond(highestRate: 1), 30, "never below 30: the link does not run slower, and a lower request only made uneven intervals")
+        XCTAssertEqual(AnimatedStickerClockPolicy.linkFramesPerSecond(highestRate: 12), 30)
+        XCTAssertEqual(AnimatedStickerClockPolicy.linkFramesPerSecond(highestRate: 15), 30)
         XCTAssertEqual(AnimatedStickerClockPolicy.linkFramesPerSecond(highestRate: 16), 30)
         XCTAssertEqual(AnimatedStickerClockPolicy.linkFramesPerSecond(highestRate: 30), 30)
         XCTAssertEqual(AnimatedStickerClockPolicy.linkFramesPerSecond(highestRate: 31), 60)

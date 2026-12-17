@@ -4,6 +4,16 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- **Review of the round-3 commit (e87d4f755), fixes.** (a) The display link is never asked for 15 Hz (`linkFramesPerSecond`:
+  30 up to 30 fps, else 60): the link does not run below 30 Hz, and 15 only made halved 20/24/25 fps stickers alternate
+  between short and long intervals; a refresh with nothing due is still left alone by `isAnythingDue`. (b) A stopped sticker
+  (a finished one-shot) keeps only the buffer it shows; the spare buffer stays for `pause()` only
+  (`releaseIdleResources(keepingAFreeBuffer:)`). (c) `AnimatedStickerFrameSource.passFrame()` returns the frame when the
+  pass reached the end of the data (the cached source decides the loop end by its data, not its header): the frame is made
+  for real and kept by `skipFrames`, so one-shot and counted playbacks complete. (d) `VideoStickerFrameSourceCache.hasAllFrames`
+  reads the last table entry first: a cache that is still filling costs one read, not up to 300. (e) `MetalImageLayer.render(in:)`
+  swaps contents on the main thread only.
+
 - **Sticker/GIF render review round 3** (Opus review of c1eea2321..c31592740; each finding re-checked in code first).
   1. GIF judder on a 30 Hz link: `BatchVideoRenderingContext.updateRendering` judges the frames on the tick, against
   `SharedDisplayLinkDriver.lastTargetTimestamp` (was `CACurrentMediaTime()` in the decode completion, i.e. tick + a decode that

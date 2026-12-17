@@ -63,12 +63,13 @@ protocol AnimationRenderer: ASDisplayNode {
     
     func setOverlayColor(_ color: UIColor?, replace: Bool, animated: Bool)
     
-    /// The sticker paused or stopped: pooled buffers it does not show can go.
-    func releaseIdleResources()
+    /// The sticker paused or stopped: pooled buffers it does not show can go. `keepingAFreeBuffer`: a paused sticker keeps
+    /// one free buffer for its resume, a stopped one does not.
+    func releaseIdleResources(keepingAFreeBuffer: Bool)
 }
 
 extension AnimationRenderer {
-    func releaseIdleResources() {
+    func releaseIdleResources(keepingAFreeBuffer: Bool) {
     }
     
     var snapshotContents: Any? {

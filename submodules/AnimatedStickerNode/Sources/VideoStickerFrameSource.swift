@@ -246,7 +246,12 @@ final class VideoStickerFrameSourceCache {
         guard count > 0, count <= maximumFrameCount else {
             return false
         }
-        for index in 0 ..< count {
+        // The last frame first: the frames are stored in order, so a cache that is still filling is found out with one
+        // read of the table instead of a walk over all of it.
+        guard case .range = self.readFrameRange(index: count - 1) else {
+            return false
+        }
+        for index in 0 ..< count - 1 {
             guard case .range = self.readFrameRange(index: index) else {
                 return false
             }

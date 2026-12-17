@@ -85,6 +85,37 @@ final class AnimatedStickerSourcePassTests: XCTestCase {
         }
     }
 
+    /// The data of a cached sticker ends before the header's frame count says (a header that disagrees with its data): the
+    /// frame that ends the data ends the loop, and a skip through the queue keeps it, so a one-shot or counted playback
+    /// still completes.
+    func testAPassThatReachesTheEndOfTheDataKeepsThatFrameAsTheLoopsLast() {
+        var (data, frames) = self.makeCachedStickerData(frameCount: 6, width: 8, height: 8)
+        // The header claims 20 frames; the file holds 6.
+        var claimed = Int32(20)
+        withUnsafeBytes(of: &claimed) { bytes in
+            data.replaceSubrange(4 ..< 8, with: bytes)
+        }
+        let queue = self.queue
+        queue.sync {
+            guard let source = AnimatedStickerCachedFrameSource(queue: queue, data: data, complete: true, notifyUpdated: {}) else {
+                return XCTFail("no source")
+            }
+            for _ in 0 ..< 5 {
+                XCTAssertNil(source.passFrame())
+            }
+            let last = source.passFrame()
+            XCTAssertEqual(last?.isLastFrame, true, "the sixth frame ends the data")
+            XCTAssertEqual(last?.data, frames[5], "and it is made for real")
+            XCTAssertEqual(source.frameIndex, 0, "the loop starts over")
+
+            let frameQueue = AnimatedStickerFrameQueue(queue: queue, length: 1, source: source)
+            frameQueue.skipFrames(10)
+            let kept = frameQueue.take(draw: true)
+            XCTAssertEqual(kept?.isLastFrame, true, "a skip over the end keeps the loop's last frame to be shown")
+            XCTAssertEqual(kept?.data, frames[5])
+        }
+    }
+
     private func fixturePath(_ name: String, _ type: String) -> String? {
         let bundles = [Bundle(for: AnimatedStickerSourcePassTests.self), Bundle.main] + Bundle.allBundles
         return bundles.lazy.compactMap({ $0.path(forResource: name, ofType: type) }).first

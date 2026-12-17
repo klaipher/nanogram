@@ -159,7 +159,12 @@ public final class AnimatedStickerFrameQueue {
                 remaining -= 1
             } else if self.source.frameCount > 0 && self.source.frameIndex < self.source.frameCount - 1 {
                 // The decoder has to move on (the next frame depends on this one), but nobody shows it: no frame is made.
-                self.source.passFrame()
+                if let last = self.source.passFrame() {
+                    // The data ended earlier than the header said: that frame ends the loop and is kept.
+                    self.frames.append(last)
+                    self.pendingSkip += remaining
+                    return
+                }
                 remaining -= 1
             } else {
                 guard let frame = self.source.takeFrame(draw: true) else {
@@ -764,18 +769,19 @@ public final class DefaultAnimatedStickerNodeImpl: ASDisplayNode, AnimatedSticke
     public func pause() {
         self.timer.swap(nil)?.invalidate()
         self.scheduleHardwareDecodingSuspension()
-        self.scheduleRenderBufferRelease()
+        self.scheduleRenderBufferRelease(keepsAFreeBuffer: true)
     }
     
     // A sticker that stays paused or stopped gives back the pooled frame buffers its renderer does not show (a pause
-    // while scrolling is short and keeps them).
-    private func scheduleRenderBufferRelease() {
+    // while scrolling is short and keeps them). A paused sticker keeps one free buffer, as it comes back to the screen
+    // sooner than not; a stopped one (a finished one-shot) keeps only the frame it shows.
+    private func scheduleRenderBufferRelease(keepsAFreeBuffer: Bool) {
         let timerHolder = self.timer
         Queue.mainQueue().after(2.0, { [weak self] in
             guard let self, timerHolder.with({ $0 }) == nil else {
                 return
             }
-            self.renderer?.renderer.releaseIdleResources()
+            self.renderer?.renderer.releaseIdleResources(keepingAFreeBuffer: keepsAFreeBuffer)
         })
     }
     
@@ -800,7 +806,7 @@ public final class DefaultAnimatedStickerNodeImpl: ASDisplayNode, AnimatedSticke
         self.reportedStarted = false
         self.timer.swap(nil)?.invalidate()
         self.scheduleHardwareDecodingSuspension()
-        self.scheduleRenderBufferRelease()
+        self.scheduleRenderBufferRelease(keepsAFreeBuffer: false)
         if self.playToCompletionOnStop {
             self.seekTo(.start)
         }

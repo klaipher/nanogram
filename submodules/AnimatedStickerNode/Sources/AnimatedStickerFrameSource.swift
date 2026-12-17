@@ -46,9 +46,12 @@ public protocol AnimatedStickerFrameSource: AnyObject {
     var skipsWithoutDecoding: Bool { get }
     
     func takeFrame(draw: Bool) -> AnimatedStickerFrame?
-    /// Moves on by one frame that is not the loop's last and that nobody shows, with whatever the decoder needs to stay in
-    /// step: a source whose frames depend on the one before decodes it but does not copy the result out.
-    func passFrame()
+    /// Moves on by one frame that nobody shows, with whatever the decoder needs to stay in step: a source whose frames
+    /// depend on the one before decodes it but does not copy the result out. When the frame turns out to be the loop's last
+    /// (a source may only know at the end of its data, whatever its header says) it is returned, made for real, and the
+    /// caller keeps it. Nil for any other frame.
+    @discardableResult
+    func passFrame() -> AnimatedStickerFrame?
     func skipToEnd()
     func skipToFrameIndex(_ index: Int)
 }
@@ -58,8 +61,12 @@ extension AnimatedStickerFrameSource {
         return false
     }
 
-    public func passFrame() {
-        let _ = self.takeFrame(draw: true)
+    @discardableResult
+    public func passFrame() -> AnimatedStickerFrame? {
+        guard let frame = self.takeFrame(draw: true), frame.isLastFrame else {
+            return nil
+        }
+        return frame
     }
 }
 
@@ -167,8 +174,12 @@ public final class AnimatedStickerCachedFrameSource: AnimatedStickerFrameSource 
     /// Decodes the next frame into the running frame buffer (each frame is stored as the difference to the one before) and
     /// moves on, without copying the frame out: the decode is the same, the allocation and the copy of the whole frame are
     /// not made.
-    public func passFrame() {
-        let _ = self.readFrame(draw: true, makesOutput: false)
+    @discardableResult
+    public func passFrame() -> AnimatedStickerFrame? {
+        guard let frame = self.readFrame(draw: true, makesOutput: false), frame.isLastFrame else {
+            return nil
+        }
+        return frame
     }
 
     private func readFrame(draw: Bool, makesOutput: Bool) -> AnimatedStickerFrame? {
@@ -207,6 +218,8 @@ public final class AnimatedStickerCachedFrameSource: AnimatedStickerFrameSource 
                 return
             }
             
+            // The frame that ends the data ends the loop: its output is made even for a pass.
+            let isEndOfData = self.offset + 4 + Int(frameLength) == dataLength && self.dataComplete
             self.offset += 4
             
             if draw {
@@ -242,7 +255,7 @@ public final class AnimatedStickerCachedFrameSource: AnimatedStickerFrameSource 
                                 rhsRest = rhsRest.advanced(by: 1)
                             }
                             
-                            if makesOutput {
+                            if makesOutput || isEndOfData {
                                 frameData = Data(bytes: frameBytes, count: decodeBufferLength)
                             }
                         }

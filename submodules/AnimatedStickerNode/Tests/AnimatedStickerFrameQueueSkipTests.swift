@@ -37,11 +37,13 @@ final class AnimatedStickerFrameQueueSkipTests: XCTestCase {
             return AnimatedStickerFrame(data: Data(count: 4), type: .argb, width: 1, height: 1, bytesPerRow: 4, index: index, isLastFrame: index == self.frameCount - 1, totalFrames: self.frameCount)
         }
 
-        func passFrame() {
+        @discardableResult
+        func passFrame() -> AnimatedStickerFrame? {
             let index = self.next % self.frameCount
             self.next += 1
             self.decoded.append(index)
             self.decodedWithoutOutput.append(index)
+            return nil
         }
 
         func skipToEnd() {
