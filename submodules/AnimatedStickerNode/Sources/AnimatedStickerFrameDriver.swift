@@ -213,7 +213,8 @@ final class AnimatedStickerFrameDriver {
     }
 
     /// Starts a sticker's frames, on the decode queue: the first one interval after now (`repeats` false: that one only).
-    func add(framesPerSecond: Int, repeats: Bool, takeFrame: @escaping TakeFrame, prepareNextFrame: @escaping () -> Void, skipFrames: ((Int) -> Void)? = nil) -> Playback {
+    /// `canCatchUp`: a late tick may advance the sticker by the frames it missed (its source passes frames without decoding).
+    func add(framesPerSecond: Int, repeats: Bool, canCatchUp: Bool = true, takeFrame: @escaping TakeFrame, prepareNextFrame: @escaping () -> Void, skipFrames: ((Int) -> Void)? = nil) -> Playback {
         assert(self.queue.isCurrent())
         if self.schedule.isEmpty {
             // Nothing played: the clock choice and the power state are read again.
@@ -225,7 +226,7 @@ final class AnimatedStickerFrameDriver {
         let id = self.nextId
         let playback = Playback(id: id, driver: self)
         self.registrations[id] = Registration(playback: playback, takeFrame: takeFrame, prepareNextFrame: prepareNextFrame, skipFrames: skipFrames)
-        self.schedule.add(id: id, framesPerSecond: framesPerSecond, repeats: repeats, now: DispatchTime.now().uptimeNanoseconds)
+        self.schedule.add(id: id, framesPerSecond: framesPerSecond, repeats: repeats, canCatchUp: canCatchUp, now: DispatchTime.now().uptimeNanoseconds)
         self.rearm()
         return playback
     }

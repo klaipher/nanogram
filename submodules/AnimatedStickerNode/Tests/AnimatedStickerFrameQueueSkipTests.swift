@@ -100,10 +100,129 @@ final class AnimatedStickerFrameQueueSkipTests: XCTestCase {
                 let frame = frames.take(draw: true)
                 XCTAssertEqual(frame?.index, 9, "skips = \(skips): stops at the last frame")
                 XCTAssertEqual(frame?.isLastFrame, true)
-                // The loop ended: nothing is skipped after it, so the next loop starts at its first frame.
+                // The frames that skip could not pass (3 of the 5) come after it, with the next skip (1): the next loop
+                // goes on at the position it would have been at (7 + 1 + 5 + 1 = frame 4 of the next loop), not from its
+                // first frame.
                 frames.skipFrames(1)
-                XCTAssertEqual(frames.take(draw: true)?.index, 0)
+                XCTAssertEqual(frames.take(draw: true)?.index, 4, "skips = \(skips)")
             }
+        }
+    }
+
+    /// The speed at a halved rate across the loop boundary: a loop of any length takes exactly its length in content
+    /// intervals (it was two more: the loop-ending frame was shown and nothing skipped after it).
+    func testTheLoopBoundaryCostsNoTime() {
+        for skips in [true, false] {
+            for frameCount in [29, 30, 31, 60] {
+                for divisor in [1, 2, 3] {
+                    let source = CountingSource(frameCount: frameCount, skipsWithoutDecoding: skips)
+                    let frames = self.make(source)
+                    frames.syncWith { frames in
+                        var loops = 0
+                        var position = 0
+                        var previous = -1
+                        let ticks = 10 * frameCount / divisor
+                        frames.generateFramesIfNeeded()
+                        for tick in 1 ... ticks {
+                            // The driver's tick: the frame decoded ahead, the divisor's own skip, the next frame decoded.
+                            guard let frame = frames.take(draw: true) else {
+                                return XCTFail("a frame")
+                            }
+                            position = loops * frameCount + frame.index
+                            XCTAssertGreaterThan(position, previous, "never goes back")
+                            previous = position
+                            if frame.isLastFrame {
+                                loops += 1
+                            }
+                            frames.skipFrames(divisor - 1)
+                            frames.generateFramesIfNeeded()
+                            // The tick's exact position is (tick - 1) * divisor; a loop-ending frame that stands in for a
+                            // skipped one is up to divisor - 1 early, and the next tick makes it up: no drift over 10 loops.
+                            XCTAssertLessThanOrEqual(abs(position - (tick - 1) * divisor), divisor - 1, "skips = \(skips), \(frameCount) frames, divisor \(divisor), tick \(tick)")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// A frame that ends the loop reaches the node whatever the stride.
+    func testEveryLoopShowsItsEndingFrame() {
+        for frameCount in [29, 30, 60] {
+            let source = CountingSource(frameCount: frameCount, skipsWithoutDecoding: false)
+            let frames = self.make(source)
+            frames.syncWith { frames in
+                var ended = 0
+                frames.generateFramesIfNeeded()
+                for _ in 0 ..< 10 * frameCount / 2 {
+                    if frames.take(draw: true)?.isLastFrame == true {
+                        ended += 1
+                    }
+                    frames.skipFrames(1)
+                    frames.generateFramesIfNeeded()
+                }
+                XCTAssertGreaterThanOrEqual(ended, 9, "\(frameCount) frames")
+            }
+        }
+    }
+
+    /// The driver's tick for one sticker: what the schedule says is due, the catch-up skip, the frame, the divisor's skip.
+    private func tick(schedule: inout AnimatedStickerFrameSchedule, frames: AnimatedStickerFrameQueue, divisor: Int, now: UInt64) {
+        for due in schedule.takeDueFrames(now: now) {
+            if due.repeats && due.advance > divisor {
+                frames.skipFrames(due.advance - divisor)
+            }
+            let _ = frames.take(draw: true)
+            frames.skipFrames(divisor - 1)
+            frames.generateFramesIfNeeded()
+        }
+    }
+
+    /// A 0.9 s hitch of the clock: a source that has to decode to skip decodes no more than the divisor's frames in that tick
+    /// (it decoded all 27 in one block on the shared decode queue), and the following ticks are normal ones.
+    func testAHitchDoesNotMakeAMustDecodeSourceDecodeABurst() {
+        for divisor in [1, 2] {
+            let source = CountingSource(frameCount: 300, skipsWithoutDecoding: false)
+            let frames = self.make(source)
+            frames.syncWith { frames in
+                var schedule = AnimatedStickerFrameSchedule()
+                schedule.catchesUp = true
+                let second: UInt64 = 1_000_000_000
+                let start = 10 * second
+                schedule.setRateDivisor(divisor, now: start)
+                schedule.add(id: 1, framesPerSecond: 30, repeats: true, canCatchUp: source.skipsWithoutDecoding, now: start)
+                frames.generateFramesIfNeeded()
+                var now = start
+                // Two seconds of 60 Hz ticks, then the hitch, then two more seconds.
+                var maxPerTick = 0
+                for step in 0 ..< 240 {
+                    now += 16_666_667
+                    if step == 120 {
+                        now += 900_000_000
+                    }
+                    let before = source.decoded.count
+                    self.tick(schedule: &schedule, frames: frames, divisor: divisor, now: now)
+                    maxPerTick = max(maxPerTick, source.decoded.count - before)
+                }
+                XCTAssertLessThanOrEqual(maxPerTick, divisor, "divisor \(divisor): at most the divisor's frames decoded in any tick")
+            }
+        }
+    }
+
+    /// The same hitch for a source that passes frames for free still catches up, with nothing decoded for the dropped ones.
+    func testAHitchStillCatchesUpAFreeToSkipSource() {
+        let source = CountingSource(frameCount: 300, skipsWithoutDecoding: true)
+        let frames = self.make(source)
+        frames.syncWith { frames in
+            var schedule = AnimatedStickerFrameSchedule()
+            schedule.catchesUp = true
+            let start: UInt64 = 10_000_000_000
+            schedule.add(id: 1, framesPerSecond: 30, repeats: true, canCatchUp: true, now: start)
+            frames.generateFramesIfNeeded()
+            let before = source.decoded.count
+            self.tick(schedule: &schedule, frames: frames, divisor: 1, now: start + 900_000_000)
+            XCTAssertLessThanOrEqual(source.decoded.count - before, 2, "one shown, one decoded ahead")
+            XCTAssertGreaterThanOrEqual(source.passed, 20, "the late frames were passed without decoding")
         }
     }
 }

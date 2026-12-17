@@ -13,6 +13,11 @@ import IOSurface
 // has no image: a still, paused or finished sticker then stayed empty until a next frame that may
 // never come. The frame is put back after each of those.
 private final class DirectFrameImageView: UIImageView {
+    // `render(in:)` of the layer draws the surface it shows (SoftwareAnimationSnapshot.swift).
+    override class var layerClass: AnyClass {
+        return SurfaceSnapshotLayer.self
+    }
+    
     var directContents: AnyObject? {
         didSet {
             self.restoreDirectContents()
@@ -99,13 +104,13 @@ final class SoftwareAnimationRenderer: ASDisplayNode, AnimationRenderer {
         get {
             // What is shown is a pooled surface that is rewritten later; whoever copies it (cloneCurrentFrame, a
             // transition snapshot) gets a bitmap of the frame.
-            if let slot = self.shownSurfaceSlot, let current = super.contents as AnyObject?, current === slot.buffer {
+            if let slot = self.shownSurfaceSlot, let current = super.contents as AnyObject?, current === slot.layerContents {
                 return self.currentFrameImage?.cgImage ?? super.contents
             }
             return super.contents
         }
         set {
-            if let slot = self.shownSurfaceSlot, (newValue as AnyObject?) !== slot.buffer {
+            if let slot = self.shownSurfaceSlot, (newValue as AnyObject?) !== slot.layerContents {
                 self.surfacePool.clearShown()
                 self.shownSurfaceSlot = nil
                 self.shownSurfaceImage = nil
@@ -394,10 +399,10 @@ final class SoftwareAnimationRenderer: ASDisplayNode, AnimationRenderer {
             if imageView.image != nil {
                 imageView.image = nil
             }
-            imageView.layer.contents = slot.buffer
-            self.directContents = slot.buffer
+            imageView.layer.contents = slot.layerContents
+            self.directContents = slot.layerContents
         } else {
-            self.contents = slot.buffer
+            self.contents = slot.layerContents
         }
     }
     

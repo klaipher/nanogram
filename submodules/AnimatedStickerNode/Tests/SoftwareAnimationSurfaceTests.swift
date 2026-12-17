@@ -61,12 +61,33 @@ private func bgraBytes(of image: CGImage) -> [UInt8] {
     return result
 }
 
-// What the layer shows is the pooled pixel buffer (as the emoji surfaces are).
+// What the layer shows is the pooled pixel buffer (as the emoji surfaces are); in the simulator its IOSurface, as the
+// simulator does not show the contents of a pixel buffer.
 private func isSurface(_ value: Any?) -> Bool {
     guard let value else {
         return false
     }
+    #if targetEnvironment(simulator)
+    return CFGetTypeID(value as CFTypeRef) == IOSurfaceGetTypeID()
+    #else
     return CFGetTypeID(value as CFTypeRef) == CVPixelBufferGetTypeID()
+    #endif
+}
+
+/// The pixel buffer behind what a layer shows (the IOSurface in the simulator).
+private func pixelBuffer(ofContents contents: Any) -> CVPixelBuffer? {
+    let object = contents as AnyObject
+    if CFGetTypeID(object as CFTypeRef) == CVPixelBufferGetTypeID() {
+        return unsafeBitCast(object, to: CVPixelBuffer.self)
+    }
+    if CFGetTypeID(object as CFTypeRef) == IOSurfaceGetTypeID() {
+        var created: Unmanaged<CVPixelBuffer>?
+        guard CVPixelBufferCreateWithIOSurface(kCFAllocatorDefault, unsafeBitCast(object, to: IOSurfaceRef.self), nil, &created) == kCVReturnSuccess else {
+            return nil
+        }
+        return created?.takeRetainedValue()
+    }
+    return nil
 }
 
 /// The pixels of a surface frame, rows without the padding.
@@ -326,7 +347,7 @@ final class SoftwareAnimationSurfaceTests: XCTestCase {
             self.render(renderer, data: makeYuvaFrame(width: self.width, height: self.height, seed: index))
             let contents = renderer.layer.contents
             XCTAssertTrue(isSurface(contents), "frame \(index)")
-            if let contents, isSurface(contents), let surface = CVPixelBufferGetIOSurface(unsafeBitCast(contents as AnyObject, to: CVPixelBuffer.self))?.takeUnretainedValue() {
+            if let contents, isSurface(contents), let buffer = pixelBuffer(ofContents: contents), let surface = CVPixelBufferGetIOSurface(buffer)?.takeUnretainedValue() {
                 surfaces.insert(IOSurfaceGetID(surface))
             }
         }
@@ -361,7 +382,7 @@ final class SoftwareAnimationSurfaceTests: XCTestCase {
             self.render(renderer, data: frame, width: width, height: height)
             let contents = try XCTUnwrap(renderer.layer.contents)
             XCTAssertTrue(isSurface(contents))
-            let actual = bgraBytes(ofBuffer: unsafeBitCast(contents as AnyObject, to: CVPixelBuffer.self))
+            let actual = bgraBytes(ofBuffer: try XCTUnwrap(pixelBuffer(ofContents: contents)))
             XCTAssertEqual(expected.count, actual.count)
             var maxDifference = 0, alphaDifferences = 0
             for p in 0 ..< width * height {
@@ -459,5 +480,46 @@ final class SoftwareAnimationSurfaceTests: XCTestCase {
         renderer.view.layoutIfNeeded()
         XCTAssertTrue(isSurface(renderer.layer.contents))
         XCTAssertTrue((renderer.layer.contents as AnyObject?) === (contents as AnyObject))
+    }
+
+    // The simulator does not show the contents of a pixel buffer: the layer holds the surface there. On a device the layer
+    // holds the buffer; either way the frame is there to be seen.
+    func testTheLayerHoldsWhatTheDeviceOrSimulatorCanShow() throws {
+        let renderer = self.makeRenderer()
+        self.render(renderer, data: makeYuvaFrame(width: self.width, height: self.height, seed: 3))
+        let contents = try XCTUnwrap(renderer.layer.contents)
+        XCTAssertTrue(isSurface(contents))
+        #if targetEnvironment(simulator)
+        XCTAssertEqual(CFGetTypeID(contents as CFTypeRef), IOSurfaceGetTypeID(), "an IOSurface in the simulator")
+        let surface = unsafeBitCast(contents as AnyObject, to: IOSurfaceRef.self)
+        XCTAssertNotNil(IOSurfaceCopyValue(surface, kIOSurfaceColorSpace), "tagged with the colour space")
+        #endif
+        // The next frame replaces it, and the renderer's own getter still gives a bitmap of the shown frame.
+        self.render(renderer, data: makeYuvaFrame(width: self.width, height: self.height, seed: 4))
+        XCTAssertTrue(isSurface(renderer.layer.contents))
+        XCTAssertTrue(isImage(renderer.contents))
+    }
+
+    // The snapshot of a sticker (the dust effect of a deleted message) draws the frame, and the surface is back after.
+    func testRenderInDrawsTheStickersSurface() throws {
+        let renderer = self.makeRenderer()
+        self.render(renderer, data: makeYuvaFrame(width: self.width, height: self.height, seed: 5))
+        let contents = try XCTUnwrap(renderer.layer.contents)
+        XCTAssertTrue(isSurface(contents))
+        XCTAssertTrue(renderer.layer is SurfaceSnapshotLayer)
+        var bytes = [UInt8](repeating: 0, count: 48 * 40 * 4)
+        bytes.withUnsafeMutableBytes { buffer in
+            let context = CGContext(data: buffer.baseAddress, width: 48, height: 40, bitsPerComponent: 8, bytesPerRow: 48 * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
+            renderer.layer.render(in: context)
+        }
+        var opaque = 0
+        for p in 0 ..< 48 * 40 where bytes[p * 4 + 3] > 0 {
+            opaque += 1
+        }
+        XCTAssertGreaterThan(opaque, 48 * 40 / 4, "render(in:) drew nothing for the surface")
+        XCTAssertTrue((renderer.layer.contents as AnyObject?) === (contents as AnyObject), "the surface is the contents again")
+        XCTAssertNotNil(surfaceSnapshotImage(fromContents: contents))
+        XCTAssertNil(surfaceSnapshotImage(fromContents: nil))
+        XCTAssertNil(surfaceSnapshotImage(fromContents: "text"))
     }
 }

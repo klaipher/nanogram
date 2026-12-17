@@ -23,13 +23,29 @@ struct GifPlaybackTimeline {
     }
     
     private(set) var last: (due: Double, frame: Frame)?
+    /// The durations of the last shown frames: the content's rate is their median, so one odd frame (or a clip whose frames
+    /// alternate around a threshold) does not change it.
+    private var recentDurations: [Double] = []
+    private static let durationWindow = 32
     
-    /// The frames per second of the content, from the last shown frame.
+    /// The frames per second of the content: the median duration of the frames shown lately (a loop's worth, at most 32).
     var contentFramesPerSecond: Double? {
-        guard let last = self.last, last.frame.duration > 0.0 else {
+        if self.recentDurations.isEmpty {
             return nil
         }
-        return 1.0 / last.frame.duration
+        let sorted = self.recentDurations.sorted()
+        let median = sorted[sorted.count / 2]
+        guard median > 0.0 else {
+            return nil
+        }
+        return 1.0 / median
+    }
+    
+    private mutating func recordShown(_ frame: Frame) {
+        self.recentDurations.append(frame.duration)
+        if self.recentDurations.count > GifPlaybackTimeline.durationWindow {
+            self.recentDurations.removeFirst(self.recentDurations.count - GifPlaybackTimeline.durationWindow)
+        }
     }
     
     /// A frame's timing with values that cannot break the timeline (NaN, infinity, a zero duration).
@@ -46,12 +62,16 @@ struct GifPlaybackTimeline {
         return difference
     }
     
-    mutating func select(frames: [Frame], at now: Double) -> Selection? {
+    /// - Parameter canDrop: whether late frames may be dropped. Compressed samples (a passthrough reader: the display
+    ///   layer decodes them) must all be shown in order, as each depends on the ones before it: when frames are late the
+    ///   next one is shown and the timeline starts again from `now`, so the content slows for a moment instead.
+    mutating func select(frames: [Frame], at now: Double, canDrop: Bool = true) -> Selection? {
         guard let first = frames.first else {
             return nil
         }
         guard let last = self.last else {
             self.last = (now, first)
+            self.recordShown(first)
             return Selection(index: 0)
         }
         var due = last.due + GifPlaybackTimeline.step(from: last.frame, to: first)
@@ -68,10 +88,51 @@ struct GifPlaybackTimeline {
                 break
             }
         }
+        if !canDrop && index > 0 {
+            index = 0
+            due = now
+        }
         if now - due > GifPlaybackTimeline.resyncThreshold {
             due = now
         }
         self.last = (due, frames[index])
+        self.recordShown(frames[index])
         return Selection(index: index)
+    }
+}
+
+/// The rate of the shared display link of the GIF tiles: 30 Hz while every tile's content is 30 fps or less, 60 Hz
+/// otherwise. A link is made again for a new rate, so the rate changes only when the content has asked for the other one
+/// for a whole second (clips whose frame times sit around 1/30.5 s must not make a new link every frame); the first
+/// content rate decides at once.
+struct GifLinkRatePolicy {
+    static let threshold: Double = 30.5
+    static let holdTime: Double = 1.0
+    
+    private(set) var rate: Int = 30
+    private var isDecided = false
+    private var pending: (rate: Int, since: Double)?
+    
+    /// The rate to run at, given the highest content rate of the tiles (nil: none known yet) at `now` (seconds).
+    mutating func update(contentFramesPerSecond: Double?, now: Double) -> Int {
+        guard let contentFramesPerSecond else {
+            return self.rate
+        }
+        let wanted = contentFramesPerSecond > GifLinkRatePolicy.threshold ? 60 : 30
+        if !self.isDecided {
+            self.isDecided = true
+            self.rate = wanted
+            self.pending = nil
+        } else if wanted == self.rate {
+            self.pending = nil
+        } else if let pending = self.pending, pending.rate == wanted {
+            if now - pending.since >= GifLinkRatePolicy.holdTime {
+                self.rate = wanted
+                self.pending = nil
+            }
+        } else {
+            self.pending = (wanted, now)
+        }
+        return self.rate
     }
 }

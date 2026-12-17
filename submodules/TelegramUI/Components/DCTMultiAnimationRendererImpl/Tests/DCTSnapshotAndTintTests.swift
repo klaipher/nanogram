@@ -171,6 +171,26 @@ final class DCTSnapshotAndTintTests: XCTestCase {
         XCTAssertTrue(layer.contents.map { $0 as AnyObject === surface as AnyObject } ?? false)
     }
 
+    // The reply pattern tiles of a message are plain layers that get a surface copied to them: their snapshot has the pattern.
+    func testPatternTileLayerDrawsItsSurfaceInRenderIn() throws {
+        let data = Data((0 ..< solidSide * solidSide).flatMap { _ in [UInt8(40), UInt8(40), UInt8(200), UInt8(255)] })
+        let pixelBuffer = try XCTUnwrap(makeBgraFrameSurface(data: data, width: solidSide, height: solidSide, bytesPerRow: solidSide * 4, alphaOnly: false))
+        let surface = try XCTUnwrap(CVPixelBufferGetIOSurface(pixelBuffer)?.takeUnretainedValue())
+        let layer = DCTSurfaceSnapshotSimpleLayer()
+        layer.frame = CGRect(x: 0, y: 0, width: solidSide, height: solidSide)
+        layer.contents = surface
+
+        var bytes = [UInt8](repeating: 0, count: solidSide * solidSide * 4)
+        bytes.withUnsafeMutableBytes { buffer in
+            let context = CGContext(data: buffer.baseAddress, width: solidSide, height: solidSide, bitsPerComponent: 8, bytesPerRow: solidSide * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
+            layer.render(in: context)
+        }
+        let centre = (solidSide / 2 * solidSide + solidSide / 2) * 4
+        XCTAssertEqual(bytes[centre + 3], 255, "render(in:) drew nothing for the pattern surface")
+        XCTAssertGreaterThan(bytes[centre + 2], bytes[centre + 0])
+        XCTAssertTrue(layer.contents.map { $0 as AnyObject === surface as AnyObject } ?? false, "the surface is back")
+    }
+
     func testSnapshotImageOfAnythingElseIsNil() {
         XCTAssertNil(dctSnapshotImage(fromContents: nil))
         XCTAssertNil(dctSnapshotImage(fromContents: "text"))

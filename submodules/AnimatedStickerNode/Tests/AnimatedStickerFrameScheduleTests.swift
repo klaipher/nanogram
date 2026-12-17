@@ -223,6 +223,40 @@ final class AnimatedStickerFrameScheduleTests: XCTestCase {
         XCTAssertEqual(timer.takeDueFrames(now: start + 100_000_000).map(\.advance), [1])
     }
 
+    func testAStickerThatMustDecodeToSkipDoesNotCatchUpAfterAHitch() {
+        for divisor in [1, 2] {
+            var schedule = AnimatedStickerFrameSchedule()
+            schedule.catchesUp = true
+            let start: UInt64 = 10 * self.second
+            schedule.setRateDivisor(divisor, now: start)
+            schedule.add(id: 1, framesPerSecond: 30, repeats: true, canCatchUp: false, now: start)
+            // A 900 ms hitch: 27 frames came due; a sticker that decodes every frame it passes moves on by the divisor only.
+            let hitch = start + 900_000_000
+            XCTAssertEqual(schedule.takeDueFrames(now: hitch).map(\.advance), [divisor], "divisor \(divisor)")
+            // And its grid starts over from now: no burst of fires over the following ticks, then the normal rate.
+            var advanced = 0
+            var fires = 0
+            var t = hitch
+            for _ in 0 ..< 60 {
+                t += 16_666_667
+                for due in schedule.takeDueFrames(now: t) {
+                    XCTAssertEqual(due.advance, divisor)
+                    advanced += due.advance
+                    fires += 1
+                }
+            }
+            // One second of 60 Hz ticks at 30 fps content: 30 content frames, within the grid's rounding.
+            XCTAssertEqual(Double(advanced), 30.0, accuracy: 3.0, "divisor \(divisor)")
+            XCTAssertLessThanOrEqual(fires, 30 / divisor + 2)
+        }
+        // The same hitch for a sticker that skips for free still catches up (27 frames, the last shown).
+        var free = AnimatedStickerFrameSchedule()
+        free.catchesUp = true
+        let start: UInt64 = 10 * self.second
+        free.add(id: 1, framesPerSecond: 30, repeats: true, now: start)
+        XCTAssertEqual(free.takeDueFrames(now: start + 900_000_000).map(\.advance), [27])
+    }
+
     func testAGapOfMoreThanASecondStartsOverInsteadOfDroppingThatManyFramesAtOnce() {
         var schedule = AnimatedStickerFrameSchedule()
         schedule.catchesUp = true

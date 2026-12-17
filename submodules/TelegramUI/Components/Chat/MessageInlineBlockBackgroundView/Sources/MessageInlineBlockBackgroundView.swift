@@ -9,6 +9,7 @@ import MultiAnimationRenderer
 import SwiftSignalKit
 import AccountContext
 import EmojiTextAttachmentView
+import DCTMultiAnimationRendererImpl
 
 private let radius: CGFloat = 4.0
 private let lineWidth: CGFloat = 3.0
@@ -782,7 +783,8 @@ public final class MessageInlineBlockBackgroundView: UIView {
                 if maxIndex < self.patternContentLayers.count {
                     patternContentLayer = self.patternContentLayers[maxIndex]
                 } else {
-                    patternContentLayer = SimpleLayer()
+                    // Draws an image of the surface in `render(in:)` (a snapshot of the message).
+                    patternContentLayer = DCTSurfaceSnapshotSimpleLayer()
                     patternContentLayer.layerTintColor = primaryColor.cgColor
                     self.layer.addSublayer(patternContentLayer)
                     self.patternContentLayers.append(patternContentLayer)

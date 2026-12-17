@@ -4,6 +4,26 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- **Sticker/GIF second review fixes** (owner, 2026-12-17; second review of 61505a1b5).
+  1. CPU stickers were blank in the simulator: the layer showed the pooled `CVPixelBuffer`, which the simulator does not draw.
+  `SoftwareFrameSurfacePool.Slot.layerContents` is the buffer on a device and its (colour-space tagged) IOSurface in the
+  simulator; `displaySurfaceFrame` and the `contents` getter/setter use it, so `isShown`/identity stay consistent.
+  2. Catch-up decode bursts: `AnimatedStickerFrameSchedule` entries have `canCatchUp` (the driver's `add(canCatchUp:)`, set
+  from `AnimatedStickerFrameSource.skipsWithoutDecoding`). A source that must decode every frame it passes (delta caches, VP9)
+  advances by the divisor only and re-anchors its grid to now when behind, so a 0.5-0.9 s hitch no longer decodes 15-54
+  frames in one block on the shared decode queue; sources that skip for free still catch up.
+  3. GIF compressed samples were dropped: `GifPlaybackTimeline.select(canDrop:)`; `TargetState` sets it false for
+  passthrough (MPEG-4 Part 2) samples (no image buffer): the next frame is shown in order and the timeline starts again
+  from now, so the display layer's reference chain is never broken.
+  4. Loop boundary at half rate: `AnimatedStickerFrameQueue.skipFrames` no longer returns after a loop-ending frame; the
+  skip a loop-ending frame blocked is carried (`pendingSkip`) and passed right after it is shown, with the next skip. A loop
+  of N frames takes N content intervals at any divisor (was N + 2 at divisor 2). The loop-ending frame is still never dropped.
+  5. GIF link churn: the content rate is the median duration of the last 32 shown frames, and `GifLinkRatePolicy` changes
+  the shared link's 30/60 Hz only after the content asked for the other rate for a full second (the first rate decides at once).
+  6. `render(in:)` of surface layers: the CPU sticker layer (`SurfaceSnapshotLayer`, the layer class of the renderer's image
+  view) and the reply pattern tiles (`DCTSurfaceSnapshotSimpleLayer`) draw a CGImage of their surface, actions disabled,
+  contents restored in the same transaction, so the delete-message dust snapshot keeps them.
+
 - **Sticker review fixes (CPU surfaces, power-saving rate, display-link catch-up)** (owner, 2026-12-17; Opus review of dd37e3942 and 1b8de3d2d).
   A. CPU sticker surfaces are now pooled IOSurface-backed `32BGRA` pixel buffers, written with the same per-pixel
   `decodeYUVAToRGBA` the bitmap path uses (premultiplied, same bytes) and tagged with the bitmap path's colour space

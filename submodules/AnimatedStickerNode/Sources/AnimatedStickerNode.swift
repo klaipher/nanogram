@@ -95,6 +95,9 @@ public final class AnimatedStickerFrameQueue {
     private let source: AnimatedStickerFrameSource
     private var frames: [AnimatedStickerFrame] = []
     private var lastTakenEndedLoop = false
+    /// Frames a skip could not pass because a frame that ends the loop was in the way: they are skipped right after that
+    /// frame is shown, so the sticker keeps its speed across the loop boundary.
+    private var pendingSkip = 0
     
     public init(queue: Queue, length: Int, source: AnimatedStickerFrameSource) {
         self.queue = queue
@@ -124,15 +127,19 @@ public final class AnimatedStickerFrameQueue {
     /// Drops `count` frames of the sequence without showing them (a sticker that shows every second frame under power
     /// saving, or catches up after a late tick). The frame decoded ahead is the first to go; the ones after it are passed
     /// without decoding where the source can (`skipsWithoutDecoding`), else decoded and dropped. A frame that ends the loop
-    /// is kept: its completion must reach the node. A sticker whose last shown frame ended the loop skips nothing.
+    /// is kept: its completion must reach the node. The frames that skip could not pass because of it are carried over and
+    /// passed right after that frame is shown, and so is the skip that follows it, so the loop boundary costs no time:
+    /// a loop of any length takes exactly its length in content intervals.
     public func skipFrames(_ count: Int) {
-        if self.lastTakenEndedLoop {
-            return
-        }
         var remaining = count
+        if self.lastTakenEndedLoop {
+            remaining += self.pendingSkip
+            self.pendingSkip = 0
+        }
         while remaining > 0 {
             if let first = self.frames.first {
                 if first.isLastFrame {
+                    self.pendingSkip += remaining
                     return
                 }
                 self.frames.removeFirst()
@@ -145,6 +152,7 @@ public final class AnimatedStickerFrameQueue {
                     if let frame = self.source.takeFrame(draw: true) {
                         self.frames.append(frame)
                     }
+                    self.pendingSkip += remaining
                     return
                 }
                 let _ = self.source.takeFrame(draw: false)
@@ -155,6 +163,7 @@ public final class AnimatedStickerFrameQueue {
                 }
                 if frame.isLastFrame {
                     self.frames.append(frame)
+                    self.pendingSkip += remaining
                     return
                 }
                 remaining -= 1
@@ -677,7 +686,7 @@ public final class DefaultAnimatedStickerNodeImpl: ASDisplayNode, AnimatedSticke
                 let (takeFrame, prepareNextFrame, skipFrames) = frameHandlers(frameQueue, frameRate, duration)
                 
                 // Held before the first frame goes out: a last frame stops the playback from the main thread.
-                let _ = timerHolder.swap(frameDriver.add(framesPerSecond: frameRate, repeats: !firstFrame, takeFrame: takeFrame, prepareNextFrame: prepareNextFrame, skipFrames: skipFrames))
+                let _ = timerHolder.swap(frameDriver.add(framesPerSecond: frameRate, repeats: !firstFrame, canCatchUp: frameSource.skipsWithoutDecoding, takeFrame: takeFrame, prepareNextFrame: prepareNextFrame, skipFrames: skipFrames))
                 // The first frame at once, on its own; the clock brings the next one an interval later (one more when only
                 // the first frame was asked for, as the old one-shot timer did).
                 if let work = takeFrame() {
@@ -735,7 +744,7 @@ public final class DefaultAnimatedStickerNodeImpl: ASDisplayNode, AnimatedSticke
                 let (takeFrame, prepareNextFrame, skipFrames) = frameHandlers(frameQueue, frameRate, duration)
                 
                 // The first frame comes with the clock, an interval from now.
-                let _ = timerHolder.swap(frameDriver.add(framesPerSecond: frameRate, repeats: !firstFrame, takeFrame: takeFrame, prepareNextFrame: prepareNextFrame, skipFrames: skipFrames))
+                let _ = timerHolder.swap(frameDriver.add(framesPerSecond: frameRate, repeats: !firstFrame, canCatchUp: frameSource.skipsWithoutDecoding, takeFrame: takeFrame, prepareNextFrame: prepareNextFrame, skipFrames: skipFrames))
             }
         }
     }

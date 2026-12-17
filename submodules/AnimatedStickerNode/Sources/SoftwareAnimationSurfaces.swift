@@ -125,6 +125,17 @@ final class SoftwareFrameSurfacePool {
         fileprivate var lastUse: UInt64 = 0
         private let bytes: Int
 
+        /// What the layer holds to show this slot: the pixel buffer; in the simulator its IOSurface (tagged with the colour
+        /// space like the buffer), as the simulator does not show the contents of a pixel buffer (the emoji layers do the
+        /// same).
+        var layerContents: AnyObject {
+            #if targetEnvironment(simulator)
+            return self.surface
+            #else
+            return self.buffer
+            #endif
+        }
+
         fileprivate init(buffer: CVPixelBuffer, surface: IOSurface, width: Int, height: Int) {
             self.buffer = buffer
             self.surface = surface

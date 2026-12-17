@@ -49,8 +49,15 @@ public final class BatchVideoRenderingContext {
             return self.timeline.contentFramesPerSecond
         }
         
+        /// The samples are compressed (a passthrough reader: MPEG-4 Part 2, decoded by the display layer): each depends on
+        /// the ones before it, so none may be dropped.
+        private(set) var isPassthrough = false
+        
         func addSampleBuffers(sampleBuffers: [CMSampleBuffer]) {
             for sampleBuffer in sampleBuffers {
+                if CMSampleBufferGetImageBuffer(sampleBuffer) == nil {
+                    self.isPassthrough = true
+                }
                 self.sampleBuffers.append(sampleBuffer)
             }
         }
@@ -59,11 +66,11 @@ public final class BatchVideoRenderingContext {
             let frames = self.sampleBuffers.map { sampleBuffer -> GifPlaybackTimeline.Frame in
                 return GifPlaybackTimeline.sanitizedFrame(pts: CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds, duration: CMSampleBufferGetDuration(sampleBuffer).seconds)
             }
-            guard let selection = self.timeline.select(frames: frames, at: timestamp) else {
+            guard let selection = self.timeline.select(frames: frames, at: timestamp, canDrop: !self.isPassthrough) else {
                 return nil
             }
             let sampleBuffer = self.sampleBuffers[selection.index]
-            // Frames before the selected one are late and dropped.
+            // Frames before the selected one are late and dropped (there are none for compressed samples).
             self.sampleBuffers.removeFirst(selection.index + 1)
             return sampleBuffer
         }
@@ -227,14 +234,9 @@ public final class BatchVideoRenderingContext {
     // Clips whose longer side is shorter decode in software, which costs less for them.
     fileprivate static let hardwareMinimumLongSide = 320
     
-    /// The shared display link's rate: 30 Hz while every tile's content is 30 fps or less, 60 Hz otherwise.
-    static func linkFramesPerSecond(contentFramesPerSecond: Double?) -> Int {
-        if let contentFramesPerSecond, contentFramesPerSecond > 30.5 {
-            return 60
-        }
-        return 30
-    }
+    /// The shared display link's rate: see `GifLinkRatePolicy`.
     private var linkRate: Int = 30
+    private var linkRatePolicy = GifLinkRatePolicy()
     
     private let context: AccountContext
     
@@ -318,7 +320,7 @@ public final class BatchVideoRenderingContext {
                     maxContentFps = max(maxContentFps ?? 0.0, fps)
                 }
             }
-            let rate = BatchVideoRenderingContext.linkFramesPerSecond(contentFramesPerSecond: maxContentFps)
+            let rate = self.linkRatePolicy.update(contentFramesPerSecond: maxContentFps, now: CACurrentMediaTime())
             if self.displayLink != nil && rate != self.linkRate {
                 self.displayLink = nil
             }
@@ -334,6 +336,7 @@ public final class BatchVideoRenderingContext {
             }
         } else {
             self.displayLink = nil
+            self.linkRatePolicy = GifLinkRatePolicy()
         }
     }
 

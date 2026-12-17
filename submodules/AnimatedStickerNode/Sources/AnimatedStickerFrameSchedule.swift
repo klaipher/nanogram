@@ -18,12 +18,18 @@ import Foundation
 /// one, exactly. With `catchesUp` (the display-link clock) a tick that comes late, or on a link that runs slower than the
 /// content, advances the sticker by all the content frames that are due (a whole multiple of the divisor, the last of them
 /// shown, the others dropped), so the speed does not depend on the tick rate or on main-thread hitches. A gap of more
-/// than a second of content starts the grid over instead of dropping that many frames at once.
+/// than a second of content starts the grid over instead of dropping that many frames at once. Only the stickers that can
+/// pass a frame without decoding it catch up; the others (delta-coded caches, VP9) move on by the divisor alone and start
+/// their grid over from the current time when behind, so a hitch is not followed by a burst of decoded and dropped frames.
 struct AnimatedStickerFrameSchedule {
     private struct Entry {
         /// The sticker's own frame rate.
         let contentFramesPerSecond: UInt64
         let repeats: Bool
+        /// Whether a late tick may advance this sticker by the frames it missed: only where passing a frame costs nothing.
+        /// A sticker whose frames depend on the one before decodes every frame it passes, so a catch-up would decode up to a
+        /// second of frames in one block on the shared decode queue; it re-anchors to the current time instead.
+        let canCatchUp: Bool
         /// Content frames per shown frame: the rate divisor for a repeating sticker, 1 for a one-shot.
         let divisor: UInt64
         /// The next content frame's index on the content rate's grid since uptime zero.
@@ -87,18 +93,18 @@ struct AnimatedStickerFrameSchedule {
 
     /// A sticker starts playing at `now`: its first frame comes one interval after the grid point nearest to `now`.
     /// A one-shot (`repeats` false) fires once. A rate of zero never fires, as the old 1/0 s timer never did.
-    mutating func add(id: Int, framesPerSecond: Int, repeats: Bool, now: UInt64) {
+    mutating func add(id: Int, framesPerSecond: Int, repeats: Bool, canCatchUp: Bool = true, now: UInt64) {
         guard let rate = AnimatedStickerFrameSchedule.validRate(framesPerSecond) else {
             self.entries.removeValue(forKey: id)
             return
         }
-        self.entries[id] = self.makeEntry(contentFramesPerSecond: framesPerSecond, rate: rate, repeats: repeats, now: now)
+        self.entries[id] = self.makeEntry(contentFramesPerSecond: framesPerSecond, rate: rate, repeats: repeats, canCatchUp: canCatchUp, now: now)
     }
 
-    private func makeEntry(contentFramesPerSecond: Int, rate: UInt64, repeats: Bool, now: UInt64) -> Entry {
+    private func makeEntry(contentFramesPerSecond: Int, rate: UInt64, repeats: Bool, canCatchUp: Bool, now: UInt64) -> Entry {
         let divisor = repeats ? UInt64(self.rateDivisor) : 1
         let start = AnimatedStickerFrameSchedule.gridIndex(at: now, framesPerSecond: rate, roundingToNearest: true)
-        return Entry(contentFramesPerSecond: rate, repeats: repeats, divisor: divisor, gridIndex: start + 1)
+        return Entry(contentFramesPerSecond: rate, repeats: repeats, canCatchUp: canCatchUp, divisor: divisor, gridIndex: start + 1)
     }
 
     /// The rates change (Low Power Mode or thermal pressure began or ended): every sticker's next frame comes one
@@ -110,7 +116,7 @@ struct AnimatedStickerFrameSchedule {
         }
         self.rateDivisor = divisor
         for (id, entry) in self.entries {
-            self.entries[id] = self.makeEntry(contentFramesPerSecond: Int(entry.contentFramesPerSecond), rate: entry.contentFramesPerSecond, repeats: entry.repeats, now: now)
+            self.entries[id] = self.makeEntry(contentFramesPerSecond: Int(entry.contentFramesPerSecond), rate: entry.contentFramesPerSecond, repeats: entry.repeats, canCatchUp: entry.canCatchUp, now: now)
         }
     }
 
@@ -162,7 +168,7 @@ struct AnimatedStickerFrameSchedule {
             let horizonIndex = AnimatedStickerFrameSchedule.gridIndex(at: horizon, framesPerSecond: entry.contentFramesPerSecond, roundingToNearest: false)
             let divisor = entry.divisor
             var advance = divisor
-            if self.catchesUp {
+            if self.catchesUp && entry.canCatchUp {
                 let available = horizonIndex >= entry.gridIndex ? horizonIndex - entry.gridIndex + 1 : 0
                 if available > max(entry.contentFramesPerSecond, divisor) {
                     // More than a second late: start over from now.
@@ -172,7 +178,7 @@ struct AnimatedStickerFrameSchedule {
                     entry.gridIndex += advance
                 }
             } else {
-                // A late wake fires once and continues on the grid.
+                // A late wake fires once and continues on the grid (re-anchored to now when it is behind).
                 entry.gridIndex = max(entry.gridIndex + divisor, horizonIndex + 1)
             }
             self.entries[id] = entry

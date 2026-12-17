@@ -2,6 +2,7 @@ import Foundation
 import UIKit
 import CoreVideo
 import IOSurface
+import Display
 
 // `CALayer.render(in:)` (message share images, snapshots drawn by code) draws a layer's `contents` itself, in the
 // process. Layers whose contents are CVPixelBuffers or IOSurfaces (DCTFrameSurfaces.swift) may draw nothing there, as
@@ -72,4 +73,12 @@ public func dctRenderWithImageContents(contents: Any?, setRawContents: (Any?) ->
     render()
     setRawContents(contents)
     CATransaction.commit()
+}
+
+/// A plain layer that gets surfaces copied to its contents (the reply pattern tiles of `MessageInlineBlockBackgroundView`)
+/// and draws an image of them in `render(in:)`, as the emoji layers do.
+public final class DCTSurfaceSnapshotSimpleLayer: SimpleLayer {
+    override public func render(in ctx: CGContext) {
+        dctRenderWithImageContents(contents: self.contents, setRawContents: { super.contents = $0 }, render: { super.render(in: ctx) })
+    }
 }

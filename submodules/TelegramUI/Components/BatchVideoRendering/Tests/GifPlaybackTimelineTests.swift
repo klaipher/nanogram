@@ -116,10 +116,92 @@ final class GifPlaybackTimelineTests: XCTestCase {
     }
     
     func testLinkRateFollowsTheFastestContent() {
-        XCTAssertEqual(BatchVideoRenderingContext.linkFramesPerSecond(contentFramesPerSecond: nil), 30)
-        XCTAssertEqual(BatchVideoRenderingContext.linkFramesPerSecond(contentFramesPerSecond: 24.0), 30)
-        XCTAssertEqual(BatchVideoRenderingContext.linkFramesPerSecond(contentFramesPerSecond: 30.0), 30)
-        XCTAssertEqual(BatchVideoRenderingContext.linkFramesPerSecond(contentFramesPerSecond: 60.0), 60)
+        var policy = GifLinkRatePolicy()
+        XCTAssertEqual(policy.update(contentFramesPerSecond: nil, now: 0.0), 30)
+        // The first content rate decides at once.
+        XCTAssertEqual(policy.update(contentFramesPerSecond: 60.0, now: 0.1), 60)
+        var other = GifLinkRatePolicy()
+        XCTAssertEqual(other.update(contentFramesPerSecond: 24.0, now: 0.0), 30)
+        var thirty = GifLinkRatePolicy()
+        XCTAssertEqual(thirty.update(contentFramesPerSecond: 30.0, now: 0.0), 30)
+    }
+    
+    func testLinkRateChangesOnlyAfterTheContentAskedForItForASecond() {
+        var policy = GifLinkRatePolicy()
+        XCTAssertEqual(policy.update(contentFramesPerSecond: 30.0, now: 0.0), 30)
+        // A clip around 1/30.5 s that crosses the threshold every other frame never makes a new link.
+        var changes = 0
+        var previous = 30
+        for i in 0 ..< 600 {
+            let fps = i % 2 == 0 ? 30.8 : 30.2
+            let rate = policy.update(contentFramesPerSecond: fps, now: Double(i) / 60.0)
+            if rate != previous {
+                changes += 1
+                previous = rate
+            }
+        }
+        XCTAssertEqual(changes, 0, "a rate that flips around the threshold does not change the link")
+        // Content that stays above it for a second does, and stays after.
+        XCTAssertEqual(policy.update(contentFramesPerSecond: 31.0, now: 100.0), 30)
+        XCTAssertEqual(policy.update(contentFramesPerSecond: 31.0, now: 100.9), 30)
+        XCTAssertEqual(policy.update(contentFramesPerSecond: 31.0, now: 101.0), 60)
+        // And back down the same way, a dip of less than a second not counting.
+        XCTAssertEqual(policy.update(contentFramesPerSecond: 24.0, now: 102.0), 60)
+        XCTAssertEqual(policy.update(contentFramesPerSecond: 31.0, now: 102.5), 60)
+        XCTAssertEqual(policy.update(contentFramesPerSecond: 24.0, now: 103.0), 60)
+        XCTAssertEqual(policy.update(contentFramesPerSecond: 24.0, now: 104.1), 30)
+    }
+    
+    func testContentRateIsTheMedianOfTheFramesShown() {
+        var timeline = GifPlaybackTimeline()
+        XCTAssertNil(timeline.contentFramesPerSecond)
+        // A clip of 1/30 s frames with a few long ones: the rate is the usual one.
+        var pts = 0.0
+        var now = 0.0
+        for i in 0 ..< 40 {
+            let duration = i % 8 == 7 ? 0.2 : 1.0 / 30.0
+            _ = timeline.select(frames: [GifPlaybackTimeline.Frame(pts: pts, duration: duration)], at: now + 1.0)
+            pts += duration
+            now += duration
+        }
+        XCTAssertEqual(timeline.contentFramesPerSecond ?? 0.0, 30.0, accuracy: 0.01)
+    }
+    
+    func testCompressedSamplesAreNeverDropped() {
+        // Frames 0, 1, 2 (24 fps) with the callback 0.2 s late: a decoded clip jumps to the last due frame, a compressed
+        // one shows the next frame in order and starts its timeline again from now.
+        let frames = (0 ..< 4).map { GifPlaybackTimeline.Frame(pts: Double($0) / 24.0, duration: 1.0 / 24.0) }
+        var decoded = GifPlaybackTimeline()
+        XCTAssertEqual(decoded.select(frames: [frames[0]], at: 0.0), .init(index: 0))
+        XCTAssertEqual(decoded.select(frames: Array(frames[1...]), at: 0.2), .init(index: 2), "decoded frames drop")
+        
+        var compressed = GifPlaybackTimeline()
+        XCTAssertEqual(compressed.select(frames: [frames[0]], at: 0.0, canDrop: false), .init(index: 0))
+        XCTAssertEqual(compressed.select(frames: Array(frames[1...]), at: 0.2, canDrop: false), .init(index: 0), "the next frame, in order")
+        // The timeline restarted at 0.2: the frame after it is due one interval later, not already.
+        XCTAssertNil(compressed.select(frames: Array(frames[2...]), at: 0.2 + 0.01, canDrop: false))
+        XCTAssertEqual(compressed.select(frames: Array(frames[2...]), at: 0.2 + 1.0 / 24.0, canDrop: false), .init(index: 0))
+    }
+    
+    func testNothingIsDroppedFromACompressedClipOverManyLateCallbacks() {
+        var timeline = GifPlaybackTimeline()
+        var shown: [Int] = []
+        var next = 0
+        var buffer: [Int] = []
+        // A 60 fps clip on a 30 Hz link: every callback finds two frames due. Every frame is still shown, in order.
+        for n in 0 ..< 100 {
+            while buffer.count < 3 {
+                buffer.append(next)
+                next += 1
+            }
+            let frames = buffer.map { GifPlaybackTimeline.Frame(pts: Double($0) / 60.0, duration: 1.0 / 60.0) }
+            if let selection = timeline.select(frames: frames, at: 10.0 + Double(n) / 30.0, canDrop: false) {
+                XCTAssertEqual(selection.index, 0)
+                shown.append(buffer.removeFirst())
+            }
+        }
+        XCTAssertEqual(shown, Array(0 ..< shown.count))
+        XCTAssertGreaterThan(shown.count, 90)
     }
     
     func testSanitizedFrame() {
