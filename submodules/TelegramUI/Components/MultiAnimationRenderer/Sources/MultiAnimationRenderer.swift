@@ -131,6 +131,15 @@ open class MultiAnimationRenderTarget: SimpleLayer {
         }
     }
 
+    // Whether the layer shows a CVPixelBuffer given as its contents (and its copies, mirror or clone layers, do too;
+    // in the simulator the layer shows the buffer's IOSurface). The DCT renderer gives such a layer its RGBA frames as
+    // pooled IOSurface-backed BGRA buffers rather than CGImages: on device Core Animation kept the data providers of
+    // small frame images for good (DCTFrameSurfaces.swift). A tinted one (contentsAlphaIsMask) gets a buffer with the
+    // alpha in every channel. Layers that hand their contents to code expecting a CGImage keep the default.
+    open var acceptsPixelBufferContents: Bool {
+        return false
+    }
+
     public var blurredRepresentationBackgroundColor: UIColor?
     public var blurredRepresentationTarget: CALayer? {
         didSet {

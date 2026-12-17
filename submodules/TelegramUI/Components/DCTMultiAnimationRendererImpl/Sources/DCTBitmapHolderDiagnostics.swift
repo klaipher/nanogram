@@ -292,6 +292,9 @@ public enum DCTBitmapHolderDiagnostics {
         if !deaths.isEmpty {
             lines.append("Memory bitmap frame deaths: " + deaths)
         }
+        // RGBA frames for emoji layers are pooled surfaces (DCTFrameSurfaces.swift): alive stays near a few per item
+        // on screen unless something keeps them.
+        lines.append("Memory bitmap frame surfaces: \(DCTFrameSurfaceDiagnostics.summary); frames made as surfaces \(DCTMultiAnimationRendererDiagnostics.madeSurfaceFrames) of \(DCTMultiAnimationRendererDiagnostics.madeFrames)")
         return lines
     }
 

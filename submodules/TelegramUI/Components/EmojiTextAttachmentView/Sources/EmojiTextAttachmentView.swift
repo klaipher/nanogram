@@ -446,6 +446,11 @@ public final class InlineStickerItemLayer: MultiAnimationRenderTarget {
         }
     }
     
+    // Shows a pixel buffer (its surface in the simulator, see `contents`), and so does the mirror.
+    override public var acceptsPixelBufferContents: Bool {
+        return true
+    }
+
     // The mirror shows every frame too (memory log leak witnesses).
     override public var diagnosticsLinkedLayers: [CALayer] {
         var result = super.diagnosticsLinkedLayers

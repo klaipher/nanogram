@@ -79,6 +79,11 @@ public final class EmojiKeyboardItemLayer: MultiAnimationRenderTarget {
     public private(set) var displayPlaceholder: Bool = false
     public let onUpdateDisplayPlaceholder: (Bool, Double) -> Void
     
+    // Shows a pixel buffer (its surface in the simulator, see `contents`), and so does the clone.
+    override public var acceptsPixelBufferContents: Bool {
+        return true
+    }
+
     weak var cloneLayer: EmojiKeyboardCloneItemLayer? {
         didSet {
             if let cloneLayer = self.cloneLayer {

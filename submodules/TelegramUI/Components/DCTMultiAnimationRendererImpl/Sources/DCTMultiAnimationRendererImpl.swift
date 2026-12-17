@@ -269,6 +269,18 @@ public enum DCTMultiAnimationRendererDiagnostics {
         let _ = liveFrameCount.modify({ $0 - 1 })
     }
 
+    private static let madeSurfaceFrameCount = Atomic<Int>(value: 0)
+
+    /// RGBA frames made as pooled surfaces (DCTFrameSurfaces.swift) since launch; the rest of `madeFrames` are images
+    /// or YUVA surfaces.
+    public static var madeSurfaceFrames: Int {
+        return madeSurfaceFrameCount.with({ $0 })
+    }
+
+    static func surfaceFrameMade() {
+        let _ = madeSurfaceFrameCount.modify({ $0 &+ 1 })
+    }
+
     private static let renderers = Atomic<[Weak<DCTMultiAnimationRendererImpl>]>(value: [])
 
     static func registerRenderer(_ renderer: DCTMultiAnimationRendererImpl) {
@@ -313,48 +325,19 @@ func itemFrameAdvance(frameDuration: Double, remainingDuration: Double, advanceT
     return (updatedRemainingDuration, nil)
 }
 
-// The row length for a frame image's bitmap, at least `minimum`, chosen so the bitmap (row length x height) is never a
-// whole number of pages.
-//
-// r1215 device build 202612170103 (iPhone, iOS 27): the 64x64 frames' buffers (64 x 256 = 16 384 bytes, exactly one
-// 16 KB page; malloc gives a block of that size page aligned) were never freed: ~2960 alive of ~2976 made, 50 MB after a
-// few minutes of chats. Their images were freed, but the images' data providers stayed retained twice by Core
-// Animation (the two references it holds while an image is on screen) for as long as watched, appearing after the
-// layer was committed. Frames of every other size the renderer makes (112x112, 96x96, 160x160: page aligned too, not
-// a whole number of pages) dropped those references and were freed. The simulator does not reproduce it: there every
-// size, alignment and contentsSwizzle is released (17 configurations, 2160 frames each, all freed). So the only
-// property that tells the leaking frames apart is a bitmap of whole pages; a row padded by one cache line (64 bytes,
-// keeping the row alignment) makes 64x64 20 480 bytes, like the sizes that are freed. Nothing shown changes: the image
-// reads `width` pixels of each row. Heights where 64 bytes still give whole pages (multiples of 256) take a 16 or
-// 4 byte pad; where none helps (heights that are multiples of 4096) the row is kept.
-func dctFrameImageBytesPerRow(minimum: Int, height: Int, pageSize: Int = Int(getpagesize())) -> Int {
-    guard minimum > 0, height > 0, pageSize > 0 else {
-        return minimum
-    }
-    let (length, overflow) = minimum.multipliedReportingOverflow(by: height)
-    if overflow || length % pageSize != 0 {
-        return minimum
-    }
-    for pad in [64, 16, 4] {
-        let (rowBytes, rowOverflow) = minimum.addingReportingOverflow(pad)
-        if rowOverflow {
-            return minimum
-        }
-        let (paddedLength, paddedOverflow) = rowBytes.multipliedReportingOverflow(by: height)
-        if !paddedOverflow && paddedLength % pageSize != 0 {
-            return rowBytes
-        }
-    }
-    return minimum
-}
-
 final class ItemAnimationContext {
     final class Frame {
         let frame: AnimationCacheItemFrame
         let duration: Double
 
-        let contentsAsImage: UIImage?
+        // The frame as a CGImage (targets that take images only, `loadFirstFrameAsImage`), made on the main thread
+        // when a frame made without it is shown on such a target.
+        private(set) var contentsAsImage: UIImage?
+        // A YUVA frame's surface, or an RGBA frame's BGRA surface (`isRgbaSurface`, DCTFrameSurfaces.swift).
         let contentsAsCVPixelBuffer: CVPixelBuffer?
+        let isRgbaSurface: Bool
+        // The alpha in every channel, for targets that take pixel buffers and draw alpha only.
+        private var maskSurfaceValue: CVPixelBuffer?
 
         let size: CGSize
 
@@ -367,13 +350,14 @@ final class ItemAnimationContext {
         // bitmap's bytes start (image frames), and the targets it was shown on.
         let origin: DCTFrameOrigin
         let itemIdForDiagnostics: String
-        private let bytesAddress: UInt
+        private var bytesAddress: UInt
         private let shownState = Atomic<DCTFrameShownState>(value: DCTFrameShownState())
 
         // Badges made on the main thread (cache misses there), for tests.
         static var mainThreadBlurredRepresentationBuildsForTesting: Int = 0
 
-        init?(frame: AnimationCacheItemFrame, origin: DCTFrameOrigin = .other, itemId: String = "") {
+        // `outputs`: the forms the targets will show (DCTFrameOutputs); `.image` makes the CGImage only, as upstream.
+        init?(frame: AnimationCacheItemFrame, origin: DCTFrameOrigin = .other, itemId: String = "", outputs: DCTFrameOutputs = .image) {
             self.frame = frame
             self.duration = frame.duration
             self.remainingDuration = frame.duration
@@ -382,40 +366,29 @@ final class ItemAnimationContext {
 
             switch frame.format {
             case let .rgba(data, width, height, bytesPerRow):
-                // Never a whole number of pages (dctFrameImageBytesPerRow): 64x64 frames otherwise leak on device.
-                let imageBytesPerRow = dctFrameImageBytesPerRow(minimum: bytesPerRow, height: height)
-                guard let context = DrawingContext(size: CGSize(width: CGFloat(width), height: CGFloat(height)), scale: 1.0, opaque: false, bytesPerRow: imageBytesPerRow) else {
-                    return nil
-                }
-                let destination = context.bytes
-
-                let copied = data.withUnsafeBytes { bytes -> Bool in
-                    guard let source = bytes.baseAddress, bytes.count >= height * bytesPerRow else {
-                        return false
+                // Targets that take pixel buffers get pooled surfaces: Core Animation held the data providers of small
+                // frame images for good on device (DCTFrameSurfaces.swift).
+                let surface = outputs.surface ? makeBgraFrameSurface(data: data, width: width, height: height, bytesPerRow: bytesPerRow, alphaOnly: false) : nil
+                let maskSurface = outputs.maskSurface ? makeBgraFrameSurface(data: data, width: width, height: height, bytesPerRow: bytesPerRow, alphaOnly: true) : nil
+                var image: UIImage?
+                var bytesAddress: UInt = 0
+                // Image targets, and the fallback when no surface could be made.
+                if outputs.image || (surface == nil && maskSurface == nil) {
+                    guard let made = Frame.makeImage(data: data, width: width, height: height, bytesPerRow: bytesPerRow) else {
+                        return nil
                     }
-                    if imageBytesPerRow == bytesPerRow {
-                        memcpy(destination, source, height * bytesPerRow)
-                    } else {
-                        for row in 0 ..< height {
-                            memcpy(destination.advanced(by: row * imageBytesPerRow), source.advanced(by: row * bytesPerRow), bytesPerRow)
-                        }
-                    }
-                    return true
+                    image = made.image
+                    bytesAddress = made.bytesAddress
                 }
-                guard copied else {
-                    return nil
-                }
-                // Read before generateImage: the context gives no bytes after it.
-                let bytesAddress = UInt(bitPattern: destination)
-
-                guard let image = context.generateImage() else {
-                    return nil
-                }
-
                 self.contentsAsImage = image
-                self.contentsAsCVPixelBuffer = nil
+                self.contentsAsCVPixelBuffer = surface
+                self.isRgbaSurface = surface != nil
+                self.maskSurfaceValue = maskSurface
                 self.size = CGSize(width: CGFloat(width), height: CGFloat(height))
                 self.bytesAddress = bytesAddress
+                if surface != nil || maskSurface != nil {
+                    DCTMultiAnimationRendererDiagnostics.surfaceFrameMade()
+                }
             case let .yuva(y, u, v, a):
                 guard let pixelBuffer = makeVideoRangeYuvaPixelBuffer(y: y, u: u, v: v, a: a) else {
                     return nil
@@ -423,10 +396,35 @@ final class ItemAnimationContext {
                 self.bytesAddress = 0
                 self.contentsAsImage = nil
                 self.contentsAsCVPixelBuffer = pixelBuffer
+                self.isRgbaSurface = false
+                self.maskSurfaceValue = outputs.maskSurface ? makeBgraMaskSurface(alpha: a) : nil
                 self.size = CGSize(width: CGFloat(y.width), height: CGFloat(y.height))
             }
             self.isCounted = true
             DCTMultiAnimationRendererDiagnostics.frameMade()
+        }
+
+        // An RGBA cache frame as a CGImage over an ASCGImageBuffer (upstream's frame image).
+        private static func makeImage(data: Data, width: Int, height: Int, bytesPerRow: Int) -> (image: UIImage, bytesAddress: UInt)? {
+            guard let context = DrawingContext(size: CGSize(width: CGFloat(width), height: CGFloat(height)), scale: 1.0, opaque: false, bytesPerRow: bytesPerRow) else {
+                return nil
+            }
+            let copied = data.withUnsafeBytes { bytes -> Bool in
+                guard let source = bytes.baseAddress, bytes.count >= height * bytesPerRow else {
+                    return false
+                }
+                memcpy(context.bytes, source, height * bytesPerRow)
+                return true
+            }
+            guard copied else {
+                return nil
+            }
+            // Read before generateImage: the context gives no bytes after it.
+            let bytesAddress = UInt(bitPattern: context.bytes)
+            guard let image = context.generateImage() else {
+                return nil
+            }
+            return (image, bytesAddress)
         }
 
         deinit {
@@ -449,18 +447,79 @@ final class ItemAnimationContext {
             }
         }
 
-        // What to put in a target's contents. A target that draws only alpha (MultiAnimationRenderTarget.
-        // contentsAlphaIsMask) never gets the YUVA surface: Core Animation reads its alpha as 1 under the
-        // "AAAA" swizzle. Frames for such targets are normally loaded as images; this covers a YUVA frame
-        // that was already loaded when the target was added or its tint was set.
-        func contents(alphaIsMask: Bool) -> AnyObject? {
-            if let image = self.contentsAsImage {
-                return image.cgImage
+        // What to put in a target's contents. A target that takes pixel buffers (MultiAnimationRenderTarget.
+        // acceptsPixelBufferContents) gets the frame's surface, or its alpha surface when it draws only alpha
+        // (contentsAlphaIsMask). Other targets get the CGImage, or a YUVA frame's surface as upstream; a target that
+        // draws only alpha never gets the YUVA surface (Core Animation reads its alpha as 1 under the "AAAA" swizzle)
+        // but an image made from it. A form the frame was made without is made here, once (main thread).
+        func contents(for target: MultiAnimationRenderTarget) -> AnyObject? {
+            return self.contents(alphaIsMask: target.contentsAlphaIsMask, acceptsPixelBuffer: target.acceptsPixelBufferContents)
+        }
+
+        func contents(alphaIsMask: Bool, acceptsPixelBuffer: Bool = false) -> AnyObject? {
+            if acceptsPixelBuffer {
+                if alphaIsMask {
+                    if let maskSurface = self.maskSurface() {
+                        return maskSurface
+                    }
+                } else if let pixelBuffer = self.contentsAsCVPixelBuffer {
+                    return pixelBuffer
+                }
             }
-            if alphaIsMask {
-                return self.imageFromYuva()
+            if !self.isRgbaSurface, let pixelBuffer = self.contentsAsCVPixelBuffer {
+                if alphaIsMask {
+                    return self.imageFromYuva()
+                }
+                return pixelBuffer
             }
-            return self.contentsAsCVPixelBuffer
+            return self.image()?.cgImage
+        }
+
+        /// The CGImage of an RGBA frame, made now if the frame was made without it.
+        func image() -> UIImage? {
+            if let contentsAsImage = self.contentsAsImage {
+                return contentsAsImage
+            }
+            guard case let .rgba(data, width, height, bytesPerRow) = self.frame.format, let made = Frame.makeImage(data: data, width: width, height: height, bytesPerRow: bytesPerRow) else {
+                return nil
+            }
+            self.contentsAsImage = made.image
+            self.bytesAddress = made.bytesAddress
+            return made.image
+        }
+
+        /// The alpha surface, made now if the frame was made without it.
+        func maskSurface() -> CVPixelBuffer? {
+            if let maskSurfaceValue = self.maskSurfaceValue {
+                return maskSurfaceValue
+            }
+            let made: CVPixelBuffer?
+            switch self.frame.format {
+            case let .rgba(data, width, height, bytesPerRow):
+                made = makeBgraFrameSurface(data: data, width: width, height: height, bytesPerRow: bytesPerRow, alphaOnly: true)
+            case let .yuva(_, _, _, a):
+                made = makeBgraMaskSurface(alpha: a)
+            }
+            self.maskSurfaceValue = made
+            return made
+        }
+
+        /// Every form of the frame made so far, to tell whether a target shows this frame.
+        var madeContents: [AnyObject] {
+            var result: [AnyObject] = []
+            if let image = self.contentsAsImage?.cgImage {
+                result.append(image)
+            }
+            if let pixelBuffer = self.contentsAsCVPixelBuffer {
+                result.append(pixelBuffer)
+            }
+            if let maskSurfaceValue = self.maskSurfaceValue {
+                result.append(maskSurfaceValue)
+            }
+            if let imageFromYuvaValue = self.imageFromYuvaValue {
+                result.append(imageFromYuvaValue)
+            }
+            return result
         }
 
         private var imageFromYuvaValue: CGImage?
@@ -474,8 +533,7 @@ final class ItemAnimationContext {
             guard case let .yuva(y, u, v, a) = self.frame.format else {
                 return nil
             }
-            let imageBytesPerRow = dctFrameImageBytesPerRow(minimum: DeviceGraphicsContextSettings.shared.bytesPerRow(forWidth: y.width), height: y.height)
-            guard let context = DrawingContext(size: CGSize(width: CGFloat(y.width), height: CGFloat(y.height)), scale: 1.0, opaque: false, bytesPerRow: imageBytesPerRow) else {
+            guard let context = DrawingContext(size: CGSize(width: CGFloat(y.width), height: CGFloat(y.height)), scale: 1.0, opaque: false) else {
                 return nil
             }
             var destination = vImage_Buffer(data: context.bytes, height: vImagePixelCount(y.height), width: vImagePixelCount(y.width), rowBytes: context.bytesPerRow)
@@ -874,10 +932,11 @@ final class ItemAnimationContext {
 
         let queue = self.queueAffinity % 2 == 0 ? ItemAnimationContext.queue0 : ItemAnimationContext.queue1
         let itemId = self.itemIdForDiagnostics
+        let outputs = DCTFrameOutputs.forTargets(self.targets.copyItems().compactMap { $0.value })
         queue.async { [weak self] in
             let frame = item.with { item -> Frame? in
                 item.reset()
-                return item.advance(advance: .frames(1), requestedFormat: .rgba).flatMap { Frame(frame: $0.frame, origin: .showFirst, itemId: itemId) }
+                return item.advance(advance: .frames(1), requestedFormat: .rgba).flatMap { Frame(frame: $0.frame, origin: .showFirst, itemId: itemId, outputs: outputs) }
             }
             Queue.mainQueue().async {
                 guard let self, self.loadingFrameTaskId == taskId else {
@@ -921,7 +980,7 @@ final class ItemAnimationContext {
 
             self.loadingFrameTaskId = nil
 
-            if let nextFrame = nextFrame, let currentFrame = Frame(frame: nextFrame, origin: .frameIndex, itemId: self.itemIdForDiagnostics) {
+            if let nextFrame = nextFrame, let currentFrame = Frame(frame: nextFrame, origin: .frameIndex, itemId: self.itemIdForDiagnostics, outputs: DCTFrameOutputs.forTargets(self.targets.copyItems().compactMap { $0.value })) {
                 self.currentFrame = currentFrame
 
                 for target in self.targets.copyItems() {
@@ -946,10 +1005,10 @@ final class ItemAnimationContext {
     }
 
     static func show(_ frame: Frame, on target: MultiAnimationRenderTarget, didLoop: Bool) {
-        if frame.contentsAsImage != nil {
-            frame.noteShown(on: target)
-        }
-        if let contents = frame.contents(alphaIsMask: target.contentsAlphaIsMask) {
+        if let contents = frame.contents(for: target) {
+            if CFGetTypeID(contents) == CGImage.typeID {
+                frame.noteShown(on: target)
+            }
             target.transitionToContents(contents, didLoop: didLoop)
         }
     }
@@ -967,16 +1026,24 @@ final class ItemAnimationContext {
         self.showFirstFrameIfNothingDrawsOne()
     }
 
-    // A target's tint was set or cleared (contentsAlphaIsMask). A YUVA frame it already shows is replaced
-    // with an image; a stopped animation brings no next frame to do it.
+    // A target's tint was set or cleared (contentsAlphaIsMask). A surface frame it shows in the wrong form is replaced
+    // with the right one (a YUVA surface with an image, a colour surface with the alpha surface or back); a stopped
+    // animation brings no next frame to do it. A target that does not show this frame is left alone, except a tinted
+    // one, which never keeps a YUVA surface (as before).
     func updateContentsMode(target: MultiAnimationRenderTarget) {
-        guard target.contentsAlphaIsMask, let currentFrame = self.currentFrame, currentFrame.contentsAsCVPixelBuffer != nil else {
+        guard let currentFrame = self.currentFrame else {
             return
         }
-        guard let contents = currentFrame.contents(alphaIsMask: true) else {
+        let current = target.contents.map { $0 as AnyObject }
+        if !target.contentsAlphaIsMask || currentFrame.contentsAsCVPixelBuffer == nil || currentFrame.isRgbaSurface {
+            guard let current, currentFrame.madeContents.contains(where: { dctContentsMatch(current, $0) }) else {
+                return
+            }
+        }
+        guard let contents = currentFrame.contents(for: target) else {
             return
         }
-        if let current = target.contents as AnyObject?, current === contents {
+        if let current, dctContentsMatch(current, contents) {
             return
         }
         target.transitionToContents(contents, didLoop: false)
@@ -1048,6 +1115,7 @@ final class ItemAnimationContext {
             // made on main it took about 5% of the main thread while the emoji panel was open. Same colour choice
             // as the main-thread path: the first target that shows a badge.
             let itemId = self.itemIdForDiagnostics
+            let outputs = DCTFrameOutputs.forTargets(self.targets.copyItems().compactMap { $0.value })
             var blurredRepresentationColor: UIColor??
             for target in self.targets.copyItems() {
                 if let target = target.value, target.blurredRepresentationTarget != nil {
@@ -1072,7 +1140,7 @@ final class ItemAnimationContext {
                         } else {
                             return nil
                         }
-                    }), let mappedFrame = Frame(frame: frame, origin: .tick, itemId: itemId) {
+                    }), let mappedFrame = Frame(frame: frame, origin: .tick, itemId: itemId, outputs: outputs) {
                         currentFrame = (mappedFrame, didLoop)
                     } else {
                         currentFrame = nil
@@ -1212,7 +1280,7 @@ public final class DCTMultiAnimationRendererImpl: MultiAnimationRenderer {
                     return
                 }
                 itemContext.updateIsPlaying()
-                if let target, target.contentsAlphaIsMask {
+                if let target, target.contentsAlphaIsMask || target.acceptsPixelBufferContents {
                     // Next turn: the tint may be set from inside the target's own transitionToContents,
                     // which then assigns the frame it was given.
                     Queue.mainQueue().justDispatch { [weak itemContext, weak target] in
@@ -1245,14 +1313,14 @@ public final class DCTMultiAnimationRendererImpl: MultiAnimationRenderer {
                 guard let frame = item.advance(advance: .frames(1), requestedFormat: .rgba) else {
                     return false
                 }
-                guard let loadedFrame = ItemAnimationContext.Frame(frame: frame.frame, origin: .firstFrameSync, itemId: itemId) else {
+                guard let loadedFrame = ItemAnimationContext.Frame(frame: frame.frame, origin: .firstFrameSync, itemId: itemId, outputs: DCTFrameOutputs.forTargets([target])) else {
                     return false
                 }
 
-                if loadedFrame.contentsAsImage != nil {
-                    loadedFrame.noteShown(on: target)
-                }
-                if let contents = loadedFrame.contents(alphaIsMask: target.contentsAlphaIsMask) {
+                if let contents = loadedFrame.contents(for: target) {
+                    if CFGetTypeID(contents) == CGImage.typeID {
+                        loadedFrame.noteShown(on: target)
+                    }
                     target.contents = contents
                 }
                 target.numFrames = item.numFrames
@@ -1269,6 +1337,8 @@ public final class DCTMultiAnimationRendererImpl: MultiAnimationRenderer {
 
         func loadFirstFrame(target: MultiAnimationRenderTarget, cache: AnimationCache, itemId: String, size: CGSize, fetch: ((AnimationCacheFetchOptions) -> Disposable)?, completion: @escaping (Bool, Bool) -> Void) -> Disposable {
             var hadIntermediateUpdate = false
+            // Read here, on the main thread; a tint set meanwhile is handled when the frame is shown.
+            let outputs = DCTFrameOutputs.forTargets([target])
             return cache.getFirstFrame(queue: self.firstFrameQueue, sourceId: itemId, size: size, fetch: fetch, completion: { [weak target] item in
                 guard let item = item.item else {
                     let isFinal = item.isFinal
@@ -1281,7 +1351,7 @@ public final class DCTMultiAnimationRendererImpl: MultiAnimationRenderer {
 
                 let loadedFrame: ItemAnimationContext.Frame?
                 if let frame = item.advance(advance: .frames(1), requestedFormat: .rgba) {
-                    loadedFrame = ItemAnimationContext.Frame(frame: frame.frame, origin: .firstFrame, itemId: itemId)
+                    loadedFrame = ItemAnimationContext.Frame(frame: frame.frame, origin: .firstFrame, itemId: itemId, outputs: outputs)
                 } else {
                     loadedFrame = nil
                 }
@@ -1293,10 +1363,10 @@ public final class DCTMultiAnimationRendererImpl: MultiAnimationRenderer {
                     }
                     target.numFrames = item.numFrames
                     if let loadedFrame = loadedFrame {
-                        if loadedFrame.contentsAsImage != nil {
-                            loadedFrame.noteShown(on: target)
-                        }
-                        if let contents = loadedFrame.contents(alphaIsMask: target.contentsAlphaIsMask) {
+                        if let contents = loadedFrame.contents(for: target) {
+                            if CFGetTypeID(contents) == CGImage.typeID {
+                                loadedFrame.noteShown(on: target)
+                            }
                             if hadIntermediateUpdate {
                                 target.transitionToContents(contents, didLoop: false)
                             } else {

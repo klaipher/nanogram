@@ -2518,6 +2518,23 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         self.memoryProbeRegistrations.append(registry.register(name: "animation renderer item contexts", read: {
             return MemoryProbeRegistry.Reading(count: DCTMultiAnimationRendererDiagnostics.liveItemContexts)
         }))
+        // Emoji frames for emoji layers are pooled IOSurfaces since the r1215 leak of 64x64 / 80x80 frame bitmaps:
+        // surfaces alive (and their bytes) against surfaces the pools allocated, and frames made against those made
+        // as surfaces. Alive staying in the tens while frames grow is the fix working; alive growing with made is
+        // Core Animation keeping surfaces as it kept the bitmaps.
+        self.memoryProbeRegistrations.append(registry.register(name: "emoji frame surfaces alive", read: {
+            let value = DCTFrameSurfaceDiagnostics.snapshot
+            return MemoryProbeRegistry.Reading(count: value.alive, bytes: UInt64(clamping: value.aliveBytes))
+        }))
+        self.memoryProbeRegistrations.append(registry.register(name: "emoji frame surfaces made", read: {
+            return MemoryProbeRegistry.Reading(count: DCTFrameSurfaceDiagnostics.snapshot.made)
+        }))
+        self.memoryProbeRegistrations.append(registry.register(name: "emoji frames made", read: {
+            return MemoryProbeRegistry.Reading(count: DCTMultiAnimationRendererDiagnostics.madeFrames)
+        }))
+        self.memoryProbeRegistrations.append(registry.register(name: "emoji frames made as surfaces", read: {
+            return MemoryProbeRegistry.Reading(count: DCTMultiAnimationRendererDiagnostics.madeSurfaceFrames)
+        }))
         // Who holds the 12-28 KB bitmaps that grow with every chat open (the 2026-12 logs): live DrawingContext buffers by
         // size, and live chat-level objects. A count that stays up after the chat controllers are gone is the owner.
         for bucket in 0 ..< ASCGImageBufferBucketCount() {

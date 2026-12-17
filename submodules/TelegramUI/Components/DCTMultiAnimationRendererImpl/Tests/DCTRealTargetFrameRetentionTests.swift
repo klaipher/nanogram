@@ -240,10 +240,13 @@ final class DCTRealTargetFrameRetentionTests: XCTestCase {
         let buffers: Int64
         let frames: Int
         let made: Int
+        let surfaces: Int
+        let surfacesMade: Int
     }
 
     private func measure() -> Measure {
-        return Measure(buffers: self.liveBuffers(), frames: DCTMultiAnimationRendererDiagnostics.liveFrames, made: DCTMultiAnimationRendererDiagnostics.madeFrames)
+        let surfaces = DCTFrameSurfaceDiagnostics.snapshot
+        return Measure(buffers: self.liveBuffers(), frames: DCTMultiAnimationRendererDiagnostics.liveFrames, made: DCTMultiAnimationRendererDiagnostics.madeFrames, surfaces: surfaces.alive, surfacesMade: surfaces.made)
     }
 
     // Live buffers and frames stay where they were; `made` frames were decoded in between (so the item did play), at
@@ -253,6 +256,9 @@ final class DCTRealTargetFrameRetentionTests: XCTestCase {
         let made = after.made - before.made
         XCTAssertLessThan(after.buffers - before.buffers, 10, "\(label): \(after.buffers - before.buffers) bitmap buffers more alive after \(made) frames", file: file, line: line)
         XCTAssertLessThan(after.frames - before.frames, 10, "\(label): \(after.frames - before.frames) renderer frames more alive after \(made) frames", file: file, line: line)
+        // The emoji layers take surfaces: a handful, reused, not one a frame.
+        XCTAssertLessThan(after.surfaces - before.surfaces, 10, "\(label): \(after.surfaces - before.surfaces) frame surfaces more alive after \(made) frames", file: file, line: line)
+        XCTAssertLessThan(after.surfacesMade - before.surfacesMade, 16, "\(label): \(after.surfacesMade - before.surfacesMade) frame surfaces allocated for \(made) frames", file: file, line: line)
         XCTAssertGreaterThanOrEqual(made, minMade, "\(label): only \(made) frames decoded, the item did not play", file: file, line: line)
         XCTAssertLessThanOrEqual(made, maxMade, "\(label): \(made) frames decoded where at most \(maxMade) may be", file: file, line: line)
     }
@@ -273,6 +279,8 @@ final class DCTRealTargetFrameRetentionTests: XCTestCase {
         XCTAssertTrue(layer.hasDisplayedContent, "the first frame never came")
         XCTAssertTrue(layer.shouldBeAnimating, "precondition: the layer plays in the window")
         self.tick(10)
+        let shown = try XCTUnwrap(layer.contents.map { $0 as AnyObject })
+        XCTAssertNotEqual(CFGetTypeID(shown), CGImage.typeID, "an inline emoji got a frame image, not a surface")
         let before = self.measure()
         self.tick(300)
         // 60 frames an item: two loops are 120, then it stops.
