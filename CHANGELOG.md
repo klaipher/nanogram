@@ -24,7 +24,7 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
   should be gone, renderer frames show up as a 20 480 byte site whose live stays near the frames live (tens) while made
   grows, and the witnesses for 20480B read "released". The diagnostics stay. Tests: `FrameBufferPageLengthTests` (no
   frame image of whole pages for 64x64 / 128x128 / YUVA-to-image, the same pixels as the cache frame, other sizes keep
-  their rows, the rule for awkward heights); `DCTMultiAnimationRendererImplTests` 95 tests, 0 failures (7 new).
+  their rows, the rule for awkward heights); `DCTMultiAnimationRendererImplTests` 95 tests, 0 failures (7 new). (a189b1254)
 
 - **Crash fix: the memory log's leak-witness search no longer asks Core Animation for presentation layers.** `layer.presentation()` copies a layer through `init(layer:)`, which `MediaPlayerNodeLayer` does not implement, so TestFlight 202612170103 trapped in `MediaPlayerNodeLayer.init(layer:)` < `DCTWitnessSearch.walk(root:)` while a video preview played and the 64x64 site was over its threshold (TestFlight crash 2026-12-17 09:14). The walk reads model contents and animations only (`DCTFrameLeakWitnesses.swift`); test `testSearchDoesNotCopyLayersForPresentation`.
 
