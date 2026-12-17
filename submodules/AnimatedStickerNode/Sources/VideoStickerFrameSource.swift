@@ -231,6 +231,30 @@ final class VideoStickerFrameSourceCache {
         }
     }
     
+    private var isKnownComplete = false
+
+    /// Whether every frame of the loop is in the file, so reading frame after frame never needs the decoder. Once true it
+    /// stays true. Reads the frame table (up to `maximumFrameCount` entries), so ask once per loop.
+    func hasAllFrames() -> Bool {
+        if self.isKnownComplete {
+            return true
+        }
+        guard self.readFrameRate() else {
+            return false
+        }
+        let count = Int(self.frameCount)
+        guard count > 0, count <= maximumFrameCount else {
+            return false
+        }
+        for index in 0 ..< count {
+            guard case .range = self.readFrameRange(index: index) else {
+                return false
+            }
+        }
+        self.isKnownComplete = true
+        return true
+    }
+
     func readUncompressedYuvaFrame(index: Int) -> Data? {
         if index < 0 || index >= maximumFrameCount {
             return nil
@@ -320,6 +344,28 @@ public final class VideoStickerDirectFrameSource: AnimatedStickerFrameSource {
         }
     }
     
+    private var cacheIsComplete = false
+    private var completenessCheckedInLoop = -1
+    
+    /// Once the frame cache holds every frame of the loop, a frame is read from the file and passing one only moves the
+    /// index: the sticker then catches up after a hitch or on a slow link for free. Before that (the first loop, or a cache
+    /// that is not complete) its frames come from the decoder, each one after the one before. Checked once per loop.
+    public var skipsWithoutDecoding: Bool {
+        guard useCache, self.image == nil, let cache = self.cache, self.frameCount > 0 else {
+            return false
+        }
+        if self.cacheIsComplete {
+            return true
+        }
+        let loop = self.currentFrame / self.frameCount
+        if loop == self.completenessCheckedInLoop {
+            return false
+        }
+        self.completenessCheckedInLoop = loop
+        self.cacheIsComplete = cache.hasAllFrames()
+        return self.cacheIsComplete
+    }
+    
     public init?(queue: Queue, path: String, isVP9: Bool = true, width: Int, height: Int, cachePathPrefix: String?, unpremultiplyAlpha: Bool = true) {
         self.queue = queue
         self.path = path
@@ -394,6 +440,8 @@ public final class VideoStickerDirectFrameSource: AnimatedStickerFrameSource {
             } else if useCache, let cache = self.cache, let yuvData = cache.readUncompressedYuvaFrame(index: frameIndex) {
                 return AnimatedStickerFrame(data: yuvData, type: .yuva, width: self.width, height: self.height, bytesPerRow: self.width * 2, index: frameIndex, isLastFrame: frameIndex == self.frameCount - 1, totalFrames: self.frameCount)
             } else {
+                // The cache did not have this frame (it was not complete after all): passing frames costs a decode again.
+                self.cacheIsComplete = false
                 self.resumeHardwareDecodingIfSuspended()
                 if let hardwareStream = self.hardwareStream {
                     switch self.takeHardwareFrame(hardwareStream, frameIndex: frameIndex) {

@@ -18,18 +18,20 @@ import Foundation
 /// one, exactly. With `catchesUp` (the display-link clock) a tick that comes late, or on a link that runs slower than the
 /// content, advances the sticker by all the content frames that are due (a whole multiple of the divisor, the last of them
 /// shown, the others dropped), so the speed does not depend on the tick rate or on main-thread hitches. A gap of more
-/// than a second of content starts the grid over instead of dropping that many frames at once. Only the stickers that can
-/// pass a frame without decoding it catch up; the others (delta-coded caches, VP9) move on by the divisor alone and start
-/// their grid over from the current time when behind, so a hitch is not followed by a burst of decoded and dropped frames.
+/// than a second of content starts the grid over instead of dropping that many frames at once. The stickers that cannot
+/// pass a frame without decoding it (delta-coded caches, VP9) catch up by one extra frame per tick at most (`boundedExtra`),
+/// so a link a little slower than the content (a 24 Hz panel for 30 fps) or a short hitch keeps their speed at the cost of
+/// one more decoded frame per tick, and a lag beyond `maximumLag` starts their grid over from the current time instead of
+/// a burst of decoded and dropped frames.
 struct AnimatedStickerFrameSchedule {
     private struct Entry {
         /// The sticker's own frame rate.
         let contentFramesPerSecond: UInt64
         let repeats: Bool
-        /// Whether a late tick may advance this sticker by the frames it missed: only where passing a frame costs nothing.
-        /// A sticker whose frames depend on the one before decodes every frame it passes, so a catch-up would decode up to a
-        /// second of frames in one block on the shared decode queue; it re-anchors to the current time instead.
-        let canCatchUp: Bool
+        /// Whether a late tick may advance this sticker by every frame it missed: only where passing a frame costs nothing.
+        /// A sticker whose frames depend on the one before decodes every frame it passes, so it advances by one extra
+        /// frame per tick at most and re-anchors to the current time when further behind.
+        var canCatchUp: Bool
         /// Content frames per shown frame: the rate divisor for a repeating sticker, 1 for a one-shot.
         let divisor: UInt64
         /// The next content frame's index on the content rate's grid since uptime zero.
@@ -51,6 +53,15 @@ struct AnimatedStickerFrameSchedule {
 
     /// Whether a tick that finds a sticker late advances it by every frame that came due (display-link clock).
     var catchesUp = false
+
+    /// The frames a sticker that decodes everything it passes advances by beyond its divisor in one tick.
+    static let boundedExtra = 1
+
+    /// How far behind (content frames, at least this, or a quarter of a second of content) such a sticker may fall before its
+    /// grid starts over.
+    static func maximumLag(contentFramesPerSecond: UInt64) -> UInt64 {
+        return max(3, contentFramesPerSecond / 4)
+    }
 
     /// A frame due this soon after a wake fires with it: absorbs the nanosecond rounding between grids.
     static let tolerance: UInt64 = 1_000_000
@@ -140,9 +151,9 @@ struct AnimatedStickerFrameSchedule {
         return self.entries.values.lazy.map(\.due).min()
     }
 
-    /// The stickers whose frame is due at `now` (or within `tolerance` after it), in id order.
-    mutating func takeDue(now: UInt64) -> [Int] {
-        return self.takeDueFrames(now: now).map(\.id)
+    /// A sticker's source can pass frames without decoding them (a video sticker whose cache became complete) or no longer can.
+    mutating func setCanCatchUp(id: Int, _ value: Bool) {
+        self.entries[id]?.canCatchUp = value
     }
 
     /// The stickers whose frame is due at `now` (or within `tolerance` after it), in id order, each with the number of
@@ -176,6 +187,16 @@ struct AnimatedStickerFrameSchedule {
                 } else {
                     advance = max(divisor, available / divisor * divisor)
                     entry.gridIndex += advance
+                }
+            } else if self.catchesUp {
+                // Every frame it passes is decoded: at most `boundedExtra` more than usual per tick, and a lag that does not
+                // shrink that way starts the grid over.
+                let available = horizonIndex >= entry.gridIndex ? horizonIndex - entry.gridIndex + 1 : 0
+                advance = max(divisor, min(available, divisor + UInt64(AnimatedStickerFrameSchedule.boundedExtra)))
+                entry.gridIndex += advance
+                let lag = horizonIndex + 1 > entry.gridIndex ? horizonIndex + 1 - entry.gridIndex : 0
+                if lag > AnimatedStickerFrameSchedule.maximumLag(contentFramesPerSecond: entry.contentFramesPerSecond) {
+                    entry.gridIndex = horizonIndex + 1
                 }
             } else {
                 // A late wake fires once and continues on the grid (re-anchored to now when it is behind).

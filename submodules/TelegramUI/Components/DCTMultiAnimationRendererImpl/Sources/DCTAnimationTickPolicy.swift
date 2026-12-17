@@ -20,6 +20,11 @@ enum DCTAnimationTickPolicy {
         }
     }
 
+    // The same, kept at 1 while the user has Power Saving off (Settings ▸ Power Saving at "Off": nothing overrides it).
+    static func frameSkip(isLowPowerMode: Bool, thermalState: ProcessInfo.ThermalState, processorCount: Int, halvingIsAllowed: Bool) -> Int {
+        return AnimationFrameHalvingPolicy.divisor(self.frameSkip(isLowPowerMode: isLowPowerMode, thermalState: thermalState, processorCount: processorCount), isAllowed: halvingIsAllowed)
+    }
+
     // The display-link rate for a tick interval, 1 to 60. An unusable interval counts as 60.
     static func framesPerSecond(forTickInterval interval: Double) -> Int {
         guard interval > 0.0 else {

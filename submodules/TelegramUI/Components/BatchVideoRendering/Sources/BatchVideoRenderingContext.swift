@@ -62,11 +62,15 @@ public final class BatchVideoRenderingContext {
             }
         }
         
-        func render(at timestamp: Double) -> CMSampleBuffer? {
+        /// - Parameters:
+        ///   - timestamp: when the frame is shown: the link's target timestamp of the tick, not the time this code runs
+        ///     (which is the tick plus a decode that varies).
+        ///   - linkInterval: seconds between the link's callbacks.
+        func render(at timestamp: Double, linkInterval: Double) -> CMSampleBuffer? {
             let frames = self.sampleBuffers.map { sampleBuffer -> GifPlaybackTimeline.Frame in
                 return GifPlaybackTimeline.sanitizedFrame(pts: CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds, duration: CMSampleBufferGetDuration(sampleBuffer).seconds)
             }
-            guard let selection = self.timeline.select(frames: frames, at: timestamp, canDrop: !self.isPassthrough) else {
+            guard let selection = self.timeline.select(frames: frames, at: timestamp, canDrop: !self.isPassthrough, tolerance: GifPlaybackTimeline.tolerance(linkInterval: linkInterval)) else {
                 return nil
             }
             let sampleBuffer = self.sampleBuffers[selection.index]
@@ -341,91 +345,92 @@ public final class BatchVideoRenderingContext {
     }
 
     private func updateRendering() {
-        if self.isRendering {
-            return
-        }
+        // Frames are chosen on the tick, against the time the link gave it: a decode that finishes a variable time later
+        // must not move the time a frame is judged on.
+        let tickTime = SharedDisplayLinkDriver.shared.lastTargetTimestamp ?? CACurrentMediaTime()
         
         var removeIds: [Int] = []
-        var renderIds: [Int: Int] = [:]
         for (id, targetContext) in self.targetContexts {
             guard let target = targetContext.target else {
                 removeIds.append(id)
                 continue
             }
-            let targetState: TargetState
-            if let current = target.batchVideoRenderingTargetState {
-                targetState = current
-            } else {
-                targetState = TargetState()
-                target.batchVideoRenderingTargetState = targetState
-            }
-            
-            if targetState.sampleBuffers.count < 2 {
-                renderIds[id] = 2 - targetState.sampleBuffers.count
+            if target.batchVideoRenderingTargetState == nil {
+                target.batchVideoRenderingTargetState = TargetState()
             }
         }
-        
         for id in removeIds {
             self.targetContexts.removeValue(forKey: id)
         }
         
-        if !renderIds.isEmpty {
-            self.isRendering = true
-            
-            var readingContexts: [Int: (Int, QueueLocalObject<ReadingContext>)] = [:]
-            for (id, count) in renderIds {
-                guard let targetContext = self.targetContexts[id] else {
-                    continue
-                }
-                if let readingContext = targetContext.readingContext {
-                    readingContexts[id] = (count, readingContext)
+        self.updateFrames(at: tickTime)
+        
+        if !self.isRendering {
+            var renderIds: [Int: Int] = [:]
+            for (id, targetContext) in self.targetContexts {
+                if let targetState = targetContext.target?.batchVideoRenderingTargetState, targetState.sampleBuffers.count < 2 {
+                    renderIds[id] = 2 - targetState.sampleBuffers.count
                 }
             }
-            BatchVideoRenderingContext.sharedQueue.async { [weak self] in
-                var sampleBuffers: [Int: [CMSampleBuffer]] = [:]
-                for (id, (count, readingContext)) in readingContexts {
-                    guard let readingContext = readingContext.unsafeGet() else {
-                        sampleBuffers[id] = []
-                        continue
-                    }
-                    sampleBuffers[id] = []
-                    for _ in 0 ..< count {
-                        if let sampleBuffer = readingContext.advance() {
-                            sampleBuffers[id]?.append(sampleBuffer)
-                        }
-                    }
-                }
-                
-                Queue.mainQueue().async {
-                    guard let self else {
-                        return
-                    }
-                    self.isRendering = false
-                    
-                    for (id, targetSampleBuffers) in sampleBuffers {
-                        guard let targetContext = self.targetContexts[id], let target = targetContext.target, let targetState = target.batchVideoRenderingTargetState else {
-                            continue
-                        }
-                        targetState.addSampleBuffers(sampleBuffers: targetSampleBuffers)
-                    }
-                    
-                    self.updateFrames()
-                }
+            if !renderIds.isEmpty {
+                self.refill(renderIds: renderIds)
             }
-        } else {
-            self.updateFrames()
         }
         
         self.updateDisplayLink()
     }
     
-    private func updateFrames() {
-        let timestamp = CACurrentMediaTime()
+    /// Decodes `count` more frames for each target, off the main thread; they are shown from the next tick on.
+    private func refill(renderIds: [Int: Int]) {
+        self.isRendering = true
+        
+        var readingContexts: [Int: (Int, QueueLocalObject<ReadingContext>)] = [:]
+        for (id, count) in renderIds {
+            guard let targetContext = self.targetContexts[id] else {
+                continue
+            }
+            if let readingContext = targetContext.readingContext {
+                readingContexts[id] = (count, readingContext)
+            }
+        }
+        BatchVideoRenderingContext.sharedQueue.async { [weak self] in
+            var sampleBuffers: [Int: [CMSampleBuffer]] = [:]
+            for (id, (count, readingContext)) in readingContexts {
+                guard let readingContext = readingContext.unsafeGet() else {
+                    sampleBuffers[id] = []
+                    continue
+                }
+                sampleBuffers[id] = []
+                for _ in 0 ..< count {
+                    if let sampleBuffer = readingContext.advance() {
+                        sampleBuffers[id]?.append(sampleBuffer)
+                    }
+                }
+            }
+            
+            Queue.mainQueue().async {
+                guard let self else {
+                    return
+                }
+                self.isRendering = false
+                
+                for (id, targetSampleBuffers) in sampleBuffers {
+                    guard let targetContext = self.targetContexts[id], let target = targetContext.target, let targetState = target.batchVideoRenderingTargetState else {
+                        continue
+                    }
+                    targetState.addSampleBuffers(sampleBuffers: targetSampleBuffers)
+                }
+            }
+        }
+    }
+    
+    private func updateFrames(at tickTime: Double) {
+        let linkInterval = 1.0 / Double(max(1, self.linkRate))
         for (_, targetContext) in self.targetContexts {
             guard let target = targetContext.target, let targetState = target.batchVideoRenderingTargetState else {
                 continue
             }
-            if let sampleBuffer = targetState.render(at: timestamp) {
+            if let sampleBuffer = targetState.render(at: tickTime, linkInterval: linkInterval) {
                 target.setSampleBuffer(sampleBuffer: sampleBuffer)
             }
         }

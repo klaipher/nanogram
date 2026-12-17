@@ -70,6 +70,9 @@ final class AnimatedStickerFrameDriver {
         /// can), so it keeps its speed at half the rate under Low Power Mode or thermal pressure, and after a late tick or
         /// on a slow link. Nil for none.
         let skipFrames: ((Int) -> Void)?
+        /// Asked on the decode queue before each tick: whether the source passes frames without decoding them now (a video
+        /// sticker's cache can become complete while it plays). Nil: the answer given when it was added stays.
+        let canCatchUp: (() -> Bool)?
     }
 
     /// A display link the driver asked for, as the driver sees it. `invalidate` stops it, on the main thread.
@@ -158,6 +161,9 @@ final class AnimatedStickerFrameDriver {
     /// join into one tick.
     private let pendingTarget = Atomic<UInt64?>(value: nil)
     private var linkFramesPerSecond: Int?
+    /// When the next frame of any sticker is due, nanoseconds of uptime, as the decode queue last knew it (nil: nothing
+    /// plays). The main thread reads it to leave a refresh alone when nothing is due, instead of waking the decode queue.
+    private let nextDue = Atomic<UInt64?>(value: nil)
 
     /// - Parameters:
     ///   - didEnterBackground: posted when the app leaves (`UIApplication.didEnterBackgroundNotification`): nothing ticks.
@@ -173,7 +179,7 @@ final class AnimatedStickerFrameDriver {
         self.linkFactory = linkFactory
         self.activeClock = clock()
         self.schedule.catchesUp = self.activeClock == .displayLink
-        for name in [Notification.Name.NSProcessInfoPowerStateDidChange, ProcessInfo.thermalStateDidChangeNotification] {
+        for name in [Notification.Name.NSProcessInfoPowerStateDidChange, ProcessInfo.thermalStateDidChangeNotification, AnimationFrameHalvingPolicy.didChangeNotification] {
             self.observers.append(notificationCenter.addObserver(forName: name, object: nil, queue: nil, using: { [weak self] _ in
                 guard let self else {
                     return
@@ -214,7 +220,8 @@ final class AnimatedStickerFrameDriver {
 
     /// Starts a sticker's frames, on the decode queue: the first one interval after now (`repeats` false: that one only).
     /// `canCatchUp`: a late tick may advance the sticker by the frames it missed (its source passes frames without decoding).
-    func add(framesPerSecond: Int, repeats: Bool, canCatchUp: Bool = true, takeFrame: @escaping TakeFrame, prepareNextFrame: @escaping () -> Void, skipFrames: ((Int) -> Void)? = nil) -> Playback {
+    /// `canCatchUpNow`: asked before each tick, for a source whose answer changes (see `Registration.canCatchUp`).
+    func add(framesPerSecond: Int, repeats: Bool, canCatchUp: Bool = true, canCatchUpNow: (() -> Bool)? = nil, takeFrame: @escaping TakeFrame, prepareNextFrame: @escaping () -> Void, skipFrames: ((Int) -> Void)? = nil) -> Playback {
         assert(self.queue.isCurrent())
         if self.schedule.isEmpty {
             // Nothing played: the clock choice and the power state are read again.
@@ -225,7 +232,7 @@ final class AnimatedStickerFrameDriver {
         self.nextId += 1
         let id = self.nextId
         let playback = Playback(id: id, driver: self)
-        self.registrations[id] = Registration(playback: playback, takeFrame: takeFrame, prepareNextFrame: prepareNextFrame, skipFrames: skipFrames)
+        self.registrations[id] = Registration(playback: playback, takeFrame: takeFrame, prepareNextFrame: prepareNextFrame, skipFrames: skipFrames, canCatchUp: canCatchUpNow)
         self.schedule.add(id: id, framesPerSecond: framesPerSecond, repeats: repeats, canCatchUp: canCatchUp, now: DispatchTime.now().uptimeNanoseconds)
         self.rearm()
         return playback
@@ -260,6 +267,7 @@ final class AnimatedStickerFrameDriver {
             self.rearmTimer()
         case .displayLink:
             self.parkTimer()
+            let _ = self.nextDue.swap(self.schedule.nextDeadline())
             let wanted = self.isInBackground ? nil : self.schedule.highestRate.map { AnimatedStickerClockPolicy.linkFramesPerSecond(highestRate: $0) }
             self.setLink(framesPerSecond: wanted)
         }
@@ -289,6 +297,9 @@ final class AnimatedStickerFrameDriver {
 
     /// Main thread: one refresh. Events that pile up while the decode queue is busy become one tick, at the newest target.
     private func linkFired(target: UInt64) {
+        if !AnimatedStickerFrameDriver.isAnythingDue(nextDue: self.nextDue.with { $0 }, target: target) {
+            return
+        }
         if self.pendingTarget.swap(target) != nil {
             return
         }
@@ -301,6 +312,15 @@ final class AnimatedStickerFrameDriver {
             }
             self.tick(now: target)
         }
+    }
+
+    /// Whether a refresh at `target` can find a sticker due, given the next frame time the decode queue published (nil:
+    /// nothing plays). A halved 30 fps sticker or a 24 fps one on a 30 Hz link leaves most refreshes with nothing to do.
+    static func isAnythingDue(nextDue: UInt64?, target: UInt64) -> Bool {
+        guard let nextDue else {
+            return false
+        }
+        return nextDue <= target &+ AnimatedStickerFrameSchedule.tolerance
     }
 
     private func rearmTimer() {
@@ -356,6 +376,13 @@ final class AnimatedStickerFrameDriver {
             return
         }
         let divisor = self.schedule.rateDivisor
+        if self.activeClock == .displayLink {
+            for (id, registration) in self.registrations {
+                if let canCatchUp = registration.canCatchUp {
+                    self.schedule.setCanCatchUp(id: id, canCatchUp())
+                }
+            }
+        }
         let due = self.schedule.takeDueFrames(now: now ?? DispatchTime.now().uptimeNanoseconds)
         var mainWork: [(AnimationRenderHopBatch?) -> Void] = []
         var fired: [(registration: Registration, skipAfter: Int)] = []

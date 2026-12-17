@@ -8,6 +8,12 @@ History of builds: [CHANGELOG.md](CHANGELOG.md). Last checked against `git diff 
 This file is a first version assembled from docs/local-development.md, CHANGELOG.md and the former CLAUDE.md. Entries
 marked (check) were not re-verified against the code; correct them on the next change in that area.
 
+### Sticker/GIF render review round 3 (iOS, 2026-12-17)
+
+- The stickers' and emoji's own half-rate saving (Low Power Mode, thermal pressure, two cores) follows the Power Saving slider: "Off" keeps the full rate (`AnimationFrameHalvingPolicy`; upstream has no such halving).
+- The shared display link's `.fps(n)` gate counts real refresh target times, not nominal durations; GIF tiles judge frames on the tick's target timestamp (upstream's GIF tiles and link are untouched by this).
+- Stickers whose frames depend on the one before keep their speed on slow links (one extra decoded frame per tick at most); video stickers skip for free once their frame cache is complete; the display-link clock asks for 15 Hz for halved 30 fps stickers and leaves refreshes with nothing due alone.
+
 ### r1215 second fix round (iOS, 2026-12-16)
 
 - **Metal sticker renderer** (`AnimationCompression`, `MetalImageView`, `CompressedAnimationRenderer`): optional IOSurface output with a surface pool, off-main per-tick batched encoding (one command buffer and one main hop per tick) and Int16 DCT coefficient planes; off by default until a device comparison. Upstream draws every sticker with the CPU renderer.

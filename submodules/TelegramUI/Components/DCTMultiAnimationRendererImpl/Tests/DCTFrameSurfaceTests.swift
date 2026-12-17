@@ -9,6 +9,13 @@ import AnimationCache
 import MultiAnimationRenderer
 @testable import DCTMultiAnimationRendererImpl
 
+private extension BgraPixelBufferPools {
+    /// The number of pools, as the tests read it.
+    var poolCount: Int {
+        return self.pools.count
+    }
+}
+
 // RGBA frames for targets that take pixel buffers are pooled BGRA surfaces, never CGImages over ASCGImageBuffer bytes:
 // on device Core Animation kept the data providers of the 64x64 and 80x80 frame images for good (DCTFrameSurfaces.swift).
 

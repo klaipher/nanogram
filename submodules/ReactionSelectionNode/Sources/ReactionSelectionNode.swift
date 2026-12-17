@@ -199,7 +199,7 @@ public final class ReactionNode: ASDisplayNode, ReactionItemNode {
     }
     
     var isAnimationLoaded: Bool {
-        return self.staticAnimationNode.currentFrameImage != nil
+        return self.staticAnimationNode.hasCurrentFrame
     }
     
     public init(context: AccountContext, theme: PresentationTheme, item: ReactionItem, icon: EmojiPagerContentComponent.Item.Icon, animationCache: AnimationCache, animationRenderer: MultiAnimationRenderer, loopIdle: Bool, isLocked: Bool, hasAppearAnimation: Bool = true, useDirectRendering: Bool = false) {

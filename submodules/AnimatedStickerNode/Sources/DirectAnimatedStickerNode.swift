@@ -50,6 +50,10 @@ public final class DirectAnimatedStickerNode: ASDisplayNode, AnimatedStickerNode
         }
     }
     
+    public var hasCurrentFrame: Bool {
+        return self.layer.contents != nil
+    }
+    
     public private(set) var isPlaying: Bool = false
     public var stopAtNearestLoop: Bool = false
     

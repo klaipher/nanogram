@@ -149,10 +149,11 @@ final class SoftwareFrameSurfacePool {
     }
 
     private let lock = NSLock()
-    private var slots: [Slot] = []
+    /// Read by the tests (`@testable`), under no lock.
+    private(set) var slots: [Slot] = []
     private var width = 0
     private var height = 0
-    private var shown: Slot?
+    private(set) var shown: Slot?
     private var tick: UInt64 = 0
     private let isInUse: (IOSurface) -> Bool
     private let colorSpace: CGColorSpace
@@ -163,14 +164,6 @@ final class SoftwareFrameSurfacePool {
         self.isInUse = isInUse
         self.colorSpace = colorSpace
         SoftwareFrameSurfacePool.registry.add(self)
-    }
-
-    var bufferCount: Int {
-        self.lock.lock()
-        defer {
-            self.lock.unlock()
-        }
-        return self.slots.count
     }
 
     /// A slot to write the next frame of this size into, or nil when every buffer is busy (the caller then takes the
@@ -247,11 +240,15 @@ final class SoftwareFrameSurfacePool {
     }
 
     /// Gives back every buffer but the one the layer shows and the ones being written (a sticker that paused, left the
-    /// screen, the app in the background, low memory). The next frame makes buffers again.
-    func releaseUnused() {
+    /// screen, the app in the background, low memory), and `keepingFree` free ones, the most recently used. The next frame
+    /// makes buffers again for what was given back.
+    func releaseUnused(keepingFree: Int = 0) {
         self.lock.lock()
         let shown = self.shown
-        self.slots.removeAll(where: { !$0.reserved && $0 !== shown })
+        var free = self.slots.filter { !$0.reserved && $0 !== shown }.sorted(by: { $0.lastUse > $1.lastUse })
+        free.removeFirst(min(max(0, keepingFree), free.count))
+        let released = Set(free.map { ObjectIdentifier($0) })
+        self.slots.removeAll(where: { released.contains(ObjectIdentifier($0)) })
         self.lock.unlock()
     }
 
@@ -292,14 +289,6 @@ final class SoftwareFrameSurfacePool {
     }
 
     private static let registry = Registry()
-
-    func isShown(_ surface: AnyObject) -> Bool {
-        self.lock.lock()
-        defer {
-            self.lock.unlock()
-        }
-        return self.shown?.buffer === surface || self.shown?.surface === surface
-    }
 
     private static func makeSlot(width: Int, height: Int, colorSpace: CGColorSpace) -> Slot? {
         let attributes: [String: Any] = [

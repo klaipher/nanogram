@@ -90,13 +90,14 @@ private var frameSurfaceMarkerKey: UInt8 = 0
 final class BgraPixelBufferPools {
     static let shared = BgraPixelBufferPools()
 
-    private struct Key: Hashable {
+    struct Key: Hashable {
         let width: Int
         let height: Int
     }
 
     private let lock = NSLock()
-    private var pools: [Key: CVPixelBufferPool] = [:]
+    /// Read by the tests (`@testable`), under no lock.
+    private(set) var pools: [Key: CVPixelBufferPool] = [:]
     private var observers: [NSObjectProtocol] = []
     let colorSpace: CGColorSpace
     private let colorSpaceProperties: CFPropertyList?
@@ -116,14 +117,6 @@ final class BgraPixelBufferPools {
 
     deinit {
         self.observers.forEach(NotificationCenter.default.removeObserver)
-    }
-
-    var poolCount: Int {
-        self.lock.lock()
-        defer {
-            self.lock.unlock()
-        }
-        return self.pools.count
     }
 
     /// Releases the free buffers and forgets the pools; buffers in use keep their pool alive until they are released.

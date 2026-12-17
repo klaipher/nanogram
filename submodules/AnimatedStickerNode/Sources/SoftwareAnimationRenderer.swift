@@ -91,22 +91,12 @@ final class SoftwareAnimationRenderer: ASDisplayNode, AnimationRenderer {
     /// playback; `SoftwareAnimationSurfaceSettings.usesSurfaceContents` is the public switch.
     private let usesSurfaces: Bool
     
-    static var usesSurfaceContents: Bool {
-        get {
-            return SoftwareAnimationSurfaceSettings.usesSurfaceContents
-        }
-        set {
-            SoftwareAnimationSurfaceSettings.usesSurfaceContents = newValue
-        }
-    }
-    
+    /// What the layer holds now: for a frame shown as a surface, the surface itself (its buffer), as Texture reads it in
+    /// `__enterHierarchy` (`contents == nil`) on every re-entry of a node into the hierarchy; a getter that made a
+    /// bitmap of the frame copied the whole frame on the main thread each time. Whoever needs the picture itself
+    /// (a clone of the frame, a placeholder) asks for `snapshotContents`.
     override var contents: Any? {
         get {
-            // What is shown is a pooled surface that is rewritten later; whoever copies it (cloneCurrentFrame, a
-            // transition snapshot) gets a bitmap of the frame.
-            if let slot = self.shownSurfaceSlot, let current = super.contents as AnyObject?, current === slot.layerContents {
-                return self.currentFrameImage?.cgImage ?? super.contents
-            }
             return super.contents
         }
         set {
@@ -120,6 +110,20 @@ final class SoftwareAnimationRenderer: ASDisplayNode, AnimationRenderer {
                 self.directContents = newValue as AnyObject?
             }
         }
+    }
+    
+    /// The contents as something that stays what it is: a frame shown as a surface is a pooled buffer that is rewritten
+    /// later, so whoever copies the frame (`cloneCurrentFrame`, a transition) gets a bitmap of it, made when asked.
+    var snapshotContents: Any? {
+        if let slot = self.shownSurfaceSlot, let current = super.contents as AnyObject?, current === slot.layerContents {
+            return self.currentFrameImage?.cgImage ?? super.contents
+        }
+        return super.contents
+    }
+    
+    /// Whether a frame was shown: no bitmap is made to answer.
+    var hasCurrentFrame: Bool {
+        return self.currentFrameImageStorage != nil || self.shownSurfaceSlot != nil
     }
     
     private var highlightedContentNode: ASDisplayNode?
@@ -166,9 +170,11 @@ final class SoftwareAnimationRenderer: ASDisplayNode, AnimationRenderer {
         self.surfacePool.releaseUnused()
     }
     
-    /// The sticker paused or stopped: the buffers it does not show are given back.
+    /// The sticker paused or stopped: the buffers it does not show are given back, but one: the sticker comes back to
+    /// the screen sooner than not, and the frame after the one shown needs a free buffer (three new IOSurfaces on every
+    /// resume otherwise).
     func releaseIdleResources() {
-        self.surfacePool.releaseUnused()
+        self.surfacePool.releaseUnused(keepingFree: 1)
     }
     
     override func didLoad() {

@@ -60,4 +60,12 @@ final class DCTAnimationTickPolicyTests: XCTestCase {
         XCTAssertEqual(DCTAnimationTickPolicy.elapsed(target: Double.nan, previousTarget: 10.0, interval: 0.05), 0.05, accuracy: 1e-9)
         XCTAssertEqual(DCTAnimationTickPolicy.elapsed(target: Double.infinity, previousTarget: 10.0, interval: 0.05), 0.05, accuracy: 1e-9)
     }
+
+    func testPowerSavingOffKeepsTheFullRateWhateverTheSystemSignals() {
+        for (lowPower, thermal, cores) in [(true, ProcessInfo.ThermalState.nominal, 6), (false, .serious, 6), (false, .critical, 6), (false, .nominal, 2), (true, .critical, 2)] {
+            XCTAssertEqual(DCTAnimationTickPolicy.frameSkip(isLowPowerMode: lowPower, thermalState: thermal, processorCount: cores, halvingIsAllowed: true), 2)
+            XCTAssertEqual(DCTAnimationTickPolicy.frameSkip(isLowPowerMode: lowPower, thermalState: thermal, processorCount: cores, halvingIsAllowed: false), 1, "slider Off: \(lowPower) \(thermal) \(cores)")
+        }
+        XCTAssertEqual(DCTAnimationTickPolicy.frameSkip(isLowPowerMode: false, thermalState: .nominal, processorCount: 6, halvingIsAllowed: false), 1)
+    }
 }

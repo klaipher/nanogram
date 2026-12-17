@@ -117,6 +117,17 @@ private func isImage(_ value: Any?) -> Bool {
     return CFGetTypeID(value as CFTypeRef) == CGImage.typeID
 }
 
+/// What the tests read of a pool (its state is `private(set)` for them).
+private extension SoftwareFrameSurfacePool {
+    var bufferCount: Int {
+        return self.slots.count
+    }
+
+    func isShown(_ surface: AnyObject) -> Bool {
+        return self.shown?.buffer === surface || self.shown?.surface === surface
+    }
+}
+
 final class SoftwareAnimationSurfaceTests: XCTestCase {
     private let queue = Queue(name: "SoftwareAnimationSurfaceTests")
     private let width = 96
@@ -253,7 +264,7 @@ final class SoftwareAnimationSurfaceTests: XCTestCase {
             XCTAssertTrue(CFEqual(tag, propertyList))
         }
         // The bitmap path's image is in the same space.
-        SoftwareAnimationRenderer.usesSurfaceContents = false
+        SoftwareAnimationSurfaceSettings.usesSurfaceContents = false
         let reference = self.makeRenderer()
         self.render(reference, data: makeYuvaFrame(width: self.width, height: self.height, seed: 1))
         let imageSpace = try XCTUnwrap(reference.currentFrameImage?.cgImage?.colorSpace)
@@ -289,6 +300,42 @@ final class SoftwareAnimationSurfaceTests: XCTestCase {
         XCTAssertTrue(next !== shown)
     }
 
+    func testAPausedStickerKeepsOneFreeBufferBesideTheShownOne() throws {
+        let pool = SoftwareFrameSurfacePool(isInUse: { _ in false })
+        // Three buffers in play (as a sticker on screen has: the shown one, one the server still reads, one being written).
+        let first = try XCTUnwrap(pool.acquire(width: 64, height: 64))
+        let second = try XCTUnwrap(pool.acquire(width: 64, height: 64))
+        let third = try XCTUnwrap(pool.acquire(width: 64, height: 64))
+        pool.show(first)
+        pool.discard(second)
+        pool.discard(third)
+        XCTAssertEqual(pool.bufferCount, SoftwareFrameSurfacePool.normalBufferCount)
+        let shown = try XCTUnwrap(pool.shown)
+        pool.releaseUnused(keepingFree: 1)
+        XCTAssertEqual(pool.bufferCount, 2, "the shown buffer and one free one: three new surfaces on every resume otherwise")
+        XCTAssertTrue(pool.shown === shown)
+        let made = SoftwareAnimationSurfaceDiagnostics.snapshot.made
+        let next = try XCTUnwrap(pool.acquire(width: 64, height: 64))
+        XCTAssertTrue(next !== shown)
+        XCTAssertEqual(SoftwareAnimationSurfaceDiagnostics.snapshot.made, made, "the next frame after the resume made no surface")
+        pool.discard(next)
+        // Going off screen, the background and low memory keep the shown one only.
+        pool.releaseUnused()
+        XCTAssertEqual(pool.bufferCount, 1)
+    }
+
+    func testAPausedRendererResumesWithoutMakingSurfaces() throws {
+        let renderer = self.makeRenderer()
+        for index in 0 ..< 8 {
+            self.render(renderer, data: makeYuvaFrame(width: self.width, height: self.height, seed: index))
+        }
+        renderer.releaseIdleResources()
+        let made = SoftwareAnimationSurfaceDiagnostics.snapshot.made
+        self.render(renderer, data: makeYuvaFrame(width: self.width, height: self.height, seed: 30))
+        XCTAssertEqual(SoftwareAnimationSurfaceDiagnostics.snapshot.made, made, "the first frame after a pause reuses the buffer kept")
+        XCTAssertTrue(isSurface(renderer.layer.contents))
+    }
+
     func testBackgroundAndMemoryWarningReleaseEveryPoolsFreeBuffers() throws {
         let pool = SoftwareFrameSurfacePool(isInUse: { _ in false })
         for _ in 0 ..< 6 {
@@ -313,7 +360,8 @@ final class SoftwareAnimationSurfaceTests: XCTestCase {
             self.render(renderer, data: makeYuvaFrame(width: self.width, height: self.height, seed: index))
         }
         let before = SoftwareAnimationSurfaceDiagnostics.snapshot.alive
-        renderer.releaseIdleResources()
+        // Leaving the screen is `didExitHierarchy` (ASDK refuses a direct call); low memory releases the same buffers.
+        NotificationCenter.default.post(name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
         let after = SoftwareAnimationSurfaceDiagnostics.snapshot.alive
         XCTAssertLessThan(after, before)
         XCTAssertTrue(isSurface(renderer.layer.contents), "the frame on screen stays")
@@ -325,11 +373,11 @@ final class SoftwareAnimationSurfaceTests: XCTestCase {
     // MARK: one path per playback
 
     func testTheSurfaceSwitchIsReadWhenTheRendererStartsNotPerFrame() {
-        SoftwareAnimationRenderer.usesSurfaceContents = true
+        SoftwareAnimationSurfaceSettings.usesSurfaceContents = true
         let renderer = self.makeRenderer()
         self.render(renderer, data: makeYuvaFrame(width: self.width, height: self.height, seed: 1))
         XCTAssertTrue(isSurface(renderer.layer.contents))
-        SoftwareAnimationRenderer.usesSurfaceContents = false
+        SoftwareAnimationSurfaceSettings.usesSurfaceContents = false
         self.render(renderer, data: makeYuvaFrame(width: self.width, height: self.height, seed: 2))
         XCTAssertTrue(isSurface(renderer.layer.contents), "a renderer that started on surfaces stays on them")
         let later = self.makeRenderer()
@@ -359,7 +407,7 @@ final class SoftwareAnimationSurfaceTests: XCTestCase {
     }
 
     func testFlagOffIsTheBitmapPath() throws {
-        SoftwareAnimationRenderer.usesSurfaceContents = false
+        SoftwareAnimationSurfaceSettings.usesSurfaceContents = false
         let renderer = self.makeRenderer()
         self.render(renderer, data: makeYuvaFrame(width: self.width, height: self.height, seed: 1))
         let image = try XCTUnwrap(renderer.currentFrameImage?.cgImage)
@@ -372,12 +420,12 @@ final class SoftwareAnimationSurfaceTests: XCTestCase {
         for (width, height, seed, smooth) in [(96, 80, 1, true), (64, 64, 2, true), (160, 96, 3, true), (96, 80, 1, false), (160, 96, 3, false), (384, 384, 4, true)] {
             let frame = makeYuvaFrame(width: width, height: height, seed: seed, smooth: smooth)
 
-            SoftwareAnimationRenderer.usesSurfaceContents = false
+            SoftwareAnimationSurfaceSettings.usesSurfaceContents = false
             let reference = self.makeRenderer()
             self.render(reference, data: frame, width: width, height: height)
             let expected = bgraBytes(of: try XCTUnwrap(reference.currentFrameImage?.cgImage))
 
-            SoftwareAnimationRenderer.usesSurfaceContents = true
+            SoftwareAnimationSurfaceSettings.usesSurfaceContents = true
             let renderer = self.makeRenderer()
             self.render(renderer, data: frame, width: width, height: height)
             let contents = try XCTUnwrap(renderer.layer.contents)
@@ -455,7 +503,10 @@ final class SoftwareAnimationSurfaceTests: XCTestCase {
         let renderer = self.makeRenderer()
         self.render(renderer, data: makeYuvaFrame(width: self.width, height: self.height, seed: 6))
         XCTAssertTrue(isSurface(renderer.layer.contents))
-        XCTAssertTrue(isImage(renderer.contents), "a clone gets a bitmap")
+        XCTAssertTrue(isSurface(renderer.contents), "reading contents is the surface itself, as Texture does on every re-entry: no bitmap")
+        XCTAssertTrue((renderer.contents as AnyObject?) === (renderer.layer.contents as AnyObject?))
+        XCTAssertTrue(renderer.hasCurrentFrame, "answered without making a picture")
+        XCTAssertTrue(isImage(renderer.snapshotContents), "a clone gets a bitmap")
         XCTAssertNotNil(renderer.currentFrameImage?.cgImage)
 
         // A next frame that is a bitmap (a tint was set): the layer leaves the surface and the pool is released from it.
@@ -494,10 +545,11 @@ final class SoftwareAnimationSurfaceTests: XCTestCase {
         let surface = unsafeBitCast(contents as AnyObject, to: IOSurfaceRef.self)
         XCTAssertNotNil(IOSurfaceCopyValue(surface, kIOSurfaceColorSpace), "tagged with the colour space")
         #endif
-        // The next frame replaces it, and the renderer's own getter still gives a bitmap of the shown frame.
+        // The next frame replaces it; the renderer's own getter is the surface (no copy), `snapshotContents` the bitmap.
         self.render(renderer, data: makeYuvaFrame(width: self.width, height: self.height, seed: 4))
         XCTAssertTrue(isSurface(renderer.layer.contents))
-        XCTAssertTrue(isImage(renderer.contents))
+        XCTAssertTrue(isSurface(renderer.contents))
+        XCTAssertTrue(isImage(renderer.snapshotContents))
     }
 
     // The snapshot of a sticker (the dust effect of a deleted message) draws the frame, and the surface is back after.

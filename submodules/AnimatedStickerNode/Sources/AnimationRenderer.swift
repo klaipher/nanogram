@@ -51,6 +51,11 @@ final class AnimationRendererPool {
 
 protocol AnimationRenderer: ASDisplayNode {
     var currentFrameImage: UIImage? { get }
+    /// What `contents` holds as something that stays what it is (a frame shown as a pooled surface is rewritten later): for
+    /// copying the frame to another layer. `contents` itself stays cheap.
+    var snapshotContents: Any? { get }
+    /// Whether a frame was shown, answered without making a picture of it.
+    var hasCurrentFrame: Bool { get }
     
     /// `hopBatch`: the sticker clock's tick in progress (`AnimatedStickerFrameDriver`); work the renderer does on `queue`
     /// goes there, so the frames of all stickers of the tick share one hop to the queue and one back. Nil: on its own.
@@ -64,6 +69,14 @@ protocol AnimationRenderer: ASDisplayNode {
 
 extension AnimationRenderer {
     func releaseIdleResources() {
+    }
+    
+    var snapshotContents: Any? {
+        return self.contents
+    }
+    
+    var hasCurrentFrame: Bool {
+        return self.currentFrameImage != nil
     }
     
     func render(queue: Queue, width: Int, height: Int, bytesPerRow: Int, data: Data, type: AnimationRendererFrameType, mulAlpha: Bool, completion: @escaping () -> Void, averageColor: ((UIColor) -> Void)?) {

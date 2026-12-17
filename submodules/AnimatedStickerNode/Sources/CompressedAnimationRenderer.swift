@@ -64,6 +64,11 @@ final class CompressedAnimationRenderer: ASDisplayNode, AnimationRenderer {
         return nil
     }
     
+    /// The sticker paused or stopped: the surfaces of the layer's pool that are not shown are given back.
+    func releaseIdleResources() {
+        (self.layer as? MetalImageLayer)?.trimSurfaces()
+    }
+    
     override init() {
         self.renderer = CompressedImageRenderer(sharedContext: AnimationCompressor.SharedContext.shared)!
         
@@ -178,15 +183,31 @@ final class CompressedAnimationRenderer: ASDisplayNode, AnimationRenderer {
         }
     }
     
+    /// The tinted copy of the frame: the highlight node shows the tint colour through a mask layer that holds the layer's
+    /// own contents (the surface or the image: its alpha is the shape). A copy of every frame into a bitmap for a template
+    /// image cost a whole-frame memcpy and a CGImage per frame.
     private func updateHighlightedContentNode() {
         guard let highlightedContentNode = self.highlightedContentNode, let highlightedColor = self.highlightedColor else {
             return
         }
-        // A copy of the frame: the surface path keeps no CGImage in the layer's contents.
-        if let layer = self.layer as? MetalImageLayer, let image = layer.currentFrameImage(), let imageView = highlightedContentNode.view as? UIImageView {
-            imageView.image = UIImage(cgImage: image).withRenderingMode(.alwaysTemplate)
+        let view = highlightedContentNode.view
+        let maskLayer: CALayer
+        if let current = view.layer.mask {
+            maskLayer = current
+        } else {
+            maskLayer = CALayer()
+            maskLayer.actions = ["contents": NSNull(), "bounds": NSNull(), "position": NSNull()]
+            view.layer.mask = maskLayer
         }
-        highlightedContentNode.tintColor = highlightedColor
+        let size = view.bounds.size
+        if maskLayer.bounds.size != size || maskLayer.position != CGPoint(x: size.width / 2.0, y: size.height / 2.0) {
+            maskLayer.bounds = CGRect(origin: CGPoint(), size: size)
+            maskLayer.position = CGPoint(x: size.width / 2.0, y: size.height / 2.0)
+        }
+        if let contents = self.layer.contents {
+            maskLayer.contents = contents
+        }
+        view.backgroundColor = highlightedColor
         if self.highlightReplacesContent {
             self.contents = nil
         }
@@ -212,7 +233,10 @@ final class CompressedAnimationRenderer: ASDisplayNode, AnimationRenderer {
                 highlightedContentNode.alpha = 1.0
             } else {
                 let highlightedContentNode = ASDisplayNode(viewBlock: {
-                    return makeAnimationRendererImageView()
+                    let view = UIView()
+                    view.isAccessibilityElement = false
+                    view.accessibilityElementsHidden = true
+                    return view
                 }, didLoad: nil)
                 highlightedContentNode.displaysAsynchronously = false
                 

@@ -14,6 +14,8 @@ final class AnimatedStickerFrameQueueSkipTests: XCTestCase {
         private(set) var next = 0
         private(set) var decoded: [Int] = []
         private(set) var passed = 0
+        /// The frames of `decoded` that were decoded to keep the decoder in step and not handed out.
+        private(set) var decodedWithoutOutput: [Int] = []
 
         init(frameCount: Int, skipsWithoutDecoding: Bool) {
             self.frameCount = frameCount
@@ -33,6 +35,13 @@ final class AnimatedStickerFrameQueueSkipTests: XCTestCase {
             }
             self.decoded.append(index)
             return AnimatedStickerFrame(data: Data(count: 4), type: .argb, width: 1, height: 1, bytesPerRow: 4, index: index, isLastFrame: index == self.frameCount - 1, totalFrames: self.frameCount)
+        }
+
+        func passFrame() {
+            let index = self.next % self.frameCount
+            self.next += 1
+            self.decoded.append(index)
+            self.decodedWithoutOutput.append(index)
         }
 
         func skipToEnd() {
@@ -85,8 +94,20 @@ final class AnimatedStickerFrameQueueSkipTests: XCTestCase {
         frames.syncWith { frames in
             frames.skipFrames(3)
             XCTAssertEqual(source.decoded, [0, 1, 2])
+            XCTAssertEqual(source.decodedWithoutOutput, [0, 1, 2], "decoded to keep the decoder in step, none handed out")
             XCTAssertEqual(source.passed, 0)
             XCTAssertEqual(frames.take(draw: true)?.index, 3)
+        }
+    }
+
+    func testTheLoopsLastFrameIsDecodedForRealEvenWhenAMustDecodeSourceSkips() {
+        let source = CountingSource(frameCount: 5, skipsWithoutDecoding: false)
+        let frames = self.make(source)
+        frames.syncWith { frames in
+            frames.skipFrames(10)
+            XCTAssertEqual(source.decodedWithoutOutput, [0, 1, 2, 3], "frames before the last one are decoded without output")
+            XCTAssertEqual(source.decoded, [0, 1, 2, 3, 4], "the last one reaches the node")
+            XCTAssertEqual(frames.take(draw: true)?.isLastFrame, true)
         }
     }
 
@@ -178,7 +199,7 @@ final class AnimatedStickerFrameQueueSkipTests: XCTestCase {
         }
     }
 
-    /// A 0.9 s hitch of the clock: a source that has to decode to skip decodes no more than the divisor's frames in that tick
+    /// A 0.9 s hitch of the clock: a source that has to decode to skip decodes no more than the divisor's frames and one more in that tick
     /// (it decoded all 27 in one block on the shared decode queue), and the following ticks are normal ones.
     func testAHitchDoesNotMakeAMustDecodeSourceDecodeABurst() {
         for divisor in [1, 2] {
@@ -204,7 +225,7 @@ final class AnimatedStickerFrameQueueSkipTests: XCTestCase {
                     self.tick(schedule: &schedule, frames: frames, divisor: divisor, now: now)
                     maxPerTick = max(maxPerTick, source.decoded.count - before)
                 }
-                XCTAssertLessThanOrEqual(maxPerTick, divisor, "divisor \(divisor): at most the divisor's frames decoded in any tick")
+                XCTAssertLessThanOrEqual(maxPerTick, divisor + AnimatedStickerFrameSchedule.boundedExtra, "divisor \(divisor): at most the divisor's frames and one more decoded in any tick")
             }
         }
     }

@@ -4,6 +4,48 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- **Sticker/GIF render review round 3** (Opus review of c1eea2321..c31592740; each finding re-checked in code first).
+  1. GIF judder on a 30 Hz link: `BatchVideoRenderingContext.updateRendering` judges the frames on the tick, against
+  `SharedDisplayLinkDriver.lastTargetTimestamp` (was `CACurrentMediaTime()` in the decode completion, i.e. tick + a decode that
+  varies by 8 +- 4 ms, with a 2 ms tolerance: 7-25 % of ticks held a frame and dropped the next). The refill decode no longer
+  selects frames; a tick that finds the decoder busy still shows what is buffered. `GifPlaybackTimeline.select(tolerance:)`
+  takes 0.4 of the link interval (`tolerance(linkInterval:)`, never below 2 ms).
+  2. Display-link gate: `DisplayLinkRateGate` (Display) takes a refresh of an `.fps(n)` request when its target time reaches the
+  next multiple of 1/n s (drift-free, 5 % early), instead of adding the nominal refresh duration per callback: a missed refresh
+  delays one fire only (the old gate shifted every later fire by a refresh), and a panel whose rate is not a multiple of n
+  (48 Hz for 30) gives n on average (the old gate gave 24).
+  3. Must-decode stickers (delta caches, VP9 while its cache is incomplete) kept re-anchoring to now when late, so they played at
+  0.80x on a 24 Hz link and 0.67x at 20 Hz. `AnimatedStickerFrameSchedule` now advances them by one frame more than the divisor
+  per tick at most (`boundedExtra`, decoded and dropped by `skipFrames`) and starts the grid over only when the lag exceeds
+  `maximumLag` (a quarter second of content, at least 3 frames): 1.00x at 20-60 Hz links, with a 0.1 s hitch too, and never a
+  burst. `VideoStickerDirectFrameSource.skipsWithoutDecoding` is true once its YUVA cache holds the whole loop
+  (`VideoStickerFrameSourceCache.hasAllFrames`, checked once per loop, dropped when a read misses); the driver asks
+  `canCatchUpNow` before each tick (`setCanCatchUp`), so such a sticker catches up for free from then.
+  4. `SoftwareAnimationRenderer.contents` returns the layer's own contents again (the surface): the getter made a CGImage (a
+  whole-frame copy) every time Texture read `contents == nil` while a node re-entered the hierarchy, and for
+  `ReactionNode.isAnimationLoaded`. `snapshotContents` (clone, `installRenderer`) is the bitmap, `hasCurrentFrame`
+  (`AnimatedStickerNode`, `AnimationRenderer`) answers presence without one.
+  5. Power halving: skipping a frame of a must-decode source goes through `passFrame()` (the delta-coded cache decodes it
+  without copying the frame out; frames before the loop's last only), and the halving follows the user's Power Saving slider:
+  `AnimationFrameHalvingPolicy` (Display, set from `SharedAccountContext`) keeps the divisor at 1 while the slider is "Off"
+  (4 or less), for the sticker clock and the emoji renderer (`DCTAnimationTickPolicy.frameSkip(halvingIsAllowed:)`); both
+  re-read on `didChangeNotification`. Before, Low Power Mode, thermal pressure or a two-core device halved them whatever the
+  user chose.
+  6. After a 2 s pause a CPU sticker keeps the shown buffer and one free one (`releaseUnused(keepingFree: 1)`), so a resume makes
+  no new IOSurfaces; off screen, background and memory warnings still keep only the shown one.
+  7. The display-link clock asks for 15 Hz when every sticker shows at most 15 fps (halved 30 fps ones), and the main thread
+  leaves a refresh alone when no sticker is due (`nextDue` published by the decode queue, `isAnythingDue`): no hop to the decode
+  queue for the refreshes in between.
+  8. Metal path (off by default): `MetalSurfacePool.trim()` on pause (`releaseIdleResources`), background and memory warning;
+  the tint of a highlighted sticker is the tint colour behind a mask layer that holds the surface (was a whole-frame copy to a
+  CGImage per frame); `MetalImageLayer.render(in:)` draws a copy of the surface; `MetalPathOptions` is lock-guarded.
+  9. Dead/test-only API: `AnimatedStickerFrameQueue.skipFrame()`, `AnimatedStickerFrameSchedule.takeDue`,
+  `SoftwareAnimationRenderer.usesSurfaceContents`, `BgraPixelBufferPools.poolCount`, `SoftwareFrameSurfacePool.isShown/bufferCount`
+  and `MetalPathCounters.snapshot` are gone from the sources (the tests read the state through extensions / `@testable`);
+  `SoftwareAnimationSurfaceDiagnostics.summary` is in the 30 s memory log ("Memory CPU sticker surfaces").
+  10. `AppDelegate.handleWillEnterForeground` passes `true` to `SharedDisplayLinkDriver.updateForegroundState` (it passed
+  `isActiveValue`, still false there, which undid the driver's own willEnterForeground until didBecomeActive).
+
 ## 13.5 (202612171419) — 2026-12-17 — 3ae8dbceb (TestFlight; since 202612171305 / 61505a1b5)
 
 - **Sticker/GIF second review fixes** (owner, 2026-12-17; second review of 61505a1b5).

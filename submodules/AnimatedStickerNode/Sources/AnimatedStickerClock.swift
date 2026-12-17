@@ -1,5 +1,6 @@
 import Foundation
 import SwiftSignalKit
+import Display
 
 /// What ticks the animated stickers (Debug Settings ▸ "Stickers: clock").
 public enum AnimatedStickerClock: Equatable {
@@ -59,9 +60,11 @@ enum AnimatedStickerClockPolicy {
         }
     }
 
+    /// The divisor now: the system's signals, kept at 1 while the user has Power Saving off (`AnimationFrameHalvingPolicy`),
+    /// as the emoji renderer's.
     static var currentRateDivisor: Int {
         let info = ProcessInfo.processInfo
-        return self.rateDivisor(isLowPowerMode: info.isLowPowerModeEnabled, thermalState: info.thermalState, processorCount: info.activeProcessorCount)
+        return AnimationFrameHalvingPolicy.divisor(self.rateDivisor(isLowPowerMode: info.isLowPowerModeEnabled, thermalState: info.thermalState, processorCount: info.activeProcessorCount))
     }
 
     /// A sticker's rate under `divisor`: halved rounds up, never below 1 fps.
@@ -70,9 +73,13 @@ enum AnimatedStickerClockPolicy {
         return max(1, (contentFramesPerSecond + divisor - 1) / divisor)
     }
 
-    /// The rate the shared display link is asked for: 30 (the system picks 15-30-30) when no sticker runs above 30 fps,
-    /// else 60 (30-60-60).
+    /// The rate the shared display link is asked for: 15 when every sticker shows at most 15 frames per second (halved 30
+    /// fps ones: the link then calls back every second refresh of the 30 Hz the system runs the screen at, and the
+    /// decode queue is not woken for the refreshes in between), 30 up to 30 fps, else 60.
     static func linkFramesPerSecond(highestRate: Int) -> Int {
-        return highestRate > 30 ? 60 : 30
+        if highestRate > 30 {
+            return 60
+        }
+        return highestRate <= 15 ? 15 : 30
     }
 }

@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 import SwiftSignalKit
+import Display
 @testable import AnimatedStickerNode
 
 /// The display-link clock (2026-12-17): one tick per refresh from the shared display link, each sticker on its own rate and
@@ -423,6 +424,73 @@ final class AnimatedStickerDisplayLinkClockTests: XCTestCase {
         fixture.queue.sync {}
         self.spin(0.05)
     }
+
+    func testHalvedThirtyFpsStickersAskForTheFifteenHertzLinkAndKeepTheirSpeed() {
+        let fixture = self.makeFixture(divisor: 2)
+        let playback = self.add(fixture, id: 1, framesPerSecond: 30)
+        self.spin(0.05)
+        XCTAssertEqual(fixture.links.snapshot.requests, [15], "effective 15 fps: a 15 Hz link, not 30")
+        // 30 Hz refreshes for two seconds: 15 shown frames a second, 30 content frames a second.
+        _ = self.fireRefreshes(fixture, count: 60, interval: 1.0 / 30.0)
+        playback.invalidate()
+        fixture.queue.sync {}
+        let snapshot = fixture.log.snapshot
+        XCTAssertEqual(Double(snapshot.frames[1] ?? 0), 30.0, accuracy: 3.0)
+        XCTAssertEqual(Double((snapshot.skipped[1] ?? 0) + (snapshot.frames[1] ?? 0)), 60.0, accuracy: 6.0)
+    }
+
+    func testAMustDecodeStickerWhoseCacheBecomesCompleteCatchesUpFromThen() {
+        let fixture = self.makeFixture()
+        let isFree = Atomic<Bool>(value: false)
+        let log = fixture.log
+        var playback: AnimatedStickerFrameDriver.Playback?
+        fixture.queue.sync {
+            playback = fixture.driver.add(framesPerSecond: 30, repeats: true, canCatchUp: false, canCatchUpNow: { isFree.with { $0 } }, takeFrame: {
+                log.frame(1)
+                return { _ in
+                }
+            }, prepareNextFrame: {
+            }, skipFrames: { count in
+                log.skip(1, count)
+            })
+        }
+        self.spin(0.05)
+        // A refresh 300 ms late, twice: must-decode first, then free to skip.
+        fixture.links.fire(target: DispatchTime.now().uptimeNanoseconds + 300_000_000)
+        fixture.queue.sync {}
+        let bounded = fixture.log.snapshot.skipped[1] ?? 0
+        XCTAssertLessThanOrEqual(bounded, 1, "one extra frame at most")
+        let _ = isFree.swap(true)
+        fixture.links.fire(target: DispatchTime.now().uptimeNanoseconds + 700_000_000)
+        fixture.queue.sync {}
+        let free = (fixture.log.snapshot.skipped[1] ?? 0) - bounded
+        XCTAssertGreaterThan(free, 5, "every frame that came due, passed")
+        playback?.invalidate()
+        fixture.queue.sync {}
+        self.spin(0.05)
+    }
+
+    func testThePowerSavingSliderOffKeepsTheFullRateAndTheChangeIsPickedUp() {
+        defer {
+            AnimationFrameHalvingPolicy.update(activationThreshold: 15)
+        }
+        AnimationFrameHalvingPolicy.update(activationThreshold: 15)
+        let fixture = self.makeFixture(divisor: 2)
+        let playback = self.add(fixture, id: 1, framesPerSecond: 60)
+        self.spin(0.05)
+        XCTAssertEqual(fixture.links.snapshot.live, 30, "halved while the system asks and the slider is not Off")
+        fixture.divisor.swap(1)
+        fixture.center.post(name: AnimationFrameHalvingPolicy.didChangeNotification, object: nil)
+        fixture.queue.sync {}
+        self.spin(0.05)
+        XCTAssertEqual(fixture.links.snapshot.live, 60, "the notification of the slider makes the driver read the divisor again")
+        playback.invalidate()
+        fixture.queue.sync {}
+        self.spin(0.05)
+        // The policy the clock reads: Off keeps 1 whatever the signals.
+        AnimationFrameHalvingPolicy.update(activationThreshold: 0)
+        XCTAssertEqual(AnimatedStickerClockPolicy.currentRateDivisor, 1)
+    }
 }
 
 final class AnimatedStickerClockPolicyTests: XCTestCase {
@@ -444,10 +512,21 @@ final class AnimatedStickerClockPolicyTests: XCTestCase {
     }
 
     func testLinkRateFollowsTheHighestContentRate() {
-        XCTAssertEqual(AnimatedStickerClockPolicy.linkFramesPerSecond(highestRate: 15), 30)
+        XCTAssertEqual(AnimatedStickerClockPolicy.linkFramesPerSecond(highestRate: 1), 15)
+        XCTAssertEqual(AnimatedStickerClockPolicy.linkFramesPerSecond(highestRate: 15), 15, "halved 30 fps stickers: the link calls back every second refresh of a 30 Hz screen")
+        XCTAssertEqual(AnimatedStickerClockPolicy.linkFramesPerSecond(highestRate: 16), 30)
         XCTAssertEqual(AnimatedStickerClockPolicy.linkFramesPerSecond(highestRate: 30), 30)
         XCTAssertEqual(AnimatedStickerClockPolicy.linkFramesPerSecond(highestRate: 31), 60)
         XCTAssertEqual(AnimatedStickerClockPolicy.linkFramesPerSecond(highestRate: 60), 60)
+    }
+
+    func testARefreshWithNothingDueDoesNotWakeTheDecodeQueue() {
+        let now: UInt64 = 10_000_000_000
+        XCTAssertFalse(AnimatedStickerFrameDriver.isAnythingDue(nextDue: nil, target: now), "nothing plays")
+        XCTAssertFalse(AnimatedStickerFrameDriver.isAnythingDue(nextDue: now + 20_000_000, target: now))
+        XCTAssertTrue(AnimatedStickerFrameDriver.isAnythingDue(nextDue: now + 500_000, target: now), "within the schedule's tolerance")
+        XCTAssertTrue(AnimatedStickerFrameDriver.isAnythingDue(nextDue: now, target: now))
+        XCTAssertTrue(AnimatedStickerFrameDriver.isAnythingDue(nextDue: now - 5_000_000, target: now), "late")
     }
 
     func testTheDefaultsAreTheDisplayLinkAndHardwareOn() {

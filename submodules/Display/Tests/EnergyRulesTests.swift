@@ -207,4 +207,39 @@ final class EnergyRulesTests: XCTestCase {
         XCTAssertFalse(automaticEnergySavingIsOn(activationThreshold: 15, batteryLevel: 0.156, systemRequests: false))
         XCTAssertTrue(automaticEnergySavingIsOn(activationThreshold: 15, batteryLevel: 0.153, systemRequests: false))
     }
+
+    // MARK: Frame halving follows the user's Power Saving slider
+
+    func testHalvingIsOffWhenThePowerSavingSliderIsOff() {
+        XCTAssertFalse(AnimationFrameHalvingPolicy.isAllowed(activationThreshold: 0))
+        XCTAssertFalse(AnimationFrameHalvingPolicy.isAllowed(activationThreshold: 4))
+        XCTAssertTrue(AnimationFrameHalvingPolicy.isAllowed(activationThreshold: 5))
+        XCTAssertTrue(AnimationFrameHalvingPolicy.isAllowed(activationThreshold: 15))
+        XCTAssertTrue(AnimationFrameHalvingPolicy.isAllowed(activationThreshold: 100))
+        XCTAssertEqual(AnimationFrameHalvingPolicy.divisor(2, isAllowed: false), 1)
+        XCTAssertEqual(AnimationFrameHalvingPolicy.divisor(2, isAllowed: true), 2)
+        XCTAssertEqual(AnimationFrameHalvingPolicy.divisor(1, isAllowed: true), 1)
+    }
+
+    func testChangingTheSliderPostsOnlyWhenTheAnswerChanges() {
+        AnimationFrameHalvingPolicy.update(activationThreshold: 15)
+        var posts = 0
+        let observer = NotificationCenter.default.addObserver(forName: AnimationFrameHalvingPolicy.didChangeNotification, object: nil, queue: nil, using: { _ in
+            posts += 1
+        })
+        defer {
+            NotificationCenter.default.removeObserver(observer)
+            AnimationFrameHalvingPolicy.update(activationThreshold: 15)
+        }
+        AnimationFrameHalvingPolicy.update(activationThreshold: 30)
+        XCTAssertEqual(posts, 0, "still allowed")
+        AnimationFrameHalvingPolicy.update(activationThreshold: 0)
+        XCTAssertEqual(posts, 1)
+        XCTAssertFalse(AnimationFrameHalvingPolicy.isAllowedNow)
+        AnimationFrameHalvingPolicy.update(activationThreshold: 0)
+        XCTAssertEqual(posts, 1)
+        AnimationFrameHalvingPolicy.update(activationThreshold: 50)
+        XCTAssertEqual(posts, 2)
+        XCTAssertTrue(AnimationFrameHalvingPolicy.isAllowedNow)
+    }
 }

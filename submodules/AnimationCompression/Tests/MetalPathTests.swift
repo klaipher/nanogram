@@ -1,5 +1,7 @@
 import XCTest
 import Metal
+import CoreVideo
+import UIKit
 import DctHuffman
 import MetalImageView
 @testable import AnimationCompression
@@ -119,5 +121,88 @@ final class MetalPathTests: XCTestCase {
         }
         XCTAssertNil(pool.take())
         XCTAssertEqual(pool.surfaceCount, pool.maximumCount)
+    }
+    
+    func testTrimGivesBackEverySurfaceThatIsNeitherShownNorBeingRenderedInto() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else {
+            throw XCTSkip("no Metal device in this test process")
+        }
+        let pool = try XCTUnwrap(MetalSurfacePool(device: device, width: 64, height: 64, colorSpace: CGColorSpaceCreateDeviceRGB()))
+        var surfaces: [MetalSurfacePool.Surface] = []
+        while let surface = pool.take(), surfaces.count < 20 {
+            surfaces.append(surface)
+        }
+        XCTAssertEqual(pool.surfaceCount, pool.maximumCount)
+        pool.didPresent(surfaces[0])
+        for surface in surfaces.dropFirst(2) {
+            pool.discard(surface)
+        }
+        // surfaces[1] is still being rendered into, surfaces[0] is the layer's contents.
+        pool.trim()
+        XCTAssertEqual(pool.surfaceCount, 2, "the shown surface and the one in flight stay")
+        pool.discard(surfaces[1])
+        pool.trim()
+        XCTAssertEqual(pool.surfaceCount, 1, "only the shown one")
+        // It makes surfaces again after.
+        XCTAssertNotNil(pool.take())
+    }
+    
+    func testTheLayerDrawsItsSurfaceInRenderInAndKeepsItAsContents() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else {
+            throw XCTSkip("no Metal device in this test process")
+        }
+        let layer = MetalImageLayer()
+        layer.renderer.device = device
+        layer.frame = CGRect(x: 0, y: 0, width: 32, height: 32)
+        let pool = try XCTUnwrap(layer.surfacePool(width: 32, height: 32))
+        let surface = try XCTUnwrap(pool.take())
+        CVPixelBufferLockBaseAddress(surface.pixelBuffer, [])
+        if let base = CVPixelBufferGetBaseAddress(surface.pixelBuffer) {
+            let stride = CVPixelBufferGetBytesPerRow(surface.pixelBuffer)
+            for y in 0 ..< 32 {
+                let row = base.advanced(by: y * stride).assumingMemoryBound(to: UInt8.self)
+                for x in 0 ..< 32 {
+                    // Premultiplied BGRA: opaque red.
+                    row[x * 4] = 0
+                    row[x * 4 + 1] = 0
+                    row[x * 4 + 2] = 255
+                    row[x * 4 + 3] = 255
+                }
+            }
+        }
+        CVPixelBufferUnlockBaseAddress(surface.pixelBuffer, [])
+        layer.present(surface: surface, from: pool)
+        let before = layer.contents as AnyObject?
+        var bytes = [UInt8](repeating: 0, count: 32 * 32 * 4)
+        bytes.withUnsafeMutableBytes { buffer in
+            let context = CGContext(data: buffer.baseAddress, width: 32, height: 32, bitsPerComponent: 8, bytesPerRow: 32 * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
+            layer.render(in: context)
+        }
+        var opaque = 0
+        for p in 0 ..< 32 * 32 where bytes[p * 4 + 3] > 0 {
+            opaque += 1
+        }
+        XCTAssertGreaterThan(opaque, 32 * 32 / 2, "render(in:) drew nothing for the surface")
+        XCTAssertTrue((layer.contents as AnyObject?) === before, "the surface is the contents again")
+    }
+    
+    func testTheOptionsCanBeReadAndWrittenFromManyThreads() {
+        let group = DispatchGroup()
+        for thread in 0 ..< 8 {
+            DispatchQueue.global().async(group: group) {
+                for index in 0 ..< 2000 {
+                    if thread % 2 == 0 {
+                        MetalPathOptions.useSurfaceOutput = index % 2 == 0
+                        MetalPathOptions.useInt16Coefficients = index % 3 == 0
+                    } else {
+                        let _ = MetalPathOptions.useSurfaceOutput
+                        let _ = MetalPathOptions.useInt16Coefficients
+                    }
+                }
+            }
+        }
+        XCTAssertEqual(group.wait(timeout: .now() + 30), .success)
+        MetalPathOptions.useSurfaceOutput = false
+        MetalPathOptions.useInt16Coefficients = false
     }
 }

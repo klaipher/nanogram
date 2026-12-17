@@ -6,6 +6,13 @@ import XCTest
 /// used to run its own repeating timer at 1/fps from its start: N stickers woke the decode queue N times per frame
 /// period. A sticker's frames still come at its own rate with no drift, a late wake skips to the next frame time as
 /// the repeating timer did, and stickers of a rate (and the 30/60 fps ones together) share their wake-ups.
+private extension AnimatedStickerFrameSchedule {
+    /// The ids of the stickers due at `now` (the tests of the timer clock only need who fires).
+    mutating func takeDue(now: UInt64) -> [Int] {
+        return self.takeDueFrames(now: now).map(\.id)
+    }
+}
+
 final class AnimatedStickerFrameScheduleTests: XCTestCase {
     private let second: UInt64 = 1_000_000_000
 
@@ -150,12 +157,12 @@ final class AnimatedStickerFrameScheduleTests: XCTestCase {
 
     /// Ticks of a link at `linkHz` for `seconds`, with a 100 ms hitch (no tick) after one second; returns the content frames
     /// the sticker moved on, the frames it showed and the time of the last tick since the start.
-    private func runLink(fps: Int, divisor: Int, linkHz: Double, seconds: Double, hitch: Bool, repeats: Bool = true) -> (advanced: Int, shown: Int, elapsed: Double) {
+    private func runLink(fps: Int, divisor: Int, linkHz: Double, seconds: Double, hitch: Bool, repeats: Bool = true, canCatchUp: Bool = true, hitchLength: Double = 0.1) -> (advanced: Int, shown: Int, elapsed: Double) {
         var schedule = AnimatedStickerFrameSchedule()
         schedule.catchesUp = true
         let start: UInt64 = 1_000 * self.second + 123_456_789
         schedule.setRateDivisor(divisor, now: start)
-        schedule.add(id: 1, framesPerSecond: fps, repeats: repeats, now: start)
+        schedule.add(id: 1, framesPerSecond: fps, repeats: repeats, canCatchUp: canCatchUp, now: start)
         var advanced = 0, shown = 0
         var t = 0.0
         var hitched = false
@@ -170,7 +177,7 @@ final class AnimatedStickerFrameScheduleTests: XCTestCase {
             t += 1.0 / linkHz
             if hitch && !hitched && t >= 1.0 {
                 hitched = true
-                t += 0.1
+                t += hitchLength
             }
         }
         return (advanced, shown, last)
@@ -223,16 +230,17 @@ final class AnimatedStickerFrameScheduleTests: XCTestCase {
         XCTAssertEqual(timer.takeDueFrames(now: start + 100_000_000).map(\.advance), [1])
     }
 
-    func testAStickerThatMustDecodeToSkipDoesNotCatchUpAfterAHitch() {
+    func testAStickerThatMustDecodeToSkipCatchesUpByOneFrameAtMostAndStartsOverAfterALongHitch() {
         for divisor in [1, 2] {
             var schedule = AnimatedStickerFrameSchedule()
             schedule.catchesUp = true
             let start: UInt64 = 10 * self.second
             schedule.setRateDivisor(divisor, now: start)
             schedule.add(id: 1, framesPerSecond: 30, repeats: true, canCatchUp: false, now: start)
-            // A 900 ms hitch: 27 frames came due; a sticker that decodes every frame it passes moves on by the divisor only.
+            // A 900 ms hitch: 27 frames came due; a sticker that decodes every frame it passes moves on by one frame more than
+            // the divisor at most.
             let hitch = start + 900_000_000
-            XCTAssertEqual(schedule.takeDueFrames(now: hitch).map(\.advance), [divisor], "divisor \(divisor)")
+            XCTAssertEqual(schedule.takeDueFrames(now: hitch).map(\.advance), [divisor + 1], "divisor \(divisor)")
             // And its grid starts over from now: no burst of fires over the following ticks, then the normal rate.
             var advanced = 0
             var fires = 0
@@ -255,6 +263,54 @@ final class AnimatedStickerFrameScheduleTests: XCTestCase {
         let start: UInt64 = 10 * self.second
         free.add(id: 1, framesPerSecond: 30, repeats: true, now: start)
         XCTAssertEqual(free.takeDueFrames(now: start + 900_000_000).map(\.advance), [27])
+    }
+
+    /// A sticker whose frames depend on the one before (a delta-coded cache, VP9 while its cache is incomplete) must keep its
+    /// content speed when the link is a little slower than the content, and after a short hitch: it re-anchored to the current
+    /// time at every late tick before, so a 30 fps sticker played at 0.80x on a 24 Hz link, 0.67x at 20 Hz.
+    func testAMustDecodeStickerKeepsItsSpeedOnSlowerLinksAndAfterAHitch() {
+        for (fps, divisor, linkHz) in [(30, 1, 20.0), (30, 1, 24.0), (30, 1, 26.7), (30, 1, 30.0), (30, 1, 60.0), (30, 2, 12.0), (30, 2, 15.0), (30, 2, 20.0), (24, 2, 15.0), (24, 1, 20.0)] {
+            for hitch in [false, true] {
+                let result = self.runLink(fps: fps, divisor: divisor, linkHz: linkHz, seconds: 10.0, hitch: hitch, canCatchUp: false)
+                let expected = Double(fps) * result.elapsed
+                XCTAssertEqual(Double(result.advanced), expected, accuracy: expected * 0.02 + 2.0, "\(fps) fps, divisor \(divisor), link \(linkHz) Hz, hitch \(hitch)")
+            }
+        }
+    }
+
+    func testAMustDecodeStickerDecodesAtMostOneExtraFramePerTick() {
+        for divisor in [1, 2] {
+            var schedule = AnimatedStickerFrameSchedule()
+            schedule.catchesUp = true
+            let start: UInt64 = 10 * self.second
+            schedule.setRateDivisor(divisor, now: start)
+            schedule.add(id: 1, framesPerSecond: 30, repeats: true, canCatchUp: false, now: start)
+            var t = start
+            var biggest = 0
+            // A 20 Hz link with a 400 ms hitch in the middle.
+            for tick in 0 ..< 400 {
+                t += 50_000_000
+                if tick == 200 {
+                    t += 400_000_000
+                }
+                for due in schedule.takeDueFrames(now: t) {
+                    biggest = max(biggest, due.advance)
+                }
+            }
+            XCTAssertLessThanOrEqual(biggest, divisor + 1, "divisor \(divisor)")
+        }
+    }
+
+    func testASourceThatBecomesFreeToSkipCatchesUpFromThen() {
+        var schedule = AnimatedStickerFrameSchedule()
+        schedule.catchesUp = true
+        let start: UInt64 = 10 * self.second
+        schedule.add(id: 1, framesPerSecond: 30, repeats: true, canCatchUp: false, now: start)
+        XCTAssertEqual(schedule.takeDueFrames(now: start + 300_000_000).map(\.advance), [2])
+        // Its cache became complete: the next late tick advances by every frame that is due.
+        schedule.setCanCatchUp(id: 1, true)
+        let advance = schedule.takeDueFrames(now: start + 600_000_000).first?.advance ?? 0
+        XCTAssertGreaterThan(advance, 10, "every frame that came due, not one more than usual")
     }
 
     func testAGapOfMoreThanASecondStartsOverInsteadOfDroppingThatManyFramesAtOnce() {

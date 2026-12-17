@@ -46,6 +46,9 @@ public protocol AnimatedStickerFrameSource: AnyObject {
     var skipsWithoutDecoding: Bool { get }
     
     func takeFrame(draw: Bool) -> AnimatedStickerFrame?
+    /// Moves on by one frame that is not the loop's last and that nobody shows, with whatever the decoder needs to stay in
+    /// step: a source whose frames depend on the one before decodes it but does not copy the result out.
+    func passFrame()
     func skipToEnd()
     func skipToFrameIndex(_ index: Int)
 }
@@ -53,6 +56,10 @@ public protocol AnimatedStickerFrameSource: AnyObject {
 extension AnimatedStickerFrameSource {
     public var skipsWithoutDecoding: Bool {
         return false
+    }
+
+    public func passFrame() {
+        let _ = self.takeFrame(draw: true)
     }
 }
 
@@ -154,6 +161,17 @@ public final class AnimatedStickerCachedFrameSource: AnimatedStickerFrameSource 
     }
     
     public func takeFrame(draw: Bool) -> AnimatedStickerFrame? {
+        return self.readFrame(draw: draw, makesOutput: draw)
+    }
+
+    /// Decodes the next frame into the running frame buffer (each frame is stored as the difference to the one before) and
+    /// moves on, without copying the frame out: the decode is the same, the allocation and the copy of the whole frame are
+    /// not made.
+    public func passFrame() {
+        let _ = self.readFrame(draw: true, makesOutput: false)
+    }
+
+    private func readFrame(draw: Bool, makesOutput: Bool) -> AnimatedStickerFrame? {
         var frameData: Data?
         var isLastFrame = false
         
@@ -224,7 +242,9 @@ public final class AnimatedStickerCachedFrameSource: AnimatedStickerFrameSource 
                                 rhsRest = rhsRest.advanced(by: 1)
                             }
                             
-                            frameData = Data(bytes: frameBytes, count: decodeBufferLength)
+                            if makesOutput {
+                                frameData = Data(bytes: frameBytes, count: decodeBufferLength)
+                            }
                         }
                     }
                 }

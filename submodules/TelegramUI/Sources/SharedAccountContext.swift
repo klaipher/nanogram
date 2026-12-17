@@ -465,6 +465,8 @@ public final class SharedAccountContextImpl: SharedAccountContext {
             // CPU and energy numbers of this launch, and the link that receives the Apple Watch's reports.
             startDebugDiagnostics()
         }
+        // The stickers' and emoji's own half-rate saving follows the user's slider too: "Off" turns it off.
+        AnimationFrameHalvingPolicy.update(activationThreshold: self.currentAutomaticMediaDownloadSettings.energyUsageSettings.activationThreshold)
         if automaticEnergyUsageShouldBeOnNow(settings: self.currentAutomaticMediaDownloadSettings) {
             self.energyUsageSettings = EnergyUsageSettings.powerSavingDefault
         } else {
@@ -742,6 +744,7 @@ public final class SharedAccountContextImpl: SharedAccountContext {
         self.automaticMediaDownloadSettingsDisposable.set(self._automaticMediaDownloadSettings.get().start(next: { [weak self] next in
             if let strongSelf = self {
                 strongSelf.currentAutomaticMediaDownloadSettings = next
+                AnimationFrameHalvingPolicy.update(activationThreshold: next.energyUsageSettings.activationThreshold)
                 
                 if automaticEnergyUsageShouldBeOnNow(settings: next) {
                     strongSelf.energyUsageSettings = EnergyUsageSettings.powerSavingDefault

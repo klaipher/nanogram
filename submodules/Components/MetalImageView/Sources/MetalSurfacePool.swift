@@ -56,6 +56,38 @@ public final class MetalSurfacePool {
     private var presentCount = 0
     private var statistics = Statistics()
     
+    private final class Registry {
+        private let lock = NSLock()
+        private let pools = NSHashTable<MetalSurfacePool>.weakObjects()
+        private var observers: [NSObjectProtocol] = []
+        
+        init() {
+            // The app in the background or low on memory: no pool keeps surfaces nobody shows or renders into.
+            for name in [UIApplication.didEnterBackgroundNotification, UIApplication.didReceiveMemoryWarningNotification] {
+                self.observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil, using: { [weak self] _ in
+                    self?.trimAll()
+                }))
+            }
+        }
+        
+        func add(_ pool: MetalSurfacePool) {
+            self.lock.lock()
+            self.pools.add(pool)
+            self.lock.unlock()
+        }
+        
+        private func trimAll() {
+            self.lock.lock()
+            let all = self.pools.allObjects
+            self.lock.unlock()
+            for pool in all {
+                pool.trim()
+            }
+        }
+    }
+    
+    private static let registry = Registry()
+    
     public init?(device: MTLDevice, width: Int, height: Int, colorSpace: CGColorSpace, maximumCount: Int = MetalSurfacePool.defaultMaximumCount) {
         guard width > 0, height > 0, width <= 8192, height <= 8192 else {
             return nil
@@ -65,6 +97,16 @@ public final class MetalSurfacePool {
         self.height = height
         self.colorSpace = colorSpace
         self.maximumCount = max(MetalSurfacePool.minimumMaximumCount, maximumCount)
+        MetalSurfacePool.registry.add(self)
+    }
+    
+    /// Gives back every surface that is not being rendered into and is not the layer's contents (the sticker paused or
+    /// left the screen, the app went to the background, memory is low). A surface Core Animation still reads stays alive
+    /// on its own until it is done; the next frames make surfaces again.
+    public func trim() {
+        self.lock.lock()
+        self.surfaces.removeAll(where: { !$0.isInFlight && !$0.isDisplayed })
+        self.lock.unlock()
     }
     
     public var currentStatistics: Statistics {

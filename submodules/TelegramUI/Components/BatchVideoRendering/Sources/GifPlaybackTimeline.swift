@@ -13,6 +13,18 @@ struct GifPlaybackTimeline {
     /// A callback a little earlier than a frame's ideal time still shows it: a 30 fps GIF on a 30 Hz link is due every
     /// 33.3 ms and the callbacks come 33.3 ms +- a fraction of a millisecond apart.
     static let tolerance: Double = 0.002
+    /// Part of the link's interval a frame may be early at a callback: a frame is shown at the callback nearest to its
+    /// ideal time, so a clip whose frames land between two callbacks is off by at most this much either way, and a
+    /// callback that comes a few milliseconds off (a late wake) does not hold the frame for a whole refresh.
+    static let toleranceOfLinkInterval: Double = 0.4
+    
+    /// The tolerance for a link that fires every `linkInterval` seconds.
+    static func tolerance(linkInterval: Double) -> Double {
+        guard linkInterval.isFinite, linkInterval > 0.0 else {
+            return GifPlaybackTimeline.tolerance
+        }
+        return max(GifPlaybackTimeline.tolerance, GifPlaybackTimeline.toleranceOfLinkInterval * linkInterval)
+    }
     /// Behind by more than this (the tile was not drawn, the app was suspended): the timeline restarts at `now`
     /// instead of playing fast to catch up.
     static let resyncThreshold: Double = 0.5
@@ -65,7 +77,8 @@ struct GifPlaybackTimeline {
     /// - Parameter canDrop: whether late frames may be dropped. Compressed samples (a passthrough reader: the display
     ///   layer decodes them) must all be shown in order, as each depends on the ones before it: when frames are late the
     ///   next one is shown and the timeline starts again from `now`, so the content slows for a moment instead.
-    mutating func select(frames: [Frame], at now: Double, canDrop: Bool = true) -> Selection? {
+    /// - Parameter tolerance: how early a callback may be and still show a frame (`tolerance(linkInterval:)`).
+    mutating func select(frames: [Frame], at now: Double, canDrop: Bool = true, tolerance: Double = GifPlaybackTimeline.tolerance) -> Selection? {
         guard let first = frames.first else {
             return nil
         }
@@ -75,13 +88,13 @@ struct GifPlaybackTimeline {
             return Selection(index: 0)
         }
         var due = last.due + GifPlaybackTimeline.step(from: last.frame, to: first)
-        if now + GifPlaybackTimeline.tolerance < due {
+        if now + tolerance < due {
             return nil
         }
         var index = 0
         while index + 1 < frames.count {
             let nextDue = due + GifPlaybackTimeline.step(from: frames[index], to: frames[index + 1])
-            if nextDue <= now + GifPlaybackTimeline.tolerance {
+            if nextDue <= now + tolerance {
                 due = nextDue
                 index += 1
             } else {

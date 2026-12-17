@@ -190,6 +190,27 @@ ios_unit_test(
     ],
 )
 
+# The refresh gate of the shared display link's `.fps(n)` requests (DisplayLinkAnimator.swift) alone.
+swift_library(
+    name = "DisplayLinkRateGateTestsLib",
+    testonly = True,
+    srcs = [
+        "Tests/DisplayLinkRateGateTests.swift",
+    ],
+    deps = [
+        ":Display",
+    ],
+)
+
+ios_unit_test(
+    name = "DisplayLinkRateGateTests",
+    minimum_os_version = "26.0",
+    runner = ":DisplayTestRunner",
+    deps = [
+        ":DisplayLinkRateGateTestsLib",
+    ],
+)
+
 # The second iPad batch of the iPadOS 27 audit (TabletEnergyRules, TabletMainMenuRules, TabletPencilRules,
 # TabletOrientationRules) alone.
 swift_library(

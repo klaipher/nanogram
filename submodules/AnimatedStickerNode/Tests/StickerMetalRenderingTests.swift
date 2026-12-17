@@ -5,7 +5,7 @@ import AsyncDisplayKit
 import Metal
 import SwiftSignalKit
 import MetalImageView
-import AnimationCompression
+@testable import AnimationCompression
 import Display
 @testable import AnimatedStickerNode
 

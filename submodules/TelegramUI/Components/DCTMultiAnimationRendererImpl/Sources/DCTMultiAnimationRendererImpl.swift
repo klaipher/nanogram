@@ -1548,7 +1548,7 @@ public final class DCTMultiAnimationRendererImpl: MultiAnimationRenderer {
 
     init(tickScheduler: DCTAnimationTickScheduler) {
         self.tickScheduler = tickScheduler
-        self.frameSkip = DCTAnimationTickPolicy.frameSkip(isLowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled, thermalState: ProcessInfo.processInfo.thermalState, processorCount: ProcessInfo.processInfo.processorCount)
+        self.frameSkip = DCTAnimationTickPolicy.frameSkip(isLowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled, thermalState: ProcessInfo.processInfo.thermalState, processorCount: ProcessInfo.processInfo.processorCount, halvingIsAllowed: AnimationFrameHalvingPolicy.isAllowedNow)
 
         // Audio can keep the app running in the background, where frames are decoded for nobody.
         // Emoji keep their frame and continue from it on return.
@@ -1573,6 +1573,10 @@ public final class DCTMultiAnimationRendererImpl: MultiAnimationRenderer {
             }),
             NotificationCenter.default.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: .main, using: { [weak self] _ in
                 self?.updatePowerStateFromProcessInfo()
+            }),
+            // The user's Power Saving slider went to or from "Off".
+            NotificationCenter.default.addObserver(forName: AnimationFrameHalvingPolicy.didChangeNotification, object: nil, queue: .main, using: { [weak self] _ in
+                self?.updatePowerStateFromProcessInfo()
             })
         ]
         DCTMultiAnimationRendererDiagnostics.registerRenderer(self)
@@ -1584,7 +1588,7 @@ public final class DCTMultiAnimationRendererImpl: MultiAnimationRenderer {
 
     // Moves the tick to the rate the power state allows; an unchanged rate leaves the tick running.
     func updatePowerState(isLowPowerMode: Bool, thermalState: ProcessInfo.ThermalState) {
-        let frameSkip = DCTAnimationTickPolicy.frameSkip(isLowPowerMode: isLowPowerMode, thermalState: thermalState, processorCount: ProcessInfo.processInfo.processorCount)
+        let frameSkip = DCTAnimationTickPolicy.frameSkip(isLowPowerMode: isLowPowerMode, thermalState: thermalState, processorCount: ProcessInfo.processInfo.processorCount, halvingIsAllowed: AnimationFrameHalvingPolicy.isAllowedNow)
         if self.frameSkip == frameSkip {
             return
         }

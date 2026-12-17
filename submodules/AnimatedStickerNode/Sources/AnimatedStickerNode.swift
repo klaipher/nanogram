@@ -157,6 +157,10 @@ public final class AnimatedStickerFrameQueue {
                 }
                 let _ = self.source.takeFrame(draw: false)
                 remaining -= 1
+            } else if self.source.frameCount > 0 && self.source.frameIndex < self.source.frameCount - 1 {
+                // The decoder has to move on (the next frame depends on this one), but nobody shows it: no frame is made.
+                self.source.passFrame()
+                remaining -= 1
             } else {
                 guard let frame = self.source.takeFrame(draw: true) else {
                     return
@@ -169,10 +173,6 @@ public final class AnimatedStickerFrameQueue {
                 remaining -= 1
             }
         }
-    }
-    
-    public func skipFrame() {
-        self.skipFrames(1)
     }
     
     public func generateFramesIfNeeded() {
@@ -204,6 +204,12 @@ public protocol AnimatedStickerNodeSource {
     func directDataPath(attemptSynchronously: Bool) -> Signal<String?, NoError>
 }
 
+public extension AnimatedStickerNode {
+    var hasCurrentFrame: Bool {
+        return self.currentFrameImage != nil
+    }
+}
+
 public protocol AnimatedStickerNode: ASDisplayNode {
     var automaticallyLoadFirstFrame: Bool { get set }
     var automaticallyLoadLastFrame: Bool { get set }
@@ -214,6 +220,8 @@ public protocol AnimatedStickerNode: ASDisplayNode {
     var frameUpdated: (Int, Int) -> Void { get set }
     var currentFrameIndex: Int { get }
     var currentFrameImage: UIImage? { get }
+    /// Whether a frame was shown; unlike `currentFrameImage` it makes no bitmap of a frame that is shown as a surface.
+    var hasCurrentFrame: Bool { get }
     var currentFrameCount: Int { get }
     var isPlaying: Bool { get }
     var stopAtNearestLoop: Bool { get set }
@@ -301,6 +309,10 @@ public final class DefaultAnimatedStickerNodeImpl: ASDisplayNode, AnimatedSticke
     
     public var currentFrameImage: UIImage? {
         return self.renderer?.renderer.currentFrameImage
+    }
+    
+    public var hasCurrentFrame: Bool {
+        return self.renderer?.renderer.hasCurrentFrame ?? false
     }
     
     public var visibility = false {
@@ -411,7 +423,7 @@ public final class DefaultAnimatedStickerNodeImpl: ASDisplayNode, AnimatedSticke
             }
             self.renderer?.renderer.view.tintColor = self.dynamicColor
             
-            if let contents = self.nodeToCopyFrameFrom?.renderer?.renderer.contents {
+            if let contents = self.nodeToCopyFrameFrom?.renderer?.renderer.snapshotContents {
                 self.renderer?.renderer.contents = contents
             }
         }
@@ -431,7 +443,7 @@ public final class DefaultAnimatedStickerNodeImpl: ASDisplayNode, AnimatedSticke
         }
 
         if let renderer = self.renderer?.renderer as? SoftwareAnimationRenderer, let otherRenderer = otherNode.renderer?.renderer as? SoftwareAnimationRenderer {
-            if let contents = otherRenderer.contents {
+            if let contents = otherRenderer.snapshotContents {
                 renderer.contents = contents
             }
         } else {
@@ -686,7 +698,7 @@ public final class DefaultAnimatedStickerNodeImpl: ASDisplayNode, AnimatedSticke
                 let (takeFrame, prepareNextFrame, skipFrames) = frameHandlers(frameQueue, frameRate, duration)
                 
                 // Held before the first frame goes out: a last frame stops the playback from the main thread.
-                let _ = timerHolder.swap(frameDriver.add(framesPerSecond: frameRate, repeats: !firstFrame, canCatchUp: frameSource.skipsWithoutDecoding, takeFrame: takeFrame, prepareNextFrame: prepareNextFrame, skipFrames: skipFrames))
+                let _ = timerHolder.swap(frameDriver.add(framesPerSecond: frameRate, repeats: !firstFrame, canCatchUp: frameSource.skipsWithoutDecoding, canCatchUpNow: { frameSource.skipsWithoutDecoding }, takeFrame: takeFrame, prepareNextFrame: prepareNextFrame, skipFrames: skipFrames))
                 // The first frame at once, on its own; the clock brings the next one an interval later (one more when only
                 // the first frame was asked for, as the old one-shot timer did).
                 if let work = takeFrame() {
@@ -744,7 +756,7 @@ public final class DefaultAnimatedStickerNodeImpl: ASDisplayNode, AnimatedSticke
                 let (takeFrame, prepareNextFrame, skipFrames) = frameHandlers(frameQueue, frameRate, duration)
                 
                 // The first frame comes with the clock, an interval from now.
-                let _ = timerHolder.swap(frameDriver.add(framesPerSecond: frameRate, repeats: !firstFrame, canCatchUp: frameSource.skipsWithoutDecoding, takeFrame: takeFrame, prepareNextFrame: prepareNextFrame, skipFrames: skipFrames))
+                let _ = timerHolder.swap(frameDriver.add(framesPerSecond: frameRate, repeats: !firstFrame, canCatchUp: frameSource.skipsWithoutDecoding, canCatchUpNow: { frameSource.skipsWithoutDecoding }, takeFrame: takeFrame, prepareNextFrame: prepareNextFrame, skipFrames: skipFrames))
             }
         }
     }

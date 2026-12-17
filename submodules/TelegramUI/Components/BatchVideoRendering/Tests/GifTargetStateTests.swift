@@ -53,7 +53,7 @@ final class GifTargetStateTests: XCTestCase {
                 state.addSampleBuffers(sampleBuffers: [sample])
                 next += 1
             }
-            if let sample = state.render(at: 10.0 + Double(n) / 30.0) {
+            if let sample = state.render(at: 10.0 + Double(n) / 30.0, linkInterval: 1.0 / 30.0) {
                 shown.append(CMSampleBufferGetPresentationTimeStamp(sample).seconds)
             }
         }
@@ -73,5 +73,77 @@ final class GifTargetStateTests: XCTestCase {
         for (i, pts) in shown.enumerated() {
             XCTAssertEqual(pts, Double(i) / 60.0, accuracy: 1e-4, "frame \(i): none skipped")
         }
+    }
+    
+    /// A 30 fps clip with real decoded samples on a link of `linkRate` Hz. `shiftOf(tick)` is added to the tick's time: the
+    /// target timestamp is within a fraction of a millisecond, the time a decode completion runs at 8 +- 4 ms after it.
+    /// Returns how many ticks showed nothing after the first frame (held) and how many frames were dropped.
+    private func heldAndDropped(linkRate: Double, shiftOf: (Int) -> Double) throws -> (held: Int, dropped: Int, shown: Int) {
+        let state = BatchVideoRenderingContext.TargetState()
+        var next = 0
+        var held = 0
+        var dropped = 0
+        var shown = 0
+        var lastShownIndex = -1
+        var started = false
+        for n in 0 ..< 600 {
+            let tick = 100.0 + Double(n) / linkRate + shiftOf(n)
+            if let sample = state.render(at: tick, linkInterval: 1.0 / linkRate) {
+                let index = Int((CMSampleBufferGetPresentationTimeStamp(sample).seconds * 30.0).rounded())
+                if lastShownIndex >= 0 {
+                    dropped += index - lastShownIndex - 1
+                }
+                lastShownIndex = index
+                shown += 1
+                started = true
+            } else if started && linkRate == 30.0 {
+                held += 1
+            }
+            // The decode refills the buffer after the tick, as `BatchVideoRenderingContext` does.
+            while state.sampleBuffers.count < 2 {
+                state.addSampleBuffers(sampleBuffers: [try self.decodedSample(next, fps: 30.0)])
+                next += 1
+            }
+        }
+        return (held, dropped, shown)
+    }
+    
+    private struct Jitter {
+        var seed: UInt64 = 11
+        mutating func next(_ range: ClosedRange<Double>) -> Double {
+            self.seed = self.seed &* 6364136223846793005 &+ 1442695040888963407
+            return range.lowerBound + (range.upperBound - range.lowerBound) * Double(self.seed >> 33) / Double(1 << 31)
+        }
+    }
+    
+    func testThirtyFpsOnAThirtyHertzLinkHoldsAndDropsNothingAtTheTargetTimestamp() throws {
+        var jitter = Jitter()
+        let result = try self.heldAndDropped(linkRate: 30.0, shiftOf: { _ in jitter.next(-0.0005 ... 0.0005) })
+        XCTAssertEqual(result.held, 0)
+        XCTAssertEqual(result.dropped, 0)
+        XCTAssertGreaterThanOrEqual(result.shown, 598, "every tick after the first shows a frame")
+    }
+    
+    func testThirtyFpsOnAThirtyHertzLinkSurvivesALateRunOfTheTick() throws {
+        // Even when the time the tick is judged on is 8 +- 4 ms late (the old decode-completion time), a frame is not
+        // held for a refresh: the tolerance is a share of the link interval.
+        var jitter = Jitter()
+        let result = try self.heldAndDropped(linkRate: 30.0, shiftOf: { _ in 0.008 + jitter.next(-0.004 ... 0.004) })
+        XCTAssertEqual(result.held, 0)
+        XCTAssertEqual(result.dropped, 0)
+    }
+    
+    func testThirtyFpsOnASixtyHertzLinkDropsNothing() throws {
+        var jitter = Jitter()
+        let result = try self.heldAndDropped(linkRate: 60.0, shiftOf: { _ in jitter.next(-0.0005 ... 0.0005) })
+        XCTAssertEqual(result.dropped, 0)
+        XCTAssertEqual(Double(result.shown), 300.0, accuracy: 2.0, "every other refresh shows a new frame")
+    }
+    
+    func testToleranceIsAShareOfTheLinkInterval() {
+        XCTAssertEqual(GifPlaybackTimeline.tolerance(linkInterval: 1.0 / 30.0), 0.4 / 30.0, accuracy: 1e-9)
+        XCTAssertEqual(GifPlaybackTimeline.tolerance(linkInterval: 1.0 / 120.0), 0.4 / 120.0, accuracy: 1e-9)
+        XCTAssertEqual(GifPlaybackTimeline.tolerance(linkInterval: .nan), GifPlaybackTimeline.tolerance)
+        XCTAssertEqual(GifPlaybackTimeline.tolerance(linkInterval: 0.0), GifPlaybackTimeline.tolerance)
     }
 }

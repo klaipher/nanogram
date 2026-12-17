@@ -1,6 +1,7 @@
 import Foundation
 import UIKit
 import Metal
+import IOSurface
 import Display
 
 private func alignUp(size: Int, align: Int) -> Int {
@@ -264,6 +265,31 @@ open class MetalImageLayer: CALayer {
         }
         self.surfacePool = pool
         return pool
+    }
+    
+    /// The sticker paused or left the screen: surfaces that are not shown are given back (`MetalSurfacePool.trim`).
+    public func trimSurfaces() {
+        self.surfaceLock.lock()
+        let pool = self.surfacePool
+        self.surfaceLock.unlock()
+        pool?.trim()
+    }
+    
+    /// `render(in:)` (the snapshot of a deleted message that turns to dust, a share image) draws a layer's `contents` itself,
+    /// in the process, and may draw nothing for an IOSurface, as a CGImage never did: while it renders, the layer's contents
+    /// are a copy of the surface it shows, put back in the same transaction.
+    override open func render(in ctx: CGContext) {
+        let contents = self.contents
+        guard let contents, CFGetTypeID(contents as CFTypeRef) == IOSurfaceGetTypeID(), let image = self.currentFrameImage() else {
+            super.render(in: ctx)
+            return
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        self.contents = image
+        super.render(in: ctx)
+        self.contents = contents
+        CATransaction.commit()
     }
     
     private var presentationOrder = FramePresentationOrder()

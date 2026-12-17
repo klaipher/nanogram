@@ -2573,6 +2573,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         DispatchQueue.global(qos: .utility).async {
             let report = MemoryDetailReport.collect()
             Logger.shared.log("App \(episodeId)", report.logLine)
+            // The CPU stickers' pooled surfaces (SoftwareAnimationSurfaces.swift), next to the emoji's.
+            Logger.shared.log("App \(episodeId)", "Memory CPU sticker surfaces: \(SoftwareAnimationSurfaceDiagnostics.summary)")
             // Where the live 12-28 KB bitmaps were made, once a site holds ~500 of them (64 sampled): the r1215 leak of
             // 80x80 px buffers in one chat that the animation renderer does not hold.
             let sites = ASCGImageBufferTopSites(3, 64)
@@ -2886,7 +2888,10 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         
         self.runForegroundTasks()
         
-        SharedDisplayLinkDriver.shared.updateForegroundState(self.isActiveValue)
+        // Foreground, not active: `isActiveValue` is still false here (it turns on at didBecomeActive), and passing it undid
+        // the display link driver's own willEnterForeground, so the stickers, emoji and GIFs waited for the activation.
+        // Nothing runs in the background: the driver's didEnterBackground stops the link.
+        SharedDisplayLinkDriver.shared.updateForegroundState(true)
         self.resumeHandlerSeconds = CFAbsoluteTimeGetCurrent() - resumeStartTime
     }
     

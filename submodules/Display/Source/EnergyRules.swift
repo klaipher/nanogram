@@ -60,6 +60,42 @@ public func systemRequestsEnergySaving(_ conditions: SystemEnergyConditions) -> 
     return conditions.isLowPowerModeEnabled
 }
 
+/// Whether the animated stickers and emoji may show every second frame (their own half-rate saving, not the Power Saving
+/// switches) under the system's energy signals. The user's Power Saving slider at "Off" (4 or less) turns it off as it turns
+/// off the automatic mode: "nothing overrides it". Process-wide, set from the app's energy settings, read by the sticker
+/// clock and the emoji renderer; a change posts `didChangeNotification` so both re-read their rate.
+public enum AnimationFrameHalvingPolicy {
+    public static let didChangeNotification = Notification.Name("AnimationFrameHalvingPolicyDidChange")
+
+    private static let allowed = Atomic<Bool>(value: true)
+
+    /// The slider position at which the user has Power Saving off.
+    public static func isAllowed(activationThreshold: Int32) -> Bool {
+        return activationThreshold > 4
+    }
+
+    public static var isAllowedNow: Bool {
+        return self.allowed.with { $0 }
+    }
+
+    /// The user's Power Saving slider (Settings ▸ Power Saving) changed or was read.
+    public static func update(activationThreshold: Int32) {
+        let value = self.isAllowed(activationThreshold: activationThreshold)
+        if self.allowed.swap(value) != value {
+            NotificationCenter.default.post(name: self.didChangeNotification, object: nil)
+        }
+    }
+
+    /// The divisor a renderer's own policy chose (1 or 2), kept at 1 while the user has Power Saving off.
+    public static func divisor(_ policyDivisor: Int, isAllowed: Bool) -> Int {
+        return isAllowed ? max(1, policyDivisor) : 1
+    }
+
+    public static func divisor(_ policyDivisor: Int) -> Int {
+        return self.divisor(policyDivisor, isAllowed: self.isAllowedNow)
+    }
+}
+
 /// Whether automatic Power Saving is on. `activationThreshold` is the user's slider (Settings ▸ Power Saving): 4 or
 /// less is "Off", which nothing overrides, 96 or more is "Always"; in between it turns on at or below that battery
 /// percentage (upstream), and also while the system asks for it (`systemRequests`). It turns off again

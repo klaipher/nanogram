@@ -3,14 +3,68 @@ import Foundation
 /// How the Metal sticker renderer outputs and uploads frames. Both default to the original behaviour: set them
 /// (once, before the first frame) from the experimental settings.
 public enum MetalPathOptions {
+    /// The two switches are set from the settings on the main thread and read by renderers made on any thread (and by the
+    /// launch report): one lock guards them. A renderer latches what it reads when it is made.
+    private final class Storage: @unchecked Sendable {
+        private let lock = NSLock()
+        private var surfaceOutput = false
+        private var int16Coefficients = false
+        
+        var useSurfaceOutput: Bool {
+            get {
+                self.lock.lock()
+                defer {
+                    self.lock.unlock()
+                }
+                return self.surfaceOutput
+            }
+            set {
+                self.lock.lock()
+                self.surfaceOutput = newValue
+                self.lock.unlock()
+            }
+        }
+        
+        var useInt16Coefficients: Bool {
+            get {
+                self.lock.lock()
+                defer {
+                    self.lock.unlock()
+                }
+                return self.int16Coefficients
+            }
+            set {
+                self.lock.lock()
+                self.int16Coefficients = newValue
+                self.lock.unlock()
+            }
+        }
+    }
+    
+    private static let storage = Storage()
+    
     /// Frames are rendered into IOSurface-backed buffers (a small pool per layer) that are the layer's contents,
     /// encoded off the main thread with every frame of a clock tick in one command buffer, and presented with one
     /// main-thread hop per tick. Off: a drawable backed by CPU-visible bytes wrapped in a CGImage, encoded on and
     /// presented through the main thread, one command buffer per frame.
-    public static var useSurfaceOutput = false
+    public static var useSurfaceOutput: Bool {
+        get {
+            return self.storage.useSurfaceOutput
+        }
+        set {
+            self.storage.useSurfaceOutput = newValue
+        }
+    }
     /// The Huffman decoder writes the DCT coefficient planes as Int16 (half the bytes of Float32); the kernel
     /// reads the same whole numbers, so the frame is the same.
-    public static var useInt16Coefficients = false
+    public static var useInt16Coefficients: Bool {
+        get {
+            return self.storage.useInt16Coefficients
+        }
+        set {
+            self.storage.useInt16Coefficients = newValue
+        }
+    }
 }
 
 /// What the Metal sticker renderer did since launch, for the one line a device report carries and for tests.
@@ -48,7 +102,8 @@ public final class MetalPathCounters: @unchecked Sendable {
     public init() {
     }
     
-    public var snapshot: Totals {
+    /// The totals so far, as the tests read them (the launch report carries them to the log).
+    var snapshot: Totals {
         self.lock.lock()
         defer {
             self.lock.unlock()
