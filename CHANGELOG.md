@@ -4,6 +4,25 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- **CPU stickers show surfaces, not a bitmap per frame** (owner, 2026-12-17; study in ~/traces/render-study).
+  `SoftwareAnimationRenderer` made, for every YUVA frame of a Lottie sticker, a new bitmap (`decodeYUVAToRGBA` into a new
+  `DrawingContext`, a new `CGImage` as contents): 576 KB written and 36 page faults per frame at 384 px, and on device
+  Core Animation keeps +2 references on the data provider of small frame images (the emoji leak; the 72x72 site of
+  `SoftwareAnimationRenderer.render` went 600 -> 2160 live in r1215 device logs). Now an untinted YUVA frame is written
+  straight from the decoded planes into one of a few IOSurface-backed `420YpCbCr8VideoRange_8A_TriPlanar` buffers of the
+  renderer (`SoftwareFrameSurfacePool`, 3 normal, 4 at most; BT.709 matrix attached) and the layer shows the surface
+  (`SoftwareAnimationSurfaces.swift`). A buffer is written only when it is not the layer's contents, not reserved by a
+  frame in flight and not in use by the render server (`IOSurfaceIsInUse`; ignored while the renderer is not in a window,
+  where nothing is committed); least recently used first. All busy: that frame takes the bitmap path (counted, logged once).
+  Planes are premultiplied as the bitmap path shows them: luma x alpha, chroma offset from 128 x the 2x2 block's mean alpha,
+  then video range (LUT / x 224/255). Tinted (`renderAsTemplateImage`), overlay-colour and average-colour frames, odd sizes
+  and short frames keep the bitmap path. `currentFrameImage` and `contents` (cloneCurrentFrame, reaction placeholders) give a
+  bitmap made from the surface when asked, once per frame, not per frame. Switch: `SoftwareAnimationSurfaceSettings.usesSurfaceContents`
+  (public, default on; internal alias `SoftwareAnimationRenderer.usesSurfaceContents`); off is today's path.
+  Measured in the simulator test (`SoftwareAnimationSurfaceTests`): same alpha, RGB within 3-5 on opaque pixels and 6-8 at
+  edges for smooth frames (4:2:0 chroma cannot follow a per-pixel alpha: up to 59 on colour-noise frames). Memory log:
+  `SoftwareAnimationSurfaceDiagnostics.summary` (alive, made, surface frames, bitmap fallbacks); the first surface logs once.
+
 - **Stickers tick from the display link; render-strategy switches; GIF panel at 30 Hz** (owner, 2026-12-17; study in ~/traces/render-study). 
   `AnimatedStickerFrameDriver` (one zero-leeway GCD timer firing at the earliest sticker deadline, no frame-rate hint, so
   N stickers of different phases woke the decode queue and committed on the main thread up to N times per refresh) now has

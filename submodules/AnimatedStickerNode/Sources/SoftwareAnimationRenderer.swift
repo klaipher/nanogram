@@ -5,6 +5,8 @@ import Display
 import SwiftSignalKit
 import YuvConversion
 import Accelerate
+import CoreVideo
+import IOSurface
 
 // The renderer's view. A frame without a tint goes straight into the layer (see displayFrame), and
 // UIImageView clears its layer's contents when it changes size, content mode or highlight while it
@@ -73,11 +75,38 @@ final class SoftwareAnimationRenderer: ASDisplayNode, AnimationRenderer {
         }
     }
     
+    // The frames of this renderer's surface path (SoftwareAnimationSurfaces.swift): a few IOSurface buffers that rotate.
+    private let surfacePool = SoftwareFrameSurfacePool()
+    // The buffer the layer shows now, when it shows one of the pool's, and the bitmap of it once someone asked.
+    private var shownSurfaceSlot: SoftwareFrameSurfacePool.Slot?
+    private var shownSurfaceImage: UIImage?
+    
+    /// Whether frames that can go into a surface do (untinted YUVA frames). Off: every frame is a bitmap, as before.
+    /// Read at each frame; `SoftwareAnimationSurfaceSettings.usesSurfaceContents` is the public switch.
+    static var usesSurfaceContents: Bool {
+        get {
+            return SoftwareAnimationSurfaceSettings.usesSurfaceContents
+        }
+        set {
+            SoftwareAnimationSurfaceSettings.usesSurfaceContents = newValue
+        }
+    }
+    
     override var contents: Any? {
         get {
+            // What is shown is a pooled surface that is rewritten later; whoever copies it (cloneCurrentFrame, a
+            // transition snapshot) gets a bitmap of the frame.
+            if let slot = self.shownSurfaceSlot, let current = super.contents as AnyObject?, current === slot.surface {
+                return self.currentFrameImage?.cgImage ?? super.contents
+            }
             return super.contents
         }
         set {
+            if let slot = self.shownSurfaceSlot, (newValue as AnyObject?) !== slot.surface {
+                self.surfacePool.clearShown()
+                self.shownSurfaceSlot = nil
+                self.shownSurfaceImage = nil
+            }
             super.contents = newValue
             if self.templateImageSupport {
                 self.directContents = newValue as AnyObject?
@@ -90,7 +119,21 @@ final class SoftwareAnimationRenderer: ASDisplayNode, AnimationRenderer {
     private var highlightReplacesContent = false
     public var renderAsTemplateImage: Bool = false
     
-    public private(set) var currentFrameImage: UIImage?
+    private var currentFrameImageStorage: UIImage?
+    
+    /// The last frame as an image. A frame shown as a surface has none until asked for: it is made then, once per frame.
+    public var currentFrameImage: UIImage? {
+        if let image = self.currentFrameImageStorage {
+            return image
+        }
+        if let slot = self.shownSurfaceSlot {
+            if self.shownSurfaceImage == nil {
+                self.shownSurfaceImage = makeImage(fromYuvaSurface: slot.buffer)
+            }
+            return self.shownSurfaceImage
+        }
+        return nil
+    }
     
     init(templateImageSupport: Bool) {
         self.templateImageSupport = templateImageSupport
@@ -118,6 +161,10 @@ final class SoftwareAnimationRenderer: ASDisplayNode, AnimationRenderer {
     func render(queue: Queue, width: Int, height: Int, bytesPerRow: Int, data: Data, type: AnimationRendererFrameType, mulAlpha: Bool, completion: @escaping () -> Void, averageColor: ((UIColor) -> Void)?, hopBatch: AnimationRenderHopBatch?) {
         assert(bytesPerRow > 0)
         let renderAsTemplateImage = self.renderAsTemplateImage
+        // A tint, a template image and the average colour need a bitmap; so do frames that do not fit a surface.
+        let wantsSurface = SoftwareAnimationRenderer.usesSurfaceContents && type == .yuva && !renderAsTemplateImage && self.highlightedColor == nil && averageColor == nil && width >= 2 && height >= 2 && width % 2 == 0 && height % 2 == 0 && bytesPerRow > 0 && bytesPerRow * height <= data.count
+        let surfacePool = self.surfacePool
+        let isOnScreen = self.isNodeLoaded && self.view.window != nil
         // The image is made on `queue` and shown on the main thread; within a tick of the sticker clock, together with
         // the other stickers' frames (`hopBatch`).
         AnimationRenderHopBatch.dispatch(hopBatch, queue: queue) { [weak self] in
@@ -133,7 +180,22 @@ final class SoftwareAnimationRenderer: ASDisplayNode, AnimationRenderer {
             
             var image: UIImage?
             var averageColorValue: UIColor?
+            var surfaceSlot: SoftwareFrameSurfacePool.Slot?
             
+            if wantsSurface {
+                if let slot = surfacePool.acquire(width: width, height: height, ignoreServerUse: !isOnScreen) {
+                    if writeYuvaStickerFrame(data: data, width: width, height: height, into: slot.buffer) {
+                        surfaceSlot = slot
+                    } else {
+                        surfacePool.discard(slot)
+                        SoftwareAnimationSurfaceDiagnostics.fallbackFrame(reason: "the frame did not fit the surface (\(width)x\(height), \(data.count) B)")
+                    }
+                } else {
+                    SoftwareAnimationSurfaceDiagnostics.fallbackFrame(reason: "every buffer of the renderer is busy (\(width)x\(height))")
+                }
+            }
+            
+            if surfaceSlot == nil {
             autoreleasepool {
                 image = generateImagePixel(CGSize(width: CGFloat(width), height: CGFloat(height)), scale: 1.0, pixelGenerator: { _, pixelData, contextBytesPerRow in
                     switch type {
@@ -265,13 +327,32 @@ final class SoftwareAnimationRenderer: ASDisplayNode, AnimationRenderer {
                     averageColorValue = UIColor(red: CGFloat(sumR) / 255.0, green: CGFloat(sumG) / 255.0, blue: CGFloat(sumB) / 255.0, alpha: CGFloat(sumA) / 255.0)
                 }
             }
+            }
             
             return {
                 guard let strongSelf = self else {
+                    if let surfaceSlot {
+                        surfacePool.discard(surfaceSlot)
+                    }
                     return
                 }
-                strongSelf.currentFrameImage = image
-                strongSelf.displayFrame(image)
+                if let surfaceSlot {
+                    if strongSelf.highlightedColor != nil || strongSelf.renderAsTemplateImage {
+                        // A tint was set while the frame was made: this frame is drawn as a bitmap too.
+                        image = makeImage(fromYuvaSurface: surfaceSlot.buffer)
+                        if strongSelf.renderAsTemplateImage {
+                            image = image?.withRenderingMode(.alwaysTemplate)
+                        }
+                        surfacePool.discard(surfaceSlot)
+                    } else {
+                        strongSelf.displaySurfaceFrame(surfaceSlot)
+                    }
+                }
+                if surfaceSlot == nil || image != nil {
+                    strongSelf.shownSurfaceImage = nil
+                    strongSelf.currentFrameImageStorage = image
+                    strongSelf.displayFrame(image)
+                }
                 strongSelf.updateHighlightedContentNode()
                 if strongSelf.highlightedContentNode?.frame != strongSelf.bounds {
                     strongSelf.highlightedContentNode?.frame = strongSelf.bounds
@@ -287,7 +368,37 @@ final class SoftwareAnimationRenderer: ASDisplayNode, AnimationRenderer {
     
     // Without a tint or overlay the frame goes straight into the layer: UIImageView's image
     // handling cost ~0.4 s of main thread in a 7 min session, for the same picture.
+    private func displaySurfaceFrame(_ slot: SoftwareFrameSurfacePool.Slot) {
+        self.currentFrameImageStorage = nil
+        self.shownSurfaceImage = nil
+        self.surfacePool.show(slot)
+        self.shownSurfaceSlot = slot
+        SoftwareAnimationSurfaceDiagnostics.surfaceFrameShown()
+        if self.templateImageSupport, let imageView = self.view as? UIImageView {
+            if imageView.image != nil {
+                imageView.image = nil
+            }
+            imageView.layer.contents = slot.surface
+            self.directContents = slot.surface
+        } else {
+            self.contents = slot.surface
+        }
+    }
+    
+    private func leaveSurface() {
+        if self.shownSurfaceSlot != nil {
+            // A bitmap already made of the frame stays the last frame's image (a tint's content node reads it).
+            if self.currentFrameImageStorage == nil {
+                self.currentFrameImageStorage = self.shownSurfaceImage
+            }
+            self.surfacePool.clearShown()
+            self.shownSurfaceSlot = nil
+            self.shownSurfaceImage = nil
+        }
+    }
+    
     private func displayFrame(_ image: UIImage?) {
+        self.leaveSurface()
         guard self.templateImageSupport, let imageView = self.view as? UIImageView else {
             self.contents = image?.cgImage
             return
@@ -314,6 +425,7 @@ final class SoftwareAnimationRenderer: ASDisplayNode, AnimationRenderer {
             if self.templateImageSupport, let imageView = self.view as? UIImageView {
                 imageView.image = nil
                 // The frame may have been put into the layer directly.
+                self.leaveSurface()
                 self.directContents = nil
                 imageView.layer.contents = nil
             } else {
