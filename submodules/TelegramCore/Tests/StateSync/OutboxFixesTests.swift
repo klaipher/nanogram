@@ -720,8 +720,8 @@ final class OutboxFixesTests: StateSyncTestCase {
         let restored = self.messageId(user, 1)
         self.addHistoryFillHole(user)
         let stalePage = StateSyncApi.messages([
-            StateSyncApi.privateMessage(id: 12, peerUserId: self.userId, fromUserId: self.userId, date: self.baseDate + 12),
-            StateSyncApi.privateMessage(id: 10, peerUserId: self.userId, fromUserId: self.userId, date: self.baseDate + 10)
+            StateSyncApi.privateMessage(id: 12, peerUserId: self.userId, fromUserId: self.userId, date: self.baseDateOffset(by: 12)),
+            StateSyncApi.privateMessage(id: 10, peerUserId: self.userId, fromUserId: self.userId, date: self.baseDateOffset(by: 10))
         ])
         self.fixture.transaction { transaction -> Void in
             cloudChatAddRemoveMessagesOperation(transaction: transaction, peerId: user, threadId: nil, messageIds: [deleted, restored], type: .forEveryone)

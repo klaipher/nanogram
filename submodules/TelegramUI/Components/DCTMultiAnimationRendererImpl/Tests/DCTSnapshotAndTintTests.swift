@@ -215,7 +215,9 @@ final class DCTSnapshotAndTintTests: XCTestCase {
         let width = solidSide * 2
         var bytes = [UInt8](repeating: 0, count: width * solidSide * 4)
         bytes.withUnsafeMutableBytes { buffer in
-            let context = CGContext(data: buffer.baseAddress, width: width, height: solidSide, bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
+            guard let context = CGContext(data: buffer.baseAddress, width: width, height: solidSide, bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else {
+                return XCTFail("Cannot create the snapshot bitmap context")
+            }
             parent.render(in: context)
         }
         for x in [solidSide / 2, solidSide + solidSide / 2] {

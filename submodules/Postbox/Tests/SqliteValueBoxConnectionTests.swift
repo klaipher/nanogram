@@ -328,9 +328,7 @@ final class SqliteValueBoxConnectionTests: XCTestCase {
     /// commits against a 6000-frame threshold copy fewer bytes into the database file than against 3000.
     func testALongerWalWindowCopiesFewerBytesForTheSameCommits() {
         let original = SqliteValueBox.walAutocheckpointFrames
-        defer { SqliteValueBox.walAutocheckpointFrames = original }
         func checkpointBytes(threshold: Int32) -> Int64 {
-            SqliteValueBox.walAutocheckpointFrames = threshold
             let directory = NSTemporaryDirectory() + "SqliteWalWindow-\(threshold)-" + UUID().uuidString
             let basePath = directory + "/db"
             defer { let _ = try? FileManager.default.removeItem(atPath: directory) }
@@ -338,10 +336,11 @@ final class SqliteValueBoxConnectionTests: XCTestCase {
             let before = DiskWriteAccounting.shared.bytesWritten(category)
             let queue = Queue(name: "SqliteValueBoxConnectionTests.window")
             queue.sync {
-                guard let box = SqliteValueBox(basePath: basePath, queue: queue, isTemporary: true, isReadOnly: false, useCaches: true, removeDatabaseOnError: true, encryptionParameters: nil, upgradeProgress: { _ in }, inMemory: false) else {
+                guard let box = SqliteValueBox(basePath: basePath, queue: queue, isTemporary: true, isReadOnly: false, useCaches: true, removeDatabaseOnError: true, encryptionParameters: nil, upgradeProgress: { _ in }, inMemory: false, checkpointThreshold: threshold) else {
                     XCTFail("could not open the database")
                     return
                 }
+                XCTAssertEqual(SqliteValueBox.walAutocheckpointFrames, original, "a benchmark must not change other connections")
                 // 1,400 commits: eight hot rows of a page each, rewritten every time (what most Postbox commits do to the
                 // counters and chat-list pages), and one new row (the growing history). About 12,000 frames.
                 for commit in 0 ..< 1400 {

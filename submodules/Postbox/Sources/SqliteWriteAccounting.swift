@@ -44,6 +44,7 @@ final class SqliteWalWriteAccounting {
     let databaseName: String
     /// Frames per sub-window of the 1000-frame predictor (tests shrink it).
     var subWindowFrames = 1000
+    let checkpointThreshold: Int32
     private let estimator: SqliteWalCheckpointEstimator
     private let checkpointCounterPrefix: String
     /// Counter keys of the commit timings, built once (a commit is hot; no string is made per commit).
@@ -78,6 +79,7 @@ final class SqliteWalWriteAccounting {
         self.checkpointCounterPrefix = "wal.ckpt.\(name)."
         self.commitKeys = CommitCounterKeys(prefix: "wal.commit.\(name).")
         self.restartCommitKeys = CommitCounterKeys(prefix: "wal.restartCommit.\(name).")
+        self.checkpointThreshold = Int32(clamping: thresholdFrames)
         self.estimator = SqliteWalCheckpointEstimator(thresholdFrames: thresholdFrames)
         self.largeWriteBytes = largeWriteBytes
         self.walCategory = DiskWriteCategory.sqliteWal(database: name)
@@ -274,7 +276,7 @@ final class SqliteWalWriteAccounting {
         if partial {
             accounting.addCounter(prefix + "partial")
         }
-        if walFrames > SqliteValueBox.walAutocheckpointFrames + 500 {
+        if Int64(walFrames) > Int64(self.checkpointThreshold) + 500 {
             // The WAL was more than 500 frames past the threshold when it was checkpointed: a long transaction, or a
             // reader (an extension) that delayed the checkpoint. It does not say the WAL could not restart.
             accounting.addCounter(prefix + "walPastT500")

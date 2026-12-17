@@ -20,7 +20,8 @@ final class MessageCounterScreensTests: XCTestCase {
     private let b = MessageCounterKey(peerId: PeerId(namespace: Namespaces.Peer.CloudUser, id: PeerId.Id._internalFromInt64Value(201)), threadId: nil, kind: .reaction)
 
     private func makeScreens() -> MessageCounterScreens {
-        return MessageCounterScreens(queue: self.queue, hideDelay: self.hideDelay, showDelay: self.showDelay, recentlyAsked: self.recentlyAsked, clock: self.clock, route: { [unowned self] context, keys in
+        return MessageCounterScreens(queue: self.queue, hideDelay: self.hideDelay, showDelay: self.showDelay, recentlyAsked: self.recentlyAsked, clock: self.clock, route: { [weak self] context, keys in
+            guard let self else { return XCTFail("Unexpected routing after teardown") }
             assert(self.queue.isCurrent())
             self.routed.append((context, keys))
         })

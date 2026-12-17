@@ -458,8 +458,8 @@ public final class SqliteValueBox: ValueBox {
     /// consistent at an earlier commit either way). A WAL that is up to six times longer is also read six
     /// times longer when an unclean exit leaves it to be recovered (about 25 MB, tens of milliseconds:
     /// `SqliteValueBoxConnectionTests.testRecoveringAKilledProcessesWalIsFast`).
-    /// A variable only so a test can compare thresholds; nothing else writes it.
-    nonisolated(unsafe) static var walAutocheckpointFrames: Int32 = 6000
+    static let walAutocheckpointFrames: Int32 = 6000
+    private let checkpointThreshold: Int32
     /// A WAL that grew past this in a burst is cut back to it when it next restarts. About twice
     /// what the autocheckpoint lets it reach, so the steady state is never truncated.
     static let walJournalSizeLimit: Int = 52 * 1024 * 1024
@@ -554,7 +554,12 @@ public final class SqliteValueBox: ValueBox {
     
     private let queue: Queue
     
-    public init?(basePath: String, queue: Queue, isTemporary: Bool, isReadOnly: Bool, useCaches: Bool, removeDatabaseOnError: Bool, encryptionParameters: ValueBoxEncryptionParameters?, cacheSizePages: Int? = nil, upgradeProgress: (Float) -> Void, inMemory: Bool = false, isDisposable: Bool = false) {
+    public convenience init?(basePath: String, queue: Queue, isTemporary: Bool, isReadOnly: Bool, useCaches: Bool, removeDatabaseOnError: Bool, encryptionParameters: ValueBoxEncryptionParameters?, cacheSizePages: Int? = nil, upgradeProgress: (Float) -> Void, inMemory: Bool = false, isDisposable: Bool = false) {
+        self.init(basePath: basePath, queue: queue, isTemporary: isTemporary, isReadOnly: isReadOnly, useCaches: useCaches, removeDatabaseOnError: removeDatabaseOnError, encryptionParameters: encryptionParameters, cacheSizePages: cacheSizePages, upgradeProgress: upgradeProgress, inMemory: inMemory, isDisposable: isDisposable, checkpointThreshold: SqliteValueBox.walAutocheckpointFrames)
+    }
+
+    init?(basePath: String, queue: Queue, isTemporary: Bool, isReadOnly: Bool, useCaches: Bool, removeDatabaseOnError: Bool, encryptionParameters: ValueBoxEncryptionParameters?, cacheSizePages: Int? = nil, upgradeProgress: (Float) -> Void, inMemory: Bool = false, isDisposable: Bool = false, checkpointThreshold: Int32) {
+        self.checkpointThreshold = checkpointThreshold
         self.basePath = basePath
         self.isDisposable = isDisposable
         self.isTemporary = isTemporary
@@ -946,13 +951,13 @@ public final class SqliteValueBox: ValueBox {
         // The hook also counts the connection's writes (DiskWriteAccounting). Its context lives as long as the
         // process: SQLite may call the hook until the connection closes, and a connection is opened a few times
         // per process at most.
-        let walWriteAccounting = SqliteWalWriteAccounting(databasePath: self.databasePath, handle: database.handle)
+        let walWriteAccounting = SqliteWalWriteAccounting(databasePath: self.databasePath, handle: database.handle, thresholdFrames: Int(self.checkpointThreshold))
         self.walWriteAccounting = walWriteAccounting
         let writeAccounting = Unmanaged.passRetained(walWriteAccounting).toOpaque()
         sqlite3_wal_hook(database.handle, { context, handle, schema, frames in
             let writeAccounting = context.flatMap { Unmanaged<SqliteWalWriteAccounting>.fromOpaque($0).takeUnretainedValue() }
             logLargeWrite(writeAccounting?.committed(walFrames: frames))
-            if frames >= SqliteValueBox.walAutocheckpointFrames {
+            if frames >= (writeAccounting?.checkpointThreshold ?? SqliteValueBox.walAutocheckpointFrames) {
                 if let writeAccounting, writeAccounting.defersThresholdCheckpoint {
                     // Not inside the COMMIT (which holds the write lock and the Postbox queue with up to three full fsyncs):
                     // the owner runs it as its own queue task (`runDueCheckpoint`).

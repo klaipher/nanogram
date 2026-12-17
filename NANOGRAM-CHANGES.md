@@ -8,6 +8,11 @@ History of builds: [CHANGELOG.md](CHANGELOG.md). Last checked against `git diff 
 This file is a first version assembled from docs/local-development.md, CHANGELOG.md and the former CLAUDE.md. Entries
 marked (check) were not re-verified against the code; correct them on the next change in that area.
 
+### Per-connection WAL policy
+
+SqliteValueBox uses an immutable 6,000-frame default. Only the internal comparison test injects another threshold.
+Keep the accounting estimator and the SQLite hook on the same value. Run SqliteValueBoxConnectionTests after merges.
+
 ### Late history pages after restart
 
 The successful cloud-delete reply renews the in-memory deletion guard before the durable outbox entry goes away.

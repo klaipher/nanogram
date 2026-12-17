@@ -4,7 +4,9 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
-- **Cloud deletion after restart.** Renew Postbox's recent-deletion record for each acknowledged batch before
+- Postbox WAL comparisons inject the threshold on one connection, keeping the process default immutable at
+  6,000 frames. Snapshot tests report bitmap setup failures and counter tests handle teardown safely.
+- **Cloud deletion after restart (4e7356575).** Renew Postbox's recent-deletion record for each acknowledged batch before
   advancing pts and removing the queued operation. Delete any copies already reinserted. A rejected request keeps
   the original behavior. Covered by OutboxFixesTests and DeletedMessageReturnTests.
 - **Media uploads (ed3f1277c).** UploadPartWindow allows up to 8 × 512 KiB in flight with a goodput horizon of 1.6 s.
