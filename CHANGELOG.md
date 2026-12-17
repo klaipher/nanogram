@@ -4,6 +4,9 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- The bitmap report captures the app delegate weakly on both the utility queue and the main queue.
+  This fixes the nested capture diagnostic in the release build of 74dee032b.
+
 - Shared native pins (2026-12-17). tgcalls 80c69b2 corrects the fork record for 7d58e34. Shared manifest adb8ef4.
 
 - Review fixes (2722ed8fa). The last successful page of a whole-chat clear renews its known deleted range across relaunch.

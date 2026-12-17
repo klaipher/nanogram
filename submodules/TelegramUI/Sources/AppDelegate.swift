@@ -2574,7 +2574,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             return
         }
         let episodeId = self.episodeId
-        DispatchQueue.global(qos: .utility).async {
+        DispatchQueue.global(qos: .utility).async { [weak self] in
             let report = MemoryDetailReport.collect()
             Logger.shared.log("App \(episodeId)", report.logLine)
             // The CPU stickers' pooled surfaces (SoftwareAnimationSurfaces.swift), next to the emoji's.
