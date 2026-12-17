@@ -4,7 +4,15 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
-- Test runs reuse successful Bazel results by default. Use tg test --no-cache for a fresh run. TelegramCore, its Lean
+- **Media uploads.** UploadPartWindow allows up to 8 × 512 KiB in flight with a goodput horizon of 1.6 s.
+  For big parts the shortest clean part plus 400 ms limits growth further. Simulated 100 Mbit/s at 300 ms took
+  1/2.45 of the old time. At 20 Mbit/s and 100 ms, three parts suffice. UploadByteBudget shares a 6 MiB soft
+  limit across uploads with a first-part exception per upload. History imports keep their own policy.
+  Budget notifications run on the next queue turn. Cancellation and immediate failures end scheduling.
+  iOS starts uploading chat video during re-encoding if estimated output is at most 8 MiB. A growing stream
+  crossing 10 MiB after small parts restarts under a fresh file ID. MultipartUploadTests, UploadPartWindowTests,
+  UploadByteBudgetTests and StreamingUploadPolicyTests cover these cases.
+- Test runs (14db3fa97) reuse successful Bazel results by default. Use tg test --no-cache for a fresh run. TelegramCore, its Lean
   variant and Postbox use parallel XCTest bundles. The final bundle selects the complement with XCTestInvertScope.
   Counter screen and retry tests advance an injected clock. Eviction tests start the scan immediately while touch
   batching still uses the production interval. The hook checks shard lists and the wrappers test signing preflights

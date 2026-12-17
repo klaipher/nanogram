@@ -147,6 +147,11 @@ final class MultipartUploadManager {
     private var lastNetworkDescription: String
     private let startNetworkName: String
     private let retrySink = UploadPartRetrySink()
+    /// The process-wide bytes in flight (`UploadByteBudget`). History import (`increaseParallelParts`) is not bound by it.
+    private let byteBudget: UploadByteBudget
+    private let budgetWaiterId: Int64
+    /// Per part in flight: the bytes it holds in the budget.
+    private var reservedBytes: [Int64: Int] = [:]
     private var partTimers: [Int64: Disposable] = [:]
     /// True while `startPart` subscribes a request, so an answer that arrives inside it does not recurse.
     private var isStartingPart = false
@@ -190,7 +195,7 @@ final class MultipartUploadManager {
     
     let state: MultipartUploadState
     
-    init(headerSize: @escaping () -> Int64, data: Signal<MultipartUploadData, NoError>, encryptionKey: SecretFileEncryptionKey?, hintFileSize: Int64?, hintFileIsLarge: Bool, forceNoBigParts: Bool, useLargerParts: Bool, increaseParallelParts: Bool, networkClass: UploadPartWindow.NetworkClass? = nil, stallTimeout: Double = 8.0, now: @escaping () -> Double = { ProcessInfo.processInfo.systemUptime }, finishLog: ((String) -> Void)? = nil, uploadPart: @escaping (UploadPart) -> Signal<Void, UploadPartError>, progress: @escaping (Float) -> Void, completed: @escaping (MultipartIntermediateResult?) -> Void) {
+    init(headerSize: @escaping () -> Int64, data: Signal<MultipartUploadData, NoError>, encryptionKey: SecretFileEncryptionKey?, hintFileSize: Int64?, hintFileIsLarge: Bool, forceNoBigParts: Bool, useLargerParts: Bool, increaseParallelParts: Bool, networkClass: UploadPartWindow.NetworkClass? = nil, stallTimeout: Double = 8.0, byteBudget: UploadByteBudget = UploadByteBudget.shared, now: @escaping () -> Double = { ProcessInfo.processInfo.systemUptime }, finishLog: ((String) -> Void)? = nil, uploadPart: @escaping (UploadPart) -> Signal<Void, UploadPartError>, progress: @escaping (Float) -> Void, completed: @escaping (MultipartIntermediateResult?) -> Void) {
         self.dataSignal = data
         
         var fileId: Int64 = 0
@@ -198,6 +203,8 @@ final class MultipartUploadManager {
         self.fileId = fileId
         
         self.increaseParallelParts = increaseParallelParts
+        self.byteBudget = byteBudget
+        self.budgetWaiterId = byteBudget.newWaiterId()
         
         self.forceNoBigParts = forceNoBigParts
         self.useLargerParts = useLargerParts
@@ -270,6 +277,10 @@ final class MultipartUploadManager {
         let uploadingParts = self.uploadingParts
         let partTimers = self.partTimers
         let dataDisposable = self.dataDisposable
+        let byteBudget = self.byteBudget
+        let reserved = self.reservedBytes.values.reduce(0, +)
+        byteBudget.forget(waiterId: self.budgetWaiterId)
+        byteBudget.release(bytes: reserved)
         
         self.queue.async {
             for (_, timer) in partTimers {
@@ -297,10 +308,13 @@ final class MultipartUploadManager {
     
     func cancel() {
         self.queue.async {
+            self.isFinished = true
+            self.dataDisposable.dispose()
             self.cancelPartTimers()
             for (_, (_, disposable)) in self.uploadingParts {
                 disposable.dispose()
             }
+            self.releaseAllReservations()
         }
     }
     
@@ -308,22 +322,16 @@ final class MultipartUploadManager {
         if self.isFinished {
             return
         }
-        if let resourceData = self.resourceData, !resourceData.complete, !self.bigParts, !self.forceNoBigParts, resourceData.size > 10 * 1024 * 1024, self.uploadedParts.isEmpty, self.uploadingParts.isEmpty, self.committedOffset <= self.heldHeaderLength {
-            // Nothing beyond the held header went out yet. Once small parts are committed, the restart below handles the crossing.
-            self.updatePartSize(512 * 1024)
-            self.bigTotalParts = nil
-            self.bigParts = true
-            self.committedOffset = 0
-            self.heldHeaderLength = 0
-        }
-        if let resourceData = self.resourceData, resourceData.complete, resourceData.size > 10 * 1024 * 1024, !self.bigParts, !self.forceNoBigParts, self.committedOffset != 0 || !self.uploadedParts.isEmpty || !self.uploadingParts.isEmpty {
-            // Parts went out while the file was still growing, as a small file; it ended up over the
-            // small-file limit, which the server accepts only as a big file. Start over under a new id.
+        if let resourceData = self.resourceData, resourceData.size > StreamingUploadPolicy.bigFileLimit, !self.bigParts, !self.forceNoBigParts, self.committedOffset > (resourceData.complete ? 0 : self.heldHeaderLength) || !self.uploadedParts.isEmpty || !self.uploadingParts.isEmpty {
+            // Parts went out while the file was still growing, as a small file; it is over the small-file limit
+            // (complete or still growing), which the server accepts only as a big file. Start over under a new id
+            // at once, so a file that grew past 10 MB wastes at most the 10 MB already sent.
             self.cancelPartTimers()
             for (_, (_, disposable)) in self.uploadingParts {
                 disposable.dispose()
             }
             self.uploadingParts.removeAll()
+            self.releaseAllReservations()
             self.uploadedParts.removeAll()
             self.window.restart(partSize: Int(self.defaultPartSize), at: self.now())
             self.committedOffset = 0
@@ -336,9 +344,17 @@ final class MultipartUploadManager {
             arc4random_buf(&fileId, 8)
             self.fileId = fileId
         }
+        if let resourceData = self.resourceData, !resourceData.complete, !self.bigParts, !self.forceNoBigParts, resourceData.size > StreamingUploadPolicy.bigFileLimit, self.uploadedParts.isEmpty, self.uploadingParts.isEmpty, self.committedOffset <= self.heldHeaderLength {
+            // Nothing beyond the held header went out yet. Any previous small parts were discarded above.
+            self.updatePartSize(512 * 1024)
+            self.bigTotalParts = nil
+            self.bigParts = true
+            self.committedOffset = 0
+            self.heldHeaderLength = 0
+        }
         if let resourceData = self.resourceData, resourceData.complete && resourceData.size != 0 {
             if self.committedOffset == 0 && self.uploadedParts.isEmpty && self.uploadingParts.isEmpty {
-                if resourceData.size > 10 * 1024 * 1024, !self.forceNoBigParts {
+                if resourceData.size > StreamingUploadPolicy.bigFileLimit, !self.forceNoBigParts {
                     self.updatePartSize(512 * 1024)
                     self.bigTotalParts = Int(resourceData.size / self.defaultPartSize) + (resourceData.size % self.defaultPartSize == 0 ? 0 : 1)
                     self.bigParts = true
@@ -394,7 +410,7 @@ final class MultipartUploadManager {
                     self.uploadPendingHeaderParts(resourceData: resourceData)
             }
         } else if let resourceData = self.resourceData, self.state.aesKey.isEmpty || resourceData.complete {
-            while uploadingParts.count < self.parallelParts {
+            while !self.isFinished && uploadingParts.count < self.parallelParts {
                 switch self.headerPartState {
                     case .notStarted:
                         if self.committedOffset == 0, !resourceData.complete, resourceData.size > 0 {
@@ -420,6 +436,9 @@ final class MultipartUploadManager {
                 
                 if nextOffset < resourceData.size && partSize > 0 && (resourceData.complete || partSize == self.defaultPartSize) {
                     let partIndex = Int(partOffset / self.defaultPartSize)
+                    if !self.reserveBytes(offset: partOffset, size: partSize) {
+                        break
+                    }
                     if let partData = self.readPart(resourceData: resourceData, offset: partOffset, size: partSize) {
                         let partData = self.state.transform(data: partData)
                         var currentBigTotalParts = self.bigTotalParts
@@ -449,6 +468,38 @@ final class MultipartUploadManager {
         }
     }
     
+    /// Takes the next part's bytes from the process-wide budget. An upload with nothing in flight always gets one part;
+    /// a refused upload is woken (and checks its state again) when any upload releases bytes.
+    private func reserveBytes(offset: Int64, size: Int64) -> Bool {
+        if self.increaseParallelParts {
+            return true
+        }
+        let bytes = Int(size)
+        let queue = self.queue
+        let granted = self.byteBudget.reserve(bytes: bytes, holdsNothing: self.reservedBytes.isEmpty, waiterId: self.budgetWaiterId, wake: { [weak self] in
+            queue.justDispatch { [weak self] in
+                self?.checkState()
+            }
+        })
+        if granted {
+            self.reservedBytes[offset] = bytes
+        }
+        return granted
+    }
+
+    private func releaseReservation(offset: Int64) {
+        if let bytes = self.reservedBytes.removeValue(forKey: offset) {
+            self.byteBudget.release(bytes: bytes)
+        }
+    }
+
+    private func releaseAllReservations() {
+        let bytes = self.reservedBytes.values.reduce(0, +)
+        self.reservedBytes.removeAll()
+        self.byteBudget.forget(waiterId: self.budgetWaiterId)
+        self.byteBudget.release(bytes: bytes)
+    }
+
     /// Sets the part size and starts the window over for it. Only legal while nothing is in flight.
     private func updatePartSize(_ size: Int64) {
         self.defaultPartSize = size
@@ -517,6 +568,7 @@ final class MultipartUploadManager {
     }
     
     private func partDidFinish(offset: Int64) {
+        self.releaseReservation(offset: offset)
         self.partTimers.removeValue(forKey: offset)?.dispose()
         self.issuedAt.removeValue(forKey: offset)
         let at = self.now()
@@ -525,6 +577,7 @@ final class MultipartUploadManager {
     }
     
     private func partDidFail(offset: Int64) {
+        self.releaseReservation(offset: offset)
         self.partTimers.removeValue(forKey: offset)?.dispose()
         self.issuedAt.removeValue(forKey: offset)
         self.window.partFailed(id: offset, at: self.now())
@@ -583,6 +636,7 @@ final class MultipartUploadManager {
         }
         self.isFinished = true
         self.cancelPartTimers()
+        self.releaseAllReservations()
         if !self.finishLogged {
             self.finishLogged = true
             let stats = self.window.stats
@@ -619,9 +673,13 @@ final class MultipartUploadManager {
     }
     
     private func uploadPendingHeaderParts(resourceData: MultipartUploadData) {
-        while !self.pendingHeaderOffsets.isEmpty && self.uploadingParts.count < self.parallelParts {
-            let partOffset = self.pendingHeaderOffsets.removeFirst()
+        while !self.isFinished && !self.pendingHeaderOffsets.isEmpty && self.uploadingParts.count < self.parallelParts {
+            let partOffset = self.pendingHeaderOffsets[0]
             let partSize = min(resourceData.size - partOffset, self.defaultPartSize)
+            if !self.reserveBytes(offset: partOffset, size: partSize) {
+                break
+            }
+            self.pendingHeaderOffsets.removeFirst()
             guard let fileData = self.readPart(resourceData: resourceData, offset: partOffset, size: partSize) else {
                 self.pendingHeaderOffsets.removeAll()
                 self.finish(nil)

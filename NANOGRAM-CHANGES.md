@@ -15,6 +15,20 @@ Check tools/dev/tests/test_test_shards.py and verify actual XCTest logs after ru
 uses XCTestInvertScope because simulator logic tests ignore xctestrunner's skip_tests. The production
 MessageCounterClock uses the original timers. Tests can advance it deterministically.
 
+### Uploads: 4 MB window, shared byte budget, small chat videos stream during export (iOS and Mac, shared core, 2026-12-17)
+
+- What: `UploadPartWindow.Config.byteBudget` 4 MB and `goodputHorizon` up to 1.6 s (were 1.5 MB, 6 s); 512 KiB parts also use the shortest clean part duration plus 400 ms as a cap. New process-wide
+  `UploadByteBudget` (6 MB) gating every part a `MultipartUploadManager` starts (one part per upload always allowed);
+  `StreamingUploadPolicy` lets a chat video whose export estimate is 8 MB or less upload while it is written (upstream 13.2
+  waits for 10 MB); `checkState` restarts a growing file as a big file under a new id the moment it passes 10 MB.
+- Why: 512 KB parts capped at 3 in flight, which under-used fast uplinks; an album's windows must not multiply part buffers.
+- Where: `TelegramCore/Sources/Network/UploadPartWindow.swift`, `UploadByteBudget.swift`, `StreamingUploadPolicy.swift`,
+  `MultipartUpload.swift`; `FetchVideoMediaResource.swift`. Tests `UploadPartWindowTests`, `UploadByteBudgetTests`,
+  `MultipartUploadTests`.
+- Upstream: no (the 10 MB streaming gate in `FetchVideoMediaResource` is upstream 13.2; ours replaces it).
+- Sync: on an upstream merge keep the `streamingVideoMinimumSize` call at both re-encode sites and the `reserveBytes`/
+  release points in `MultipartUploadManager`. Mac: shared core, bump the pin.
+
 ### Viewing and scrolling performance (iOS, 2026-12-17)
 
 Native video gallery pages create the scrub-preview decoder (`UniversalSoftwareVideoSource`) lazily on the first scrub; the

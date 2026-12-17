@@ -1,7 +1,7 @@
 /// How many upload parts (`saveFilePart`) may be in flight at once. Nanogram-only; a pure value type with no
 /// networking, so it is driven by tests with a made-up clock (`Tests/UploadPartWindowTests.swift`).
 ///
-/// The window starts at today's fixed value (6 parts under 512 KB, 3 for 512 KB parts) on Wi-Fi or when the network is
+/// The window starts at today's fixed value (6 parts under 512 KB, 3 for 512 KB parts; growth to 8 by measured goodput) on Wi-Fi or when the network is
 /// not known, lower on cellular, grows by one for each clean fast part and halves when a part is slow, retried,
 /// stalled or failed (at most once per holdoff). It only decides how many parts are issued at once; it never changes
 /// what is sent, and nothing in flight is cancelled when it shrinks.
@@ -17,16 +17,19 @@ struct UploadPartWindow {
         var network: NetworkClass
         /// The window never exceeds this, whatever the part size (the shared `.main(dc)` pool allows 12).
         var hardCap = 8
-        /// The window never holds more than this many bytes (today's 3 x 512 KB).
-        var byteBudget = 1_536 * 1024
+        /// The window never holds more than this many bytes (8 x 512 KB parts; it was 3 x 512 KB, which left a 100 Mbps
+        /// or faster uplink idle). The process-wide `UploadByteBudget` bounds all uploads together.
+        var byteBudget = 4 * 1024 * 1024
         var minWindow = 2
         /// A part is fast when it finishes within `fastBase + partSize / fastRate` seconds.
         var fastBase = 1.0
         var fastRate = 256.0 * 1024
         /// A part is slow when it takes longer than this (below the 12 s engine response timeout).
         var slowLimit = 8.0
-        /// The window never grows beyond what the measured goodput carries in this many seconds.
-        var goodputHorizon = 6.0
+        /// The window never grows beyond what the measured goodput carries in this many seconds. 1.6 s keeps a 5 to
+        /// 10 Mbps uplink at 3 to 4 parts of 512 KB (a queue of at most 1.6 s that message sends share) and lets a
+        /// 100 Mbps or faster one reach the cap.
+        var goodputHorizon = 1.6
         var holdoffRange = 1.0 ... 8.0
     }
 
@@ -57,6 +60,7 @@ struct UploadPartWindow {
 
     private var config: Config
     private var records: [Int64: Record] = [:]
+    private var fastestBigPart = Double.infinity
     private var finishes: [(at: Double, bytes: Int)] = []
     private var ssthresh: Int
     private var creditsTowardGrowth = 0
@@ -131,7 +135,10 @@ struct UploadPartWindow {
             bytes += sample.bytes
         }
         let goodput = Double(bytes) / span
-        let parts = (goodput * self.config.goodputHorizon / Double(max(1, self.config.partSize))).rounded(.down)
+        // Big parts can fill a medium-rate uplink long before the byte cap. Allow 400 ms beyond
+        // the shortest clean part, so a long round trip still has room for parallel requests.
+        let horizon = min(self.config.goodputHorizon, self.fastestBigPart + 0.4)
+        let parts = (goodput * horizon / Double(max(1, self.config.partSize))).rounded(.down)
         if !parts.isFinite || parts > Double(self.config.hardCap) {
             return self.config.hardCap
         }
@@ -160,6 +167,9 @@ struct UploadPartWindow {
             return
         }
         let duration = at - record.attemptStart
+        if !record.retried && record.bytes >= 512 * 1024 && duration > 0 {
+            self.fastestBigPart = min(self.fastestBigPart, duration)
+        }
         if duration > self.config.slowLimit {
             self.decrease(duration: duration, at: at)
         } else if !record.retried && duration < self.fastLimit && record.inFlightAtStart + 1 >= record.windowAtStart {
@@ -202,6 +212,10 @@ struct UploadPartWindow {
 
     mutating func networkChanged(_ network: NetworkClass, at: Double) {
         let previous = self.config.network
+        if previous != network {
+            self.fastestBigPart = .infinity
+            self.finishes.removeAll(keepingCapacity: true)
+        }
         self.config.network = network
         self.stats.endNetwork = network
         if network == .cellular && previous != .cellular {
@@ -215,6 +229,7 @@ struct UploadPartWindow {
     /// The part size changed (or the upload started over): forget what was measured, keep the totals.
     mutating func restart(partSize: Int, at: Double) {
         self.config.partSize = partSize
+        self.fastestBigPart = .infinity
         self.records.removeAll()
         self.finishes.removeAll()
         self.creditsTowardGrowth = 0

@@ -169,12 +169,45 @@ final class UploadPartWindowTests: XCTestCase {
         XCTAssertLessThanOrEqual(adaptive.finishTime, fixed.finishTime)
     }
 
-    func testT2FastWifiBigParts() {
-        let link = SimulatedUplink(bandwidth: 4.0 * Double(mb), rtt: 0.1)
-        let result = link.run(fileSize: 20 * mb, partSize: 512 * kb, network: .wifi)
-        XCTAssertEqual(result.stats.maxWindow, 3)
-        XCTAssertEqual(result.stats.minWindow, 3)
-        XCTAssertTrue(result.windowTrace.allSatisfy { $0.window == 3 })
+    /// 5 and 10 Mbps uplinks: the window stays at 3 or 4 parts of 512 KB, so the queue the uplink carries message sends
+    /// in does not grow.
+    func testT2SlowWifiBigPartsKeepsAShortQueue() {
+        for bytesPerSecond in [0.625 * Double(mb), 1.25 * Double(mb)] {
+            let link = SimulatedUplink(bandwidth: bytesPerSecond, rtt: 0.1)
+            let result = link.run(fileSize: 20 * mb, partSize: 512 * kb, network: .wifi)
+            XCTAssertTrue(result.finished)
+            XCTAssertGreaterThanOrEqual(result.stats.minWindow, 3)
+            XCTAssertLessThanOrEqual(result.stats.maxWindow, 4, "link \(bytesPerSecond) B/s")
+        }
+    }
+
+    func testMediumUplinkDoesNotBuildAnIdleQueueButStillCoversHighLatency() {
+        for rtt in [0.1, 0.3, 0.8] {
+            let link = SimulatedUplink(bandwidth: 2.5 * Double(mb), rtt: rtt)
+            let result = link.run(fileSize: 100 * mb, partSize: 512 * kb, network: .wifi)
+            let fixed = link.run(fileSize: 100 * mb, partSize: 512 * kb, network: .wifi, fixedWindow: 3)
+            XCTAssertTrue(result.finished)
+            if rtt <= 0.3 {
+                XCTAssertLessThanOrEqual(result.stats.maxWindow, 4)
+                XCTAssertLessThanOrEqual(result.finishTime, fixed.finishTime)
+            } else {
+                XCTAssertLessThanOrEqual(result.finishTime * 1.5, fixed.finishTime)
+            }
+        }
+    }
+
+    /// The window can grow to eight parts when a fast link has capacity to spare.
+    func testT2bFastWifiBigPartsGrowsToTheByteBudget() {
+        // A window of 3 already fills 100 Mbit/s when a part takes ~0.1 s; the gain is on far data centres (0.3 s per
+        // part) and on faster links. On the near, 100 Mbit/s case the bigger window must simply not be slower.
+        for (bytesPerSecond, rtt, minimumSpeedup) in [(12.5 * Double(mb), 0.3, 1.8), (37.5 * Double(mb), 0.1, 1.8), (12.5 * Double(mb), 0.1, 1.0)] {
+            let link = SimulatedUplink(bandwidth: bytesPerSecond, rtt: rtt)
+            let adaptive = link.run(fileSize: 100 * mb, partSize: 512 * kb, network: .wifi)
+            let fixed = link.run(fileSize: 100 * mb, partSize: 512 * kb, network: .wifi, fixedWindow: 3)
+            XCTAssertTrue(adaptive.finished)
+            XCTAssertEqual(adaptive.stats.maxWindow, 8, "link \(bytesPerSecond) B/s, rtt \(rtt)")
+            XCTAssertLessThanOrEqual(adaptive.finishTime * minimumSpeedup, fixed.finishTime, "link \(bytesPerSecond) B/s, rtt \(rtt)")
+        }
     }
 
     func testT3HighLatencyWifi() {
@@ -289,7 +322,7 @@ final class UploadPartWindowTests: XCTestCase {
     }
 
     func testT10Caps() {
-        for (partSize, expected) in [(128 * kb, 8), (256 * kb, 6), (512 * kb, 3)] {
+        for (partSize, expected) in [(128 * kb, 8), (256 * kb, 8), (512 * kb, 8)] {
             var window = UploadPartWindow(UploadPartWindow.Config(partSize: partSize, network: .wifi))
             let _ = self.feed(&window, count: 200, bytes: partSize, duration: 0.2, spacing: 0.05)
             XCTAssertEqual(window.stats.maxWindow, expected, "part size \(partSize)")

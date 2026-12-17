@@ -320,11 +320,19 @@ final class MultipartUploadTests: XCTestCase {
         XCTAssertEqual(earlyParts.count, 7)
         let earlyFileId = earlyParts.first?.fileId
 
-        // Still growing, now over the small-file limit, nothing in flight.
+        // Still growing, now over the small-file limit, nothing in flight: the upload starts over as a big file at once
+        // (a new id), without waiting for the export to finish; no big part ever goes out under the small file's id.
         data.set(.single(.resourceData(MediaResourceData(path: path, offset: 0, size: 10 * 1024 * 1024 + 1024, complete: false))))
-        Thread.sleep(forTimeInterval: 0.3)
+        let restartDeadline = Date().addingTimeInterval(5.0)
+        while sentParts.with({ $0.filter { $0.bigPart }.count }) < 19 && Date() < restartDeadline {
+            Thread.sleep(forTimeInterval: 0.01)
+        }
         let beforeComplete = sentParts.with { $0 }
-        XCTAssertTrue(beforeComplete.allSatisfy { !$0.bigPart }, "no big part goes out under the id that holds small parts")
+        let bigBeforeComplete = beforeComplete.filter { $0.bigPart }
+        XCTAssertEqual(bigBeforeComplete.map(\.index).sorted(), Array(1 ... 19), "the head part waits for the end")
+        XCTAssertEqual(Set(bigBeforeComplete.map(\.fileId)).count, 1)
+        XCTAssertNotEqual(bigBeforeComplete.first?.fileId, earlyFileId, "a new id, as soon as the file passes 10 MB")
+        XCTAssertTrue(beforeComplete.filter { $0.fileId == earlyFileId }.allSatisfy { !$0.bigPart })
 
         data.set(.single(.resourceData(MediaResourceData(path: path, offset: 0, size: Int64(size), complete: true))))
         wait(for: [finished], timeout: 10.0)
@@ -540,6 +548,68 @@ final class MultipartUploadTests: XCTestCase {
         XCTAssertEqual(order.with { $0 }.sorted(), [0, 1, 2, 3, 4, 5, 6, 7])
         XCTAssertEqual(order.with { $0 }.last, 0, "the head goes last")
         XCTAssertLessThanOrEqual(maxConcurrent.with { $0 }, 6)
+    }
+
+    /// Two uploads share one process-wide budget: the second one still gets its first part (never starved) and gets
+    /// more only when the first one gives bytes back.
+    func testTerminalUploadDoesNotReserveAgainOnAQueuedWake() {
+        for cancel in [true, false] {
+            let budget = UploadByteBudget(limit: 512 * 1024)
+            let requests = Atomic<Int>(value: 0)
+            let manager = MultipartUploadManager(headerSize: { 0 }, data: .single(.data(Data(count: 1024 * 1024))), encryptionKey: nil, hintFileSize: nil, hintFileIsLarge: false, forceNoBigParts: false, useLargerParts: false, increaseParallelParts: false, networkClass: .wifi, byteBudget: budget, uploadPart: { _ in
+                let _ = requests.modify { $0 + 1 }
+                return cancel ? .never() : .fail(.generic)
+            }, progress: { _ in }, completed: { _ in })
+            manager.start()
+            manager.queue.sync {
+                if cancel {
+                    manager.cancel()
+                }
+                let before = requests.with { $0 }
+                manager.checkState()
+                XCTAssertEqual(requests.with { $0 }, before)
+                if !cancel {
+                    XCTAssertEqual(before, 1)
+                }
+                XCTAssertEqual(budget.usedBytes, 0)
+            }
+        }
+    }
+
+    func testUploadsShareTheByteBudgetAndNoneIsStarved() {
+        let budget = UploadByteBudget(limit: 1024 * 1024)
+        let partsA = Atomic<Int>(value: 0)
+        let partsB = Atomic<Int>(value: 0)
+        func makeManager(_ counter: Atomic<Int>) -> MultipartUploadManager {
+            return MultipartUploadManager(headerSize: { 0 }, data: .single(.data(Data(count: 20 * 1024 * 1024))), encryptionKey: nil, hintFileSize: nil, hintFileIsLarge: false, forceNoBigParts: false, useLargerParts: false, increaseParallelParts: false, networkClass: .wifi, byteBudget: budget, uploadPart: { _ in
+                let _ = counter.modify { $0 + 1 }
+                return .never()
+            }, progress: { _ in
+            }, completed: { _ in
+            })
+        }
+        func wait(until condition: () -> Bool) {
+            let deadline = Date().addingTimeInterval(3.0)
+            while !condition() && Date() < deadline {
+                Thread.sleep(forTimeInterval: 0.01)
+            }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        let a = makeManager(partsA)
+        a.start()
+        wait(until: { partsA.with { $0 } >= 2 })
+        let b = makeManager(partsB)
+        b.start()
+        wait(until: { partsB.with { $0 } >= 1 })
+        XCTAssertEqual(partsA.with { $0 }, 2, "a window of 3 is cut to the 1 MB the budget holds")
+        XCTAssertEqual(partsB.with { $0 }, 1, "an upload with nothing in flight always gets one part")
+        a.cancel()
+        wait(until: { partsB.with { $0 } >= 2 })
+        XCTAssertEqual(partsB.with { $0 }, 2, "the bytes the first upload gave back go to the waiting one")
+        XCTAssertEqual(budget.usedBytes, 1024 * 1024)
+        b.cancel()
+        wait(until: { budget.usedBytes == 0 })
+        XCTAssertEqual(budget.usedBytes, 0, "every reserved byte is given back")
     }
 
     private func partsInFlight(size: Int, increaseParallelParts: Bool, networkClass: UploadPartWindow.NetworkClass? = .unknown) -> Int {
