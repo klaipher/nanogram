@@ -116,12 +116,6 @@ final class SqliteWalCheckpointDiagnosticTests: XCTestCase {
         XCTAssertNil(SqliteWalIndexHeader.parse(torn), "the two copies disagree: a writer is in the middle of an update")
         XCTAssertNil(SqliteWalIndexHeader.parse([UInt8](repeating: 0, count: 10)))
 
-        let directory = NSTemporaryDirectory() + "SqliteWalShm-" + UUID().uuidString
-        try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
-        defer { let _ = try? FileManager.default.removeItem(atPath: directory) }
-        FileManager.default.createFile(atPath: directory + "/db_sqlite-shm", contents: Data(self.walIndexHeaderBytes(mxFrame: 1234, rawPageSize: 4096) + [UInt8](repeating: 0, count: 32768)))
-        XCTAssertEqual(SqliteWalIndexHeader.read(shmPath: directory + "/db_sqlite-shm")?.mxFrame, 1234)
-        XCTAssertNil(SqliteWalIndexHeader.read(shmPath: directory + "/missing-shm"))
     }
 
     // MARK: the page scan

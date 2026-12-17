@@ -159,21 +159,8 @@ struct SqliteWalIndexHeader: Equatable {
         return SqliteWalIndexHeader(mxFrame: Int(word(16)), pageSize: pageSize)
     }
 
-    /// Reads the header of `path` (the `-shm` file), or nil when it cannot be read or is not valid.
-    static func read(shmPath: String) -> SqliteWalIndexHeader? {
-        let descriptor = open(shmPath, O_RDONLY)
-        if descriptor < 0 {
-            return nil
-        }
-        defer {
-            close(descriptor)
-        }
-        var bytes = [UInt8](repeating: 0, count: 2 * size)
-        if pread(descriptor, &bytes, bytes.count, 0) != bytes.count {
-            return nil
-        }
-        return parse(bytes)
-    }
+    // No `read(shmPath:)`: closing a descriptor of the `-shm` drops SQLite's POSIX locks on it in this process (see
+    // SqliteValueBox's open diagnostic). Only `parse` remains, for bytes SQLite itself hands out.
 }
 
 /// Wall time for the diagnostic timings (no sleep time, monotonic).

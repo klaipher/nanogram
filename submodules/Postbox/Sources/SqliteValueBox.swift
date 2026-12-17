@@ -723,10 +723,12 @@ public final class SqliteValueBox: ValueBox {
         let initialProbe = self.probeEncryptionWithRetries(database)
         if !self.inMemory {
             let openMicroseconds = Int((walDiagnosticNowNanoseconds() - openProbeStart) / 1000)
-            // `mxFrame` of the wal-index header in the `-shm`, valid once the probe's first read has recovered it (the
-            // WAL file itself does not shrink when the WAL restarts, so its size says nothing about its frames).
-            let walFramesAtOpen = SqliteWalIndexHeader.read(shmPath: path + "-shm")?.mxFrame
-            SqliteWalWriteAccounting.recordOpen(databaseName: DiskWriteCategory.databaseName(path: (path as NSString).deletingLastPathComponent), walFrames: walFramesAtOpen, microseconds: openMicroseconds)
+            // No frame count from the `-shm`: opening and closing any descriptor of it drops every POSIX lock this process
+            // holds on it, SQLite's dead-man-switch read lock included, and the next process to open the database (the
+            // notification extension, on every push) then truncates the `-shm` under our mapping: SIGBUS "FS pagein
+            // error" in walFindFrame, a crash loop on TestFlight 202612162201 (2026-12-17). Never open, read or close a
+            // database's `-shm`, `-journal` or main file outside SQLite in a process that holds a connection.
+            SqliteWalWriteAccounting.recordOpen(databaseName: DiskWriteCategory.databaseName(path: (path as NSString).deletingLastPathComponent), walFrames: nil, microseconds: openMicroseconds)
         }
         if case let .unavailable(code) = initialProbe {
             return self.failForUnavailableDatabase(code: code)
