@@ -311,8 +311,9 @@ final class SqliteWalCheckpointDiagnosticTests: XCTestCase {
         XCTAssertEqual(self.counterDelta(before, "wal.restartCommit.\(name).us"), 30000)
         XCTAssertEqual(self.counterDelta(before, "wal.restartCommit.\(name).lt32ms"), 1)
 
-        accounting.committed(walFrames: 3700)
-        accounting.checkpointed(backfilledFrames: 3500, walFrames: 3700, checkpointMicroseconds: 1, resultCode: 0, deferred: false)
+        let pastThreshold = SqliteValueBox.walAutocheckpointFrames + 700
+        accounting.committed(walFrames: pastThreshold)
+        accounting.checkpointed(backfilledFrames: pastThreshold - 200, walFrames: pastThreshold, checkpointMicroseconds: 1, resultCode: 0, deferred: false)
         XCTAssertEqual(self.counterDelta(before, "wal.ckpt.\(name).walPastT500"), 1, "more than the threshold plus 500 frames in the WAL")
     }
 

@@ -88,7 +88,14 @@ final class MetadataTable: Table {
         let encoder = PostboxEncoder()
         encoder.encodeRootObject(state)
         withExtendedLifetime(encoder, {
-            self.valueBox.set(self.table, key: self.key(.State), value: encoder.readBufferNoCopy())
+            let encoded = encoder.readBufferNoCopy()
+            // Nanogram: a state equal to the stored one (every update batch re-sets the account state, and many leave it as
+            // it was) is not written: SQLite does not compare, a replaced row dirties its page and the commit appends it to
+            // the WAL (r1215 IO-1).
+            if let stored = self.valueBox.get(self.table, key: self.key(.State)), stored.length == encoded.length, encoded.length == 0 || memcmp(stored.memory, encoded.memory, encoded.length) == 0 {
+                return
+            }
+            self.valueBox.set(self.table, key: self.key(.State), value: encoded)
         })
     }
     

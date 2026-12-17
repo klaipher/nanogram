@@ -141,6 +141,11 @@ final class ResumeFirstFrameReportTests: XCTestCase {
     }
 
     func testFrameBeforeActiveAndUnknownValues() {
+        let measured = ResumeFirstFrameReport(totalSeconds: 0.105, handlerSeconds: 0.0, secondsUntilActive: 0.01, secondsInBackground: 3.0, thermalState: "nominal", lowPowerMode: false, logToFile: true, footprintBytes: nil, activeHandlerSeconds: 0.062, flagFanOutSeconds: 0.058)
+        XCTAssertTrue(measured.logLine.contains("active handler 62 ms (flag subscribers 58 ms)"), measured.logLine)
+        let withoutFanOut = ResumeFirstFrameReport(totalSeconds: 0.105, handlerSeconds: 0.0, secondsUntilActive: nil, secondsInBackground: nil, thermalState: "nominal", lowPowerMode: false, logToFile: true, footprintBytes: nil, activeHandlerSeconds: 0.004)
+        XCTAssertTrue(withoutFanOut.logLine.contains("active handler 4 ms;"), withoutFanOut.logLine)
+        XCTAssertFalse(ResumeFirstFrameReport(totalSeconds: 0.1, handlerSeconds: nil, secondsUntilActive: nil, secondsInBackground: nil, thermalState: "nominal", lowPowerMode: false, logToFile: true, footprintBytes: nil).logLine.contains("active handler"))
         let report = ResumeFirstFrameReport(totalSeconds: 0.048, handlerSeconds: nil, secondsUntilActive: nil, secondsInBackground: nil, thermalState: "nominal", lowPowerMode: false, logToFile: true, footprintBytes: nil)
         XCTAssertEqual(report.logLine, "Resume first frame: 48 ms; frame before active; thermal nominal; low power off; log to file on")
     }

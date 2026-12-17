@@ -282,6 +282,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     private var resumeWillEnterForegroundAt: CFAbsoluteTime?
     private var resumeBecameActiveAt: CFAbsoluteTime?
     private var resumeHandlerSeconds: Double?
+    private var resumeActiveHandlerSeconds: Double?
+    private var resumeFlagFanOutSeconds: Double?
     private let isActivePromise = ValuePromise<Bool>(false, ignoreRepeated: true)
     private var isActiveValue = false
     /// `isActive` / `isInForeground` as thread-safe flags: the VACUUM gate in the cleanup task asks on the Postbox
@@ -2855,6 +2857,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         self.resumeWillEnterForegroundAt = resumeStartTime
         self.resumeBecameActiveAt = nil
         self.resumeHandlerSeconds = nil
+        self.resumeActiveHandlerSeconds = nil
+        self.resumeFlagFanOutSeconds = nil
         self.resumeSignpost?.end()
         self.resumeSignpost = resumeSignpost
         SignpostCommit.afterNextCommit { [weak self] in
@@ -2902,6 +2906,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             return
         }
         let handlerSeconds = self.resumeHandlerSeconds
+        let activeHandlerSeconds = self.resumeActiveHandlerSeconds
+        let flagFanOutSeconds = self.resumeFlagFanOutSeconds
         let secondsUntilActive = self.resumeBecameActiveAt.map { $0 - startedAt }
         let secondsInBackground = self.resumeBackgroundEnteredAt.map { startedAt - $0 }
         let thermalState = Self.thermalStateName(ProcessInfo.processInfo.thermalState)
@@ -2918,7 +2924,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 thermalState: thermalState,
                 lowPowerMode: lowPowerMode,
                 logToFile: logToFile,
-                footprintBytes: ProcessMemory.current()?.footprint
+                footprintBytes: ProcessMemory.current()?.footprint,
+                activeHandlerSeconds: activeHandlerSeconds,
+                flagFanOutSeconds: flagFanOutSeconds
             )
             Logger.shared.shortLog(tag, report.logLine)
         }
@@ -2954,15 +2962,28 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     }
 
     func handleDidBecomeActive() {
-        if self.resumeBecameActiveAt == nil {
-            self.resumeBecameActiveAt = CFAbsoluteTimeGetCurrent()
+        let activeHandlerStart = CFAbsoluteTimeGetCurrent()
+        let isFirstActivation = self.resumeBecameActiveAt == nil
+        if isFirstActivation {
+            self.resumeBecameActiveAt = activeHandlerStart
+        }
+        defer {
+            if isFirstActivation {
+                self.resumeActiveHandlerSeconds = CFAbsoluteTimeGetCurrent() - activeHandlerStart
+            }
         }
         self.writeRunState(phase: "active")
         let _ = self.censusAppIsActive.swap(true)
+        // The flag subscribers (chat controllers, the shared context, wakeup and notification managers, ...) run
+        // synchronously inside these sets: timed on their own for the resume report (r1215 A-F3 / E8).
+        let flagFanOutStart = CFAbsoluteTimeGetCurrent()
         self.isInForegroundValue = true
         self.isInForegroundPromise.set(true)
         self.isActiveValue = true
         self.isActivePromise.set(true)
+        if isFirstActivation {
+            self.resumeFlagFanOutSeconds = CFAbsoluteTimeGetCurrent() - flagFanOutStart
+        }
         self.chatReadHold.didBecomeActive()
 
         self.resetBadge()

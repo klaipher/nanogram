@@ -445,21 +445,24 @@ public final class SqliteValueBox: ValueBox {
     /// that most commits touch again (the transaction-state counter, the chat-list and peer-state pages, the
     /// busy history leaves) are copied once per checkpoint, not once per commit: a longer WAL copies them fewer
     /// times per day, and runs the checkpoint's three full fsyncs less often (the WAL before the copy, the database
-    /// after it, and the WAL header when the WAL restarts, which the next commit pays). 3000 frames (about 12 MB) is three
-    /// times the window. The app and its extensions share the WAL and all use this value: an extension with a
+    /// after it, and the WAL header when the WAL restarts, which the next commit pays). 6000 frames (about 25 MB) is six
+    /// times the window (3000 until 2026-12-17; the device's own estimate over 43 checkpoints said a doubled window copies
+    /// 14.5% fewer pages, a tripled one 23.7% fewer: `w2x`/`w3x` in the "WAL ckpt" lines). The app and its extensions share the WAL and all use this value: an extension with a
     /// lower one would take over the checkpoints (three full fsyncs each) inside its short time budget.
     ///
     /// Durability is unchanged in kind. The WAL is still `synchronous=NORMAL`: a commit is not synced, the
     /// checkpoint syncs the WAL and then the database (checkpoint_fullfsync). An app crash, a jetsam kill or a
     /// suspension loses nothing, the written WAL belongs to the kernel and recovery replays it at the next open.
     /// Only a power loss or kernel panic can drop commits, and those the ones written since the last checkpoint:
-    /// with 1000 frames that was the last ~1000 pages of commits, now the last ~3000 (the database stays
-    /// consistent at an earlier commit either way). A WAL that is up to three times longer is also read three
-    /// times longer when an unclean exit leaves it to be recovered (about 12 MB, tens of milliseconds).
-    static let walAutocheckpointFrames: Int32 = 3000
+    /// with 1000 frames that was the last ~1000 pages of commits, now the last ~6000 (the database stays
+    /// consistent at an earlier commit either way). A WAL that is up to six times longer is also read six
+    /// times longer when an unclean exit leaves it to be recovered (about 25 MB, tens of milliseconds:
+    /// `SqliteValueBoxConnectionTests.testRecoveringAKilledProcessesWalIsFast`).
+    /// A variable only so a test can compare thresholds; nothing else writes it.
+    nonisolated(unsafe) static var walAutocheckpointFrames: Int32 = 6000
     /// A WAL that grew past this in a burst is cut back to it when it next restarts. About twice
     /// what the autocheckpoint lets it reach, so the steady state is never truncated.
-    static let walJournalSizeLimit: Int = 24 * 1024 * 1024
+    static let walJournalSizeLimit: Int = 52 * 1024 * 1024
 
     private static func openFailuresPath(databasePath: String) -> String {
         return databasePath + "-open-failures"

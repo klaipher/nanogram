@@ -307,7 +307,7 @@ web-file and media-grid previews decode at the pixels they draw (`ImageDecodeSiz
   and start the conversion only for a cell that stays 0.35 s (`AnimationCacheWritePolicy`; upstream converts at
   once at 2x the displayed size); Postbox skips byte-identical writes of preferences, item cache entries, cached peer data, peers, ordered item lists,
   thread summaries and story states, and checkpoints
-  the WAL at 3000 frames (upstream: SQLite's 1000), `journal_size_limit` 24 MB.
+  the WAL at 6000 frames (upstream: SQLite's 1000; 3000 until 2026-12-17), `journal_size_limit` 52 MB.
 - Where: docs/subsystems/media-io.md, docs/subsystems/media-decode-and-voice.md, docs/performance/.
 
 - Chat photos decode complete JPEGs at the drawn size (`ImageDecodeSizing`, used by `PhotoResources`), the photo picker issues thumbnail requests off the main thread, and `ChatHistoryListNode.processDisplayedItemRangeChanged` caches its whole-history scan per history view (all three differ from upstream; round 3, iOS UI performance).

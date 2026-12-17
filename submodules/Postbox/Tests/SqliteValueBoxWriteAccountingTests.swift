@@ -172,7 +172,8 @@ final class SqliteValueBoxWriteAccountingTests: XCTestCase {
             XCTAssertEqual(sqlite3_open_v2(basePath + "/db_sqlite", &reader, SQLITE_OPEN_READONLY, nil), SQLITE_OK)
             XCTAssertEqual(sqlite3_exec(reader, "BEGIN DEFERRED; SELECT count(*) FROM sqlite_master;", nil, nil, nil), SQLITE_OK)
 
-            self.commitRows(valueBox, from: 100, count: 1200)
+            // Past the autocheckpoint threshold, whatever it is set to.
+            self.commitRows(valueBox, from: 100, count: Int(SqliteValueBox.walAutocheckpointFrames) + 300)
 
             let walBytes = DiskWriteAccounting.shared.bytesWritten(walCategory)
             let checkpointBytes = DiskWriteAccounting.shared.bytesWritten(checkpointCategory)

@@ -4,6 +4,17 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- **IO-1 disk writes, resume report (r1215).** (a) The WAL checkpoint threshold is 6000 frames (about 25 MB; was 3000) and
+  `journal_size_limit` 52 MB: the device's own estimate over 43 postbox checkpoints (`w2x` in the "WAL ckpt" lines) says a
+  doubled window copies 14.5% fewer pages (a tripled one 23.7%), about 20 MB a day of the ~155 MB the checkpoints write.
+  `walAutocheckpointFrames` is a variable so `testALongerWalWindowCopiesFewerBytesForTheSameCommits` can compare 3000 and 6000
+  with the same commits, and `testAnExtensionOpensWhileTheWalIsNearTheThreshold` times an extension's open beside the app's
+  connection (device: 7 ms for 2848 frames). (b) `MetadataTable.setState` writes nothing when the encoded state equals the
+  stored one (SQLite does not compare; each batch re-set it): `MetadataTableStateWriteTests`. (c) The resume line also
+  carries `active handler N ms (flag subscribers M ms)`: the `didBecomeActive` handler and the isInForeground/isActive
+  promise fan-out, timed (measurement only; the Dec 9 doubling of the resume time was on an unchanged build and OS).
+  The feed's `ForYouFeedContext` and `FeedStoredPostsCleanup` writes are left: `storeFeedMessages` already skips stored posts
+  that are current, so their commits are the new posts and the deletes of old ones.
 - **Viewing and scrolling performance (r1215 verified fixes): lazy scrub preview, text recognition only on the central full-quality page, scrubber link off while controls are hidden, round-video visibility, smaller decodes.**
   (V1) `UniversalVideoGalleryItemNode` built a `MediaPlayerFramePreview` for every native video page; its `Promise.set` started a
   `UniversalSoftwareVideoSource` (thread, avformat open, codec) next to the real player. Now a `LazyFramePreview` factory holds it:

@@ -18,8 +18,12 @@ public struct ResumeFirstFrameReport: Sendable, Equatable {
     public var logToFile: Bool
     /// Footprint read right after the frame was committed, nil if unavailable.
     public var footprintBytes: UInt64?
+    /// Main-thread time of the `didBecomeActive` handler (the active and foreground flags flip there, so every
+    /// subscriber runs in it), and of the two flag fan-outs alone, nil when it did not run before the frame.
+    public var activeHandlerSeconds: Double?
+    public var flagFanOutSeconds: Double?
 
-    public init(totalSeconds: Double, handlerSeconds: Double?, secondsUntilActive: Double?, secondsInBackground: Double?, thermalState: String, lowPowerMode: Bool, logToFile: Bool, footprintBytes: UInt64?) {
+    public init(totalSeconds: Double, handlerSeconds: Double?, secondsUntilActive: Double?, secondsInBackground: Double?, thermalState: String, lowPowerMode: Bool, logToFile: Bool, footprintBytes: UInt64?, activeHandlerSeconds: Double? = nil, flagFanOutSeconds: Double? = nil) {
         self.totalSeconds = totalSeconds
         self.handlerSeconds = handlerSeconds
         self.secondsUntilActive = secondsUntilActive
@@ -28,6 +32,8 @@ public struct ResumeFirstFrameReport: Sendable, Equatable {
         self.lowPowerMode = lowPowerMode
         self.logToFile = logToFile
         self.footprintBytes = footprintBytes
+        self.activeHandlerSeconds = activeHandlerSeconds
+        self.flagFanOutSeconds = flagFanOutSeconds
     }
 
     private static func milliseconds(_ seconds: Double) -> String {
@@ -56,6 +62,13 @@ public struct ResumeFirstFrameReport: Sendable, Equatable {
             parts.append("active to frame \(Self.milliseconds(self.totalSeconds - secondsUntilActive))")
         } else {
             parts.append("frame before active")
+        }
+        if let activeHandlerSeconds = self.activeHandlerSeconds {
+            var text = "active handler \(Self.milliseconds(activeHandlerSeconds))"
+            if let flagFanOutSeconds = self.flagFanOutSeconds {
+                text += " (flag subscribers \(Self.milliseconds(flagFanOutSeconds)))"
+            }
+            parts.append(text)
         }
         if let secondsInBackground = self.secondsInBackground {
             parts.append("away \(Self.duration(secondsInBackground))")

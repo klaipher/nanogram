@@ -2,6 +2,7 @@ import Foundation
 import XCTest
 import SwiftSignalKit
 import sqlcipher
+import DiskWriteAccounting
 @testable import Postbox
 
 final class SqliteValueBoxConnectionTests: XCTestCase {
@@ -294,12 +295,12 @@ final class SqliteValueBoxConnectionTests: XCTestCase {
 
     func testAutocheckpointRunsPastTheThreshold() {
         let box = self.open()
-        // ~3500 frames in one commit: past the 3000-frame threshold.
+        // One commit past the threshold.
         self.fill(box, table: self.int64Table, count: Int(SqliteValueBox.walAutocheckpointFrames) + 500, valueSize: 4000)
         XCTAssertGreaterThan(self.fileSize(self.databasePath), 5_000_000)
     }
 
-    // The old threshold of 1000 frames no longer checkpoints: the pages stay in the WAL until 3000.
+    // The old threshold of 1000 frames no longer checkpoints: the pages stay in the WAL until the threshold.
     func testNoCheckpointBelowTheThreshold() {
         let box = self.open()
         let before = self.fileSize(self.databasePath)
@@ -314,13 +315,83 @@ final class SqliteValueBoxConnectionTests: XCTestCase {
 
     func testWalShrinksToTheJournalSizeLimitAfterABurst() {
         let box = self.open()
-        // ~30 MB in one transaction; the autocheckpoint at its commit backfills it.
-        self.fill(box, table: self.int64Table, count: 7500, valueSize: 4000)
-        XCTAssertGreaterThan(self.fileSize(self.databasePath + "-wal"), 20_000_000)
+        // ~58 MB in one transaction, past the limit; the autocheckpoint at its commit backfills it.
+        self.fill(box, table: self.int64Table, count: 14000, valueSize: 4000)
+        XCTAssertGreaterThan(self.fileSize(self.databasePath + "-wal"), SqliteValueBox.walJournalSizeLimit)
         // The next write restarts the WAL and truncates it to the limit.
         self.fill(box, table: self.binaryTable, count: 1)
         let walSize = self.fileSize(self.databasePath + "-wal")
         XCTAssertLessThanOrEqual(walSize, SqliteValueBox.walJournalSizeLimit, "wal is \(walSize) bytes")
+    }
+
+    /// Hot pages (the transaction counter, the chat-list and peer-state pages) are copied once per checkpoint: the same
+    /// commits against a 6000-frame threshold copy fewer bytes into the database file than against 3000.
+    func testALongerWalWindowCopiesFewerBytesForTheSameCommits() {
+        let original = SqliteValueBox.walAutocheckpointFrames
+        defer { SqliteValueBox.walAutocheckpointFrames = original }
+        func checkpointBytes(threshold: Int32) -> Int64 {
+            SqliteValueBox.walAutocheckpointFrames = threshold
+            let directory = NSTemporaryDirectory() + "SqliteWalWindow-\(threshold)-" + UUID().uuidString
+            let basePath = directory + "/db"
+            defer { let _ = try? FileManager.default.removeItem(atPath: directory) }
+            let category = DiskWriteCategory.sqliteCheckpoint(database: DiskWriteCategory.databaseName(path: basePath))
+            let before = DiskWriteAccounting.shared.bytesWritten(category)
+            let queue = Queue(name: "SqliteValueBoxConnectionTests.window")
+            queue.sync {
+                guard let box = SqliteValueBox(basePath: basePath, queue: queue, isTemporary: true, isReadOnly: false, useCaches: true, removeDatabaseOnError: true, encryptionParameters: nil, upgradeProgress: { _ in }, inMemory: false) else {
+                    XCTFail("could not open the database")
+                    return
+                }
+                // 1,400 commits: eight hot rows of a page each, rewritten every time (what most Postbox commits do to the
+                // counters and chat-list pages), and one new row (the growing history). About 12,000 frames.
+                for commit in 0 ..< 1400 {
+                    box.begin()
+                    for hot in 0 ..< 8 {
+                        let payload = [UInt8](repeating: UInt8(truncatingIfNeeded: commit &+ hot), count: 3000)
+                        box.set(self.int64Table, key: self.key(hot), value: MemoryBuffer(data: Data(payload)))
+                    }
+                    box.set(self.int64Table, key: self.key(1000 + commit), value: MemoryBuffer(data: Data(repeating: 7, count: 500)))
+                    box.commit()
+                }
+                box.internalClose()
+            }
+            return DiskWriteAccounting.shared.bytesWritten(category) - before
+        }
+        let at3000 = checkpointBytes(threshold: 3000)
+        let at6000 = checkpointBytes(threshold: 6000)
+        XCTAssertGreaterThan(at3000, 0)
+        XCTAssertGreaterThan(at6000, 0)
+        XCTAssertLessThan(at6000, at3000, "6000 frames copied \(at6000) bytes, 3000 frames \(at3000)")
+    }
+
+    /// The notification service extension opens the database while the app holds its own connection, with a WAL of up
+    /// to the threshold (about 25 MB at 6000 frames). That open must stay in the tens of milliseconds. (A killed
+    /// process's WAL, which the next open recovers, cannot be made in a simulator test; the device logs
+    /// `WAL open postbox/db: frames=2848 ms=7.0` for the same read at 3000 frames, so about 15 ms at 6000.)
+    func testAnExtensionOpensWhileTheWalIsNearTheThreshold() {
+        let appBox = self.open()
+        let rows = Int(SqliteValueBox.walAutocheckpointFrames) - 300
+        for chunk in 0 ..< 4 {
+            self.queue.sync {
+                appBox.begin()
+                for i in 0 ..< rows / 4 {
+                    appBox.set(self.int64Table, key: self.key(chunk * rows + i), value: MemoryBuffer(data: Data(repeating: 1, count: 4000)))
+                }
+                appBox.commit()
+            }
+        }
+        let walSize = self.fileSize(self.databasePath + "-wal")
+        XCTAssertGreaterThan(walSize, 20_000_000, "the WAL is near the threshold")
+        let start = CFAbsoluteTimeGetCurrent()
+        let extensionBox = self.open(useCaches: false)
+        self.queue.sync {
+            extensionBox.begin()
+            XCTAssertNotNil(extensionBox.get(self.int64Table, key: self.key(0)))
+            extensionBox.commit()
+        }
+        let milliseconds = (CFAbsoluteTimeGetCurrent() - start) * 1000.0
+        print("extension open with a \(walSize) byte WAL: \(milliseconds) ms")
+        XCTAssertLessThan(milliseconds, 500.0, "open took \(milliseconds) ms with a \(walSize) byte WAL")
     }
 
     // MARK: - Page cache size
