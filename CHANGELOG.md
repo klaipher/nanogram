@@ -4,6 +4,16 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- **Store build: bot widgets are off with no way to turn them on** (owner, 2026-12-17). `StorePurchasePolicy` has a new blocked
+  entry `.botWidgets` (`runsBotWidgets`, false in a store build like the TON dice and Premium screens). The gate
+  `MessageWidgetLocalSettings.widgetsRun(allowedByBuild:)` (MessageWidget cannot depend on the policy, so
+  `chatMessageWidgetRenderingEnabled()` and the pill pass `StorePurchasePolicy.current.runsBotWidgets`) is false whatever
+  is stored, which also covers the bot profile widget page and the inline result panels. Settings > Nanogram Features
+  leaves out the Bot Widgets header, switch and footer (`NanogramBotWidgetsScreenState.make`). A widget message shows the new
+  pill reason `.notSupported`, "Bot widgets are not supported in Nanogram.", not the "turn them on in Settings" text.
+  Non-store builds are unchanged (switch present, off by default). Tests: `StorePurchasePolicyTests`, `LocalSettingsTests`,
+  `MessageWidgetRenderingGateTests`, `NanogramFeaturesControllerTests`.
+
 - **Emoji: the 64x64 px frames' bitmaps are freed again** (device build 202612170103, report 2026-12-17 08:58: the
   16 384 byte buffers made by `ItemAnimationContext.Frame.init` (.rgba) per tick stayed alive, sampled live ~2960 of made
   ~2976, the `<=16K` bucket at 3343 buffers / 50.6 MB, while the frames themselves were freed (frames live 12 of 11 376

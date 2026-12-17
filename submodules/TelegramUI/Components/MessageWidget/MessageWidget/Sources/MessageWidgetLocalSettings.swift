@@ -14,6 +14,9 @@ import Foundation
 ///   tested on a device with a funded test wallet (widgets finding W3). The widget harness (Tests/WidgetHarness), which
 ///   exists to run widgets, turns it on for its own process with `runWidgetsInThisProcess()`.
 ///
+/// - Store builds (owner, 2026-12-17): widgets never run and the switch is hidden (`widgetsRun(allowedByBuild:)`); the
+///   stored value is kept but ignored.
+///
 /// A flip posts `MessageWidgetAvailability`'s change, so open chats lay their widgets out again.
 public enum MessageWidgetLocalSettings {
     public static let widgetsEnabledKey = "nanogram.messageWidgets.enabled.3"
@@ -44,10 +47,13 @@ public enum MessageWidgetLocalSettings {
         return self.processRunsWidgets
     }
 
-    /// Whether widget messages may run their scripts: the user's switch. The server's kill switch, the placement (the
-    /// pill where the app has no extension) and Lockdown Mode come on top (`chatMessageWidgetRenderingEnabled`).
-    public static func widgetsRun(defaults: UserDefaults = .standard) -> Bool {
-        return self.widgetsEnabled(defaults: defaults)
+    /// Whether widget messages may run their scripts: the user's switch, and only where the build allows widgets at all.
+    /// `allowedByBuild` is `StorePurchasePolicy.current.runsBotWidgets` (MessageWidget does not depend on the policy):
+    /// in a store build (App Store / TestFlight; owner, 2026-12-17) widgets never run whatever is stored, and the
+    /// switch is not shown. The server's kill switch, the placement (the pill where the app has no extension) and
+    /// Lockdown Mode come on top (`chatMessageWidgetRenderingEnabled`).
+    public static func widgetsRun(defaults: UserDefaults = .standard, allowedByBuild: Bool) -> Bool {
+        return allowedByBuild && self.widgetsEnabled(defaults: defaults)
     }
 
     /// Whether widgets may get the wallet (`MessageWidgetWalletAvailability.isReady`). False in the app whatever is stored.

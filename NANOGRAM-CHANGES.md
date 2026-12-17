@@ -16,6 +16,7 @@ marked (check) were not re-verified against the code; correct them on the next c
 - Featured sticker/emoji lists: one shared Postbox view per account (upstream: one per subscriber).
 - Nanogram Features > Video Call Codec: Save Battery stops sending AV1 (upstream: power policy only).
 - Store build: TON-staked dice off; Premium intro/demo/limit screens replaced by a neutral note; no speed-up Premium toast (upstream shows them, with purchases).
+- Store build: bot widgets never run (`MessageWidgetLocalSettings.widgetsRun(allowedByBuild:)`, `StorePurchasePolicy.runsBotWidgets`), the Bot Widgets section is left out of Nanogram Features, and a widget message shows "Bot widgets are not supported in Nanogram." (upstream: on by default). Non-store builds keep the switch, off by default. Sync: read the stored switch only through `widgetsRun(allowedByBuild:)`.
 - `OutboxSendDelay` makes the 2 s draft/pinned-chat outbox delay a tunable for tests (same 2 s in the app).
 - `ASCGImageBuffer` keeps sampled allocation sites for the memory log (diagnostics only).
 

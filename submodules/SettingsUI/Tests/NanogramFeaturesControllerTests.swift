@@ -1,5 +1,6 @@
 import XCTest
 import TelegramUIPreferences
+import InAppPurchaseManager
 @testable import SettingsUI
 
 /// Settings ▸ Nanogram Features after the audit of 2026-12-15: what stays, and what moved to Debug Settings or to
@@ -116,5 +117,25 @@ final class NanogramFeaturesControllerTests: XCTestCase {
         XCTAssertNil(shown.footerAvailable)
         let entries = nanogramFeaturesControllerEntries(features: .defaultSettings, experimental: .defaultSettings, botWidgets: NanogramBotWidgetsScreenState(on: true, available: false))
         XCTAssertEqual(Set(entries.map { $0.stableId }).count, entries.count)
+    }
+
+    /// Store build (owner, 2026-12-17): no Bot Widgets header, switch or footer, even with the extension and a stored
+    /// "on"; a non-store build with the extension shows them.
+    func testStoreBuildHidesTheBotWidgetsSection() {
+        let store = NanogramBotWidgetsScreenState.make(on: true, extensionAvailable: true, policy: StorePurchasePolicy(isStoreBuild: true))
+        XCTAssertFalse(store.available)
+        let shown = self.botWidgetEntries(store)
+        XCTAssertNil(shown.switchValue)
+        XCTAssertNil(shown.footerAvailable)
+        let entries = nanogramFeaturesControllerEntries(features: .defaultSettings, experimental: .defaultSettings, botWidgets: store)
+        XCTAssertFalse(entries.contains { entry in
+            switch entry {
+            case .botWidgetsHeader, .botWidgets, .botWidgetsFooter: return true
+            default: return false
+            }
+        })
+        let other = NanogramBotWidgetsScreenState.make(on: true, extensionAvailable: true, policy: StorePurchasePolicy(isStoreBuild: false))
+        XCTAssertEqual(self.botWidgetEntries(other).switchValue, true)
+        XCTAssertFalse(NanogramBotWidgetsScreenState.make(on: true, extensionAvailable: false, policy: StorePurchasePolicy(isStoreBuild: false)).available)
     }
 }

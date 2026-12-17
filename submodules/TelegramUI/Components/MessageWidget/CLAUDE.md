@@ -21,6 +21,15 @@ state, the message context, requests) is `docs/superpowers/specs/2026-10-26-mess
 `submodules/TelegramUI/Components/MessageWidget/{MessageWidget,MessageWidgetRendering,WidgetRuntimeIOS,WidgetRuntime}`
 and `…/Chat/ChatMessageWidgetBubbleContentNode`.
 
+**Store build: widgets never run** (owner, 2026-12-17). In the App Store / TestFlight build
+(`StorePurchasePolicy.current.runsBotWidgets`, entry point `.botWidgets`, false there) `MessageWidgetLocalSettings.widgetsRun(allowedByBuild:)`
+is false whatever is stored (MessageWidget cannot depend on InAppPurchaseManager, so the callers pass the flag:
+`chatMessageWidgetRenderingEnabled()`, which the bot profile widget page and the inline result panels read too, and the pill
+reason), Settings > Nanogram Features omits the Bot Widgets section (`NanogramBotWidgetsScreenState.make`), and the pill says
+"Bot widgets are not supported in Nanogram." (`ChatMessageWidgetPillReason.notSupported`, `Chat.BotWidget.PillNotSupported`),
+never pointing to a switch. A non-store build (Debug, ad hoc, `NANOGRAM_PURCHASES_ENABLED`) keeps what follows. Sync: any new
+read of the stored switch goes through `widgetsRun(allowedByBuild:)`.
+
 **Nanogram: a user switch, off by default, and only in the runtime extension** (owner, 2026-12-02, replacing the
 hard-off of 2026-12-01 for App Review 5.6, and the off-by-default of 2026-11-11 after tg-widget-rce, Telegram 13.2's
 engine having a published zero-click remote code execution in the app's process). Upstream has them on by default, in

@@ -8,6 +8,7 @@ import TelegramUIPreferences
 import ItemListUI
 import PresentationDataUtils
 import AccountContext
+import InAppPurchaseManager
 import MessageWidget
 
 final class NanogramFeaturesControllerArguments {
@@ -26,11 +27,17 @@ final class NanogramFeaturesControllerArguments {
 struct NanogramBotWidgetsScreenState: Equatable {
     /// The user's switch (`MessageWidgetLocalSettings.widgetsEnabled()`), off by default.
     var on: Bool
-    /// This build and device have the runtime extension (`MessageWidgetIsolation.extensionAvailable`), the only place
+    /// This build runs widgets (not a store build) and this device has the runtime extension (`MessageWidgetIsolation.extensionAvailable`), the only place
     /// widgets run. Without it the whole Bot Widgets section is left out (no dead switch, 35aad95dc).
     var available: Bool
 
     static let initial = NanogramBotWidgetsScreenState(on: false, available: true)
+
+    /// What the screen shows: the section needs the runtime extension and a build that runs widgets at all. A store
+    /// build (App Store / TestFlight; owner, 2026-12-17) has no Bot Widgets section: no switch to turn widgets on.
+    static func make(on: Bool, extensionAvailable: Bool, policy: StorePurchasePolicy) -> NanogramBotWidgetsScreenState {
+        return NanogramBotWidgetsScreenState(on: on, available: extensionAvailable && policy.runsBotWidgets)
+    }
 }
 
 private enum NanogramFeaturesSection: Int32 {
@@ -382,7 +389,7 @@ public func nanogramFeaturesController(context: AccountContext) -> ViewControlle
         let experimental = sharedData.entries[ApplicationSpecificSharedDataKeys.experimentalUISettings]?.get(ExperimentalUISettings.self) ?? ExperimentalUISettings.defaultSettings
 
         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(presentationData.strings.NanogramFeatures_Title), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
-        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: nanogramFeaturesControllerEntries(features: features, experimental: experimental, botWidgets: NanogramBotWidgetsScreenState(on: botWidgetsValue, available: MessageWidgetIsolation.extensionAvailable)), style: .blocks, animateChanges: false)
+        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: nanogramFeaturesControllerEntries(features: features, experimental: experimental, botWidgets: NanogramBotWidgetsScreenState.make(on: botWidgetsValue, extensionAvailable: MessageWidgetIsolation.extensionAvailable, policy: .current)), style: .blocks, animateChanges: false)
         return (controllerState, (listState, arguments))
     }
 

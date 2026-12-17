@@ -7,6 +7,7 @@ import TelegramCore
 import TelegramPresentationData
 import TelegramUIPreferences
 import AccountContext
+import InAppPurchaseManager
 import ChatMessageBubbleContentNode
 import ChatMessageDateAndStatusNode
 import ChatMessageItemCommon
@@ -33,7 +34,7 @@ public func chatMessageWidgetRenderingEnabled() -> Bool {
     // Upstream's gate (`MessageWidgetAvailability.renderingEnabled`: the kill switch, and isolation required where this
     // build has no extension, which Nanogram's floor makes every app build) stands for the server side and the placement;
     // Nanogram's two offs come on top of it.
-    return chatMessageWidgetRenderingEnabled(serverKillSwitchEngaged: !MessageWidgetAvailability.renderingEnabled, localSwitchOn: MessageWidgetLocalSettings.widgetsRun(), policy: HardenedMediaPolicy.current)
+    return chatMessageWidgetRenderingEnabled(serverKillSwitchEngaged: !MessageWidgetAvailability.renderingEnabled, localSwitchOn: MessageWidgetLocalSettings.widgetsRun(allowedByBuild: StorePurchasePolicy.current.runsBotWidgets), policy: HardenedMediaPolicy.current)
 }
 
 public func chatMessageWidgetRenderingEnabled(serverKillSwitchEngaged: Bool, localSwitchOn: Bool, policy: HardenedMediaPolicy) -> Bool {
@@ -42,6 +43,9 @@ public func chatMessageWidgetRenderingEnabled(serverKillSwitchEngaged: Bool, loc
 
 /// Why a widget message shows the pill instead of its widget, most useful first: what the user can change says where.
 public enum ChatMessageWidgetPillReason: Equatable {
+    /// A store build (App Store / TestFlight): widgets are not part of it and there is no switch, so the pill must not
+    /// point to one.
+    case notSupported
     /// Widgets run only in the runtime extension, and this build or device has none (iOS before 26, an iPhone app on a
     /// Mac or on visionOS, a build without the extension's profile). The switch would not help.
     case noExtension
@@ -53,7 +57,10 @@ public enum ChatMessageWidgetPillReason: Equatable {
     case cannotShow
 }
 
-public func chatMessageWidgetPillReason(placement: MessageWidgetIsolation.Placement, localSwitchOn: Bool, policy: HardenedMediaPolicy) -> ChatMessageWidgetPillReason {
+public func chatMessageWidgetPillReason(placement: MessageWidgetIsolation.Placement, localSwitchOn: Bool, policy: HardenedMediaPolicy, buildAllowsWidgets: Bool) -> ChatMessageWidgetPillReason {
+    if !buildAllowsWidgets {
+        return .notSupported
+    }
     if placement == .disabled {
         return .noExtension
     }
@@ -73,6 +80,8 @@ public func chatMessageWidgetPillReason(placement: MessageWidgetIsolation.Placem
 public func chatMessageWidgetPillStrings(reason: ChatMessageWidgetPillReason, strings: PresentationStrings) -> UnsupportedContentPillStrings {
     let text: String
     switch reason {
+    case .notSupported:
+        text = strings.Chat_BotWidget_PillNotSupported
     case .noExtension:
         text = strings.Chat_BotWidget_PillNoExtension
     case .switchedOff:
@@ -628,7 +637,7 @@ public final class ChatMessageWidgetBubbleContentNode: ChatMessageBubbleContentN
                     statusApply = nil
                 }
                 let presentationData = item.presentationData
-                let pillReason = chatMessageWidgetPillReason(placement: placement, localSwitchOn: MessageWidgetLocalSettings.widgetsRun(), policy: HardenedMediaPolicy.current)
+                let pillReason = chatMessageWidgetPillReason(placement: placement, localSwitchOn: MessageWidgetLocalSettings.widgetsRun(allowedByBuild: StorePurchasePolicy.current.runsBotWidgets), policy: HardenedMediaPolicy.current, buildAllowsWidgets: StorePurchasePolicy.current.runsBotWidgets)
                 let pillStrings = chatMessageWidgetPillStrings(reason: pillReason, strings: presentationData.strings)
                 let pillColors = UnsupportedContentPillColors(
                     fill: selectDateFillStaticColor(theme: presentationData.theme.theme, wallpaper: presentationData.theme.wallpaper),

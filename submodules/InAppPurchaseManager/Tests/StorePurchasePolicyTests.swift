@@ -4,7 +4,7 @@ import InAppPurchaseManager
 final class StorePurchasePolicyTests: XCTestCase {
     private let purchases: [StorePurchasePolicy.EntryPoint] = [
         .premiumSubscription, .premiumGiftPurchase, .premiumGiveawayPurchase, .starsTopUp,
-        .starsGiftPurchase, .paidBoostPurchase, .tonTopUp, .storeKitProductRequests, .receiptRestore, .stakedDice, .premiumUpsellScreens
+        .starsGiftPurchase, .paidBoostPurchase, .tonTopUp, .storeKitProductRequests, .receiptRestore, .stakedDice, .premiumUpsellScreens, .botWidgets
     ]
 
     func testStoreBuildBlocksEveryPurchase() {
@@ -28,6 +28,12 @@ final class StorePurchasePolicyTests: XCTestCase {
         for entryPoint in StorePurchasePolicy.EntryPoint.allCases {
             XCTAssertTrue(policy.allows(entryPoint), "\(entryPoint)")
         }
+    }
+
+    func testStoreBuildRunsNoBotWidgets() {
+        XCTAssertFalse(StorePurchasePolicy(isStoreBuild: true).runsBotWidgets)
+        XCTAssertFalse(StorePurchasePolicy(isStoreBuild: true).allows(.botWidgets))
+        XCTAssertTrue(StorePurchasePolicy(isStoreBuild: false).runsBotWidgets)
     }
 
     func testDefaultBuildIsStoreBuild() {

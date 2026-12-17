@@ -24,7 +24,7 @@ final class LocalSettingsTests: XCTestCase {
         defaults.set(true, forKey: "nanogram.messageWidgets.enabled.2")
         XCTAssertEqual(MessageWidgetLocalSettings.widgetsEnabledKey, "nanogram.messageWidgets.enabled.3")
         XCTAssertFalse(MessageWidgetLocalSettings.widgetsEnabled(defaults: defaults))
-        XCTAssertFalse(MessageWidgetLocalSettings.widgetsRun(defaults: defaults))
+        XCTAssertFalse(MessageWidgetLocalSettings.widgetsRun(defaults: defaults, allowedByBuild: true))
     }
 
     /// Debug ▸ Reset Debug Settings turns the Bot Widgets switch (and the stored wallet flag) back off (r1215 SET-12).
@@ -51,11 +51,23 @@ final class LocalSettingsTests: XCTestCase {
     /// runs is `MessageWidgetIsolation`'s (only the extension in the app).
     func testTheAppFollowsTheUsersSwitch() {
         let defaults = self.freshDefaults()
-        XCTAssertFalse(MessageWidgetLocalSettings.widgetsRun(defaults: defaults), "off by default")
+        XCTAssertFalse(MessageWidgetLocalSettings.widgetsRun(defaults: defaults, allowedByBuild: true), "off by default")
         MessageWidgetLocalSettings.setWidgetsEnabled(true, defaults: defaults)
-        XCTAssertTrue(MessageWidgetLocalSettings.widgetsRun(defaults: defaults))
+        XCTAssertTrue(MessageWidgetLocalSettings.widgetsRun(defaults: defaults, allowedByBuild: true))
         MessageWidgetLocalSettings.setWidgetsEnabled(false, defaults: defaults)
-        XCTAssertFalse(MessageWidgetLocalSettings.widgetsRun(defaults: defaults))
+        XCTAssertFalse(MessageWidgetLocalSettings.widgetsRun(defaults: defaults, allowedByBuild: true))
+    }
+
+    /// A store build never runs widgets, whatever the user's stored switch says; a non-store build follows it.
+    func testAStoreBuildNeverRunsWidgetsWhateverIsStored() {
+        let defaults = self.freshDefaults()
+        MessageWidgetLocalSettings.setWidgetsEnabled(true, defaults: defaults)
+        XCTAssertTrue(MessageWidgetLocalSettings.widgetsEnabled(defaults: defaults))
+        XCTAssertFalse(MessageWidgetLocalSettings.widgetsRun(defaults: defaults, allowedByBuild: false))
+        XCTAssertTrue(MessageWidgetLocalSettings.widgetsRun(defaults: defaults, allowedByBuild: true))
+        MessageWidgetLocalSettings.setWidgetsEnabled(false, defaults: defaults)
+        XCTAssertFalse(MessageWidgetLocalSettings.widgetsRun(defaults: defaults, allowedByBuild: false))
+        XCTAssertFalse(MessageWidgetLocalSettings.widgetsRun(defaults: defaults, allowedByBuild: true))
     }
 
     /// The wallet stays off in the app whatever is stored: no screen offers it. This test process never calls

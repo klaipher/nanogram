@@ -98,6 +98,7 @@ swift_library(
         "//submodules/TelegramUI/Components/Chat/ChatInputDictation",
         "//submodules/TelegramUI/Components/Chat/ChatInputDictationEngine",
         # Nanogram Features ▸ Bot Widgets: the user's switch and whether the runtime extension is here.
+        "//submodules/InAppPurchaseManager",
         "//submodules/TelegramUI/Components/MessageWidget/MessageWidget",
         "//submodules/TelegramUI/Components/Settings/SpeechToTextSettingsScreen",
         "//submodules/QrCodeUI:QrCodeUI",
@@ -168,6 +169,7 @@ swift_library(
     ]),
     deps = [
         ":SettingsUI",
+        "//submodules/InAppPurchaseManager",
         "//submodules/TelegramCore:TelegramCore",
         "//submodules/TelegramUIPreferences:TelegramUIPreferences",
         "//submodules/TelegramUI/Components/Chat/ChatInputDictationEngine",

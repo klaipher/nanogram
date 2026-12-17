@@ -17,6 +17,8 @@ public struct StorePurchasePolicy: Equatable {
         // TON-staked dice (App Review 5.3/5.6: real-money gambling) and the Premium sales pitch screens.
         case stakedDice
         case premiumUpsellScreens
+        // Bot widgets (HTML message widgets, code from the sender): off in a store build, with no switch to turn them on.
+        case botWidgets
 
         // Never sold through Telegram's store products, so never blocked.
         case viewPremiumStatus
@@ -45,7 +47,7 @@ public struct StorePurchasePolicy: Equatable {
 
     public func allows(_ entryPoint: EntryPoint) -> Bool {
         switch entryPoint {
-        case .premiumSubscription, .premiumGiftPurchase, .premiumGiveawayPurchase, .starsTopUp, .starsGiftPurchase, .paidBoostPurchase, .tonTopUp, .storeKitProductRequests, .receiptRestore, .stakedDice, .premiumUpsellScreens:
+        case .premiumSubscription, .premiumGiftPurchase, .premiumGiveawayPurchase, .starsTopUp, .starsGiftPurchase, .paidBoostPurchase, .tonTopUp, .storeKitProductRequests, .receiptRestore, .stakedDice, .premiumUpsellScreens, .botWidgets:
             return !self.isStoreBuild
         case .viewPremiumStatus, .usePremiumFeatures, .spendOwnedStars, .receiveOrConvertGift, .physicalGoodsPayment, .redeemGiftCode:
             return true
@@ -54,6 +56,11 @@ public struct StorePurchasePolicy: Equatable {
 
     public var sellsPremium: Bool {
         return self.allows(.premiumSubscription)
+    }
+
+    /// Whether this build lets bot widgets run (and shows the Bot Widgets switch): non-store builds only.
+    public var runsBotWidgets: Bool {
+        return self.allows(.botWidgets)
     }
 
     public var sellsStars: Bool {
