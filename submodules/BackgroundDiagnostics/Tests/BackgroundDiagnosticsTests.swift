@@ -155,3 +155,36 @@ final class ResumeFirstFrameReportTests: XCTestCase {
         XCTAssertEqual(report.logLine, "Resume first frame: ?; foreground handler ?; frame before active; away ?; thermal nominal; low power off; log to file off")
     }
 }
+
+final class BitmapHolderReportPolicyTests: XCTestCase {
+    func testASiteIsReportedOnceThenOnlyAfterTheInterval() {
+        var policy = BitmapHolderReportPolicy()
+        XCTAssertEqual(policy.decide(siteLengths: [12288], now: 1000.0, isInteracting: false), .run)
+        // The 30 s timer asks again: nothing runs.
+        XCTAssertEqual(policy.decide(siteLengths: [12288], now: 1030.0, isInteracting: false), .skipReportedRecently)
+        XCTAssertEqual(policy.decide(siteLengths: [12288], now: 1299.0, isInteracting: false), .skipReportedRecently)
+        XCTAssertEqual(policy.decide(siteLengths: [12288], now: 1300.0, isInteracting: false), .run)
+    }
+
+    func testANewSiteRunsEvenWhileAnotherWasReportedRecently() {
+        var policy = BitmapHolderReportPolicy()
+        XCTAssertEqual(policy.decide(siteLengths: [12288], now: 0.0, isInteracting: false), .run)
+        XCTAssertEqual(policy.decide(siteLengths: [12288, 28000], now: 30.0, isInteracting: false), .run)
+        XCTAssertEqual(policy.decide(siteLengths: [12288, 28000], now: 60.0, isInteracting: false), .skipReportedRecently)
+    }
+
+    func testInteractionDefersWithoutConsumingTheReport() {
+        var policy = BitmapHolderReportPolicy()
+        XCTAssertEqual(policy.decide(siteLengths: [12288], now: 0.0, isInteracting: true), .deferInteracting)
+        XCTAssertEqual(policy.decide(siteLengths: [12288], now: 2.0, isInteracting: true), .deferInteracting)
+        // Once the user stops, the deferred report runs, and only then is it counted.
+        XCTAssertEqual(policy.decide(siteLengths: [12288], now: 4.0, isInteracting: false), .run)
+        XCTAssertEqual(policy.decide(siteLengths: [12288], now: 6.0, isInteracting: true), .skipReportedRecently)
+    }
+
+    func testAClockThatWentBackwardsReportsAgain() {
+        var policy = BitmapHolderReportPolicy()
+        XCTAssertEqual(policy.decide(siteLengths: [1], now: 500.0, isInteracting: false), .run)
+        XCTAssertEqual(policy.decide(siteLengths: [1], now: 100.0, isInteracting: false), .run)
+    }
+}

@@ -4,6 +4,10 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- **Bitmap holder report off the 30 s main-thread cycle (M2).** `DCTBitmapHolderDiagnostics.fullReport` (layer walks of up
+  to 200 000 layers a site) ran on the main thread every 30 s while a site held ~500 live buffers, scrolling included. It
+  now runs at most once per site per 5 minutes and not while the run loop is in a tracking mode; a deferred pass is asked
+  again after 2 s (5 times at most). `BitmapHolderReportPolicy` and its tests; the 30 s summary line is unchanged.
 - **IO-1 disk writes, resume report (r1215).** (a) The WAL checkpoint threshold is 6000 frames (about 25 MB; was 3000) and
   `journal_size_limit` 52 MB: the device's own estimate over 43 postbox checkpoints (`w2x` in the "WAL ckpt" lines) says a
   doubled window copies 14.5% fewer pages (a tripled one 23.7%), about 20 MB a day of the ~155 MB the checkpoints write.
