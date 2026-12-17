@@ -4,10 +4,12 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+## 13.5 (202612172008) — 2026-12-17 — 466287514 (TestFlight, since 202612171623 / 2ec25c972)
+
 - The bitmap report captures the app delegate weakly on both the utility queue and the main queue.
   This fixes the nested capture diagnostic in the release build of 74dee032b.
 
-- Shared native pins (2026-12-17). tgcalls 80c69b2 corrects the fork record for 7d58e34. Shared manifest adb8ef4.
+- Shared native pins (74dee032b). tgcalls 80c69b2 corrects the fork record for 7d58e34. Shared manifest adb8ef4.
 
 - Review fixes (2722ed8fa). The last successful page of a whole-chat clear renews its known deleted range across relaunch.
   Filtered and thread clears are excluded. News checks the switch again after resolving peers. A growing upload
@@ -35,7 +37,7 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 - **Bitmap diagnostics (e380ba45b).** The deferred report reads the delegate’s episode ID directly, rechecks logging and foreground
   state and visits only buffer sizes due for a report. A new size no longer triggers another layer walk for a recent one.
 
-- **Regression-hunt fixes (r1215): the Premium note cannot be bypassed, forum list retry, push release timer, News-off reporter, stickers in snapshots, records.**
+- **Regression-hunt fixes (645a6552e): the Premium note cannot be bypassed, forum list retry, push release timer, News-off reporter, stickers in snapshots, records.**
   (H1/M1) The store build's neutral "This is a Telegram Premium feature." note was shown only by the three
   `SharedAccountContext.makePremium*Controller` factories, through `StorePremiumNoteController`, an invisible
   `.standaloneFlatModal` host whose alert used the default outside-tap dismissal: an outside tap, Escape or VoiceOver's
@@ -82,11 +84,11 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
   the tgcalls fork's record no longer says the two livestream policy headers remain (fork commit 80c69b2 on a local branch,
   not pushed).
 
-- **Bitmap holder report off the 30 s main-thread cycle (M2).** `DCTBitmapHolderDiagnostics.fullReport` (layer walks of up
+- **Bitmap holder report off the 30 s main-thread cycle (06ccb6e55).** `DCTBitmapHolderDiagnostics.fullReport` (layer walks of up
   to 200 000 layers a site) ran on the main thread every 30 s while a site held ~500 live buffers, scrolling included. It
   now runs at most once per site per 5 minutes and not while the run loop is in a tracking mode; a deferred pass is asked
   again after 2 s (5 times at most). `BitmapHolderReportPolicy` and its tests; the 30 s summary line is unchanged.
-- **IO-1 disk writes, resume report (r1215).** (a) The WAL checkpoint threshold is 6000 frames (about 25 MB; was 3000) and
+- **IO-1 disk writes, resume report (f9f258af7).** (a) The WAL checkpoint threshold is 6000 frames (about 25 MB; was 3000) and
   `journal_size_limit` 52 MB: the device's own estimate over 43 postbox checkpoints (`w2x` in the "WAL ckpt" lines) says a
   doubled window copies 14.5% fewer pages (a tripled one 23.7%), about 20 MB a day of the ~155 MB the checkpoints write.
   `walAutocheckpointFrames` is a variable so `testALongerWalWindowCopiesFewerBytesForTheSameCommits` can compare 3000 and 6000
@@ -97,15 +99,15 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
   promise fan-out, timed (measurement only; the Dec 9 doubling of the resume time was on an unchanged build and OS).
   The feed's `ForYouFeedContext` and `FeedStoredPostsCleanup` writes are left: `storeFeedMessages` already skips stored posts
   that are current, so their commits are the new posts and the deletes of old ones.
-- **Viewing and scrolling performance (r1215 verified fixes): lazy scrub preview, text recognition only on the central full-quality page, scrubber link off while controls are hidden, round-video visibility, smaller decodes.**
+- **Viewing and scrolling performance (fab5c150e, b18c64c25): lazy scrub preview, text recognition only on the central full-quality page, scrubber link off while controls are hidden, round-video visibility, smaller decodes.**
   (V1) `UniversalVideoGalleryItemNode` built a `MediaPlayerFramePreview` for every native video page; its `Promise.set` started a
   `UniversalSoftwareVideoSource` (thread, avformat open, codec) next to the real player. Now a `LazyFramePreview` factory holds it:
   the preview is created on the first `updateScrubbing(timecode)` and dropped when the page leaves the centre while not scrubbing
   (HLS and YouTube previews unchanged); the per-header and per-frame `print`s in `UniversalSoftwareVideoSource` are gone.
   (V2) `ChatImageGalleryItemNode.setupImageRecognition` ran `recognizedContent` (cached by message id) for `.medium` frames too, so
   low-quality text could be stored; now only `.full` recognizes text (Live Text `imageReady` still runs for both), and the request
-  waits in a `CentralPageGate` until the page is central (`centralityUpdated(true)`); leaving the centre does not cancel it. No
-  power gate (owner decision pending). (V-L1) `MediaPlayerScrubbingNode.isProgressAnimationSuspended` keeps the 60 fps
+  waits in a `CentralPageGate` until the page is central (`centralityUpdated(true)`); leaving the centre does not cancel it. Power Saving
+  keeps text recognition available on iPhone. (V-L1) `MediaPlayerScrubbingNode.isProgressAnimationSuspended` keeps the 60 fps
   `SharedDisplayLinkDriver` link paused while the gallery controls are hidden (`controlsVisibilityUpdated`, plumbed through
   `ChatVideoGalleryItemScrubberView`; the bar snaps to the position on un-suspend). (S-L1) `ChatMessageInstantVideoBubbleContentNode`
   treated `.visible(_, emptyRect)` as visible (missed spot of c20e9d420); `InstantVideoPlaybackVisibility.mayPlay` is `!rect.isEmpty`,
