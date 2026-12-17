@@ -31,7 +31,7 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
   commits (no cheap public signal). Tests: `DCTFrameLeakWitnessesTests` (calibration, released / held / bytes-outlive,
   found on a layer, in an animation, in a detached target tree, not found, target census, the registry keeping no
   target alive, off-main sets, site ranking as AppDelegate reads it, buffer watch); `DCTMultiAnimationRendererImplTests`
-  87 tests, 0 failures.
+  87 tests, 0 failures. (504fccc46)
 
 ## 13.5 (202612162201) — 2026-12-16 — d59a25d69 (TestFlight; since 202612162003 / 67161efc9)
 
