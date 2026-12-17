@@ -32,6 +32,28 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 - **Widget harness: widgets run again in the test host** (regression of ea3669350, found by the pre-push hook: 33 of 68 `WidgetHarnessTests` failed "the widget never ran", the harness is built like a store build). `MessageWidgetLocalSettings.buildAllowsWidgets(_:)` lifts the store gate only in a process that runs widgets itself (`runWidgetsInThisProcess()`, called by the harness alone); the app never calls it, so store and TestFlight builds still never run widgets. Used by `widgetsRun(allowedByBuild:)` and the pill reason. Test: `testOnlyAProcessThatRunsWidgetsItselfLiftsTheStoreGate`; `MessageWidgetTests` passed.
 
+- **GIF speed, Metal batching and emoji surfaces: review fixes** (owner, 2026-12-17; review of 9eca748e0, d31ed8131, dd37e3942, 1b8de3d2d).
+  1. GIF tiles played slower on the 30 Hz link (24 fps -> 15, 12 -> 10, 60 -> half): `TargetState.render` showed one frame
+     per callback and timed the next from the callback, so every late callback added delay. `GifPlaybackTimeline` now
+     keeps each frame's ideal time from the pts steps (the loop step is the last frame's duration), shows the newest frame
+     that is due and drops the late ones, so content speed is exact at any link rate; it restarts at `now` after a 0.5 s
+     stall. The link is 30 Hz while every active tile is 30 fps or less and 60 Hz otherwise (re-created when that changes).
+     Tests (`BatchVideoRenderingTests`): fake clock at 30/60/120 Hz with 12-60 fps content, jitter, 100 ms hitches, loops.
+  2. Metal surface path: `renderBatched`'s flush was scheduled with `queue.async` from inside the tick's own block, which
+     `Queue` runs inline, so every frame was its own command buffer; `CompressedAnimationRenderer` uses `justDispatch`.
+     `SurfaceFrameBatcher` sits on a generic `FrameBatchQueue` (tests: N frames of one tick, one batch).
+  3. Batches could present an older frame after a newer one (commit outside the lock): every frame gets a sequence number
+     in `FrameBatchQueue.add`, `MetalImageLayer.present(surface:from:sequence:)` drops a frame older than the last shown
+     (`FramePresentationOrder`).
+  4. `useSurfaceOutput` / `useInt16Coefficients` are latched when the `CompressedImageRenderer` (one per layer) is made.
+  5. Removing a tint on a pixel-buffer emoji target swaps mask surface -> colour surface in the same turn (was the next
+     main-queue turn, a white silhouette could commit); a frame made only for tinted targets now gives a surface, not a
+     CGImage, when the tint goes away.
+  6. `PatternContentsTarget` of reply/link backgrounds (64x64, 16 KB) and `InlineFileIconLayer` (premium badge, 18 pt)
+     take pooled surfaces like the emoji layers. The profile cover pattern (96x96, 36 KB, freed on device) stays on CGImage.
+  7. `render(in:)` of `InlineStickerItemLayer`, `EmojiKeyboardItemLayer`, `InlineFileIconLayer` draws a CGImage of the
+     surface (`dctRenderWithImageContents`, BGRA surfaces only; YUVA surfaces are not drawn by it).
+
 - **CPU stickers show surfaces, not a bitmap per frame** (owner, 2026-12-17; study in ~/traces/render-study).
   `SoftwareAnimationRenderer` made, for every YUVA frame of a Lottie sticker, a new bitmap (`decodeYUVAToRGBA` into a new
   `DrawingContext`, a new `CGImage` as contents): 576 KB written and 36 page faults per frame at 384 px, and on device

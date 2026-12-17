@@ -172,9 +172,16 @@ public final class CompressedImageRenderer {
         return Shared.sharedIfAvailable != nil
     }
     
+    /// `MetalPathOptions.useSurfaceOutput` as it was when this renderer was made: a layer draws through one path
+    /// for good (switching in the middle would mix main-thread CGImages with surfaces on one layer).
+    public let usesSurfaceOutput: Bool
+    private let latchedInt16Coefficients: Bool
+    
     public init?(sharedContext: AnimationCompressor.SharedContext) {
         self.sharedContext = sharedContext
         self.shared = Shared.shared
+        self.usesSurfaceOutput = MetalPathOptions.useSurfaceOutput
+        self.latchedInt16Coefficients = MetalPathOptions.useInt16Coefficients
         self.commandQueue = sharedContext.renderCommandQueue
     }
     
@@ -299,7 +306,7 @@ public final class CompressedImageRenderer {
     
     /// Int16 coefficient planes are on and the library has their kernel.
     var usesInt16Coefficients: Bool {
-        return MetalPathOptions.useInt16Coefficients && self.shared.computeIdctInt16PipelineState != nil
+        return self.latchedInt16Coefficients && self.shared.computeIdctInt16PipelineState != nil
     }
     
     /// The IDCT output planes (R8, written by the kernel, read by the render pass), made on first use.

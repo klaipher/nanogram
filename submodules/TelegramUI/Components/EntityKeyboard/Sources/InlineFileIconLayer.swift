@@ -14,6 +14,7 @@ import TelegramUIPreferences
 import GenerateStickerPlaceholderImage
 import EmojiTextAttachmentView
 import LottieAnimationCache
+import CoreVideo
 
 public final class InlineFileIconLayer: MultiAnimationRenderTarget {
     private final class Arguments {
@@ -234,6 +235,32 @@ public final class InlineFileIconLayer: MultiAnimationRenderTarget {
         self.infoDisposable?.dispose()
         self.disposable?.dispose()
         self.fetchDisposable?.dispose()
+    }
+    
+    // Frames come as pooled surfaces: an icon this small (18 pt) as a CGImage kept its bitmap for good in Core Animation.
+    override public var acceptsPixelBufferContents: Bool {
+        return true
+    }
+    
+    override public var contents: Any? {
+        get {
+            return super.contents
+        } set(value) {
+            #if targetEnvironment(simulator)
+            if let value, CFGetTypeID(value as CFTypeRef) == CVPixelBufferGetTypeID() {
+                super.contents = CVPixelBufferGetIOSurface(unsafeBitCast(value as AnyObject, to: CVPixelBuffer.self))?.takeUnretainedValue()
+            } else {
+                super.contents = value
+            }
+            #else
+            super.contents = value
+            #endif
+        }
+    }
+    
+    // `render(in:)` may draw nothing for a surface: it draws an image of it.
+    override public func render(in ctx: CGContext) {
+        dctRenderWithImageContents(contents: self.contents, setRawContents: { super.contents = $0 }, render: { super.render(in: ctx) })
     }
     
     override public func action(forKey event: String) -> CAAction? {

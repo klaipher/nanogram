@@ -460,6 +460,11 @@ public final class InlineStickerItemLayer: MultiAnimationRenderTarget {
         return result
     }
     
+    // `render(in:)` may draw nothing for a surface: it draws an image of it.
+    override public func render(in ctx: CGContext) {
+        dctRenderWithImageContents(contents: self.contents, setRawContents: { super.contents = $0 }, render: { super.render(in: ctx) })
+    }
+    
     override public var contents: Any? {
         get {
             return super.contents

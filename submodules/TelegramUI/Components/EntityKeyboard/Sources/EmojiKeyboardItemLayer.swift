@@ -11,6 +11,7 @@ import TelegramPresentationData
 import EmojiTextAttachmentView
 import EmojiStatusComponent
 import CoreVideo
+import DCTMultiAnimationRendererImpl
 
 final class EmojiKeyboardCloneItemLayer: SimpleLayer {
 }
@@ -90,6 +91,11 @@ public final class EmojiKeyboardItemLayer: MultiAnimationRenderTarget {
                 cloneLayer.contents = self.contents
             }
         }
+    }
+    
+    // `render(in:)` may draw nothing for a surface: it draws an image of it.
+    override public func render(in ctx: CGContext) {
+        dctRenderWithImageContents(contents: self.contents, setRawContents: { super.contents = $0 }, render: { super.render(in: ctx) })
     }
     
     override public var contents: Any? {

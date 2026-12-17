@@ -266,10 +266,24 @@ open class MetalImageLayer: CALayer {
         return pool
     }
     
+    private var presentationOrder = FramePresentationOrder()
+    
     /// Main thread: shows `surface` (rendered into by a completed command buffer) as the layer's contents.
     public func present(surface: MetalSurfacePool.Surface, from pool: MetalSurfacePool) {
         pool.didPresent(surface)
         self.contents = surface.ioSurface
+    }
+    
+    /// Main thread: as `present(surface:from:)`, unless a frame made later was already shown (batches can complete
+    /// in another order than they were made in): then `surface` is given back unshown. Returns whether it was shown.
+    @discardableResult
+    public func present(surface: MetalSurfacePool.Surface, from pool: MetalSurfacePool, sequence: UInt64) -> Bool {
+        if !self.presentationOrder.accept(sequence: sequence) {
+            pool.discard(surface)
+            return false
+        }
+        self.present(surface: surface, from: pool)
+        return true
     }
     
     /// A CGImage copy of what the layer shows: the surface path keeps no CGImage in `contents`.
@@ -314,5 +328,21 @@ open class MetalImageLayer: CALayer {
 open class MetalImageView: UIView {
     public static override var layerClass: AnyClass {
         return MetalImageLayer.self
+    }
+}
+
+/// The sequence numbers of the frames a layer showed: a frame older than the last one shown is not shown.
+public struct FramePresentationOrder {
+    private var last: UInt64 = 0
+    
+    public init() {
+    }
+    
+    public mutating func accept(sequence: UInt64) -> Bool {
+        if sequence <= self.last {
+            return false
+        }
+        self.last = sequence
+        return true
     }
 }

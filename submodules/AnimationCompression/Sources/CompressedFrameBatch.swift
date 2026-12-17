@@ -38,38 +38,32 @@ final class SurfaceFrameBatcher {
         let kind: Kind
         let release: () -> Void
         let completion: () -> Void
+        /// Given when the frame joins a batch, in the order the frames were made (see FrameBatchQueue).
+        var sequence: UInt64 = 0
+        
+        func withSequence(_ sequence: UInt64) -> Entry {
+            var copy = self
+            copy.sequence = sequence
+            return copy
+        }
     }
     
     static let shared = SurfaceFrameBatcher()
     
-    private let lock = NSLock()
-    private var open: [Entry] = []
+    private let queue = FrameBatchQueue<Entry>(key: { ObjectIdentifier($0.renderer) })
     
     /// True when `entry` opened a batch: its adder must make sure `flush` runs after the tick's other frames.
     func add(_ entry: Entry) -> (opened: Bool, flushed: [Entry]) {
-        self.lock.lock()
-        defer {
-            self.lock.unlock()
-        }
-        var flushed: [Entry] = []
-        // Frames of one renderer share its IDCT output planes: a second one waits for the first one's pass.
-        if self.open.contains(where: { $0.renderer === entry.renderer }) {
-            flushed = self.open
-            self.open = []
-        }
-        let opened = self.open.isEmpty
-        self.open.append(entry)
-        return (opened, flushed)
+        let added = self.queue.add(entry)
+        return (added.opened, SurfaceFrameBatcher.sequenced(added.flushed))
     }
     
     func takeOpen() -> [Entry] {
-        self.lock.lock()
-        defer {
-            self.lock.unlock()
-        }
-        let entries = self.open
-        self.open = []
-        return entries
+        return SurfaceFrameBatcher.sequenced(self.queue.takeOpen())
+    }
+    
+    private static func sequenced(_ entries: [(item: Entry, sequence: UInt64)]) -> [Entry] {
+        return entries.map { $0.item.withSequence($0.sequence) }
     }
     
     /// Encodes `entries` into one command buffer and commits it. Any thread.
@@ -173,7 +167,7 @@ final class SurfaceFrameBatcher {
                 autoreleasepool {
                     for (index, entry) in entries.enumerated() {
                         if succeeded && drawnFlags[index] {
-                            entry.layer.present(surface: entry.surface, from: entry.pool)
+                            entry.layer.present(surface: entry.surface, from: entry.pool, sequence: entry.sequence)
                         } else {
                             entry.pool.discard(entry.surface)
                         }
@@ -197,8 +191,8 @@ extension CompressedImageRenderer {
     /// presents them all. Any thread, but one at a time per renderer.
     ///
     /// `scheduleFlush` is called when this frame opened a batch: it must run its argument on the calling queue
-    /// after the tick's other frames were added (`queue.async` from inside the tick's work does that, as a
-    /// serial queue runs it after the work in progress). Frames added by other threads meanwhile join the batch.
+    /// after the tick's other frames were added, never inline (`queue.justDispatch` from inside the tick's work does
+    /// that; `Queue.async` runs the block at once when already on the queue, which makes every batch one frame). Frames added by other threads meanwhile join the batch.
     public func renderBatched(layer: MetalImageLayer, input: CompressedFrameInput, scheduleFlush: (@escaping () -> Void) -> Void, completion: @escaping () -> Void) -> CompressedFrameBatchResult {
         let width: Int
         let height: Int

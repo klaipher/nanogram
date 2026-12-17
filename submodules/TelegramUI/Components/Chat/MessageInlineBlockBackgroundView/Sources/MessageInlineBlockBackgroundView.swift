@@ -1,5 +1,6 @@
 import Foundation
 import UIKit
+import CoreVideo
 import Display
 import HierarchyTrackingLayer
 import TelegramCore
@@ -192,6 +193,28 @@ private final class PatternContentsTarget: MultiAnimationRenderTarget {
     
     required init(coder: NSCoder) {
         preconditionFailure()
+    }
+    
+    // The frame is 64x64: as a CGImage Core Animation kept its bitmap for good, so it is shown as a pooled surface.
+    // The contents are only copied to plain layers.
+    override var acceptsPixelBufferContents: Bool {
+        return true
+    }
+    
+    override var contents: Any? {
+        get {
+            return super.contents
+        } set(value) {
+            #if targetEnvironment(simulator)
+            if let value, CFGetTypeID(value as CFTypeRef) == CVPixelBufferGetTypeID() {
+                super.contents = CVPixelBufferGetIOSurface(unsafeBitCast(value as AnyObject, to: CVPixelBuffer.self))?.takeUnretainedValue()
+            } else {
+                super.contents = value
+            }
+            #else
+            super.contents = value
+            #endif
+        }
     }
     
     override func transitionToContents(_ contents: AnyObject, didLoop: Bool) {

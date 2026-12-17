@@ -38,15 +38,15 @@ public final class BatchVideoRenderingContext {
     }
     
     public final class TargetState {
-        /// A callback a little earlier than a frame's time still shows it: a 30 fps GIF on a 30 Hz link is due every
-        /// 33.3 ms and the callbacks come 33.3 ms +- a fraction of a millisecond apart, so without it every second
-        /// frame would wait a whole refresh more.
-        static let frameTimeTolerance: Double = 0.002
-        
-        private var lastRenderedFrame: (timestamp: Double, pts: Double, duration: Double)?
+        private var timeline = GifPlaybackTimeline()
         private(set) var sampleBuffers: [CMSampleBuffer] = []
         
         init() {
+        }
+        
+        /// The content's frames per second, once a frame was shown.
+        var contentFramesPerSecond: Double? {
+            return self.timeline.contentFramesPerSecond
         }
         
         func addSampleBuffers(sampleBuffers: [CMSampleBuffer]) {
@@ -56,39 +56,16 @@ public final class BatchVideoRenderingContext {
         }
         
         func render(at timestamp: Double) -> CMSampleBuffer? {
-            if !self.sampleBuffers.isEmpty {
-                let sampleBuffer = self.sampleBuffers[0]
-                let sampleBufferPts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds
-                let sampleBufferDuration = CMSampleBufferGetDuration(sampleBuffer).seconds
-                if let lastRenderedFrame = self.lastRenderedFrame {
-                    let elapsedTime = timestamp - lastRenderedFrame.timestamp
-                    let ptsDifference = sampleBufferPts - lastRenderedFrame.pts
-                    if ptsDifference < 0.0 {
-                        // Loop
-                        if elapsedTime + TargetState.frameTimeTolerance >= lastRenderedFrame.duration {
-                            self.lastRenderedFrame = (timestamp, sampleBufferPts, sampleBufferDuration)
-                            self.sampleBuffers.removeFirst()
-                            return sampleBuffer
-                        } else {
-                            return nil
-                        }
-                    } else {
-                        if elapsedTime + TargetState.frameTimeTolerance >= ptsDifference {
-                            self.lastRenderedFrame = (timestamp, sampleBufferPts, sampleBufferDuration)
-                            self.sampleBuffers.removeFirst()
-                            return sampleBuffer
-                        } else {
-                            return nil
-                        }
-                    }
-                } else {
-                    self.lastRenderedFrame = (timestamp, sampleBufferPts, sampleBufferDuration)
-                    self.sampleBuffers.removeFirst()
-                    return sampleBuffer
-                }
-            } else {
+            let frames = self.sampleBuffers.map { sampleBuffer -> GifPlaybackTimeline.Frame in
+                return GifPlaybackTimeline.sanitizedFrame(pts: CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds, duration: CMSampleBufferGetDuration(sampleBuffer).seconds)
+            }
+            guard let selection = self.timeline.select(frames: frames, at: timestamp) else {
                 return nil
             }
+            let sampleBuffer = self.sampleBuffers[selection.index]
+            // Frames before the selected one are late and dropped.
+            self.sampleBuffers.removeFirst(selection.index + 1)
+            return sampleBuffer
         }
     }
     
@@ -250,8 +227,14 @@ public final class BatchVideoRenderingContext {
     // Clips whose longer side is shorter decode in software, which costs less for them.
     fileprivate static let hardwareMinimumLongSide = 320
     
-    /// The shared display link's rate for the GIF panel (the content is 30 fps or less).
-    static let linkFramesPerSecond = 30
+    /// The shared display link's rate: 30 Hz while every tile's content is 30 fps or less, 60 Hz otherwise.
+    static func linkFramesPerSecond(contentFramesPerSecond: Double?) -> Int {
+        if let contentFramesPerSecond, contentFramesPerSecond > 30.5 {
+            return 60
+        }
+        return 30
+    }
+    private var linkRate: Int = 30
     
     private let context: AccountContext
     
@@ -329,9 +312,20 @@ public final class BatchVideoRenderingContext {
 
     private func updateDisplayLink() {
         if !self.targetContexts.isEmpty {
+            var maxContentFps: Double?
+            for (_, targetContext) in self.targetContexts {
+                if let fps = targetContext.target?.batchVideoRenderingTargetState?.contentFramesPerSecond {
+                    maxContentFps = max(maxContentFps ?? 0.0, fps)
+                }
+            }
+            let rate = BatchVideoRenderingContext.linkFramesPerSecond(contentFramesPerSecond: maxContentFps)
+            if self.displayLink != nil && rate != self.linkRate {
+                self.displayLink = nil
+            }
             if self.displayLink == nil {
-                // GIFs are 30 fps or less: ask the system for 15-30 Hz (preferred 30) instead of the default 60.
-                self.displayLink = SharedDisplayLinkDriver.shared.add(framesPerSecond: .fps(BatchVideoRenderingContext.linkFramesPerSecond)) { [weak self] _ in
+                self.linkRate = rate
+                // GIFs are mostly 30 fps or less: ask the system for 30 Hz instead of the default 60 unless a tile is faster.
+                self.displayLink = SharedDisplayLinkDriver.shared.add(framesPerSecond: .fps(rate)) { [weak self] _ in
                     guard let self else {
                         return
                     }

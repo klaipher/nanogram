@@ -464,6 +464,10 @@ final class ItemAnimationContext {
                     }
                 } else if let pixelBuffer = self.contentsAsCVPixelBuffer {
                     return pixelBuffer
+                } else if let colourSurface = self.colourSurface() {
+                    // A frame made only for tinted targets, shown by one that is not tinted any more: a surface, not
+                    // the CGImage that would stay in Core Animation.
+                    return colourSurface
                 }
             }
             if !self.isRgbaSurface, let pixelBuffer = self.contentsAsCVPixelBuffer {
@@ -486,6 +490,21 @@ final class ItemAnimationContext {
             self.contentsAsImage = made.image
             self.bytesAddress = made.bytesAddress
             return made.image
+        }
+
+        private var colourSurfaceValue: CVPixelBuffer?
+
+        /// The colour surface of an RGBA frame made without one, made now.
+        func colourSurface() -> CVPixelBuffer? {
+            if let colourSurfaceValue = self.colourSurfaceValue {
+                return colourSurfaceValue
+            }
+            guard case let .rgba(data, width, height, bytesPerRow) = self.frame.format else {
+                return nil
+            }
+            let made = makeBgraFrameSurface(data: data, width: width, height: height, bytesPerRow: bytesPerRow, alphaOnly: false)
+            self.colourSurfaceValue = made
+            return made
         }
 
         /// The alpha surface, made now if the frame was made without it.
@@ -515,6 +534,9 @@ final class ItemAnimationContext {
             }
             if let maskSurfaceValue = self.maskSurfaceValue {
                 result.append(maskSurfaceValue)
+            }
+            if let colourSurfaceValue = self.colourSurfaceValue {
+                result.append(colourSurfaceValue)
             }
             if let imageFromYuvaValue = self.imageFromYuvaValue {
                 result.append(imageFromYuvaValue)
@@ -1281,6 +1303,11 @@ public final class DCTMultiAnimationRendererImpl: MultiAnimationRenderer {
                 }
                 itemContext.updateIsPlaying()
                 if let target, target.contentsAlphaIsMask || target.acceptsPixelBufferContents {
+                    // Now as well, in the same transaction as the tint change: a mask surface left under the plain
+                    // swizzle (or a colour surface under the mask one) would show for a frame as a white silhouette.
+                    if Thread.isMainThread {
+                        itemContext.updateContentsMode(target: target)
+                    }
                     // Next turn: the tint may be set from inside the target's own transitionToContents,
                     // which then assigns the frame it was given.
                     Queue.mainQueue().justDispatch { [weak itemContext, weak target] in
