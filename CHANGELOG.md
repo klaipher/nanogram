@@ -4,6 +4,8 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+## 13.5 (202612171419) — 2026-12-17 — 3ae8dbceb (TestFlight; since 202612171305 / 61505a1b5)
+
 - **Sticker/GIF second review fixes** (owner, 2026-12-17; second review of 61505a1b5).
   1. CPU stickers were blank in the simulator: the layer showed the pooled `CVPixelBuffer`, which the simulator does not draw.
   `SoftwareFrameSurfacePool.Slot.layerContents` is the buffer on a device and its (colour-space tagged) IOSurface in the
