@@ -51,6 +51,12 @@ final class DebugControllerEntriesTests: XCTestCase {
         settings.videoMessageCameraMode = on ? .hdLanczos : .legacy
         settings.videoMessageCloseFocus = on
         settings.stickerRendererMode = on ? .gpuAll : .cpu
+        settings.stickerClock = on ? .timer : .displayLink
+        settings.stickerSurfaceContents = !on
+        settings.videoStickerHardwareVP9 = !on
+        settings.gifHardwareDecode = !on
+        settings.stickerMetalSurfaceOutput = on
+        settings.stickerMetalInt16Coefficients = on
         return settings
     }
 
@@ -187,8 +193,8 @@ final class DebugControllerEntriesTests: XCTestCase {
     func testPerformanceSectionHoldsTheHitchLog() {
         let header = DebugControllerEntry.performanceHeader(defaultPresentationTheme)
         let all = self.entries(isMainApp: true, isDevAccount: false, engineKind: nil, settings: .defaultSettings)
-        XCTAssertEqual(all.filter { $0.section == header.section }.map(\.stableId), [137, 143])
-        XCTAssertEqual(all.filter { $0.section == header.section }.map(\.stableId), [header.stableId, DebugControllerEntry.frameHitchLog(false).stableId])
+        XCTAssertEqual(all.filter { $0.section == header.section }.map(\.stableId), [137, 143, 183, 184, 185, 186, 187, 188])
+        XCTAssertEqual(all.filter { $0.section == header.section }.map(\.stableId), [header.stableId, DebugControllerEntry.frameHitchLog(false).stableId, DebugControllerEntry.stickerClock(.displayLink).stableId, DebugControllerEntry.stickerSurfaceContents(true).stableId, DebugControllerEntry.videoStickerHardwareVP9(true).stableId, DebugControllerEntry.gifHardwareDecode(true).stableId, DebugControllerEntry.stickerMetalSurfaceOutput(false).stableId, DebugControllerEntry.stickerMetalInt16Coefficients(false).stableId])
         XCTAssertFalse(all.contains(where: { $0.stableId == 148 }), "the retired back-swipe switch's id is not reused")
         XCTAssertFalse(all.contains(where: { $0.stableId == 145 }), "glanceables (145) is in Nanogram Features, not Debug Settings")
         XCTAssertFalse(self.entries(isMainApp: false, isDevAccount: false, engineKind: nil, settings: .defaultSettings).contains(where: { $0.section == header.section }))
@@ -204,6 +210,18 @@ final class DebugControllerEntriesTests: XCTestCase {
                 XCTAssertFalse(ids.contains(151), "the retired GIF-decode switch's id is not reused")
             }
         }
+    }
+
+    /// The render-strategy switches (2026-12-17) are in the main app's performance section, and "Stickers: renderer" stays in
+    /// the experiments section.
+    func testRenderStrategySwitchesAreShownInTheMainApp() {
+        let main = self.entries(isMainApp: true, isDevAccount: false, engineKind: "mtproto", settings: .defaultSettings)
+        let ids = Set(main.map(\.stableId))
+        for entry: DebugControllerEntry in [.stickerRendererMode(.cpu), .stickerClock(.displayLink), .stickerSurfaceContents(true), .videoStickerHardwareVP9(true), .gifHardwareDecode(true), .stickerMetalSurfaceOutput(false), .stickerMetalInt16Coefficients(false)] {
+            XCTAssertTrue(ids.contains(entry.stableId), "\(entry)")
+        }
+        let extension_ = Set(self.entries(isMainApp: false, isDevAccount: false, engineKind: "mtproto", settings: .defaultSettings).map(\.stableId))
+        XCTAssertFalse(extension_.contains(DebugControllerEntry.stickerClock(.displayLink).stableId))
     }
 
     func testCpuSavingSwitchesAreShown() {
@@ -263,7 +281,7 @@ final class ExperimentalUISettingsCompatibilityTests: XCTestCase {
         XCTAssertTrue(settings.crashOnMemoryPressure)
         XCTAssertEqual(settings.useModernVideoMessagePipeline, false)
         XCTAssertEqual(settings.videoMessageCameraMode, .legacy)
-        XCTAssertEqual(settings.stickerRendererMode, .gpuLarge)
+        XCTAssertEqual(settings.stickerRendererMode, .cpu)
         // The old "force CoreList on" switch does not turn into the new opt-out.
         XCTAssertFalse(settings.forceListViewImplChatBackend)
     }

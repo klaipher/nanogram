@@ -45,8 +45,9 @@ let videoStickerVP9HardwareProbe: VP9HardwareProbeResult = {
 // plain VP9 WebM; everything else keeps libvpx. Tests replace this.
 // `isResume` is true when a sticker that gave its sessions back asks for a decoder again.
 // The file is not read or parsed when every session slot is taken.
+// Debug Settings ▸ "Video stickers: hardware VP9" off: every video sticker decodes with libvpx.
 var makeVideoStickerHardwareStream: (String, Bool) -> VideoStickerHardwareStream? = { path, isResume in
-    guard videoStickerVP9HardwareProbe.hasHardwareDecoder else {
+    guard VideoStickerHardwareVP9.isEnabled, videoStickerVP9HardwareProbe.hasHardwareDecoder else {
         return nil
     }
     guard let sticker = VP9HardwareDecoding.loadSticker({ try? Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe) }) else {

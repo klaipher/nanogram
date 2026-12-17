@@ -91,6 +91,18 @@ final class GifTileHardwareDecodeTests: XCTestCase {
 }
 
 final class GifTileHardwareDecodingPolicyTests: XCTestCase {
+    /// Debug Settings ▸ "GIFs: hardware decode": on by default, and off no GIF asks for a hardware slot.
+    func testTheDebugSwitchIsOnByDefaultAndOffGivesNoSlot() {
+        XCTAssertTrue(GifTileHardwareDecoding.isEnabled)
+        GifTileHardwareDecoding.isEnabled = false
+        defer {
+            GifTileHardwareDecoding.isEnabled = true
+        }
+        XCTAssertFalse(GifTileHardwareDecoding.wantsHardware(width: 480, height: 270))
+        XCTAssertNil(GifTileHardwareDecoding.acquireSlot(width: 480, height: 270, budget: HardwareDecoderBudget(limit: 16)))
+        XCTAssertNil(GifTileHardwareDecoding.decoderOptions(width: 480, height: 270, hintVP9: false, budget: HardwareDecoderBudget(limit: 16)).slot)
+    }
+
     func testSmallClipsStayInSoftware() {
         XCTAssertFalse(GifTileHardwareDecoding.wantsHardware(width: 240, height: 240))
         XCTAssertFalse(GifTileHardwareDecoding.wantsHardware(width: 256, height: 144))

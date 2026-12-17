@@ -13,7 +13,10 @@ import Foundation
 /// nothing overflows however long the device has been up.
 struct AnimatedStickerFrameSchedule {
     private struct Entry {
+        /// The rate the sticker ticks at now: its content rate, halved while the device saves power.
         let framesPerSecond: UInt64
+        /// The sticker's own frame rate.
+        let contentFramesPerSecond: Int
         let repeats: Bool
         /// The next frame's index on the rate's grid since uptime zero.
         var gridIndex: UInt64
@@ -29,6 +32,9 @@ struct AnimatedStickerFrameSchedule {
     private static let nanosecondsPerSecond: UInt64 = 1_000_000_000
 
     private var entries: [Int: Entry] = [:]
+
+    /// 2 while the display-link clock halves the rates (Low Power Mode, thermal pressure); 1 otherwise.
+    private(set) var rateDivisor: Int = 1
 
     var isEmpty: Bool {
         return self.entries.isEmpty
@@ -66,8 +72,31 @@ struct AnimatedStickerFrameSchedule {
             self.entries.removeValue(forKey: id)
             return
         }
-        let start = AnimatedStickerFrameSchedule.gridIndex(at: now, framesPerSecond: rate, roundingToNearest: true)
-        self.entries[id] = Entry(framesPerSecond: rate, repeats: repeats, gridIndex: start + 1)
+        self.entries[id] = self.makeEntry(contentFramesPerSecond: framesPerSecond, rate: rate, repeats: repeats, now: now)
+    }
+
+    private func makeEntry(contentFramesPerSecond: Int, rate: UInt64, repeats: Bool, now: UInt64) -> Entry {
+        let effective = UInt64(AnimatedStickerClockPolicy.effectiveRate(contentFramesPerSecond: Int(rate), divisor: self.rateDivisor))
+        let start = AnimatedStickerFrameSchedule.gridIndex(at: now, framesPerSecond: effective, roundingToNearest: true)
+        return Entry(framesPerSecond: effective, contentFramesPerSecond: contentFramesPerSecond, repeats: repeats, gridIndex: start + 1)
+    }
+
+    /// The rates change (Low Power Mode or thermal pressure began or ended): every sticker's next frame comes one
+    /// interval of its new rate after `now`.
+    mutating func setRateDivisor(_ divisor: Int, now: UInt64) {
+        let divisor = max(1, divisor)
+        if divisor == self.rateDivisor {
+            return
+        }
+        self.rateDivisor = divisor
+        for (id, entry) in self.entries {
+            self.entries[id] = self.makeEntry(contentFramesPerSecond: entry.contentFramesPerSecond, rate: UInt64(entry.contentFramesPerSecond), repeats: entry.repeats, now: now)
+        }
+    }
+
+    /// The highest rate any sticker ticks at now; nil when nothing plays.
+    var highestRate: Int? {
+        return self.entries.values.map { Int($0.framesPerSecond) }.max()
     }
 
     mutating func remove(id: Int) {

@@ -74,6 +74,17 @@ private extension ExperimentalUISettings.VideoMessageCameraMode {
     }
 }
 
+private extension ExperimentalUISettings.StickerClock {
+    var debugTitle: String {
+        switch self {
+        case .displayLink:
+            return "Display link"
+        case .timer:
+            return "Timer"
+        }
+    }
+}
+
 private extension ExperimentalUISettings.StickerRendererMode {
     var debugTitle: String {
         switch self {
@@ -195,6 +206,12 @@ enum DebugControllerEntry: ItemListNodeEntry {
     case transcriptionEngineInfo
     case performanceHeader(PresentationTheme)
     case frameHitchLog(Bool)
+    case stickerClock(ExperimentalUISettings.StickerClock)
+    case stickerSurfaceContents(Bool)
+    case videoStickerHardwareVP9(Bool)
+    case gifHardwareDecode(Bool)
+    case stickerMetalSurfaceOutput(Bool)
+    case stickerMetalInt16Coefficients(Bool)
     case enableNetworkFramework(Bool)
     case enableNetworkExperiments(Bool)
     case rustMTProtoEngine(Bool)
@@ -224,7 +241,7 @@ enum DebugControllerEntry: ItemListNodeEntry {
             return DebugControllerSection.simBinding.rawValue
         case .callsHeader, .callsAdvancedDucking, .callsGroupNoiseMode, .callsThermalVideoLadder, .transcriptionEngine, .transcriptionEngineInfo:
             return DebugControllerSection.streamsAndCalls.rawValue
-        case .performanceHeader, .frameHitchLog:
+        case .performanceHeader, .frameHitchLog, .stickerClock, .stickerSurfaceContents, .videoStickerHardwareVP9, .gifHardwareDecode, .stickerMetalSurfaceOutput, .stickerMetalInt16Coefficients:
             return DebugControllerSection.performance.rawValue
         case .springSendAnimation, .fakeWalletTransfers, .stickerRendererMode, .disableImageContentAnalysis, .disableLanguageRecognition, .enableVoipTcp, .chatMediaEditorLegacy, .mediaGridLegacy, .sharedMediaGridLegacy, .storyLegacyVideoWriter, .chatLegacyVideoWriter, .chatSideListLegacy:
             return DebugControllerSection.experiments.rawValue
@@ -400,6 +417,19 @@ enum DebugControllerEntry: ItemListNodeEntry {
         case .frameHitchLog:
             // Kept its id when the switches between it and the header were retired; see the ordering note at `springSendAnimation`.
             return 143
+        case .stickerClock:
+            // The render-strategy switches (2026-12-17), in the performance section after the hitch log, in this order.
+            return 183
+        case .stickerSurfaceContents:
+            return 184
+        case .videoStickerHardwareVP9:
+            return 185
+        case .gifHardwareDecode:
+            return 186
+        case .stickerMetalSurfaceOutput:
+            return 187
+        case .stickerMetalInt16Coefficients:
+            return 188
         case .springSendAnimation:
             // ItemList asserts its entries are in strictly increasing order (`<`: section, then
             // `sortIndex`, which is the stableId here; ItemListControllerNode.swift), so an id must
@@ -523,6 +553,73 @@ enum DebugControllerEntry: ItemListNodeEntry {
                 let _ = updateExperimentalUISettingsInteractively(accountManager: arguments.sharedContext.accountManager, { settings in
                     var settings = settings
                     settings.frameHitchLog = value
+                    return settings
+                }).start()
+            })
+        case let .stickerClock(value):
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: "Stickers: clock", label: value.debugTitle, sectionId: self.section, style: .blocks, action: {
+                let presentationData = arguments.sharedContext.currentPresentationData.with { $0 }
+                let actionSheet = ActionSheetController(presentationData: presentationData)
+                var items: [ActionSheetItem] = [
+                    ActionSheetTextItem(title: "What ticks animated stickers. Display link: one tick per screen refresh with a frame-rate hint, half rate in Low Power Mode and when the device is hot (default). Timer: the previous GCD timer, no hint. Applies the next time stickers start playing.")
+                ]
+                for mode in ExperimentalUISettings.StickerClock.allCases {
+                    items.append(ActionSheetButtonItem(title: mode.debugTitle, color: .accent, action: { [weak actionSheet] in
+                        actionSheet?.dismissAnimated()
+                        let _ = updateExperimentalUISettingsInteractively(accountManager: arguments.sharedContext.accountManager, { settings in
+                            var settings = settings
+                            settings.stickerClock = mode
+                            return settings
+                        }).start()
+                    }))
+                }
+                actionSheet.setItemGroups([
+                    ActionSheetItemGroup(items: items),
+                    ActionSheetItemGroup(items: [
+                        ActionSheetButtonItem(title: presentationData.strings.Common_Cancel, color: .accent, font: .bold, action: { [weak actionSheet] in
+                            actionSheet?.dismissAnimated()
+                        })
+                    ])
+                ])
+                arguments.presentController(actionSheet, nil)
+            })
+        case let .stickerSurfaceContents(value):
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "Stickers: IOSurface contents", text: "CPU-rendered stickers hand their frames to the layer as pooled IOSurfaces instead of a new image each frame. Applies to stickers that start after the change. Default: on.", value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { value in
+                let _ = updateExperimentalUISettingsInteractively(accountManager: arguments.sharedContext.accountManager, { settings in
+                    var settings = settings
+                    settings.stickerSurfaceContents = value
+                    return settings
+                }).start()
+            })
+        case let .videoStickerHardwareVP9(value):
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "Video stickers: hardware VP9", text: "Video stickers (WebM) decode with the hardware VP9 decoder when the device has one. Off: libvpx on the CPU. Applies to stickers that start after the change. Default: on.", value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { value in
+                let _ = updateExperimentalUISettingsInteractively(accountManager: arguments.sharedContext.accountManager, { settings in
+                    var settings = settings
+                    settings.videoStickerHardwareVP9 = value
+                    return settings
+                }).start()
+            })
+        case let .gifHardwareDecode(value):
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "GIFs: hardware decode", text: "The GIF panel decodes large GIFs with the VideoToolbox hardware decoder. Off: FFmpeg software decoding. Applies to GIFs that start after the change. Default: on.", value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { value in
+                let _ = updateExperimentalUISettingsInteractively(accountManager: arguments.sharedContext.accountManager, { settings in
+                    var settings = settings
+                    settings.gifHardwareDecode = value
+                    return settings
+                }).start()
+            })
+        case let .stickerMetalSurfaceOutput(value):
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "Stickers: Metal surface output", text: "Only with the GPU renderers. Metal frames go into pooled IOSurfaces encoded off the main thread, one command buffer per tick. Applies to stickers that start after the change. Default: off.", value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { value in
+                let _ = updateExperimentalUISettingsInteractively(accountManager: arguments.sharedContext.accountManager, { settings in
+                    var settings = settings
+                    settings.stickerMetalSurfaceOutput = value
+                    return settings
+                }).start()
+            })
+        case let .stickerMetalInt16Coefficients(value):
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "Stickers: Metal Int16 coefficients", text: "Only with the GPU renderers. The Huffman decoder writes DCT coefficients as Int16, half the bytes. Applies to stickers that start after the change. Default: off.", value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { value in
+                let _ = updateExperimentalUISettingsInteractively(accountManager: arguments.sharedContext.accountManager, { settings in
+                    var settings = settings
+                    settings.stickerMetalInt16Coefficients = value
                     return settings
                 }).start()
             })
@@ -870,7 +967,7 @@ enum DebugControllerEntry: ItemListNodeEntry {
                 let presentationData = arguments.sharedContext.currentPresentationData.with { $0 }
                 let actionSheet = ActionSheetController(presentationData: presentationData)
                 var items: [ActionSheetItem] = [
-                    ActionSheetTextItem(title: "Reopen open chats to apply. GPU renders animated stickers with Metal from a separate DCT frame cache; \"large\" means at least 200×200 pixels (chat stickers and previews, not panels or emoji).")
+                    ActionSheetTextItem(title: "Reopen open chats to apply. Default: CPU (the Metal path adds GPU work and main-thread hops per frame without removing the CPU work). GPU renders animated stickers with Metal from a separate DCT frame cache; \"large\" means at least 200×200 pixels (chat stickers and previews, not panels or emoji).")
                 ]
                 for mode in ExperimentalUISettings.StickerRendererMode.allCases {
                     items.append(ActionSheetButtonItem(title: mode.debugTitle, color: .accent, action: { [weak actionSheet] in
@@ -1478,6 +1575,12 @@ func debugControllerEntries(environment: DebugControllerEntriesEnvironment, them
         // Performance: the frame-hitch log (the other performance switches are always on now, back-swipe preparation since 2026-12-01).
         entries.append(.performanceHeader(theme))
         entries.append(.frameHitchLog(experimentalSettings.frameHitchLog))
+        entries.append(.stickerClock(experimentalSettings.stickerClock))
+        entries.append(.stickerSurfaceContents(experimentalSettings.stickerSurfaceContents))
+        entries.append(.videoStickerHardwareVP9(experimentalSettings.videoStickerHardwareVP9))
+        entries.append(.gifHardwareDecode(experimentalSettings.gifHardwareDecode))
+        entries.append(.stickerMetalSurfaceOutput(experimentalSettings.stickerMetalSurfaceOutput))
+        entries.append(.stickerMetalInt16Coefficients(experimentalSettings.stickerMetalInt16Coefficients))
     }
 
     if isMainApp {

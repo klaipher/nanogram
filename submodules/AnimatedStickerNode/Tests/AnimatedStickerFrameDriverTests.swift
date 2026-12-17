@@ -56,8 +56,9 @@ final class AnimatedStickerFrameDriverTests: XCTestCase {
         }
     }
 
+    /// The timer clock: these tests are the old behaviour, which `AnimatedStickerClock.timer` keeps.
     private func makeDriver(queue: Queue, center: NotificationCenter) -> AnimatedStickerFrameDriver {
-        return AnimatedStickerFrameDriver(queue: queue, didEnterBackground: self.background, willEnterForeground: self.foreground, notificationCenter: center)
+        return AnimatedStickerFrameDriver(queue: queue, didEnterBackground: self.background, willEnterForeground: self.foreground, notificationCenter: center, clock: { .timer })
     }
 
     private func add(_ driver: AnimatedStickerFrameDriver, queue: Queue, id: Int, framesPerSecond: Int, repeats: Bool = true, log: Log) -> AnimatedStickerFrameDriver.Playback {

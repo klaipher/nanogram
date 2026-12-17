@@ -1,9 +1,9 @@
 import XCTest
 @testable import TelegramUIPreferences
 
-/// Large stickers on the Metal renderer and custom emoji on the YUVA path are on by default (both checked on
-/// the owner's iPhone). The settings blob is saved whole, so a phone that ever saved debug settings already
-/// holds the old defaults; it is upgraded once, and a choice made after that is kept.
+/// Stickers render on the CPU by default again (2026-12-17: the Metal path adds GPU work and main hops per frame without
+/// removing the CPU work) and custom emoji use the YUVA path. The settings blob is saved whole, so a phone that ever saved
+/// debug settings already holds the old defaults; it is upgraded once, and a choice made after that is kept.
 final class ExperimentalUISettingsDefaultsTests: XCTestCase {
     private func decode(_ json: String) throws -> ExperimentalUISettings {
         return try JSONDecoder().decode(ExperimentalUISettings.self, from: Data(json.utf8))
@@ -13,24 +13,68 @@ final class ExperimentalUISettingsDefaultsTests: XCTestCase {
         return try JSONDecoder().decode(ExperimentalUISettings.self, from: JSONEncoder().encode(settings))
     }
 
-    func testNewInstallsUseTheGPURenderers() {
+    func testNewInstallsUseTheCPUStickersAndTheBestStrategyEverywhere() {
         let settings = ExperimentalUISettings.defaultSettings
-        XCTAssertEqual(settings.stickerRendererMode, .gpuLarge)
+        XCTAssertEqual(settings.stickerRendererMode, .cpu)
+        XCTAssertEqual(settings.stickerClock, .displayLink)
+        XCTAssertTrue(settings.stickerSurfaceContents)
+        XCTAssertTrue(settings.videoStickerHardwareVP9)
+        XCTAssertTrue(settings.gifHardwareDecode)
+        XCTAssertFalse(settings.stickerMetalSurfaceOutput)
+        XCTAssertFalse(settings.stickerMetalInt16Coefficients)
         XCTAssertTrue(settings.compressedEmojiCache)
     }
 
-    func testAnEmptyBlobUsesTheGPURenderers() throws {
+    func testAnEmptyBlobUsesTheSameDefaults() throws {
         let settings = try self.decode("{}")
-        XCTAssertEqual(settings.stickerRendererMode, .gpuLarge)
-        XCTAssertTrue(settings.compressedEmojiCache)
+        XCTAssertEqual(settings, ExperimentalUISettings.defaultSettings)
+        XCTAssertEqual(settings.stickerRendererMode, .cpu)
     }
 
     func testSettingsSavedWithTheOldDefaultsAreUpgradedOnce() throws {
-        // What builds before this change wrote: both renderers on the CPU, no revision key.
+        // What builds before the GPU default wrote: both renderers on the CPU, no revision key.
         let settings = try self.decode(#"{"compressedEmojiCache": 0, "stickerRendererMode": "cpu", "fakeGlass": 1}"#)
-        XCTAssertEqual(settings.stickerRendererMode, .gpuLarge)
+        XCTAssertEqual(settings.stickerRendererMode, .cpu)
         XCTAssertTrue(settings.compressedEmojiCache)
         XCTAssertTrue(settings.fakeGlass, "other flags are kept")
+    }
+
+    /// Revision 1 wrote `gpuLarge` for everyone and every save writes the whole struct, so a stored `gpuLarge` (revision 1)
+    /// is the old default and moves to the new one; the same value saved at revision 2 is a choice.
+    func testTheOldGPULargeDefaultMovesToCPUOnceAndALaterChoiceIsKept() throws {
+        let old = try self.decode(#"{"compressedEmojiCache": 1, "stickerRendererMode": "gpuLarge", "nanogramDefaultsRevision": 1}"#)
+        XCTAssertEqual(old.stickerRendererMode, .cpu)
+        let blobWithoutRevision = try self.decode(#"{"stickerRendererMode": "gpuLarge"}"#)
+        XCTAssertEqual(blobWithoutRevision.stickerRendererMode, .cpu)
+        var chosen = old
+        chosen.stickerRendererMode = .gpuLarge
+        XCTAssertEqual(try self.roundTrip(chosen).stickerRendererMode, .gpuLarge, "picked after the upgrade: kept")
+        XCTAssertEqual(try self.roundTrip(try self.roundTrip(chosen)).stickerRendererMode, .gpuLarge)
+    }
+
+    func testTheNewSwitchesRoundTripAndOldBlobsGetTheirDefaults() throws {
+        var settings = try self.decode(#"{"nanogramDefaultsRevision": 1, "stickerRendererMode": "gpuAll"}"#)
+        XCTAssertEqual(settings.stickerRendererMode, .gpuAll, "an explicit GPU for all stays")
+        XCTAssertEqual(settings.stickerClock, .displayLink)
+        XCTAssertTrue(settings.stickerSurfaceContents)
+        XCTAssertTrue(settings.videoStickerHardwareVP9)
+        XCTAssertTrue(settings.gifHardwareDecode)
+        settings.stickerClock = .timer
+        settings.stickerSurfaceContents = false
+        settings.videoStickerHardwareVP9 = false
+        settings.gifHardwareDecode = false
+        settings.stickerMetalSurfaceOutput = true
+        settings.stickerMetalInt16Coefficients = true
+        let saved = try self.roundTrip(settings)
+        XCTAssertEqual(saved.stickerClock, .timer)
+        XCTAssertFalse(saved.stickerSurfaceContents)
+        XCTAssertFalse(saved.videoStickerHardwareVP9)
+        XCTAssertFalse(saved.gifHardwareDecode)
+        XCTAssertTrue(saved.stickerMetalSurfaceOutput)
+        XCTAssertTrue(saved.stickerMetalInt16Coefficients)
+        XCTAssertEqual(saved, settings)
+        let unknown = try self.decode(#"{"stickerClock": "somethingNew"}"#)
+        XCTAssertEqual(unknown.stickerClock, .displayLink, "an unknown value falls back to the default")
     }
 
     /// The Debug Settings glass-group switches were removed; a blob saved with some group switched off still decodes, to

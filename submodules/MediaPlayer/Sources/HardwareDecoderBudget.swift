@@ -62,10 +62,33 @@ public final class HardwareDecoderSlot {
 }
 
 public enum GifTileHardwareDecoding {
+    private static let enabled = NSLock()
+    private static var enabledValue = true
+
+    /// Debug Settings ▸ "GIFs: hardware decode". Off: GIFs decode with FFmpeg's software decoders only, never the
+    /// VideoToolbox hwaccel. Read when a GIF reader starts, so readers that exist keep their decoder.
+    public static var isEnabled: Bool {
+        get {
+            self.enabled.lock()
+            defer {
+                self.enabled.unlock()
+            }
+            return self.enabledValue
+        }
+        set {
+            self.enabled.lock()
+            self.enabledValue = newValue
+            self.enabled.unlock()
+        }
+    }
+
     public static let minimumLongSide = 320
     public static let budget = HardwareDecoderBudget(limit: 16)
 
     public static func wantsHardware(width: Int, height: Int, minimumLongSide: Int = GifTileHardwareDecoding.minimumLongSide) -> Bool {
+        guard self.isEnabled else {
+            return false
+        }
         return max(width, height) >= minimumLongSide
     }
 

@@ -38,6 +38,11 @@ public final class BatchVideoRenderingContext {
     }
     
     public final class TargetState {
+        /// A callback a little earlier than a frame's time still shows it: a 30 fps GIF on a 30 Hz link is due every
+        /// 33.3 ms and the callbacks come 33.3 ms +- a fraction of a millisecond apart, so without it every second
+        /// frame would wait a whole refresh more.
+        static let frameTimeTolerance: Double = 0.002
+        
         private var lastRenderedFrame: (timestamp: Double, pts: Double, duration: Double)?
         private(set) var sampleBuffers: [CMSampleBuffer] = []
         
@@ -60,7 +65,7 @@ public final class BatchVideoRenderingContext {
                     let ptsDifference = sampleBufferPts - lastRenderedFrame.pts
                     if ptsDifference < 0.0 {
                         // Loop
-                        if elapsedTime >= lastRenderedFrame.duration {
+                        if elapsedTime + TargetState.frameTimeTolerance >= lastRenderedFrame.duration {
                             self.lastRenderedFrame = (timestamp, sampleBufferPts, sampleBufferDuration)
                             self.sampleBuffers.removeFirst()
                             return sampleBuffer
@@ -68,7 +73,7 @@ public final class BatchVideoRenderingContext {
                             return nil
                         }
                     } else {
-                        if elapsedTime >= ptsDifference {
+                        if elapsedTime + TargetState.frameTimeTolerance >= ptsDifference {
                             self.lastRenderedFrame = (timestamp, sampleBufferPts, sampleBufferDuration)
                             self.sampleBuffers.removeFirst()
                             return sampleBuffer
@@ -127,7 +132,7 @@ public final class BatchVideoRenderingContext {
                     break outer
                 }
                 if self.reader == nil {
-                    let hardwareSlot = BatchVideoRenderingContext.hardwareReaders.tryAcquire()
+                    let hardwareSlot = GifTileHardwareDecoding.isEnabled && BatchVideoRenderingContext.hardwareReaders.tryAcquire()
                     let reader = FFMpegFileReader(
                         source: .file(self.dataPath),
                         // VideoToolbox costs a flat ~75 us of CPU per frame and hands its buffer
@@ -245,6 +250,9 @@ public final class BatchVideoRenderingContext {
     // Clips whose longer side is shorter decode in software, which costs less for them.
     fileprivate static let hardwareMinimumLongSide = 320
     
+    /// The shared display link's rate for the GIF panel (the content is 30 fps or less).
+    static let linkFramesPerSecond = 30
+    
     private let context: AccountContext
     
     private var targetContexts: [Int: TargetContext] = [:]
@@ -322,7 +330,8 @@ public final class BatchVideoRenderingContext {
     private func updateDisplayLink() {
         if !self.targetContexts.isEmpty {
             if self.displayLink == nil {
-                self.displayLink = SharedDisplayLinkDriver.shared.add { [weak self] _ in
+                // GIFs are 30 fps or less: ask the system for 15-30 Hz (preferred 30) instead of the default 60.
+                self.displayLink = SharedDisplayLinkDriver.shared.add(framesPerSecond: .fps(BatchVideoRenderingContext.linkFramesPerSecond)) { [weak self] _ in
                     guard let self else {
                         return
                     }

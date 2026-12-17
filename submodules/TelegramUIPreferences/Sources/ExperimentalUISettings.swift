@@ -19,6 +19,12 @@ public struct ExperimentalUISettings: Codable, Equatable {
         case gpuAll
     }
 
+    /// What ticks animated stickers; see `AnimatedStickerClock`. Read when stickers start playing.
+    public enum StickerClock: String, CaseIterable {
+        case displayLink
+        case timer
+    }
+
     public var keepChatNavigationStack: Bool
     public var skipReadHistory: Bool
     public var alwaysDisplayTyping: Bool
@@ -118,6 +124,18 @@ public struct ExperimentalUISettings: Codable, Equatable {
     /// Widgets, Live Activities and App Intents beyond the SiriKit widgets. Off by default.
     public var nanogramGlanceables: Bool
     public var stickerRendererMode: StickerRendererMode
+    /// What ticks the animated stickers: the display link (default) or the previous GCD timer.
+    public var stickerClock: StickerClock
+    /// Sticker frames as IOSurface layer contents (default on).
+    public var stickerSurfaceContents: Bool
+    /// Hardware VP9 decoding of video stickers (default on).
+    public var videoStickerHardwareVP9: Bool
+    /// FFmpeg's VideoToolbox hwaccel for GIFs (default on).
+    public var gifHardwareDecode: Bool
+    /// Metal stickers output IOSurfaces, batched per tick (default off).
+    public var stickerMetalSurfaceOutput: Bool
+    /// Metal stickers' Huffman decoder writes Int16 coefficients (default off).
+    public var stickerMetalInt16Coefficients: Bool
 
     public static let concurrentAudioSessionDefaultsKey = "telegram.experimental.concurrentAudioSession"
 
@@ -208,7 +226,13 @@ public struct ExperimentalUISettings: Codable, Equatable {
         settingsV2: Bool = false,
         useModernVideoMessagePipeline: Bool? = nil,
         videoMessageCameraMode: VideoMessageCameraMode = .hdBilinear,
-        stickerRendererMode: StickerRendererMode = .gpuLarge,
+        stickerRendererMode: StickerRendererMode = .cpu,
+        stickerClock: StickerClock = .displayLink,
+        stickerSurfaceContents: Bool = true,
+        videoStickerHardwareVP9: Bool = true,
+        gifHardwareDecode: Bool = true,
+        stickerMetalSurfaceOutput: Bool = false,
+        stickerMetalInt16Coefficients: Bool = false,
         showCrashReportAlerts: Bool? = nil,
         groupCallCaptionsEnabled: Bool = false,
         groupCallCaptionsLocale: String? = nil,
@@ -266,6 +290,12 @@ public struct ExperimentalUISettings: Codable, Equatable {
         self.concurrentAudioSession = concurrentAudioSession
         self.videoMessageCloseFocus = videoMessageCloseFocus
         self.stickerRendererMode = stickerRendererMode
+        self.stickerClock = stickerClock
+        self.stickerSurfaceContents = stickerSurfaceContents
+        self.videoStickerHardwareVP9 = videoStickerHardwareVP9
+        self.gifHardwareDecode = gifHardwareDecode
+        self.stickerMetalSurfaceOutput = stickerMetalSurfaceOutput
+        self.stickerMetalInt16Coefficients = stickerMetalInt16Coefficients
         self.frameHitchLog = frameHitchLog
         self.callsAdvancedDucking = callsAdvancedDucking
         self.callsGroupNoiseMode = callsGroupNoiseMode
@@ -275,8 +305,9 @@ public struct ExperimentalUISettings: Codable, Equatable {
     
     /// Revision of Nanogram's defaults that a saved blob was written with. Revision 1 turned on large
     /// stickers on the Metal renderer and custom emoji on the YUVA path. Every save writes the current
-    /// revision, so an older blob is upgraded once and a later choice is kept.
-    static let nanogramDefaultsRevision: Int32 = 1
+    /// revision, so an older blob is upgraded once and a later choice is kept. Revision 2 made the CPU renderer the
+    /// default again (the Metal path adds GPU work and main hops without removing the CPU work).
+    static let nanogramDefaultsRevision: Int32 = 2
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: StringCodingKey.self)
@@ -331,7 +362,13 @@ public struct ExperimentalUISettings: Codable, Equatable {
         self.groupCallCaptionsEnabled = try container.decodeIfPresent(Bool.self, forKey: "groupCallCaptionsEnabled") ?? false
         self.groupCallCaptionsLocale = try container.decodeIfPresent(String.self, forKey: "groupCallCaptionsLocale")
         self.concurrentAudioSession = try container.decodeIfPresent(Bool.self, forKey: "concurrentAudioSession") ?? true
-        self.stickerRendererMode = (try container.decodeIfPresent(String.self, forKey: "stickerRendererMode")).flatMap(StickerRendererMode.init(rawValue:)) ?? .gpuLarge
+        self.stickerRendererMode = (try container.decodeIfPresent(String.self, forKey: "stickerRendererMode")).flatMap(StickerRendererMode.init(rawValue:)) ?? .cpu
+        self.stickerClock = (try container.decodeIfPresent(String.self, forKey: "stickerClock")).flatMap(StickerClock.init(rawValue:)) ?? .displayLink
+        self.stickerSurfaceContents = try container.decodeIfPresent(Bool.self, forKey: "stickerSurfaceContents") ?? true
+        self.videoStickerHardwareVP9 = try container.decodeIfPresent(Bool.self, forKey: "videoStickerHardwareVP9") ?? true
+        self.gifHardwareDecode = try container.decodeIfPresent(Bool.self, forKey: "gifHardwareDecode") ?? true
+        self.stickerMetalSurfaceOutput = try container.decodeIfPresent(Bool.self, forKey: "stickerMetalSurfaceOutput") ?? false
+        self.stickerMetalInt16Coefficients = try container.decodeIfPresent(Bool.self, forKey: "stickerMetalInt16Coefficients") ?? false
         // Stored under a new key since the default became on: every blob saved before that holds `false` under
         // the old "videoMessageCloseFocus" key whether or not the user touched the switch, so it is ignored.
         self.videoMessageCloseFocus = try container.decodeIfPresent(Bool.self, forKey: "videoMessageCloseFocusOn") ?? true
@@ -359,6 +396,12 @@ public struct ExperimentalUISettings: Codable, Equatable {
                 self.stickerRendererMode = .gpuLarge
             }
             self.compressedEmojiCache = true
+        }
+        if savedDefaultsRevision < 2 && self.stickerRendererMode == .gpuLarge {
+            // Saved while `.gpuLarge` was the default (revision 1 wrote it for everyone, and every save writes the whole
+            // struct), so it is the old default and not a choice. The default is the CPU renderer now. A `.gpuAll` is
+            // a choice and stays; an explicit `.gpuLarge` has to be picked again.
+            self.stickerRendererMode = .cpu
         }
     }
     
@@ -410,6 +453,12 @@ public struct ExperimentalUISettings: Codable, Equatable {
         try container.encodeIfPresent(self.groupCallCaptionsLocale, forKey: "groupCallCaptionsLocale")
         try container.encode(self.concurrentAudioSession, forKey: "concurrentAudioSession")
         try container.encode(self.stickerRendererMode.rawValue, forKey: "stickerRendererMode")
+        try container.encode(self.stickerClock.rawValue, forKey: "stickerClock")
+        try container.encode(self.stickerSurfaceContents, forKey: "stickerSurfaceContents")
+        try container.encode(self.videoStickerHardwareVP9, forKey: "videoStickerHardwareVP9")
+        try container.encode(self.gifHardwareDecode, forKey: "gifHardwareDecode")
+        try container.encode(self.stickerMetalSurfaceOutput, forKey: "stickerMetalSurfaceOutput")
+        try container.encode(self.stickerMetalInt16Coefficients, forKey: "stickerMetalInt16Coefficients")
         try container.encode(self.videoMessageCloseFocus, forKey: "videoMessageCloseFocusOn")
         try container.encode(self.frameHitchLog, forKey: "frameHitchLog")
         try container.encode(self.callsAdvancedDucking, forKey: "callsAdvancedDuckingOptIn")

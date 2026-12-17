@@ -1,7 +1,19 @@
 import Foundation
 import SwiftSignalKit
+import Display
 
-/// The one timer that ticks every playing `DefaultAnimatedStickerNodeImpl` (owner decision 2026-12-02).
+/// The one clock that ticks every playing `DefaultAnimatedStickerNodeImpl` (owner decision 2026-12-02).
+///
+/// Since 2026-12-17 the clock is the app's shared display link by default (`AnimatedStickerClock.displayLink`): one tick
+/// per display refresh, on which each due sticker advances when its own next frame time (its rate's grid, as below) is
+/// at or before the link's target timestamp. Stickers keep their own rates and phases, a late refresh fires a sticker
+/// once, and every due sticker of a tick goes to the main thread in one block, as with the timer. The link asks the
+/// system for 15-30 Hz (preferred 30) while no sticker runs above 30 fps and 30-60 Hz (preferred 60) otherwise, is
+/// added while a sticker plays and removed when none does (no idle wake-ups), and in Low Power Mode or at a serious
+/// thermal state each sticker shows every second frame of its own clock (the animation keeps its speed). The GCD timer
+/// below is the previous clock, kept behind `AnimatedStickerClock.timer` (Debug Settings ▸ "Stickers: clock").
+///
+/// The timer clock, as it was written:
 ///
 /// Each sticker used to run its own repeating timer on the decode queue, and every fire sent its frame to the main thread
 /// on its own: N stickers on screen cost N decode-queue wake-ups and N main-thread wake-ups per frame period. Here one
@@ -54,6 +66,75 @@ final class AnimatedStickerFrameDriver {
         let takeFrame: TakeFrame
         /// After the frames went to the main thread: decodes the sticker's next frame.
         let prepareNextFrame: () -> Void
+        /// Display-link clock under Low Power Mode or thermal pressure: drops this many decoded frames before the tick's
+        /// one, so the sticker keeps its speed at half the refreshes. Nil for none.
+        let skipFrames: ((Int) -> Void)?
+    }
+
+    /// A display link the driver asked for, as the driver sees it. `invalidate` stops it, on the main thread.
+    protocol ClockLink: AnyObject {
+        func invalidate()
+    }
+
+    /// Makes a display link at `framesPerSecond` (30 or 60) whose handler runs on the main thread once per tick with the
+    /// target timestamp of the refresh, in nanoseconds of uptime. Tests replace it.
+    typealias LinkFactory = (_ framesPerSecond: Int, _ handler: @escaping (UInt64) -> Void) -> ClockLink
+
+    private final class SharedLink: ClockLink {
+        private let link: SharedDisplayLinkDriver.Link
+
+        init(framesPerSecond: Int, handler: @escaping (UInt64) -> Void) {
+            self.link = SharedDisplayLinkDriver.shared.add(framesPerSecond: .fps(framesPerSecond), { _ in
+                let target: UInt64
+                if let timestamp = SharedDisplayLinkDriver.shared.lastTargetTimestamp, timestamp.isFinite, timestamp > 0.0 {
+                    target = UInt64(timestamp * 1_000_000_000.0)
+                } else {
+                    target = DispatchTime.now().uptimeNanoseconds
+                }
+                handler(target)
+            })
+            self.link.isPaused = false
+        }
+
+        func invalidate() {
+            self.link.isPaused = true
+            self.link.invalidate()
+        }
+    }
+
+    /// The default link factory: the app's shared display link.
+    static let sharedLinkFactory: LinkFactory = { framesPerSecond, handler in
+        return SharedLink(framesPerSecond: framesPerSecond, handler: handler)
+    }
+
+    /// The display link of the driver, main thread only: at most one, at the rate the driver last asked for.
+    private final class LinkHost {
+        private var link: ClockLink?
+        private var framesPerSecond: Int?
+
+        func apply(framesPerSecond: Int?, factory: LinkFactory, handler: @escaping (UInt64) -> Void) {
+            assert(Thread.isMainThread)
+            if framesPerSecond == self.framesPerSecond {
+                return
+            }
+            self.framesPerSecond = framesPerSecond
+            self.link?.invalidate()
+            self.link = nil
+            if let framesPerSecond {
+                self.link = factory(framesPerSecond, handler)
+            }
+        }
+
+        deinit {
+            let link = self.link
+            if Thread.isMainThread {
+                link?.invalidate()
+            } else {
+                Queue.mainQueue().async {
+                    link?.invalidate()
+                }
+            }
+        }
     }
 
     private let queue: Queue
@@ -66,12 +147,41 @@ final class AnimatedStickerFrameDriver {
     private let notificationCenter: NotificationCenter
     private var observers: [NSObjectProtocol] = []
 
+    private let clockProvider: () -> AnimatedStickerClock
+    private let rateDivisorProvider: () -> Int
+    private let linkFactory: LinkFactory
+    /// The clock the stickers that play now were started on; read again when the first sticker starts after none played.
+    private var activeClock: AnimatedStickerClock
+    private let linkHost = LinkHost()
+    /// The newest link target not yet handled, nanoseconds of uptime: link events that arrive while the queue is busy
+    /// join into one tick.
+    private let pendingTarget = Atomic<UInt64?>(value: nil)
+    private var linkFramesPerSecond: Int?
+
     /// - Parameters:
     ///   - didEnterBackground: posted when the app leaves (`UIApplication.didEnterBackgroundNotification`): nothing ticks.
     ///   - willEnterForeground: posted when it comes back: the stickers go on, each one interval from then.
-    init(queue: Queue, didEnterBackground: Notification.Name, willEnterForeground: Notification.Name, notificationCenter: NotificationCenter = .default) {
+    ///   - clock: which clock new playback starts on; default the process-wide choice.
+    ///   - rateDivisor: 2 to halve the display-link rates (Low Power Mode, thermal pressure), else 1; default from `ProcessInfo`.
+    ///     Re-read when the system posts a power-state or thermal-state notification on `notificationCenter`.
+    init(queue: Queue, didEnterBackground: Notification.Name, willEnterForeground: Notification.Name, notificationCenter: NotificationCenter = .default, clock: @escaping () -> AnimatedStickerClock = { AnimatedStickerClock.processWide }, rateDivisor: @escaping () -> Int = { AnimatedStickerClockPolicy.currentRateDivisor }, linkFactory: @escaping LinkFactory = AnimatedStickerFrameDriver.sharedLinkFactory) {
         self.queue = queue
         self.notificationCenter = notificationCenter
+        self.clockProvider = clock
+        self.rateDivisorProvider = rateDivisor
+        self.linkFactory = linkFactory
+        self.activeClock = clock()
+        for name in [Notification.Name.NSProcessInfoPowerStateDidChange, ProcessInfo.thermalStateDidChangeNotification] {
+            self.observers.append(notificationCenter.addObserver(forName: name, object: nil, queue: nil, using: { [weak self] _ in
+                guard let self else {
+                    return
+                }
+                self.queue.async {
+                    self.updateRateDivisor()
+                    self.rearm()
+                }
+            }))
+        }
         self.observers.append(notificationCenter.addObserver(forName: didEnterBackground, object: nil, queue: nil, using: { [weak self] _ in
             guard let self else {
                 return
@@ -101,21 +211,33 @@ final class AnimatedStickerFrameDriver {
     }
 
     /// Starts a sticker's frames, on the decode queue: the first one interval after now (`repeats` false: that one only).
-    func add(framesPerSecond: Int, repeats: Bool, takeFrame: @escaping TakeFrame, prepareNextFrame: @escaping () -> Void) -> Playback {
+    func add(framesPerSecond: Int, repeats: Bool, takeFrame: @escaping TakeFrame, prepareNextFrame: @escaping () -> Void, skipFrames: ((Int) -> Void)? = nil) -> Playback {
         assert(self.queue.isCurrent())
+        if self.schedule.isEmpty {
+            // Nothing played: the clock choice and the power state are read again.
+            self.activeClock = self.clockProvider()
+            self.updateRateDivisor()
+        }
         self.nextId += 1
         let id = self.nextId
         let playback = Playback(id: id, driver: self)
-        self.registrations[id] = Registration(playback: playback, takeFrame: takeFrame, prepareNextFrame: prepareNextFrame)
+        self.registrations[id] = Registration(playback: playback, takeFrame: takeFrame, prepareNextFrame: prepareNextFrame, skipFrames: skipFrames)
         self.schedule.add(id: id, framesPerSecond: framesPerSecond, repeats: repeats, now: DispatchTime.now().uptimeNanoseconds)
         self.rearm()
         return playback
     }
 
-    /// Tests, on the queue: whether the timer waits for a frame time (false: parked).
+    /// Tests, on the queue: whether the clock waits for a frame time (false: parked): the timer is armed, or the display
+    /// link is wanted.
     var isArmedForTesting: Bool {
         assert(self.queue.isCurrent())
-        return self.armedDeadline != nil
+        return self.armedDeadline != nil || self.linkFramesPerSecond != nil
+    }
+
+    /// The divisor of the stickers' rates now (1, or 2 under power saving). The timer clock never halves.
+    private func updateRateDivisor() {
+        let divisor = self.activeClock == .displayLink ? self.rateDivisorProvider() : 1
+        self.schedule.setRateDivisor(divisor, now: DispatchTime.now().uptimeNanoseconds)
     }
 
     private func remove(id: Int) {
@@ -128,6 +250,56 @@ final class AnimatedStickerFrameDriver {
 
     /// Points the timer at the next frame time, or parks it when nothing plays or the app is in the background.
     private func rearm() {
+        switch self.activeClock {
+        case .timer:
+            self.setLink(framesPerSecond: nil)
+            self.rearmTimer()
+        case .displayLink:
+            self.parkTimer()
+            let wanted = self.isInBackground ? nil : self.schedule.highestRate.map { AnimatedStickerClockPolicy.linkFramesPerSecond(highestRate: $0) }
+            self.setLink(framesPerSecond: wanted)
+        }
+    }
+
+    private func parkTimer() {
+        if self.armedDeadline != nil || self.timer != nil {
+            self.armedDeadline = nil
+            self.timer?.schedule(deadline: .distantFuture, leeway: .nanoseconds(0))
+        }
+    }
+
+    /// Display-link clock: asks the main thread for the link at `framesPerSecond`, or for none.
+    private func setLink(framesPerSecond: Int?) {
+        if framesPerSecond == self.linkFramesPerSecond {
+            return
+        }
+        self.linkFramesPerSecond = framesPerSecond
+        let host = self.linkHost
+        let factory = self.linkFactory
+        Queue.mainQueue().async { [weak self] in
+            host.apply(framesPerSecond: framesPerSecond, factory: factory, handler: { target in
+                self?.linkFired(target: target)
+            })
+        }
+    }
+
+    /// Main thread: one refresh. Events that pile up while the decode queue is busy become one tick, at the newest target.
+    private func linkFired(target: UInt64) {
+        if self.pendingTarget.swap(target) != nil {
+            return
+        }
+        self.queue.async { [weak self] in
+            guard let self, let target = self.pendingTarget.swap(nil) else {
+                return
+            }
+            if self.activeClock != .displayLink {
+                return
+            }
+            self.tick(now: target)
+        }
+    }
+
+    private func rearmTimer() {
         let deadline = self.isInBackground ? nil : self.schedule.nextDeadline()
         if deadline == self.armedDeadline {
             return
@@ -153,12 +325,15 @@ final class AnimatedStickerFrameDriver {
         }
     }
 
-    private func tick() {
-        self.armedDeadline = nil
+    private func tick(now: UInt64? = nil) {
+        if now == nil {
+            self.armedDeadline = nil
+        }
         if self.isInBackground {
             return
         }
-        let due = self.schedule.takeDue(now: DispatchTime.now().uptimeNanoseconds)
+        let divisor = self.schedule.rateDivisor
+        let due = self.schedule.takeDue(now: now ?? DispatchTime.now().uptimeNanoseconds)
         var mainWork: [(AnimationRenderHopBatch?) -> Void] = []
         var fired: [Registration] = []
         for id in due {
@@ -169,6 +344,9 @@ final class AnimatedStickerFrameDriver {
             // Stopped on the main thread after this tick began, or released: its removal is on the way.
             guard let playback = registration.playback, playback.isValid else {
                 continue
+            }
+            if divisor > 1 {
+                registration.skipFrames?(divisor - 1)
             }
             if let work = registration.takeFrame() {
                 mainWork.append(work)

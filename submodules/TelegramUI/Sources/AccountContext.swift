@@ -32,6 +32,8 @@ import WalletConnectScreen
 import AlertUI
 import MetalEngine
 import AnimatedStickerNode
+import AnimationCompression
+import UniversalMediaPlayer
 import MessageWidget
 import ChatListV2Model
 import SettingsModel
@@ -416,7 +418,7 @@ public final class AccountContextImpl: AccountContext {
         })
         self.animationRenderer = DCTMultiAnimationRendererImpl()
         (self.animationRenderer as? DCTMultiAnimationRendererImpl)?.useYuvA = sharedContext.immediateExperimentalUISettings.compressedEmojiCache
-        AnimatedStickerRendererMode.processWide = AnimatedStickerRendererMode(sharedContext.immediateExperimentalUISettings.stickerRendererMode)
+        applyRenderStrategy(sharedContext.immediateExperimentalUISettings)
         MessageWidgetIsolation.usesExtension = sharedContext.immediateExperimentalUISettings.widgetsInExtension
         MessageWidgetEngine.debugOverride = MessageWidgetEngine.Override(rawValue: sharedContext.immediateExperimentalUISettings.widgetEngine) ?? .server
         
@@ -682,7 +684,7 @@ public final class AccountContextImpl: AccountContext {
                 return
             }
             (self.animationRenderer as? DCTMultiAnimationRendererImpl)?.useYuvA = settings.compressedEmojiCache
-            AnimatedStickerRendererMode.processWide = AnimatedStickerRendererMode(settings.stickerRendererMode)
+            applyRenderStrategy(settings)
             // Debug Settings ▸ "Widgets in the runtime extension": widgets booted from now on.
             MessageWidgetIsolation.usesExtension = settings.widgetsInExtension
             MessageWidgetEngine.debugOverride = MessageWidgetEngine.Override(rawValue: settings.widgetEngine) ?? .server
@@ -1419,6 +1421,34 @@ private extension AccountContextImpl {
         if case let .url(url) = target {
             self.sharedContext.openExternalUrl(context: self, urlContext: .external, url: url, forceExternal: true,
                 presentationData: self.sharedContext.currentPresentationData.with { $0 }, navigationController: nil, dismissInput: {})
+        }
+    }
+}
+
+private let renderStrategyLogged = Atomic<Bool>(value: false)
+
+/// Applies the Debug Settings render-strategy switches (sticker renderer, clock, surface contents, hardware VP9 and
+/// GIF decode) and logs the active strategy once per launch, so a report from a device says what ran.
+private func applyRenderStrategy(_ settings: ExperimentalUISettings) {
+    AnimatedStickerRendererMode.processWide = AnimatedStickerRendererMode(settings.stickerRendererMode)
+    AnimatedStickerClock.processWide = AnimatedStickerClock(settings.stickerClock)
+    SoftwareAnimationSurfaceSettings.usesSurfaceContents = settings.stickerSurfaceContents
+    VideoStickerHardwareVP9.isEnabled = settings.videoStickerHardwareVP9
+    GifTileHardwareDecoding.isEnabled = settings.gifHardwareDecode
+    MetalPathOptions.useSurfaceOutput = settings.stickerMetalSurfaceOutput
+    MetalPathOptions.useInt16Coefficients = settings.stickerMetalInt16Coefficients
+    if !renderStrategyLogged.swap(true) {
+        Logger.shared.log("RenderStrategy", "stickerRenderer=\(settings.stickerRendererMode.rawValue) stickerClock=\(settings.stickerClock.rawValue) stickerSurfaceContents=\(settings.stickerSurfaceContents) videoStickerHardwareVP9=\(settings.videoStickerHardwareVP9) gifHardwareDecode=\(settings.gifHardwareDecode) metalSurfaceOutput=\(settings.stickerMetalSurfaceOutput) metalInt16Coefficients=\(settings.stickerMetalInt16Coefficients)")
+    }
+}
+
+private extension AnimatedStickerClock {
+    init(_ clock: ExperimentalUISettings.StickerClock) {
+        switch clock {
+        case .displayLink:
+            self = .displayLink
+        case .timer:
+            self = .timer
         }
     }
 }

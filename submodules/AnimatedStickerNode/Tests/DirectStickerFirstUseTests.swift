@@ -44,12 +44,19 @@ private func spin(timeout: Double, _ condition: () -> Bool) -> Bool {
 final class DirectStickerFirstUseTests: XCTestCase {
     private let directory = NSTemporaryDirectory() + "direct-sticker-first-use-" + UUID().uuidString
 
+    private var savedClock: AnimatedStickerClock = .displayLink
+
     override func setUp() {
         super.setUp()
+        // The shared display link does not run in the test host (the app is never active), so these tests that play real
+        // nodes use the timer clock; the display-link clock has its own tests (AnimatedStickerDisplayLinkClockTests).
+        self.savedClock = AnimatedStickerClock.processWide
+        AnimatedStickerClock.processWide = .timer
         try? FileManager.default.createDirectory(atPath: self.directory, withIntermediateDirectories: true)
     }
 
     override func tearDown() {
+        AnimatedStickerClock.processWide = self.savedClock
         try? FileManager.default.removeItem(atPath: self.directory)
         super.tearDown()
     }

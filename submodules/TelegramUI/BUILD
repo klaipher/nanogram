@@ -152,6 +152,7 @@ swift_library(
         "//submodules/CheckNode:CheckNode",
         "//submodules/AnimationUI:AnimationUI",
         "//submodules/AnimatedStickerNode:AnimatedStickerNode",
+        "//submodules/AnimationCompression:AnimationCompression",
         "//submodules/TelegramAnimatedStickerNode:TelegramAnimatedStickerNode",
         "//submodules/ActionSheetPeerItem:ActionSheetPeerItem",
         "//submodules/TelegramUI/Components/ComposePollScreen",
