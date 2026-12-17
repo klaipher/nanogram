@@ -236,6 +236,34 @@ final class DCTFrameLeakWitnessesTests: XCTestCase {
         XCTAssertTrue(line.contains("FOUND: animation \"fade\" CABasicAnimation(contents).fromValue of CALayer < window CALayer"), line)
     }
 
+    // The search never asks Core Animation for presentation layers: that copies each layer through `init(layer:)`, which
+    // a layer class may not implement (MediaPlayerNodeLayer traps; TestFlight 202612170103 crashed in a video preview).
+    func testSearchDoesNotCopyLayersForPresentation() throws {
+        // One window for the whole test run: freeing a shown window traps the next suite's run-loop spin.
+        let window = DCTFrameLeakWitnessesTests.presentationTestWindow
+        window.isHidden = false
+        let animated = NoPresentationCopyLayer()
+        animated.frame = CGRect(x: 0.0, y: 0.0, width: 10.0, height: 10.0)
+        window.layer.addSublayer(animated)
+        let animation = CABasicAnimation(keyPath: "opacity")
+        animation.fromValue = 0.0
+        animation.toValue = 1.0
+        animation.duration = 1000.0
+        animated.add(animation, forKey: "fade")
+        CATransaction.flush()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+        NoPresentationCopyLayer.copies = 0
+        let store = self.makeStore()
+        let length = self.recordDeath(store: store, side: 20, keep: { _ in })
+        let _ = self.fullReport(store: store, length: length, windowLayers: [window.layer])
+        XCTAssertEqual(NoPresentationCopyLayer.copies, 0)
+        animated.removeAllAnimations()
+        animated.removeFromSuperlayer()
+        window.isHidden = true
+    }
+
+    private static let presentationTestWindow = UIWindow(frame: CGRect(x: 0.0, y: 0.0, width: 100.0, height: 100.0))
+
     // Held by something that is not a layer: reported as not found.
     func testHeldWitnessOutsideLayersIsNotFound() throws {
         let store = self.makeStore()
@@ -379,5 +407,23 @@ final class DCTFrameLeakWitnessesTests: XCTestCase {
         XCTAssertEqual(DCTFrameLeakWitnesses.shortTypeName(MultiAnimationRenderTarget.self), "MultiAnimationRenderTarget")
         XCTAssertEqual(DCTFrameLeakWitnesses.shortTypeName(DCTFrameLeakWitnessesTests.self), "DCTFrameLeakWitnessesTests")
         XCTAssertEqual(DCTFrameLeakWitnesses.shortTypeName(ContentsTarget.self), "DCTFrameLeakWitnessesTests.ContentsTarget")
+    }
+}
+
+// Counts the copies Core Animation makes for presentation layers (the app's MediaPlayerNodeLayer has no init(layer:)).
+private final class NoPresentationCopyLayer: CALayer {
+    static var copies = 0
+
+    override init() {
+        super.init()
+    }
+
+    override init(layer: Any) {
+        NoPresentationCopyLayer.copies += 1
+        super.init(layer: layer)
+    }
+
+    required init?(coder: NSCoder) {
+        return nil
     }
 }

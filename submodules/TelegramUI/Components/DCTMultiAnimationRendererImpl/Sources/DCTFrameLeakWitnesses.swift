@@ -757,9 +757,9 @@ struct DCTWitnessSearch {
             self.visited.insert(id)
             self.layersScanned += 1
             self.check(layer.contents, how: "contents", on: layer)
-            if let presentation = layer.presentation(), presentation !== layer {
-                self.check(presentation.contents, how: "presentation contents", on: layer)
-            }
+            // Never `layer.presentation()`: it makes Core Animation copy the layer through `init(layer:)`, which
+            // layer classes such as MediaPlayerNodeLayer do not implement, so the copy traps (TestFlight
+            // 202612170103 crashed in a video preview here). Model contents and the animations below are enough.
             for key in layer.animationKeys() ?? [] {
                 if let animation = layer.animation(forKey: key) {
                     self.checkAnimation(animation, key: key, on: layer, depth: 0)

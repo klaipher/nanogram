@@ -4,6 +4,8 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- **Crash fix: the memory log's leak-witness search no longer asks Core Animation for presentation layers.** `layer.presentation()` copies a layer through `init(layer:)`, which `MediaPlayerNodeLayer` does not implement, so TestFlight 202612170103 trapped in `MediaPlayerNodeLayer.init(layer:)` < `DCTWitnessSearch.walk(root:)` while a video preview played and the 64x64 site was over its threshold (TestFlight crash 2026-12-17 09:14). The walk reads model contents and animations only (`DCTFrameLeakWitnesses.swift`); test `testSearchDoesNotCopyLayersForPresentation`.
+
 ## 13.5 (202612170103) — 2026-12-17 — 9b8cc8a63 (TestFlight; since 202612162201 / d59a25d69)
 
 Built from r1215/integration 9b8cc8a63 (`git log d59a25d69..9b8cc8a63`: the shared manifest move 7fcb598fd, the 202612162201 record, the leak-witness diagnostics 504fccc46). Tests before the build: `DCTMultiAnimationRendererImplTests` (87, incl. 15 `DCTFrameLeakWitnessesTests`); the push of 7fcb598fd ran `TelegramCoreTests` (802 s), `TelegramCoreTestsLeanSyncCore` (1071 s), `TelegramCoreTestsOneMachine` (1019 s), all passed. What to Test: `~/traces/r1215/release-notes/r6/ios-whats-new.txt`. Needs on device: a Send Report after 10-15 min in the chat that leaks 64x64 emoji frames, the chat closed a minute before (lines "Memory bitmap witnesses", "targets", "frame deaths").
