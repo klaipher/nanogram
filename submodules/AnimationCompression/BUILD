@@ -100,6 +100,8 @@ swift_library(
     ]),
     deps = [
         ":AnimationCompression",
+        ":DctHuffman",
+        "//submodules/Components/MetalImageView:MetalImageView",
     ],
 )
 

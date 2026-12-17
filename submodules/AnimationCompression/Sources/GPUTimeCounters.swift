@@ -51,6 +51,14 @@ public final class GPUTimeCounters: @unchecked Sendable {
         self.lock.unlock()
     }
 
+    /// Sends a line of another counter set through the same reporter.
+    func emit(_ line: String) {
+        self.lock.lock()
+        let reporter = self.reporter
+        self.lock.unlock()
+        reporter?(line)
+    }
+
     public func snapshot(_ kind: Kind) -> Totals {
         self.lock.lock()
         defer {

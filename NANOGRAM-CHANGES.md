@@ -10,6 +10,7 @@ marked (check) were not re-verified against the code; correct them on the next c
 
 ### r1215 second fix round (iOS, 2026-12-16)
 
+- **Metal sticker renderer** (`AnimationCompression`, `MetalImageView`, `CompressedAnimationRenderer`): optional IOSurface output with a surface pool, off-main per-tick batched encoding (one command buffer and one main hop per tick) and Int16 DCT coefficient planes; off by default until a device comparison. Upstream draws every sticker with the CPU renderer.
 - Power Saving's system trigger is the thermal state and Low Power Mode; iOS 27's reduced-resource-usage preference is logged, not acted on (upstream has neither: battery only).
 - Sticker/emoji keyboard panels follow `energyUsageSettingsUpdates` (upstream reads the settings only on update).
 - `contacts.getStatuses` once per 2 minutes from every trigger (upstream: the launch path has no window).

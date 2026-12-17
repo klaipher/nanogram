@@ -68,6 +68,7 @@ swift_library(
         "//submodules/MediaResources:MediaResources",
         "//submodules/AnimationCompression:AnimationCompression",
         "//submodules/AnimationCompression:DctHuffman",
+        "//submodules/Components/MetalImageView:MetalImageView",
     ],
 )
 

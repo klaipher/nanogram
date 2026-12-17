@@ -41,7 +41,9 @@ final class CompressedAnimationRenderer: ASDisplayNode, AnimationRenderer {
         init(device: MTLDevice) {
             super.init(frame: CGRect())
             
-            (self.layer as! MetalImageLayer).renderer.device = device
+            if let layer = self.layer as? MetalImageLayer {
+                layer.renderer.device = device
+            }
         }
 
         required init?(coder: NSCoder) {
@@ -79,29 +81,73 @@ final class CompressedAnimationRenderer: ASDisplayNode, AnimationRenderer {
         self.layer.backgroundColor = nil
     }
         
+    /// Frames through the surface path (`MetalPathOptions.useSurfaceOutput`): the tick's frames are set up and
+    /// encoded together on `queue`, off the main thread, in one command buffer (see `CompressedImageRenderer.renderBatched`);
+    /// if the layer cannot use surfaces the frame goes the legacy way on the main thread, `legacy`.
+    private func renderThroughSurface(layer: MetalImageLayer, queue: Queue, input: CompressedFrameInput, hopBatch: AnimationRenderHopBatch?, completion: @escaping () -> Void, legacy: @escaping () -> Void) {
+        let renderer = self.renderer
+        let frameCompletion: () -> Void = { [weak self] in
+            self?.updateHighlightedContentNode()
+            completion()
+        }
+        AnimationRenderHopBatch.dispatch(hopBatch, queue: queue) {
+            let result = renderer.renderBatched(layer: layer, input: input, scheduleFlush: { flush in
+                // Runs after the tick's other frames (this work is one block of the serial `queue`).
+                queue.async(flush)
+            }, completion: frameCompletion)
+            return {
+                if case .unavailable = result {
+                    legacy()
+                }
+            }
+        }
+    }
+    
     func render(queue: Queue, width: Int, height: Int, bytesPerRow: Int, data: Data, type: AnimationRendererFrameType, mulAlpha: Bool, completion: @escaping () -> Void, averageColor: ((UIColor) -> Void)?, hopBatch: AnimationRenderHopBatch?) {
         guard let layer = self.layer as? MetalImageLayer else {
             completion()
             return
         }
+        let useSurface = MetalPathOptions.useSurfaceOutput
         switch type {
         case .dct:
-            self.renderer.renderIdct(layer: layer, compressedImage: AnimationCompressor.CompressedImageData(data: data), completion: { [weak self] in
-                self?.updateHighlightedContentNode()
-                completion()
-            })
-        case .argb:
-            self.renderer.renderRgb(layer: layer, width: width, height: height, bytesPerRow: bytesPerRow, data: data, multiplyAlpha: mulAlpha, completion: { [weak self] in
-                self?.updateHighlightedContentNode()
-                completion()
-            })
-        case .yuva:
-            switch compressedAnimationYuvaDrawing(width: width, height: height, dataCount: data.count) {
-            case .planes:
-                self.renderer.renderYuva(layer: layer, width: width, height: height, data: data, completion: { [weak self] in
+            let legacy: () -> Void = { [weak self] in
+                self?.renderer.renderIdct(layer: layer, compressedImage: AnimationCompressor.CompressedImageData(data: data), completion: { [weak self] in
                     self?.updateHighlightedContentNode()
                     completion()
                 })
+            }
+            if useSurface {
+                self.renderThroughSurface(layer: layer, queue: queue, input: .idct(data), hopBatch: hopBatch, completion: completion, legacy: legacy)
+            } else {
+                legacy()
+            }
+        case .argb:
+            let legacy: () -> Void = { [weak self] in
+                self?.renderer.renderRgb(layer: layer, width: width, height: height, bytesPerRow: bytesPerRow, data: data, multiplyAlpha: mulAlpha, completion: { [weak self] in
+                    self?.updateHighlightedContentNode()
+                    completion()
+                })
+            }
+            if useSurface {
+                self.renderThroughSurface(layer: layer, queue: queue, input: .rgb(width: width, height: height, bytesPerRow: bytesPerRow, data: data, multiplyAlpha: mulAlpha), hopBatch: hopBatch, completion: completion, legacy: legacy)
+            } else {
+                legacy()
+            }
+        case .yuva:
+            switch compressedAnimationYuvaDrawing(width: width, height: height, dataCount: data.count) {
+            case .planes:
+                let legacy: () -> Void = { [weak self] in
+                    self?.renderer.renderYuva(layer: layer, width: width, height: height, data: data, completion: { [weak self] in
+                        self?.updateHighlightedContentNode()
+                        completion()
+                    })
+                }
+                if useSurface {
+                    self.renderThroughSurface(layer: layer, queue: queue, input: .yuva(width: width, height: height, data: data), hopBatch: hopBatch, completion: completion, legacy: legacy)
+                } else {
+                    legacy()
+                }
             case .decodedBgra:
                 // Decoded as SoftwareAnimationRenderer does: premultiplied BGRA (with the tick's other frames, `hopBatch`).
                 AnimationRenderHopBatch.dispatch(hopBatch, queue: queue) { [weak self] in
@@ -136,8 +182,9 @@ final class CompressedAnimationRenderer: ASDisplayNode, AnimationRenderer {
         guard let highlightedContentNode = self.highlightedContentNode, let highlightedColor = self.highlightedColor else {
             return
         }
-        if let contents = self.contents, CFGetTypeID(contents as CFTypeRef) == CGImage.typeID {
-            (highlightedContentNode.view as! UIImageView).image = UIImage(cgImage: contents as! CGImage).withRenderingMode(.alwaysTemplate)
+        // A copy of the frame: the surface path keeps no CGImage in the layer's contents.
+        if let layer = self.layer as? MetalImageLayer, let image = layer.currentFrameImage(), let imageView = highlightedContentNode.view as? UIImageView {
+            imageView.image = UIImage(cgImage: image).withRenderingMode(.alwaysTemplate)
         }
         highlightedContentNode.tintColor = highlightedColor
         if self.highlightReplacesContent {

@@ -4,6 +4,8 @@ import XCTest
 import AsyncDisplayKit
 import Metal
 import SwiftSignalKit
+import MetalImageView
+import AnimationCompression
 import Display
 @testable import AnimatedStickerNode
 
@@ -127,11 +129,10 @@ final class StickerMetalRenderingTests: XCTestCase {
             completed = true
         }, averageColor: nil)
         XCTAssertTrue(spinUntil { completed }, "renderer completion")
-        guard let contents = renderer.layer.contents, CFGetTypeID(contents as CFTypeRef) == CGImage.typeID else {
+        guard let layer = renderer.layer as? MetalImageLayer else {
             return nil
         }
-        // swiftlint:disable:next force_cast
-        return (contents as! CGImage)
+        return layer.currentFrameImage()
     }
 
     // A real sticker through the dormant GPU path: tlottie frame -> Metal DCT cache (-mtl file)
@@ -235,6 +236,112 @@ final class StickerMetalRenderingTests: XCTestCase {
         XCTAssertLessThan(yuvaDifference.outliers, 0.02)
     }
 
+    // The same DCT frame through the original path (CGImage over CPU-visible bytes, main thread), the surface
+    // path (IOSurface, batched, off main) and the surface path with Int16 planes: the same pixels (+-1).
+    func testSurfaceAndInt16PathsMatchOriginalPixels() throws {
+        try self.requireMetalDevice()
+        let sticker = try self.loadSticker()
+        let queue = Queue()
+        let prefix = self.directory + "/sticker"
+        var sourceValue: AnimatedStickerDirectFrameSource? = onQueue(queue) {
+            AnimatedStickerDirectFrameSource(queue: queue, data: sticker, width: 250, height: 250, cachePathPrefix: prefix, useMetalCache: true, fitzModifier: nil)
+        }
+        defer {
+            queue.sync {
+                sourceValue = nil
+            }
+        }
+        let source = try XCTUnwrap(sourceValue)
+        let frameIndex = source.frameCount / 2
+        _ = onQueue(queue) { () -> AnimatedStickerFrame? in
+            source.skipToFrameIndex(frameIndex)
+            return source.takeFrame(draw: true)
+        }
+        let cachePath = AnimatedStickerDirectFrameSourceCache.path(pathPrefix: prefix, width: 256, height: 256, suffix: "", version: AnimatedStickerDirectFrameSourceCache.version, useHardware: true)
+        XCTAssertTrue(spinUntil { onQueue(queue) { tableEntryLength(path: cachePath, index: frameIndex) } > 0 })
+        let dctFrame = try XCTUnwrap(onQueue(queue) { () -> AnimatedStickerFrame? in
+            source.skipToFrameIndex(frameIndex)
+            return source.takeFrame(draw: true)
+        })
+        XCTAssertEqual(dctFrame.type, .dct)
+        
+        defer {
+            MetalPathOptions.useSurfaceOutput = false
+            MetalPathOptions.useInt16Coefficients = false
+        }
+        func image(surface: Bool, int16: Bool) throws -> [UInt8] {
+            MetalPathOptions.useSurfaceOutput = surface
+            MetalPathOptions.useInt16Coefficients = int16
+            let renderer = CompressedAnimationRenderer()
+            renderer.frame = CGRect(x: 0.0, y: 0.0, width: 256.0, height: 256.0)
+            let result = try XCTUnwrap(self.render(dctFrame, with: renderer, queue: queue))
+            return pixels(of: result)
+        }
+        let original = try image(surface: false, int16: false)
+        let before = MetalPathCounters.shared.snapshot
+        let surfaceFrame = try image(surface: true, int16: false)
+        let surfaceInt16 = try image(surface: true, int16: true)
+        let int16Only = try image(surface: false, int16: true)
+        let after = MetalPathCounters.shared.snapshot
+        XCTAssertGreaterThanOrEqual(after.surfaceFrames - before.surfaceFrames, 2, "the surface path did not run")
+        XCTAssertEqual(after.surfaceCommandBuffers - before.surfaceCommandBuffers, after.surfaceMainHops - before.surfaceMainHops)
+        for (name, candidate) in [("surface", surfaceFrame), ("surface+int16", surfaceInt16), ("int16", int16Only)] {
+            let d = difference(candidate, original)
+            log(String(format: "METAL %@ vs original: mean=%.4f max=%d", name, d.mean, d.max))
+            XCTAssertLessThanOrEqual(d.max, 1, name)
+        }
+    }
+    
+    // Several stickers of one tick share one command buffer and one main-thread hop; the pool stays bounded.
+    func testOneTickOfStickersUsesOneCommandBuffer() throws {
+        try self.requireMetalDevice()
+        let queue = Queue()
+        let width = 128
+        let height = 128
+        var bgra = Data(count: width * height * 4)
+        bgra.withUnsafeMutableBytes { bytes in
+            for i in stride(from: 0, to: bytes.count, by: 4) {
+                bytes[i] = 0x20
+                bytes[i + 1] = 0x80
+                bytes[i + 2] = 0xff
+                bytes[i + 3] = 0xff
+            }
+        }
+        MetalPathOptions.useSurfaceOutput = true
+        defer {
+            MetalPathOptions.useSurfaceOutput = false
+        }
+        let renderers = (0 ..< 6).map { _ -> CompressedAnimationRenderer in
+            let renderer = CompressedAnimationRenderer()
+            renderer.frame = CGRect(x: 0.0, y: 0.0, width: 128.0, height: 128.0)
+            return renderer
+        }
+        let before = MetalPathCounters.shared.snapshot
+        var completed = 0
+        var rounds = 0
+        for _ in 0 ..< 10 {
+            let batch = AnimationRenderHopBatch()
+            for renderer in renderers {
+                renderer.render(queue: queue, width: width, height: height, bytesPerRow: width * 4, data: bgra, type: .argb, mulAlpha: false, completion: {
+                    XCTAssertTrue(Thread.isMainThread)
+                    completed += 1
+                }, averageColor: nil, hopBatch: batch)
+            }
+            batch.flush()
+            rounds += 1
+            let target = rounds * renderers.count
+            XCTAssertTrue(spinUntil { completed >= target }, "tick completion")
+        }
+        let after = MetalPathCounters.shared.snapshot
+        let frames = after.surfaceFrames - before.surfaceFrames
+        let buffers = after.surfaceCommandBuffers - before.surfaceCommandBuffers
+        log("METAL ticks=10 stickers=6 surfaceFrames=\(frames) commandBuffers=\(buffers) maxPerBuffer=\(after.maxFramesPerCommandBuffer) dropped=\(after.droppedNoSurface)")
+        XCTAssertEqual(frames + (after.droppedNoSurface - before.droppedNoSurface), 60)
+        XCTAssertLessThanOrEqual(buffers, 10, "one command buffer per tick")
+        XCTAssertEqual(after.surfaceMainHops - before.surfaceMainHops, buffers, "one main hop per command buffer")
+        XCTAssertEqual(after.legacyFrames - before.legacyFrames, 0)
+    }
+    
     func testRendererSelection() {
         let small = (width: 160, height: 160)
         let large = (width: 384, height: 384)

@@ -233,11 +233,68 @@ open class MetalImageLayer: CALayer {
     
     public let renderer = Renderer()
     
+    private let surfaceLock = NSLock()
+    private var surfacePool: MetalSurfacePool?
+    private var surfacePoolUnavailable = false
+    
+    /// The IOSurface pool for frames of `width` x `height`, made on first use and again when the size changes.
+    /// Thread-safe. Nil when surfaces cannot be made here (no device, or the system refuses): draw through
+    /// `renderer.nextDrawable()` instead.
+    public func surfacePool(width: Int, height: Int) -> MetalSurfacePool? {
+        self.surfaceLock.lock()
+        defer {
+            self.surfaceLock.unlock()
+        }
+        if self.surfacePoolUnavailable {
+            return nil
+        }
+        if let pool = self.surfacePool, pool.width == width, pool.height == height {
+            return pool
+        }
+        guard let device = self.renderer.device, let pool = MetalSurfacePool(device: device, width: width, height: height, colorSpace: DeviceGraphicsContextSettings.shared.colorSpace) else {
+            return nil
+        }
+        // One frame decides whether surfaces work here at all; later sizes are not probed again.
+        if self.surfacePool == nil {
+            guard let probe = pool.take() else {
+                self.surfacePoolUnavailable = true
+                return nil
+            }
+            pool.discard(probe)
+        }
+        self.surfacePool = pool
+        return pool
+    }
+    
+    /// Main thread: shows `surface` (rendered into by a completed command buffer) as the layer's contents.
+    public func present(surface: MetalSurfacePool.Surface, from pool: MetalSurfacePool) {
+        pool.didPresent(surface)
+        self.contents = surface.ioSurface
+    }
+    
+    /// A CGImage copy of what the layer shows: the surface path keeps no CGImage in `contents`.
+    public func currentFrameImage() -> CGImage? {
+        self.surfaceLock.lock()
+        let pool = self.surfacePool
+        self.surfaceLock.unlock()
+        if let contents = self.contents, CFGetTypeID(contents as CFTypeRef) == CGImage.typeID {
+            return unsafeDowncast(contents as AnyObject, to: CGImage.self)
+        }
+        return pool?.snapshotImage()
+    }
+    
     override public init() {
         super.init()
         
         self.renderer.imageUpdated = { [weak self] image in
-            self?.contents = image
+            guard let self else {
+                return
+            }
+            self.surfaceLock.lock()
+            let pool = self.surfacePool
+            self.surfaceLock.unlock()
+            pool?.didStopDisplaying()
+            self.contents = image
         }
     }
     

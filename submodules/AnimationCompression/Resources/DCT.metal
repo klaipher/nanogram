@@ -231,6 +231,21 @@ void copyTextureBlockIn(
     block[(blockPosition.y << BLOCK_SIZE_LOG2) + blockPosition.x] = color;
 }
 
+void copyValueInDequantize(
+    half inColor,
+    uint2 blockPosition,
+    threadgroup float *block,
+    int qp,
+    bool isChroma
+) {
+    int index = (blockPosition.y << BLOCK_SIZE_LOG2) + blockPosition.x;
+    
+    float q = adjustQ(qp, index, isChroma);
+    float dequantized = inColor * q;
+    
+    block[index] = dequantized;
+}
+
 void copyTextureBlockInDequantize(
     texture2d<half, access::read> texture,
     uint2 pixelPosition,
@@ -240,13 +255,7 @@ void copyTextureBlockInDequantize(
     bool isChroma
 ) {
     half inColor = (half)texture.read(pixelPosition).r;
-    
-    int index = (blockPosition.y << BLOCK_SIZE_LOG2) + blockPosition.x;
-    
-    float q = adjustQ(qp, index, isChroma);
-    float dequantized = inColor * q;
-    
-    block[index] = dequantized;
+    copyValueInDequantize(inColor, blockPosition, block, qp, isChroma);
 }
 
 void copyTextureBlockOut(
@@ -472,6 +481,50 @@ kernel void idctKernel(
     }
     
     copyTextureBlockInDequantize(inTexture, pixelPosition, blockPosition, CurBlockLocal1, imageQp, isChroma);
+    
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    
+    IDCT(
+         blockPosition,
+         CurBlockLocal1,
+         CurBlockLocal2
+    );
+    
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    
+    copyTextureBlockOut(
+        pixelPosition,
+        blockPosition,
+        CurBlockLocal1,
+        outTexture
+    );
+}
+
+kernel void idctKernelInt16(
+    texture2d<short, access::read> inTexture [[texture(0)]],
+    texture2d<half, access::write> outTexture [[texture(1)]],
+    uint2 pixelPosition [[thread_position_in_grid]],
+    uint2 blockPosition [[thread_position_in_threadgroup]],
+    constant int &colorPlane [[buffer(2)]]
+) {
+    threadgroup float CurBlockLocal1[BLOCK_SIZE2];
+    threadgroup float CurBlockLocal2[BLOCK_SIZE2];
+    
+    int imageQp;
+    bool isChroma = false;
+    if (colorPlane == 1 || colorPlane == 2) {
+        isChroma = true;
+        imageQp = chromaQp;
+    } else {
+        if (colorPlane == 3) {
+            imageQp = alphaQp;
+        } else {
+            imageQp = lumaQp;
+        }
+    }
+    
+    // Whole-number coefficients as Int16: the same value the Float32 texture holds, converted to half the same way.
+    copyValueInDequantize((half)inTexture.read(pixelPosition).r, blockPosition, CurBlockLocal1, imageQp, isChroma);
     
     threadgroup_barrier(mem_flags::mem_threadgroup);
     

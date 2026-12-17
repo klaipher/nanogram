@@ -12,7 +12,7 @@ private struct Vertex {
 }
 
 public final class CompressedImageRenderer {
-    private final class Shared {
+    final class Shared {
         static let sharedIfAvailable: Shared? = AnimationCompressor.SharedContext.sharedIfAvailable.flatMap(Shared.init(sharedContext:))
         static var shared: Shared {
             return Shared.sharedIfAvailable!
@@ -21,6 +21,8 @@ public final class CompressedImageRenderer {
         let sharedContext: AnimationCompressor.SharedContext
         
         let computeIdctPipelineState: MTLComputePipelineState
+        /// Reads Int16 coefficient planes; nil when the library lacks the kernel, which keeps Float32 planes.
+        let computeIdctInt16PipelineState: MTLComputePipelineState?
         let renderIdctPipelineState: MTLRenderPipelineState
         let renderRgbPipelineState: MTLRenderPipelineState
         let renderYuvaPipelineState: MTLRenderPipelineState
@@ -36,6 +38,11 @@ public final class CompressedImageRenderer {
                 return nil
             }
             self.computeIdctPipelineState = computeIdctPipelineState
+            if let int16Function = self.sharedContext.defaultLibrary.makeFunction(name: "idctKernelInt16") {
+                self.computeIdctInt16PipelineState = try? self.sharedContext.device.makeComputePipelineState(function: int16Function)
+            } else {
+                self.computeIdctInt16PipelineState = nil
+            }
             
             guard let vertexShader = self.sharedContext.defaultLibrary.makeFunction(name: "vertexShader") else {
                 return nil
@@ -88,7 +95,7 @@ public final class CompressedImageRenderer {
     /// Upload textures a frame owns from the moment the CPU writes them until its command buffer
     /// completes. Frames are rendered without waiting for the previous one, so a single texture was
     /// rewritten (on a global queue, by several frames at once) while the GPU still read it.
-    private final class UploadPool<T: AnyObject> {
+    final class UploadPool<T: AnyObject> {
         private let lock = NSLock()
         private var free: [T] = []
         private var inFlight = 0
@@ -138,18 +145,21 @@ public final class CompressedImageRenderer {
     
     private static let maxFramesInFlight = 3
     
-    private let sharedContext: AnimationCompressor.SharedContext
-    private let shared: Shared
+    let sharedContext: AnimationCompressor.SharedContext
+    let shared: Shared
     
-    private let compressedTexturePool = UploadPool<TextureSet>(limit: CompressedImageRenderer.maxFramesInFlight)
-    private let rgbTexturePool = UploadPool<Texture>(limit: CompressedImageRenderer.maxFramesInFlight)
-    private let yuvaTexturePool = UploadPool<TextureSet>(limit: CompressedImageRenderer.maxFramesInFlight)
+    let compressedTexturePool = UploadPool<TextureSet>(limit: CompressedImageRenderer.maxFramesInFlight)
+    let compressedInt16TexturePool = UploadPool<TextureSet>(limit: CompressedImageRenderer.maxFramesInFlight)
+    let rgbTexturePool = UploadPool<Texture>(limit: CompressedImageRenderer.maxFramesInFlight)
+    let yuvaTexturePool = UploadPool<TextureSet>(limit: CompressedImageRenderer.maxFramesInFlight)
     
     // Written by the IDCT kernel and read by the render pass of the same command buffer; command
-    // buffers of one queue are ordered, so frames can share it. Main queue only.
+    // buffers of one queue are ordered, so frames can share it. Main queue on the legacy path; the
+    // batch's encoding (any one thread at a time per renderer) on the surface path: `outputLock`.
     private var outputTextures: TextureSet?
+    private let outputLock = NSLock()
     
-    private let commandQueue: MTLCommandQueue
+    let commandQueue: MTLCommandQueue
     
     // CPU-side decoding and uploads, one frame at a time.
     private let uploadQueue = DispatchQueue(label: "org.telegram.CompressedImageRenderer.upload", qos: .userInitiated)
@@ -175,7 +185,7 @@ public final class CompressedImageRenderer {
     }
     
     /// Writes `source` (rows of `rowLength` bytes, `bytesPerRow` apart) into `texture`.
-    private static func upload(_ source: UnsafeRawPointer, rowLength: Int, height: Int, bytesPerRow: Int, to texture: Texture) {
+    static func upload(_ source: UnsafeRawPointer, rowLength: Int, height: Int, bytesPerRow: Int, to texture: Texture) {
         if let directBuffer = texture.directBuffer {
             let destination = directBuffer.buffer.contents()
             if directBuffer.bytesPerRow == bytesPerRow {
@@ -192,10 +202,27 @@ public final class CompressedImageRenderer {
     }
     
     /// Huffman-decodes a plane into its coefficient texture.
-    private static func upload(plane: CompressedImageLayout.Plane, to texture: Texture) {
+    static func upload(plane: CompressedImageLayout.Plane, to texture: Texture, int16: Bool = false) {
         // Sizes come from a validated CompressedImageLayout: at most 4096 pixels wide.
         let width = Int32(clamping: plane.width)
         let height = Int32(clamping: plane.height)
+        if int16 {
+            if let directBuffer = texture.directBuffer, directBuffer.bytesPerRow % 2 == 0 {
+                readDCTBlocksInt16(width, height, plane.data, directBuffer.buffer.contents().assumingMemoryBound(to: Int16.self), Int32(clamping: directBuffer.bytesPerRow / 2))
+            } else {
+                let bytesPerRow = plane.width * 2
+                var coefficients = Data(count: bytesPerRow * plane.height)
+                coefficients.withUnsafeMutableBytes { bytes in
+                    guard let baseAddress = bytes.baseAddress else {
+                        return
+                    }
+                    readDCTBlocksInt16(width, height, plane.data, baseAddress.assumingMemoryBound(to: Int16.self), Int32(clamping: plane.width))
+                    let region = MTLRegion(origin: MTLOrigin(x: 0, y: 0, z: 0), size: MTLSize(width: plane.width, height: plane.height, depth: 1))
+                    texture.texture.replace(region: region, mipmapLevel: 0, withBytes: baseAddress, bytesPerRow: bytesPerRow)
+                }
+            }
+            return
+        }
         if let directBuffer = texture.directBuffer, directBuffer.bytesPerRow % 4 == 0 {
             readDCTBlocks(width, height, plane.data, directBuffer.buffer.contents().assumingMemoryBound(to: Float32.self), Int32(clamping: directBuffer.bytesPerRow / 4))
         } else {
@@ -211,9 +238,10 @@ public final class CompressedImageRenderer {
         }
     }
     
-    private func uploadIdctTextures(layout: CompressedImageLayout) -> TextureSet? {
+    func uploadIdctTextures(layout: CompressedImageLayout, int16: Bool = false) -> TextureSet? {
         let device = self.sharedContext.device
-        guard let compressedTextures = self.compressedTexturePool.take(isReusable: { $0.width == layout.width && $0.height == layout.height }, make: {
+        let coefficientFormat: MTLPixelFormat = int16 ? .r16Sint : .r32Float
+        guard let compressedTextures = (int16 ? self.compressedInt16TexturePool : self.compressedTexturePool).take(isReusable: { $0.width == layout.width && $0.height == layout.height }, make: {
             return TextureSet(
                 device: device,
                 width: layout.width,
@@ -221,19 +249,19 @@ public final class CompressedImageRenderer {
                 descriptions: [
                     TextureSet.Description(
                         fractionWidth: 1, fractionHeight: 1,
-                        pixelFormat: .r32Float
+                        pixelFormat: coefficientFormat
                     ),
                     TextureSet.Description(
                         fractionWidth: 2, fractionHeight: 2,
-                        pixelFormat: .r32Float
+                        pixelFormat: coefficientFormat
                     ),
                     TextureSet.Description(
                         fractionWidth: 2, fractionHeight: 2,
-                        pixelFormat: .r32Float
+                        pixelFormat: coefficientFormat
                     ),
                     TextureSet.Description(
                         fractionWidth: 1, fractionHeight: 1,
-                        pixelFormat: .r32Float
+                        pixelFormat: coefficientFormat
                     )
                 ],
                 usage: .shaderRead,
@@ -244,16 +272,19 @@ public final class CompressedImageRenderer {
         }
         
         for i in 0 ..< 4 {
-            CompressedImageRenderer.upload(plane: layout.planes[i], to: compressedTextures.textures[i])
+            CompressedImageRenderer.upload(plane: layout.planes[i], to: compressedTextures.textures[i], int16: int16)
         }
         return compressedTextures
     }
     
     public func renderIdct(layer: MetalImageLayer, compressedImage: AnimationCompressor.CompressedImageData, completion: @escaping () -> Void) {
+        let int16 = self.usesInt16Coefficients
+        MetalPathCounters.shared.recordLegacyFrame()
         self.uploadQueue.async {
             // A frame read from the cache file: its sizes decide what is written where, so a frame
             // that does not describe whole blocks of this format is not drawn.
-            guard let layout = CompressedImageLayout(data: compressedImage.data), let compressedTextures = self.uploadIdctTextures(layout: layout) else {
+            guard let layout = CompressedImageLayout(data: compressedImage.data), let compressedTextures = self.uploadIdctTextures(layout: layout, int16: int16) else {
+                MetalPathCounters.shared.recordDroppedInFlight()
                 DispatchQueue.main.async {
                     completion()
                 }
@@ -261,52 +292,54 @@ public final class CompressedImageRenderer {
             }
             
             DispatchQueue.main.async {
-                self.encodeIdct(layer: layer, compressedTextures: compressedTextures, completion: completion)
+                self.encodeIdct(layer: layer, compressedTextures: compressedTextures, int16: int16, completion: completion)
             }
         }
     }
     
-    private func encodeIdct(layer: MetalImageLayer, compressedTextures: TextureSet, completion: @escaping () -> Void) {
-        let compressedTexturePool = self.compressedTexturePool
+    /// Int16 coefficient planes are on and the library has their kernel.
+    var usesInt16Coefficients: Bool {
+        return MetalPathOptions.useInt16Coefficients && self.shared.computeIdctInt16PipelineState != nil
+    }
+    
+    /// The IDCT output planes (R8, written by the kernel, read by the render pass), made on first use.
+    func idctOutputTextures(width: Int, height: Int) -> TextureSet? {
+        self.outputLock.lock()
+        defer {
+            self.outputLock.unlock()
+        }
+        if let current = self.outputTextures, current.width == width, current.height == height {
+            return current
+        }
+        guard let textures = TextureSet(
+            device: self.sharedContext.device,
+            width: width,
+            height: height,
+            descriptions: [
+                TextureSet.Description(fractionWidth: 1, fractionHeight: 1, pixelFormat: .r8Unorm),
+                TextureSet.Description(fractionWidth: 2, fractionHeight: 2, pixelFormat: .r8Unorm),
+                TextureSet.Description(fractionWidth: 2, fractionHeight: 2, pixelFormat: .r8Unorm),
+                TextureSet.Description(fractionWidth: 1, fractionHeight: 1, pixelFormat: .r8Unorm)
+            ],
+            usage: [.shaderRead, .shaderWrite],
+            isShared: false
+        ) else {
+            return nil
+        }
+        self.outputTextures = textures
+        return textures
+    }
+    
+    private func encodeIdct(layer: MetalImageLayer, compressedTextures: TextureSet, int16: Bool, completion: @escaping () -> Void) {
+        let compressedTexturePool = int16 ? self.compressedInt16TexturePool : self.compressedTexturePool
         let fail = {
             compressedTexturePool.put(compressedTextures)
             completion()
         }
         
-        let outputTextures: TextureSet
-        if let current = self.outputTextures, current.width == compressedTextures.width, current.height == compressedTextures.height {
-            outputTextures = current
-        } else {
-            guard let textures = TextureSet(
-                device: self.sharedContext.device,
-                width: compressedTextures.width,
-                height: compressedTextures.height,
-                descriptions: [
-                    TextureSet.Description(
-                        fractionWidth: 1, fractionHeight: 1,
-                        pixelFormat: .r8Unorm
-                    ),
-                    TextureSet.Description(
-                        fractionWidth: 2, fractionHeight: 2,
-                        pixelFormat: .r8Unorm
-                    ),
-                    TextureSet.Description(
-                        fractionWidth: 2, fractionHeight: 2,
-                        pixelFormat: .r8Unorm
-                    ),
-                    TextureSet.Description(
-                        fractionWidth: 1, fractionHeight: 1,
-                        pixelFormat: .r8Unorm
-                    )
-                ],
-                usage: [.shaderRead, .shaderWrite],
-                isShared: false
-            ) else {
-                fail()
-                return
-            }
-            self.outputTextures = textures
-            outputTextures = textures
+        guard let outputTextures = self.idctOutputTextures(width: compressedTextures.width, height: compressedTextures.height) else {
+            fail()
+            return
         }
         
         let drawableSize = CGSize(width: CGFloat(outputTextures.textures[0].width), height: CGFloat(outputTextures.textures[0].height))
@@ -326,7 +359,7 @@ public final class CompressedImageRenderer {
             return
         }
         
-        computeEncoder.setComputePipelineState(self.shared.computeIdctPipelineState)
+        computeEncoder.setComputePipelineState((int16 ? self.shared.computeIdctInt16PipelineState : nil) ?? self.shared.computeIdctPipelineState)
         
         for i in 0 ..< 4 {
             computeEncoder.setTexture(compressedTextures.textures[i].texture, index: 0)
@@ -377,6 +410,7 @@ public final class CompressedImageRenderer {
     /// Commits and presents the drawable once the GPU is done. `release` returns the frame's upload
     /// textures; a failed command buffer presents nothing.
     private func commit(commandBuffer: MTLCommandBuffer, drawable: MetalImageLayer.Drawable, completion: @escaping () -> Void, release: @escaping () -> Void) {
+        MetalPathCounters.shared.recordLegacyCommit()
         var storedDrawable: MetalImageLayer.Drawable? = drawable
         commandBuffer.addCompletedHandler { commandBuffer in
             release()
@@ -403,6 +437,7 @@ public final class CompressedImageRenderer {
             return
         }
         
+        MetalPathCounters.shared.recordLegacyFrame()
         let device = self.sharedContext.device
         guard let rgbTexture = self.rgbTexturePool.take(isReusable: { $0.width == width && $0.height == height }, make: {
             return Texture(device: device, width: width, height: height, pixelFormat: .bgra8Unorm, usage: .shaderRead, isShared: true)
@@ -460,7 +495,7 @@ public final class CompressedImageRenderer {
         })
     }
     
-    private func uploadYuvaTextures(width: Int, height: Int, data: Data) -> TextureSet? {
+    func uploadYuvaTextures(width: Int, height: Int, data: Data) -> TextureSet? {
         guard let layout = YuvaFrameLayout(width: width, height: height, dataCount: data.count) else {
             return nil
         }
@@ -504,6 +539,7 @@ public final class CompressedImageRenderer {
     }
     
     public func renderYuva(layer: MetalImageLayer, width: Int, height: Int, data: Data, completion: @escaping () -> Void) {
+        MetalPathCounters.shared.recordLegacyFrame()
         self.uploadQueue.async {
             guard let yuvaTextures = self.uploadYuvaTextures(width: width, height: height, data: data) else {
                 DispatchQueue.main.async {

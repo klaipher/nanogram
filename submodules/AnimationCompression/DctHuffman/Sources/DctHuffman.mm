@@ -1,5 +1,6 @@
 #import <DctHuffman/DctHuffman.h>
 
+#include <algorithm>
 #include <cmath>
 #include <functional>
 #include <vector>
@@ -611,8 +612,8 @@ NSData * _Nullable writeDCTBlocks(int width, int height, float const *coefficien
     return result;
 }
 
-extern "C"
-void readDCTBlocks(int width, int height, NSData * _Nonnull blockData, float *coefficients, int elementsPerRow) {
+template <typename T>
+static void readDCTBlocksInto(int width, int height, NSData * _Nonnull blockData, T *coefficients, int elementsPerRow) {
     if (width <= 0 || height <= 0 || width % 8 != 0 || height % 8 != 0 || elementsPerRow < width || coefficients == nullptr) {
         return;
     }
@@ -636,8 +637,23 @@ void readDCTBlocks(int width, int height, NSData * _Nonnull blockData, float *co
         for (auto blockX = 0; blockX < width; blockX += 8) {
             DctHuffman::readHuffmanBlock(bytes, readPosition, Yzig, data, currentDataLength, 0, huffmanLuminanceDC, huffmanLuminanceAC, previousDC);
             for (int i = 0; i < 64; i++) {
-                coefficients[(blockY + (i / 8)) * elementsPerRow + blockX + (i % 8)] = Yzig[ZigZag[i]];
+                int value = Yzig[ZigZag[i]];
+                if (sizeof(T) == 2) {
+                    // Quantized coefficients are small whole numbers; a corrupt stream is clamped, not wrapped.
+                    value = std::max(-32768, std::min(32767, value));
+                }
+                coefficients[(blockY + (i / 8)) * elementsPerRow + blockX + (i % 8)] = (T)value;
             }
         }
     }
+}
+
+extern "C"
+void readDCTBlocks(int width, int height, NSData * _Nonnull blockData, float *coefficients, int elementsPerRow) {
+    readDCTBlocksInto<float>(width, height, blockData, coefficients, elementsPerRow);
+}
+
+extern "C"
+void readDCTBlocksInt16(int width, int height, NSData * _Nonnull blockData, int16_t *coefficients, int elementsPerRow) {
+    readDCTBlocksInto<int16_t>(width, height, blockData, coefficients, elementsPerRow);
 }

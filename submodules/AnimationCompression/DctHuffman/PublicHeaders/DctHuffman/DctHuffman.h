@@ -12,6 +12,8 @@ extern "C" {
 /// the coder represents: such a plane is not DCT output.
 NSData * _Nullable writeDCTBlocks(int width, int height, float const * _Nonnull coefficients);
 void readDCTBlocks(int width, int height, NSData * _Nonnull blockData, float * _Nonnull coefficients, int elementsPerRow);
+/// The same coefficients as `readDCTBlocks`, as Int16 (they are whole numbers within a few thousand): half the memory written.
+void readDCTBlocksInt16(int width, int height, NSData * _Nonnull blockData, int16_t * _Nonnull coefficients, int elementsPerRow);
 
 #ifdef __cplusplus
 }

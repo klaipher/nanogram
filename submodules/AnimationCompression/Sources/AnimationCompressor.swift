@@ -80,7 +80,7 @@ final class Texture {
                 let pixelRowAlignment = device.minimumTextureBufferAlignment(for: pixelFormat)
                 let bytesPerRow = alignUp(size: width * bytesPerPixel, align: pixelRowAlignment)
                 self.directBuffer = DirectBuffer(device: device, width: width, height: height, bytesPerRow: bytesPerRow)
-            case .rg8Unorm:
+            case .rg8Unorm, .r16Sint:
                 let bytesPerPixel = 2
                 let pixelRowAlignment = device.minimumTextureBufferAlignment(for: pixelFormat)
                 let bytesPerRow = alignUp(size: width * bytesPerPixel, align: pixelRowAlignment)
