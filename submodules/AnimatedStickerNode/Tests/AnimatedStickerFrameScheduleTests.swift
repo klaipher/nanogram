@@ -145,4 +145,104 @@ final class AnimatedStickerFrameScheduleTests: XCTestCase {
         }
         XCTAssertEqual(schedule.takeDue(now: deadline), [3, 5, 9])
     }
+
+    // MARK: exact content speed (display-link clock)
+
+    /// Ticks of a link at `linkHz` for `seconds`, with a 100 ms hitch (no tick) after one second; returns the content frames
+    /// the sticker moved on, the frames it showed and the time of the last tick since the start.
+    private func runLink(fps: Int, divisor: Int, linkHz: Double, seconds: Double, hitch: Bool, repeats: Bool = true) -> (advanced: Int, shown: Int, elapsed: Double) {
+        var schedule = AnimatedStickerFrameSchedule()
+        schedule.catchesUp = true
+        let start: UInt64 = 1_000 * self.second + 123_456_789
+        schedule.setRateDivisor(divisor, now: start)
+        schedule.add(id: 1, framesPerSecond: fps, repeats: repeats, now: start)
+        var advanced = 0, shown = 0
+        var t = 0.0
+        var hitched = false
+        var last = 0.0
+        while t <= seconds {
+            let now = start + UInt64(t * 1e9)
+            for due in schedule.takeDueFrames(now: now) {
+                advanced += due.advance
+                shown += 1
+            }
+            last = t
+            t += 1.0 / linkHz
+            if hitch && !hitched && t >= 1.0 {
+                hitched = true
+                t += 0.1
+            }
+        }
+        return (advanced, shown, last)
+    }
+
+    func testContentSpeedIsExactAtFullAndHalvedRateOnAnyLink() {
+        for fps in [1, 12, 20, 24, 25, 30, 60] {
+            for divisor in [1, 2] {
+                for linkHz in [24.0, 30.0, 40.0, 48.0, 60.0, 80.0, 120.0] {
+                    for hitch in [false, true] {
+                        let result = self.runLink(fps: fps, divisor: divisor, linkHz: linkHz, seconds: 10.0, hitch: hitch)
+                        // What the content should have moved on by the last tick: the rate times the time, within the
+                        // grid's rounding at the start and the frames not yet due (up to one divisor's worth).
+                        let expected = Double(fps) * result.elapsed
+                        XCTAssertEqual(Double(result.advanced), expected, accuracy: Double(divisor) + 1.5, "\(fps) fps, divisor \(divisor), link \(linkHz) Hz, hitch \(hitch)")
+                        if divisor == 2 && linkHz >= Double(fps) {
+                            // A halved sticker shows half of its content frames, not (rate + 1) / 2 of them.
+                            // (A catch-up shows one frame for several that came due, so a hitch only lowers the count.)
+                            XCTAssertLessThanOrEqual(Double(result.shown), expected / 2.0 + 2.0, "\(fps) fps shown, divisor 2, link \(linkHz) Hz")
+                            if !hitch {
+                                XCTAssertEqual(Double(result.shown), expected / 2.0, accuracy: 3.0, "\(fps) fps shown, divisor 2, link \(linkHz) Hz")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    func testOddRatesDoNotSpeedUpWhenHalved() {
+        // 25 fps halved was 13 fps shown with a frame dropped each time: 26 fps of content (+4 %). 1 fps was doubled.
+        let odd = self.runLink(fps: 25, divisor: 2, linkHz: 60.0, seconds: 10.0, hitch: false)
+        XCTAssertEqual(Double(odd.advanced), 250.0, accuracy: 3.5)
+        XCTAssertEqual(Double(odd.shown), 125.0, accuracy: 2.0)
+        let slow = self.runLink(fps: 1, divisor: 2, linkHz: 60.0, seconds: 10.0, hitch: false)
+        XCTAssertEqual(Double(slow.advanced), 10.0, accuracy: 3.5)
+    }
+
+    func testALateTickAdvancesByTheFramesThatCameDueAndASlowLinkSkipsTheExtra() {
+        var schedule = AnimatedStickerFrameSchedule()
+        schedule.catchesUp = true
+        let start: UInt64 = 10 * self.second
+        schedule.add(id: 1, framesPerSecond: 30, repeats: true, now: start)
+        // 100 ms with no tick: three frames came due, one is shown, two are dropped.
+        let due = schedule.takeDueFrames(now: start + 100_000_000)
+        XCTAssertEqual(due.map(\.advance), [3])
+        // Without catching up (the timer clock) one fire is one frame, as before.
+        var timer = AnimatedStickerFrameSchedule()
+        timer.add(id: 1, framesPerSecond: 30, repeats: true, now: start)
+        XCTAssertEqual(timer.takeDueFrames(now: start + 100_000_000).map(\.advance), [1])
+    }
+
+    func testAGapOfMoreThanASecondStartsOverInsteadOfDroppingThatManyFramesAtOnce() {
+        var schedule = AnimatedStickerFrameSchedule()
+        schedule.catchesUp = true
+        let start: UInt64 = 10 * self.second
+        schedule.add(id: 1, framesPerSecond: 30, repeats: true, now: start)
+        let due = schedule.takeDueFrames(now: start + 20 * self.second)
+        XCTAssertEqual(due.map(\.advance), [1])
+        XCTAssertEqual(schedule.takeDueFrames(now: start + 20 * self.second), [])
+    }
+
+    func testAOneShotNeverAdvancesByMoreThanItsFrameWhateverTheDivisor() {
+        var schedule = AnimatedStickerFrameSchedule()
+        schedule.catchesUp = true
+        let start: UInt64 = 10 * self.second
+        schedule.setRateDivisor(2, now: start)
+        schedule.add(id: 1, framesPerSecond: 30, repeats: false, now: start)
+        guard let deadline = schedule.nextDeadline() else {
+            return XCTFail("a deadline")
+        }
+        XCTAssertEqual(Double(deadline - start) / 1e9, 1.0 / 30.0, accuracy: 0.5 / 30.0 + 1e-9, "a one-shot is not halved")
+        XCTAssertEqual(schedule.takeDueFrames(now: start + 500_000_000), [AnimatedStickerFrameSchedule.Due(id: 1, advance: 1, repeats: false)])
+    }
 }

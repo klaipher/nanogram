@@ -66,8 +66,9 @@ final class AnimatedStickerFrameDriver {
         let takeFrame: TakeFrame
         /// After the frames went to the main thread: decodes the sticker's next frame.
         let prepareNextFrame: () -> Void
-        /// Display-link clock under Low Power Mode or thermal pressure: drops this many decoded frames before the tick's
-        /// one, so the sticker keeps its speed at half the refreshes. Nil for none.
+        /// Display-link clock: drops this many frames of the sticker's sequence (without decoding them where the source
+        /// can), so it keeps its speed at half the rate under Low Power Mode or thermal pressure, and after a late tick or
+        /// on a slow link. Nil for none.
         let skipFrames: ((Int) -> Void)?
     }
 
@@ -171,6 +172,7 @@ final class AnimatedStickerFrameDriver {
         self.rateDivisorProvider = rateDivisor
         self.linkFactory = linkFactory
         self.activeClock = clock()
+        self.schedule.catchesUp = self.activeClock == .displayLink
         for name in [Notification.Name.NSProcessInfoPowerStateDidChange, ProcessInfo.thermalStateDidChangeNotification] {
             self.observers.append(notificationCenter.addObserver(forName: name, object: nil, queue: nil, using: { [weak self] _ in
                 guard let self else {
@@ -216,6 +218,7 @@ final class AnimatedStickerFrameDriver {
         if self.schedule.isEmpty {
             // Nothing played: the clock choice and the power state are read again.
             self.activeClock = self.clockProvider()
+            self.schedule.catchesUp = self.activeClock == .displayLink
             self.updateRateDivisor()
         }
         self.nextId += 1
@@ -325,6 +328,19 @@ final class AnimatedStickerFrameDriver {
         }
     }
 
+    /// The clock choice changed while stickers play (Debug Settings): switches at the next tick. Every sticker's next frame
+    /// then comes one interval from now, as after the background.
+    private func applyClockChange() {
+        let wanted = self.clockProvider()
+        if wanted == self.activeClock {
+            return
+        }
+        self.activeClock = wanted
+        self.schedule.catchesUp = wanted == .displayLink
+        self.updateRateDivisor()
+        self.schedule.restart(now: DispatchTime.now().uptimeNanoseconds)
+    }
+
     private func tick(now: UInt64? = nil) {
         if now == nil {
             self.armedDeadline = nil
@@ -332,30 +348,39 @@ final class AnimatedStickerFrameDriver {
         if self.isInBackground {
             return
         }
+        self.applyClockChange()
+        if (self.activeClock == .displayLink && now == nil) || (self.activeClock == .timer && now != nil) {
+            // The clock changed under the event that brought us here: the new clock's own event ticks next.
+            self.rearm()
+            return
+        }
         let divisor = self.schedule.rateDivisor
-        let due = self.schedule.takeDue(now: now ?? DispatchTime.now().uptimeNanoseconds)
+        let due = self.schedule.takeDueFrames(now: now ?? DispatchTime.now().uptimeNanoseconds)
         var mainWork: [(AnimationRenderHopBatch?) -> Void] = []
-        var fired: [Registration] = []
-        for id in due {
-            guard let registration = self.registrations[id] else {
-                self.schedule.remove(id: id)
+        var fired: [(registration: Registration, skipAfter: Int)] = []
+        for item in due {
+            guard let registration = self.registrations[item.id] else {
+                self.schedule.remove(id: item.id)
                 continue
             }
             // Stopped on the main thread after this tick began, or released: its removal is on the way.
             guard let playback = registration.playback, playback.isValid else {
                 continue
             }
-            if divisor > 1 {
-                registration.skipFrames?(divisor - 1)
+            // Only a repeating sticker skips: a one-shot (a first frame, a still) shows exactly the frame it was asked for.
+            // Frames beyond the divisor's are the ones a late tick or a slow link left behind; the divisor's own are
+            // passed right after the frame is taken, before the next one is decoded.
+            if item.repeats && item.advance > divisor {
+                registration.skipFrames?(item.advance - divisor)
             }
             if let work = registration.takeFrame() {
                 mainWork.append(work)
             }
-            fired.append(registration)
+            fired.append((registration, item.repeats && divisor > 1 ? divisor - 1 : 0))
         }
         // A one-shot's registration goes with its only frame (its playback stays with the node, as the old timer did).
-        for id in due where !self.schedule.contains(id: id) {
-            self.registrations.removeValue(forKey: id)
+        for item in due where !self.schedule.contains(id: item.id) {
+            self.registrations.removeValue(forKey: item.id)
         }
         if !mainWork.isEmpty {
             Queue.mainQueue().async {
@@ -366,8 +391,11 @@ final class AnimatedStickerFrameDriver {
                 batch.flush()
             }
         }
-        for registration in fired {
-            registration.prepareNextFrame()
+        for item in fired {
+            if item.skipAfter > 0 {
+                item.registration.skipFrames?(item.skipAfter)
+            }
+            item.registration.prepareNextFrame()
         }
         self.rearm()
     }

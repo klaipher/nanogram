@@ -11,20 +11,40 @@ import Foundation
 /// half an interval). A late wake fires a sticker once and continues on its grid, as a repeating GCD timer coalesces the
 /// fires it missed. Times are nanoseconds of uptime (`DispatchTime.uptimeNanoseconds`), in 128-bit intermediate math, so
 /// nothing overflows however long the device has been up.
+///
+/// The grid is always the sticker's own content rate, exactly (no rounding of the rate), so its speed is exact at any tick
+/// rate. While the device saves power a repeating sticker shows every `rateDivisor`-th content frame: the frame after
+/// `gridIndex` that is due is `gridIndex + rateDivisor - 1`, and it comes `rateDivisor` content intervals after the last
+/// one, exactly. With `catchesUp` (the display-link clock) a tick that comes late, or on a link that runs slower than the
+/// content, advances the sticker by all the content frames that are due (a whole multiple of the divisor, the last of them
+/// shown, the others dropped), so the speed does not depend on the tick rate or on main-thread hitches. A gap of more
+/// than a second of content starts the grid over instead of dropping that many frames at once.
 struct AnimatedStickerFrameSchedule {
     private struct Entry {
-        /// The rate the sticker ticks at now: its content rate, halved while the device saves power.
-        let framesPerSecond: UInt64
         /// The sticker's own frame rate.
-        let contentFramesPerSecond: Int
+        let contentFramesPerSecond: UInt64
         let repeats: Bool
-        /// The next frame's index on the rate's grid since uptime zero.
+        /// Content frames per shown frame: the rate divisor for a repeating sticker, 1 for a one-shot.
+        let divisor: UInt64
+        /// The next content frame's index on the content rate's grid since uptime zero.
         var gridIndex: UInt64
 
+        /// When the frame that is shown next comes.
         var due: UInt64 {
-            return AnimatedStickerFrameSchedule.time(gridIndex: self.gridIndex, framesPerSecond: self.framesPerSecond)
+            return AnimatedStickerFrameSchedule.time(gridIndex: self.gridIndex + self.divisor - 1, framesPerSecond: self.contentFramesPerSecond)
         }
     }
+
+    /// One sticker's part of a tick: how many content frames it moves on (the last is shown, the ones before it are dropped).
+    struct Due: Equatable {
+        let id: Int
+        let advance: Int
+        /// Whether the sticker keeps playing (a one-shot leaves with its frame).
+        let repeats: Bool
+    }
+
+    /// Whether a tick that finds a sticker late advances it by every frame that came due (display-link clock).
+    var catchesUp = false
 
     /// A frame due this soon after a wake fires with it: absorbs the nanosecond rounding between grids.
     static let tolerance: UInt64 = 1_000_000
@@ -76,9 +96,9 @@ struct AnimatedStickerFrameSchedule {
     }
 
     private func makeEntry(contentFramesPerSecond: Int, rate: UInt64, repeats: Bool, now: UInt64) -> Entry {
-        let effective = UInt64(AnimatedStickerClockPolicy.effectiveRate(contentFramesPerSecond: Int(rate), divisor: self.rateDivisor))
-        let start = AnimatedStickerFrameSchedule.gridIndex(at: now, framesPerSecond: effective, roundingToNearest: true)
-        return Entry(framesPerSecond: effective, contentFramesPerSecond: contentFramesPerSecond, repeats: repeats, gridIndex: start + 1)
+        let divisor = repeats ? UInt64(self.rateDivisor) : 1
+        let start = AnimatedStickerFrameSchedule.gridIndex(at: now, framesPerSecond: rate, roundingToNearest: true)
+        return Entry(contentFramesPerSecond: rate, repeats: repeats, divisor: divisor, gridIndex: start + 1)
     }
 
     /// The rates change (Low Power Mode or thermal pressure began or ended): every sticker's next frame comes one
@@ -90,13 +110,14 @@ struct AnimatedStickerFrameSchedule {
         }
         self.rateDivisor = divisor
         for (id, entry) in self.entries {
-            self.entries[id] = self.makeEntry(contentFramesPerSecond: entry.contentFramesPerSecond, rate: UInt64(entry.contentFramesPerSecond), repeats: entry.repeats, now: now)
+            self.entries[id] = self.makeEntry(contentFramesPerSecond: Int(entry.contentFramesPerSecond), rate: entry.contentFramesPerSecond, repeats: entry.repeats, now: now)
         }
     }
 
-    /// The highest rate any sticker ticks at now; nil when nothing plays.
+    /// The highest rate any sticker shows frames at now (its content rate divided by its divisor, rounded up: a hint for the
+    /// display link only); nil when nothing plays.
     var highestRate: Int? {
-        return self.entries.values.map { Int($0.framesPerSecond) }.max()
+        return self.entries.values.map { Int(AnimatedStickerClockPolicy.effectiveRate(contentFramesPerSecond: Int($0.contentFramesPerSecond), divisor: Int($0.divisor))) }.max()
     }
 
     mutating func remove(id: Int) {
@@ -113,26 +134,49 @@ struct AnimatedStickerFrameSchedule {
         return self.entries.values.lazy.map(\.due).min()
     }
 
-    /// The stickers whose frame is due at `now` (or within `tolerance` after it), in id order. Each fires once and moves
-    /// to its first frame time after `now`; a one-shot leaves.
+    /// The stickers whose frame is due at `now` (or within `tolerance` after it), in id order.
     mutating func takeDue(now: UInt64) -> [Int] {
+        return self.takeDueFrames(now: now).map(\.id)
+    }
+
+    /// The stickers whose frame is due at `now` (or within `tolerance` after it), in id order, each with the number of
+    /// content frames it moves on. Each fires once and moves to its next frame time after that; a one-shot leaves.
+    mutating func takeDueFrames(now: UInt64) -> [Due] {
         let horizon = now &+ AnimatedStickerFrameSchedule.tolerance
-        var result: [Int] = []
+        var ids: [Int] = []
         for (id, entry) in self.entries where entry.due <= horizon {
-            result.append(id)
+            ids.append(id)
         }
-        result.sort()
-        for id in result {
+        ids.sort()
+        var result: [Due] = []
+        for id in ids {
             guard var entry = self.entries[id] else {
                 continue
             }
             if !entry.repeats {
                 self.entries.removeValue(forKey: id)
+                result.append(Due(id: id, advance: 1, repeats: false))
                 continue
             }
-            let firstAfterHorizon = AnimatedStickerFrameSchedule.gridIndex(at: horizon, framesPerSecond: entry.framesPerSecond, roundingToNearest: false) + 1
-            entry.gridIndex = max(entry.gridIndex + 1, firstAfterHorizon)
+            // The index of the last content frame whose time has come.
+            let horizonIndex = AnimatedStickerFrameSchedule.gridIndex(at: horizon, framesPerSecond: entry.contentFramesPerSecond, roundingToNearest: false)
+            let divisor = entry.divisor
+            var advance = divisor
+            if self.catchesUp {
+                let available = horizonIndex >= entry.gridIndex ? horizonIndex - entry.gridIndex + 1 : 0
+                if available > max(entry.contentFramesPerSecond, divisor) {
+                    // More than a second late: start over from now.
+                    entry.gridIndex = max(entry.gridIndex + divisor, horizonIndex + 1)
+                } else {
+                    advance = max(divisor, available / divisor * divisor)
+                    entry.gridIndex += advance
+                }
+            } else {
+                // A late wake fires once and continues on the grid.
+                entry.gridIndex = max(entry.gridIndex + divisor, horizonIndex + 1)
+            }
             self.entries[id] = entry
+            result.append(Due(id: id, advance: Int(clamping: advance), repeats: true))
         }
         return result
     }
@@ -142,7 +186,7 @@ struct AnimatedStickerFrameSchedule {
     mutating func restart(now: UInt64) {
         for (id, entry) in self.entries {
             var entry = entry
-            entry.gridIndex = AnimatedStickerFrameSchedule.gridIndex(at: now, framesPerSecond: entry.framesPerSecond, roundingToNearest: true) + 1
+            entry.gridIndex = AnimatedStickerFrameSchedule.gridIndex(at: now, framesPerSecond: entry.contentFramesPerSecond, roundingToNearest: true) + 1
             self.entries[id] = entry
         }
     }

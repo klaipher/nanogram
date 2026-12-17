@@ -82,7 +82,10 @@ final class SoftwareAnimationRenderer: ASDisplayNode, AnimationRenderer {
     private var shownSurfaceImage: UIImage?
     
     /// Whether frames that can go into a surface do (untinted YUVA frames). Off: every frame is a bitmap, as before.
-    /// Read at each frame; `SoftwareAnimationSurfaceSettings.usesSurfaceContents` is the public switch.
+    /// Read once, when the renderer is made (the sticker starts), so a layer never mixes the two paths during one
+    /// playback; `SoftwareAnimationSurfaceSettings.usesSurfaceContents` is the public switch.
+    private let usesSurfaces: Bool
+    
     static var usesSurfaceContents: Bool {
         get {
             return SoftwareAnimationSurfaceSettings.usesSurfaceContents
@@ -96,13 +99,13 @@ final class SoftwareAnimationRenderer: ASDisplayNode, AnimationRenderer {
         get {
             // What is shown is a pooled surface that is rewritten later; whoever copies it (cloneCurrentFrame, a
             // transition snapshot) gets a bitmap of the frame.
-            if let slot = self.shownSurfaceSlot, let current = super.contents as AnyObject?, current === slot.surface {
+            if let slot = self.shownSurfaceSlot, let current = super.contents as AnyObject?, current === slot.buffer {
                 return self.currentFrameImage?.cgImage ?? super.contents
             }
             return super.contents
         }
         set {
-            if let slot = self.shownSurfaceSlot, (newValue as AnyObject?) !== slot.surface {
+            if let slot = self.shownSurfaceSlot, (newValue as AnyObject?) !== slot.buffer {
                 self.surfacePool.clearShown()
                 self.shownSurfaceSlot = nil
                 self.shownSurfaceImage = nil
@@ -128,7 +131,7 @@ final class SoftwareAnimationRenderer: ASDisplayNode, AnimationRenderer {
         }
         if let slot = self.shownSurfaceSlot {
             if self.shownSurfaceImage == nil {
-                self.shownSurfaceImage = makeImage(fromYuvaSurface: slot.buffer)
+                self.shownSurfaceImage = makeImage(fromSurface: slot.buffer)
             }
             return self.shownSurfaceImage
         }
@@ -137,6 +140,7 @@ final class SoftwareAnimationRenderer: ASDisplayNode, AnimationRenderer {
     
     init(templateImageSupport: Bool) {
         self.templateImageSupport = templateImageSupport
+        self.usesSurfaces = SoftwareAnimationSurfaceSettings.usesSurfaceContents
         
         super.init()
         
@@ -148,6 +152,18 @@ final class SoftwareAnimationRenderer: ASDisplayNode, AnimationRenderer {
                 return view
             })
         }
+    }
+    
+    override func didExitHierarchy() {
+        super.didExitHierarchy()
+        
+        // Off the screen the renderer keeps the buffer it shows and no more.
+        self.surfacePool.releaseUnused()
+    }
+    
+    /// The sticker paused or stopped: the buffers it does not show are given back.
+    func releaseIdleResources() {
+        self.surfacePool.releaseUnused()
     }
     
     override func didLoad() {
@@ -162,7 +178,7 @@ final class SoftwareAnimationRenderer: ASDisplayNode, AnimationRenderer {
         assert(bytesPerRow > 0)
         let renderAsTemplateImage = self.renderAsTemplateImage
         // A tint, a template image and the average colour need a bitmap; so do frames that do not fit a surface.
-        let wantsSurface = SoftwareAnimationRenderer.usesSurfaceContents && type == .yuva && !renderAsTemplateImage && self.highlightedColor == nil && averageColor == nil && width >= 2 && height >= 2 && width % 2 == 0 && height % 2 == 0 && bytesPerRow > 0 && bytesPerRow * height <= data.count
+        let wantsSurface = self.usesSurfaces && type == .yuva && !renderAsTemplateImage && self.highlightedColor == nil && averageColor == nil && width >= 2 && height >= 2 && width % 2 == 0 && height % 2 == 0 && bytesPerRow > 0 && bytesPerRow * height <= data.count
         let surfacePool = self.surfacePool
         let isOnScreen = self.isNodeLoaded && self.view.window != nil
         // The image is made on `queue` and shown on the main thread; within a tick of the sticker clock, together with
@@ -339,7 +355,7 @@ final class SoftwareAnimationRenderer: ASDisplayNode, AnimationRenderer {
                 if let surfaceSlot {
                     if strongSelf.highlightedColor != nil || strongSelf.renderAsTemplateImage {
                         // A tint was set while the frame was made: this frame is drawn as a bitmap too.
-                        image = makeImage(fromYuvaSurface: surfaceSlot.buffer)
+                        image = makeImage(fromSurface: surfaceSlot.buffer)
                         if strongSelf.renderAsTemplateImage {
                             image = image?.withRenderingMode(.alwaysTemplate)
                         }
@@ -378,10 +394,10 @@ final class SoftwareAnimationRenderer: ASDisplayNode, AnimationRenderer {
             if imageView.image != nil {
                 imageView.image = nil
             }
-            imageView.layer.contents = slot.surface
-            self.directContents = slot.surface
+            imageView.layer.contents = slot.buffer
+            self.directContents = slot.buffer
         } else {
-            self.contents = slot.surface
+            self.contents = slot.buffer
         }
     }
     

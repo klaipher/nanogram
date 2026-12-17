@@ -2,7 +2,7 @@ import Foundation
 import UIKit
 import CoreVideo
 import IOSurface
-import Accelerate
+import YuvConversion
 import SwiftSignalKit
 import Display
 import TelegramCore
@@ -13,10 +13,14 @@ import TelegramCore
 // (the emoji leak, see DCTFrameSurfaces.swift; the 72x72 site of `SoftwareAnimationRenderer.render` ratcheted
 // 600 -> 2160 live in r1215 device logs).
 //
-// Here a frame is written straight from the decoded YUVA planes into a pooled IOSurface-backed
-// 420YpCbCr8VideoRange_8A_TriPlanar pixel buffer, and the layer shows the surface: no bitmap, no data provider, no
-// YUVA -> BGRA conversion. The pool belongs to one renderer and holds a few buffers that rotate; a buffer is written only
-// when it is neither the layer's contents nor in use by the render server.
+// Here a frame is written into a pooled IOSurface-backed 32BGRA pixel buffer with the very conversion the bitmap path uses
+// (decodeYUVAToRGBA: per-pixel, premultiplied, the same bytes), tagged with the colour space the bitmap path draws in
+// (`DeviceGraphicsContextSettings.shared.colorSpace`, Display P3 on wide-gamut screens), and the layer shows the pixel
+// buffer: no bitmap, no data provider. The first version wrote 420v + alpha planes; its chroma was premultiplied by the
+// mean alpha of a 2x2 block, which fringed saturated edges, and it carried no colour-space tag, so colours differed from the
+// bitmap path and jumped between the two. The pool belongs to one renderer and holds a few buffers that rotate; a buffer
+// is written only when it is neither the layer's contents nor in use by the render server, and the free ones are given
+// back when the sticker pauses, leaves the screen, the app goes to the background or memory runs low.
 
 /// The switch of the surface path (Debug Settings). Off: every frame takes the bitmap path, as before.
 public enum SoftwareAnimationSurfaceSettings {
@@ -70,7 +74,7 @@ public enum SoftwareAnimationSurfaceDiagnostics {
             return current
         }
         if !self.loggedFirstSurface.swap(true) {
-            Logger.sharedIfInstalled?.log("AnimatedSticker", "CPU sticker surfaces on: \(SoftwareFrameSurfacePool.normalBufferCount) buffers per renderer (at most \(SoftwareFrameSurfacePool.maximumBufferCount)), first one \(width)x\(height), \(bytes) B (420v + alpha)")
+            Logger.sharedIfInstalled?.log("AnimatedSticker", "CPU sticker surfaces on: \(SoftwareFrameSurfacePool.normalBufferCount) buffers per renderer (at most \(SoftwareFrameSurfacePool.maximumBufferCount)), first one \(width)x\(height), \(bytes) B (BGRA)")
         }
     }
 
@@ -140,10 +144,14 @@ final class SoftwareFrameSurfacePool {
     private var shown: Slot?
     private var tick: UInt64 = 0
     private let isInUse: (IOSurface) -> Bool
+    private let colorSpace: CGColorSpace
 
-    /// `isInUse` answers whether the render server still uses a surface; replaceable in tests.
-    init(isInUse: @escaping (IOSurface) -> Bool = { IOSurfaceIsInUse($0) }) {
+    /// `isInUse` answers whether the render server still uses a surface; replaceable in tests. `colorSpace` is the one
+    /// the bitmap path draws in.
+    init(isInUse: @escaping (IOSurface) -> Bool = { IOSurfaceIsInUse($0) }, colorSpace: CGColorSpace = DeviceGraphicsContextSettings.shared.colorSpace) {
         self.isInUse = isInUse
+        self.colorSpace = colorSpace
+        SoftwareFrameSurfacePool.registry.add(self)
     }
 
     var bufferCount: Int {
@@ -180,7 +188,7 @@ final class SoftwareFrameSurfacePool {
             }
             best = slot
         }
-        if best == nil, self.slots.count < SoftwareFrameSurfacePool.maximumBufferCount, let created = SoftwareFrameSurfacePool.makeSlot(width: width, height: height) {
+        if best == nil, self.slots.count < SoftwareFrameSurfacePool.maximumBufferCount, let created = SoftwareFrameSurfacePool.makeSlot(width: width, height: height, colorSpace: self.colorSpace) {
             self.slots.append(created)
             best = created
         }
@@ -227,35 +235,81 @@ final class SoftwareFrameSurfacePool {
         self.shown = nil
     }
 
+    /// Gives back every buffer but the one the layer shows and the ones being written (a sticker that paused, left the
+    /// screen, the app in the background, low memory). The next frame makes buffers again.
+    func releaseUnused() {
+        self.lock.lock()
+        let shown = self.shown
+        self.slots.removeAll(where: { !$0.reserved && $0 !== shown })
+        self.lock.unlock()
+    }
+
+    /// `releaseUnused` for every pool that exists.
+    static func releaseUnusedInAllPools() {
+        for pool in self.registry.all {
+            pool.releaseUnused()
+        }
+    }
+
+    private final class Registry {
+        private let lock = NSLock()
+        private let pools = NSHashTable<SoftwareFrameSurfacePool>.weakObjects()
+        private var observers: [NSObjectProtocol] = []
+
+        init() {
+            // The app in the background or low on memory: no pool keeps buffers it does not show.
+            for name in [UIApplication.didEnterBackgroundNotification, UIApplication.didReceiveMemoryWarningNotification] {
+                self.observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil, using: { _ in
+                    SoftwareFrameSurfacePool.releaseUnusedInAllPools()
+                }))
+            }
+        }
+
+        func add(_ pool: SoftwareFrameSurfacePool) {
+            self.lock.lock()
+            self.pools.add(pool)
+            self.lock.unlock()
+        }
+
+        var all: [SoftwareFrameSurfacePool] {
+            self.lock.lock()
+            defer {
+                self.lock.unlock()
+            }
+            return self.pools.allObjects
+        }
+    }
+
+    private static let registry = Registry()
+
     func isShown(_ surface: AnyObject) -> Bool {
         self.lock.lock()
         defer {
             self.lock.unlock()
         }
-        return self.shown?.surface === surface
+        return self.shown?.buffer === surface || self.shown?.surface === surface
     }
 
-    private static func makeSlot(width: Int, height: Int) -> Slot? {
+    private static func makeSlot(width: Int, height: Int, colorSpace: CGColorSpace) -> Slot? {
         let attributes: [String: Any] = [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8VideoRange_8A_TriPlanar,
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
             kCVPixelBufferWidthKey as String: width,
             kCVPixelBufferHeightKey as String: height,
             kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any](),
             kCVPixelBufferIOSurfaceCoreAnimationCompatibilityKey as String: true
         ]
         var created: CVPixelBuffer?
-        guard CVPixelBufferCreate(kCFAllocatorDefault, width, height, kCVPixelFormatType_420YpCbCr8VideoRange_8A_TriPlanar, attributes as CFDictionary, &created) == kCVReturnSuccess, let buffer = created, let surface = CVPixelBufferGetIOSurface(buffer)?.takeUnretainedValue() else {
+        guard CVPixelBufferCreate(kCFAllocatorDefault, width, height, kCVPixelFormatType_32BGRA, attributes as CFDictionary, &created) == kCVReturnSuccess, let buffer = created, let surface = CVPixelBufferGetIOSurface(buffer)?.takeUnretainedValue() else {
             return nil
         }
-        // Without the matrix Core Animation assumes BT.601 (the emoji surfaces carry it too).
-        CVBufferSetAttachment(buffer, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2, .shouldPropagate)
+        // The tag the emoji surfaces carry (DCTFrameSurfaces.swift): Core Animation reads it for a pixel buffer and for a
+        // surface alike; untagged, the frame would be read as sRGB while the bitmap path draws in Display P3.
+        CVBufferSetAttachment(buffer, kCVImageBufferCGColorSpaceKey, colorSpace, .shouldPropagate)
+        if let properties = colorSpace.copyPropertyList() {
+            IOSurfaceSetValue(surface, kIOSurfaceColorSpace, properties)
+        }
         return Slot(buffer: buffer, surface: surface, width: width, height: height)
     }
-}
-
-// The frames are full-range BT.709 with a 4-bit alpha; 'v0a8' is video range, so the values are remapped.
-private let fullToVideoRangeLuma: [UInt8] = (0 ... 255).map { value in
-    return UInt8(clamping: Int((16.0 + Double(value) * 219.0 / 255.0).rounded()))
 }
 
 /// The bytes of a YUVA sticker frame (see `compressFrame`): luma `width * height`, interleaved CbCr (`width` bytes per row,
@@ -264,15 +318,14 @@ func yuvaStickerFrameLength(width: Int, height: Int) -> Int {
     return width * height * 2 + ((width + 1) / 2) * height
 }
 
-/// Writes a YUVA sticker frame into a 420v + alpha pixel buffer of the same size, premultiplied as the bitmap path
-/// shows it (decodeYUVAToRGBA converts straight YUV to RGB, then premultiplies; the surface holds the premultiplied
-/// planes, as the emoji cache does: luma times alpha, chroma offset from 128 times the alpha of the 2x2 block). Only
-/// even sizes: the chroma plane of an odd one does not fit the frame's rows.
+/// Writes a YUVA sticker frame into a BGRA pixel buffer of the same size with the conversion of the bitmap path
+/// (`decodeYUVAToRGBA`: straight YUV to RGB per pixel, premultiplied), so the surface holds the bytes the bitmap holds.
+/// Only even sizes (the renderer's own condition for a surface).
 func writeYuvaStickerFrame(data: Data, width: Int, height: Int, into pixelBuffer: CVPixelBuffer) -> Bool {
     guard width >= 2, height >= 2, width % 2 == 0, height % 2 == 0, width <= 4096, height <= 4096 else {
         return false
     }
-    guard CVPixelBufferGetWidth(pixelBuffer) == width, CVPixelBufferGetHeight(pixelBuffer) == height, CVPixelBufferGetPlaneCount(pixelBuffer) == 3 else {
+    guard CVPixelBufferGetWidth(pixelBuffer) == width, CVPixelBufferGetHeight(pixelBuffer) == height, CVPixelBufferGetPixelFormatType(pixelBuffer) == kCVPixelFormatType_32BGRA else {
         return false
     }
     guard data.count >= yuvaStickerFrameLength(width: width, height: height) else {
@@ -284,88 +337,28 @@ func writeYuvaStickerFrame(data: Data, width: Int, height: Int, into pixelBuffer
     defer {
         CVPixelBufferUnlockBaseAddress(pixelBuffer, [])
     }
-    guard let destinationY = CVPixelBufferGetBaseAddressOfPlane(pixelBuffer, 0), let destinationCbCr = CVPixelBufferGetBaseAddressOfPlane(pixelBuffer, 1), let destinationAlpha = CVPixelBufferGetBaseAddressOfPlane(pixelBuffer, 2) else {
+    guard let destination = CVPixelBufferGetBaseAddress(pixelBuffer) else {
         return false
     }
-    let strideY = CVPixelBufferGetBytesPerRowOfPlane(pixelBuffer, 0)
-    let strideCbCr = CVPixelBufferGetBytesPerRowOfPlane(pixelBuffer, 1)
-    let strideAlpha = CVPixelBufferGetBytesPerRowOfPlane(pixelBuffer, 2)
-    guard strideY >= width, strideCbCr >= width, strideAlpha >= width else {
+    let bytesPerRow = CVPixelBufferGetBytesPerRow(pixelBuffer)
+    guard bytesPerRow >= width * 4, bytesPerRow <= Int(Int32.max) else {
         return false
     }
     return data.withUnsafeBytes { bytes -> Bool in
         guard let base = bytes.baseAddress else {
             return false
         }
-        let source = base.assumingMemoryBound(to: UInt8.self)
-        let sourceCbCr = source.advanced(by: width * height)
-        let sourceAlpha = source.advanced(by: width * height * 2)
-        let sourceAlphaStride = (width + 1) / 2
-
-        // The alpha plane first (4 bits to 8 as the bitmap path expands them: a | a >> 4); the other planes read it.
-        let alphaPlane = destinationAlpha.assumingMemoryBound(to: UInt8.self)
-        for y in 0 ..< height {
-            let packed = sourceAlpha.advanced(by: y * sourceAlphaStride)
-            let row = alphaPlane.advanced(by: y * strideAlpha)
-            for x in 0 ..< width / 2 {
-                let value = packed[x]
-                let high = value & 0xf0
-                let low = (value & 0x0f) << 4
-                row[x * 2] = high | (high >> 4)
-                row[x * 2 + 1] = low | (low >> 4)
-            }
-        }
-
-        var sourceLuma = vImage_Buffer(data: UnsafeMutableRawPointer(mutating: source), height: vImagePixelCount(height), width: vImagePixelCount(width), rowBytes: width)
-        var alphaBuffer = vImage_Buffer(data: destinationAlpha, height: vImagePixelCount(height), width: vImagePixelCount(width), rowBytes: strideAlpha)
-        var destinationLuma = vImage_Buffer(data: destinationY, height: vImagePixelCount(height), width: vImagePixelCount(width), rowBytes: strideY)
-        guard vImagePremultiplyData_Planar8(&sourceLuma, &alphaBuffer, &destinationLuma, vImage_Flags(kvImageDoNotTile)) == kvImageNoError else {
-            return false
-        }
-        guard vImageTableLookUp_Planar8(&destinationLuma, &destinationLuma, fullToVideoRangeLuma, vImage_Flags(kvImageDoNotTile)) == kvImageNoError else {
-            return false
-        }
-
-        let chromaOut = destinationCbCr.assumingMemoryBound(to: UInt8.self)
-        for cy in 0 ..< height / 2 {
-            let alphaTop = alphaPlane.advanced(by: cy * 2 * strideAlpha)
-            let alphaBottom = alphaTop.advanced(by: strideAlpha)
-            let input = sourceCbCr.advanced(by: cy * width)
-            let output = chromaOut.advanced(by: cy * strideCbCr)
-            for cx in 0 ..< width / 2 {
-                let sum = Int32(alphaTop[cx * 2]) + Int32(alphaTop[cx * 2 + 1]) + Int32(alphaBottom[cx * 2]) + Int32(alphaBottom[cx * 2 + 1])
-                let alpha = (sum + 2) >> 2
-                output[cx * 2] = scaledChroma(input[cx * 2], alpha: alpha)
-                output[cx * 2 + 1] = scaledChroma(input[cx * 2 + 1], alpha: alpha)
-            }
-        }
+        decodeYUVAToRGBA(base.assumingMemoryBound(to: UInt8.self), destination.assumingMemoryBound(to: UInt8.self), Int32(width), Int32(height), Int32(bytesPerRow))
         return true
     }
 }
 
-// 128 + (value - 128) * alpha / 255, in the video range (x 224 / 255), rounded half away from zero.
-@inline(__always)
-private func scaledChroma(_ value: UInt8, alpha: Int32) -> UInt8 {
-    let scaled = (Int32(value) - 128) * alpha * 224
-    let rounded = scaled >= 0 ? (scaled + 32512) / 65025 : -((-scaled + 32512) / 65025)
-    return UInt8(clamping: 128 + rounded)
-}
-
-private func videoRangeToRgbConversion() -> vImage_YpCbCrToARGB {
-    var info = vImage_YpCbCrToARGB()
-    var pixelRange = vImage_YpCbCrPixelRange(Yp_bias: 16, CbCr_bias: 128, YpRangeMax: 235, CbCrRangeMax: 240, YpMax: 255, YpMin: 0, CbCrMax: 255, CbCrMin: 0)
-    vImageConvert_YpCbCrToARGB_GenerateConversion(kvImage_YpCbCrToARGBMatrix_ITU_R_709_2, &pixelRange, &info, kvImage420Yp8_Cb8_Cr8, kvImageARGB8888, 0)
-    return info
-}
-
-private let videoRangeConversion: vImage_YpCbCrToARGB = videoRangeToRgbConversion()
-
-/// A frame surface as a bitmap (premultiplied BGRA, the form the bitmap path makes): for the consumers that need an image
-/// (reaction placeholders, a tinted overlay), made when one asks, not per frame.
-func makeImage(fromYuvaSurface pixelBuffer: CVPixelBuffer) -> UIImage? {
+/// A frame surface as a bitmap (the bytes the bitmap path makes): for the consumers that need an image (reaction
+/// placeholders, a tinted overlay, a clone), made when one asks, not per frame.
+func makeImage(fromSurface pixelBuffer: CVPixelBuffer) -> UIImage? {
     let width = CVPixelBufferGetWidth(pixelBuffer)
     let height = CVPixelBufferGetHeight(pixelBuffer)
-    guard width > 0, height > 0, CVPixelBufferGetPlaneCount(pixelBuffer) == 3 else {
+    guard width > 0, height > 0, CVPixelBufferGetPixelFormatType(pixelBuffer) == kCVPixelFormatType_32BGRA else {
         return nil
     }
     guard CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly) == kCVReturnSuccess else {
@@ -374,21 +367,14 @@ func makeImage(fromYuvaSurface pixelBuffer: CVPixelBuffer) -> UIImage? {
     defer {
         CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly)
     }
-    guard let planeY = CVPixelBufferGetBaseAddressOfPlane(pixelBuffer, 0), let planeCbCr = CVPixelBufferGetBaseAddressOfPlane(pixelBuffer, 1), let planeAlpha = CVPixelBufferGetBaseAddressOfPlane(pixelBuffer, 2) else {
+    guard let source = CVPixelBufferGetBaseAddress(pixelBuffer) else {
         return nil
     }
-    var info = videoRangeConversion
-    var sourceY = vImage_Buffer(data: planeY, height: vImagePixelCount(height), width: vImagePixelCount(width), rowBytes: CVPixelBufferGetBytesPerRowOfPlane(pixelBuffer, 0))
-    var sourceCbCr = vImage_Buffer(data: planeCbCr, height: vImagePixelCount(height / 2), width: vImagePixelCount(width / 2), rowBytes: CVPixelBufferGetBytesPerRowOfPlane(pixelBuffer, 1))
-    var sourceAlpha = vImage_Buffer(data: planeAlpha, height: vImagePixelCount(height), width: vImagePixelCount(width), rowBytes: CVPixelBufferGetBytesPerRowOfPlane(pixelBuffer, 2))
-    var ok = true
-    let image = generateImagePixel(CGSize(width: CGFloat(width), height: CGFloat(height)), scale: 1.0, pixelGenerator: { _, pixelData, contextBytesPerRow in
-        var destination = vImage_Buffer(data: pixelData, height: vImagePixelCount(height), width: vImagePixelCount(width), rowBytes: contextBytesPerRow)
-        let permuteMap: [UInt8] = [3, 2, 1, 0]
-        // The planes already hold premultiplied values, so the conversion gives premultiplied BGRA; the alpha is the
-        // fourth byte of each pixel.
-        ok = vImageConvert_420Yp8_CbCr8ToARGB8888(&sourceY, &sourceCbCr, &destination, &info, permuteMap, 255, vImage_Flags(kvImageDoNotTile)) == kvImageNoError
-        ok = ok && vImageOverwriteChannels_ARGB8888(&sourceAlpha, &destination, &destination, 0x1, vImage_Flags(kvImageDoNotTile)) == kvImageNoError
+    let sourceBytesPerRow = CVPixelBufferGetBytesPerRow(pixelBuffer)
+    return generateImagePixel(CGSize(width: CGFloat(width), height: CGFloat(height)), scale: 1.0, pixelGenerator: { _, pixelData, contextBytesPerRow in
+        let rowLength = min(width * 4, sourceBytesPerRow, contextBytesPerRow)
+        for y in 0 ..< height {
+            memcpy(pixelData.advanced(by: y * contextBytesPerRow), source.advanced(by: y * sourceBytesPerRow), rowLength)
+        }
     })
-    return ok ? image : nil
 }

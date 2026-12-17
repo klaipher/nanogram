@@ -41,9 +41,19 @@ public protocol AnimatedStickerFrameSource: AnyObject {
     var frameCount: Int { get }
     var frameIndex: Int { get }
     
+    /// Whether `takeFrame(draw: false)` moves on without decoding anything, so a frame that is dropped costs nothing. False
+    /// for sources whose frames depend on the one before (delta-coded caches, VP9): they decode every frame they pass.
+    var skipsWithoutDecoding: Bool { get }
+    
     func takeFrame(draw: Bool) -> AnimatedStickerFrame?
     func skipToEnd()
     func skipToFrameIndex(_ index: Int)
+}
+
+extension AnimatedStickerFrameSource {
+    public var skipsWithoutDecoding: Bool {
+        return false
+    }
 }
 
 final class AnimatedStickerFrameSourceWrapper {
@@ -630,6 +640,11 @@ public final class AnimatedStickerDirectFrameSource: AnimatedStickerFrameSource 
     
     public var frameIndex: Int {
         return self.currentFrame % self.frameCount
+    }
+    
+    /// Every frame of a Lottie sticker is rendered on its own: `takeFrame(draw: false)` only advances the index.
+    public var skipsWithoutDecoding: Bool {
+        return true
     }
     
     public init?(queue: Queue, data: Data, width: Int, height: Int, cachePathPrefix: String?, useMetalCache: Bool = false, fitzModifier: EmojiFitzModifier?) {

@@ -57,9 +57,15 @@ protocol AnimationRenderer: ASDisplayNode {
     func render(queue: Queue, width: Int, height: Int, bytesPerRow: Int, data: Data, type: AnimationRendererFrameType, mulAlpha: Bool, completion: @escaping () -> Void, averageColor: ((UIColor) -> Void)?, hopBatch: AnimationRenderHopBatch?)
     
     func setOverlayColor(_ color: UIColor?, replace: Bool, animated: Bool)
+    
+    /// The sticker paused or stopped: pooled buffers it does not show can go.
+    func releaseIdleResources()
 }
 
 extension AnimationRenderer {
+    func releaseIdleResources() {
+    }
+    
     func render(queue: Queue, width: Int, height: Int, bytesPerRow: Int, data: Data, type: AnimationRendererFrameType, mulAlpha: Bool, completion: @escaping () -> Void, averageColor: ((UIColor) -> Void)?) {
         self.render(queue: queue, width: width, height: height, bytesPerRow: bytesPerRow, data: data, type: type, mulAlpha: mulAlpha, completion: completion, averageColor: averageColor, hopBatch: nil)
     }

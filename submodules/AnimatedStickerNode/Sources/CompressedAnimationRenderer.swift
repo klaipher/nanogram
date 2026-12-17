@@ -93,7 +93,7 @@ final class CompressedAnimationRenderer: ASDisplayNode, AnimationRenderer {
         AnimationRenderHopBatch.dispatch(hopBatch, queue: queue) {
             let result = renderer.renderBatched(layer: layer, input: input, scheduleFlush: { flush in
                 // Runs after the tick's other frames (this work is one block of the serial `queue`).
-                queue.async(flush)
+                queue.justDispatch(flush)
             }, completion: frameCompletion)
             return {
                 if case .unavailable = result {
@@ -108,7 +108,7 @@ final class CompressedAnimationRenderer: ASDisplayNode, AnimationRenderer {
             completion()
             return
         }
-        let useSurface = MetalPathOptions.useSurfaceOutput
+        let useSurface = self.renderer.usesSurfaceOutput
         switch type {
         case .dct:
             let legacy: () -> Void = { [weak self] in

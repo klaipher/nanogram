@@ -4,6 +4,32 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- **Sticker review fixes (CPU surfaces, power-saving rate, display-link catch-up)** (owner, 2026-12-17; Opus review of dd37e3942 and 1b8de3d2d).
+  A. CPU sticker surfaces are now pooled IOSurface-backed `32BGRA` pixel buffers, written with the same per-pixel
+  `decodeYUVAToRGBA` the bitmap path uses (premultiplied, same bytes) and tagged with the bitmap path's colour space
+  (`DeviceGraphicsContextSettings.shared.colorSpace`: `kCVImageBufferCGColorSpaceKey` plus `kIOSurfaceColorSpace`, as the emoji
+  surfaces); the layer shows the `CVPixelBuffer`. The 420v + alpha surfaces had no colour-space tag (Display P3 bitmaps vs
+  sRGB-read surfaces: colours jumped between frames and clones), premultiplied chroma by the 2x2 block's mean alpha
+  (coloured 1 px fringes at saturated edges) and video-range quantisation (3-8). Test: surface pixels equal bitmap pixels,
+  alpha exact, colour space equal.
+  B. The per-renderer pools gave nothing back: now `releaseUnused()` keeps the shown buffer and the ones being written, called
+  when the renderer leaves the hierarchy, 2 s after a sticker pauses or stops (not for a short scroll pause), and for every
+  pool on `didEnterBackground` and memory warning.
+  C. Half rate (Low Power Mode, thermal) decoded every dropped frame. `AnimatedStickerFrameQueue.skipFrames(_:)` passes frames
+  with `takeFrame(draw: false)` for sources that report `skipsWithoutDecoding` (the Lottie direct source) and keeps decoding
+  for delta-cached and VP9 sources; the frame that ends a loop is never dropped.
+  D. One-shot and still playback (`repeats: false`) no longer skips frames under power saving (the first/still frame showed N+1).
+  E. Exact speed: the schedule's grid is always the sticker's own content rate (no rounded-up halved rate: 25 fps used to run at
+  26, 1 fps at 2); halved stickers show every second content frame, exactly.
+  F. The display-link clock advances a sticker by every content frame that came due by the tick's target time (a multiple of
+  the divisor, the last shown, the others dropped without decoding where possible; a gap over a second starts over), so speed
+  does not depend on the link's rate (80/48/40 Hz displays reset the link's duration) or on main-thread hitches. The timer
+  clock keeps its one-frame-per-fire behaviour.
+  G. Debug: "Stickers: clock" now switches at the next tick for stickers already playing (the driver re-reads the clock each tick
+  and restarts its schedule); "IOSurface contents" is read once when a sticker's renderer is made (a layer never mixes the paths)
+  and the texts say so. The Metal switches are read per frame in `CompressedAnimationRenderer` (`MetalPathOptions.useSurfaceOutput`)
+  and in `CompressedImageRenderer` (`useInt16Coefficients`): not latched here.
+
 - **Widget harness: widgets run again in the test host** (regression of ea3669350, found by the pre-push hook: 33 of 68 `WidgetHarnessTests` failed "the widget never ran", the harness is built like a store build). `MessageWidgetLocalSettings.buildAllowsWidgets(_:)` lifts the store gate only in a process that runs widgets itself (`runWidgetsInThisProcess()`, called by the harness alone); the app never calls it, so store and TestFlight builds still never run widgets. Used by `widgetsRun(allowedByBuild:)` and the pill reason. Test: `testOnlyAProcessThatRunsWidgetsItselfLiftsTheStoreGate`; `MessageWidgetTests` passed.
 
 - **CPU stickers show surfaces, not a bitmap per frame** (owner, 2026-12-17; study in ~/traces/render-study).

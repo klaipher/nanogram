@@ -94,6 +94,7 @@ public final class AnimatedStickerFrameQueue {
     private let length: Int
     private let source: AnimatedStickerFrameSource
     private var frames: [AnimatedStickerFrame] = []
+    private var lastTakenEndedLoop = false
     
     public init(queue: Queue, length: Int, source: AnimatedStickerFrameSource) {
         self.queue = queue
@@ -113,27 +114,56 @@ public final class AnimatedStickerFrameQueue {
         }
         if !self.frames.isEmpty {
             let frame = self.frames.removeFirst()
+            self.lastTakenEndedLoop = frame.isLastFrame
             return frame
         } else {
             return nil
         }
     }
     
-    /// Drops the frame decoded ahead without showing it, and decodes the next one (a sticker that shows every second
-    /// frame under power saving). A frame that ends the loop is kept: its completion must reach the node.
-    public func skipFrame() {
-        if self.frames.isEmpty {
-            if let frame = self.source.takeFrame(draw: true) {
-                self.frames.append(frame)
-            }
-        }
-        guard let first = self.frames.first, !first.isLastFrame else {
+    /// Drops `count` frames of the sequence without showing them (a sticker that shows every second frame under power
+    /// saving, or catches up after a late tick). The frame decoded ahead is the first to go; the ones after it are passed
+    /// without decoding where the source can (`skipsWithoutDecoding`), else decoded and dropped. A frame that ends the loop
+    /// is kept: its completion must reach the node. A sticker whose last shown frame ended the loop skips nothing.
+    public func skipFrames(_ count: Int) {
+        if self.lastTakenEndedLoop {
             return
         }
-        self.frames.removeFirst()
-        if let frame = self.source.takeFrame(draw: true) {
-            self.frames.append(frame)
+        var remaining = count
+        while remaining > 0 {
+            if let first = self.frames.first {
+                if first.isLastFrame {
+                    return
+                }
+                self.frames.removeFirst()
+                remaining -= 1
+                continue
+            }
+            if self.source.skipsWithoutDecoding && self.source.frameCount > 0 {
+                if self.source.frameIndex == self.source.frameCount - 1 {
+                    // The frame that ends the loop is decoded and kept.
+                    if let frame = self.source.takeFrame(draw: true) {
+                        self.frames.append(frame)
+                    }
+                    return
+                }
+                let _ = self.source.takeFrame(draw: false)
+                remaining -= 1
+            } else {
+                guard let frame = self.source.takeFrame(draw: true) else {
+                    return
+                }
+                if frame.isLastFrame {
+                    self.frames.append(frame)
+                    return
+                }
+                remaining -= 1
+            }
         }
+    }
+    
+    public func skipFrame() {
+        self.skipFrames(1)
     }
     
     public func generateFramesIfNeeded() {
@@ -595,9 +625,7 @@ public final class DefaultAnimatedStickerNodeImpl: ASDisplayNode, AnimatedSticke
             }
             let skipFrames: (Int) -> Void = { count in
                 frameQueue.with { frameQueue in
-                    for _ in 0 ..< count {
-                        frameQueue.skipFrame()
-                    }
+                    frameQueue.skipFrames(count)
                 }
             }
             return (takeFrame, prepareNextFrame, skipFrames)
@@ -715,6 +743,19 @@ public final class DefaultAnimatedStickerNodeImpl: ASDisplayNode, AnimatedSticke
     public func pause() {
         self.timer.swap(nil)?.invalidate()
         self.scheduleHardwareDecodingSuspension()
+        self.scheduleRenderBufferRelease()
+    }
+    
+    // A sticker that stays paused or stopped gives back the pooled frame buffers its renderer does not show (a pause
+    // while scrolling is short and keeps them).
+    private func scheduleRenderBufferRelease() {
+        let timerHolder = self.timer
+        Queue.mainQueue().after(2.0, { [weak self] in
+            guard let self, timerHolder.with({ $0 }) == nil else {
+                return
+            }
+            self.renderer?.renderer.releaseIdleResources()
+        })
     }
     
     // A sticker that stays hidden gives its hardware VP9 sessions back after a while (see
@@ -738,6 +779,7 @@ public final class DefaultAnimatedStickerNodeImpl: ASDisplayNode, AnimatedSticke
         self.reportedStarted = false
         self.timer.swap(nil)?.invalidate()
         self.scheduleHardwareDecodingSuspension()
+        self.scheduleRenderBufferRelease()
         if self.playToCompletionOnStop {
             self.seekTo(.start)
         }

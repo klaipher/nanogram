@@ -561,7 +561,7 @@ enum DebugControllerEntry: ItemListNodeEntry {
                 let presentationData = arguments.sharedContext.currentPresentationData.with { $0 }
                 let actionSheet = ActionSheetController(presentationData: presentationData)
                 var items: [ActionSheetItem] = [
-                    ActionSheetTextItem(title: "What ticks animated stickers. Display link: one tick per screen refresh with a frame-rate hint, half rate in Low Power Mode and when the device is hot (default). Timer: the previous GCD timer, no hint. Applies the next time stickers start playing.")
+                    ActionSheetTextItem(title: "What ticks animated stickers. Display link: one tick per screen refresh with a frame-rate hint, half rate in Low Power Mode and when the device is hot (default). Timer: the previous GCD timer, no hint. Takes effect at the next tick, for stickers that are playing too.")
                 ]
                 for mode in ExperimentalUISettings.StickerClock.allCases {
                     items.append(ActionSheetButtonItem(title: mode.debugTitle, color: .accent, action: { [weak actionSheet] in
@@ -584,7 +584,7 @@ enum DebugControllerEntry: ItemListNodeEntry {
                 arguments.presentController(actionSheet, nil)
             })
         case let .stickerSurfaceContents(value):
-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "Stickers: IOSurface contents", text: "CPU-rendered stickers hand their frames to the layer as pooled IOSurfaces instead of a new image each frame. Applies to stickers that start after the change. Default: on.", value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { value in
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "Stickers: IOSurface contents", text: "CPU-rendered stickers hand their frames to the layer as pooled IOSurfaces (same pixels and colour space as the image) instead of a new image each frame. Applies to stickers that start after the change; one that is already playing keeps its path until it is started again. Default: on.", value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { value in
                 let _ = updateExperimentalUISettingsInteractively(accountManager: arguments.sharedContext.accountManager, { settings in
                     var settings = settings
                     settings.stickerSurfaceContents = value

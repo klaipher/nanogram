@@ -61,11 +61,32 @@ private func bgraBytes(of image: CGImage) -> [UInt8] {
     return result
 }
 
+// What the layer shows is the pooled pixel buffer (as the emoji surfaces are).
 private func isSurface(_ value: Any?) -> Bool {
     guard let value else {
         return false
     }
-    return CFGetTypeID(value as CFTypeRef) == IOSurfaceGetTypeID()
+    return CFGetTypeID(value as CFTypeRef) == CVPixelBufferGetTypeID()
+}
+
+/// The pixels of a surface frame, rows without the padding.
+private func bgraBytes(ofBuffer buffer: CVPixelBuffer) -> [UInt8] {
+    let width = CVPixelBufferGetWidth(buffer), height = CVPixelBufferGetHeight(buffer)
+    var result = [UInt8](repeating: 0, count: width * height * 4)
+    CVPixelBufferLockBaseAddress(buffer, .readOnly)
+    defer {
+        CVPixelBufferUnlockBaseAddress(buffer, .readOnly)
+    }
+    guard let base = CVPixelBufferGetBaseAddress(buffer) else {
+        return result
+    }
+    let stride = CVPixelBufferGetBytesPerRow(buffer)
+    for y in 0 ..< height {
+        result.withUnsafeMutableBytes { out in
+            let _ = memcpy(out.baseAddress!.advanced(by: y * width * 4), base.advanced(by: y * stride), width * 4)
+        }
+    }
+    return result
 }
 
 private func isImage(_ value: Any?) -> Bool {
@@ -196,12 +217,103 @@ final class SoftwareAnimationSurfaceTests: XCTestCase {
         XCTAssertEqual(pool.bufferCount, 1)
     }
 
-    func testSurfaceIsVideoRangeWithAlphaAndTheMatrix() throws {
+    func testSurfaceIsBgraAndCarriesTheColourSpaceOfTheBitmapPath() throws {
         let pool = SoftwareFrameSurfacePool(isInUse: { _ in false })
         let slot = try XCTUnwrap(pool.acquire(width: self.width, height: self.height))
-        XCTAssertEqual(CVPixelBufferGetPixelFormatType(slot.buffer), kCVPixelFormatType_420YpCbCr8VideoRange_8A_TriPlanar)
+        XCTAssertEqual(CVPixelBufferGetPixelFormatType(slot.buffer), kCVPixelFormatType_32BGRA)
         XCTAssertNotNil(CVPixelBufferGetIOSurface(slot.buffer))
-        XCTAssertEqual(CVBufferCopyAttachment(slot.buffer, kCVImageBufferYCbCrMatrixKey, nil) as? String, kCVImageBufferYCbCrMatrix_ITU_R_709_2 as String)
+        let expected = DeviceGraphicsContextSettings.shared.colorSpace
+        let attachment = try XCTUnwrap(CVBufferCopyAttachment(slot.buffer, kCVImageBufferCGColorSpaceKey, nil))
+        XCTAssertEqual(CFGetTypeID(attachment), CGColorSpace.typeID)
+        XCTAssertTrue(CFEqual(attachment, expected), "the pixel buffer is tagged with the colour space the bitmap path draws in")
+        let tag = IOSurfaceCopyValue(slot.surface, kIOSurfaceColorSpace)
+        XCTAssertNotNil(tag, "and so is the surface (Core Animation reads either)")
+        if let tag, let propertyList = expected.copyPropertyList() {
+            XCTAssertTrue(CFEqual(tag, propertyList))
+        }
+        // The bitmap path's image is in the same space.
+        SoftwareAnimationRenderer.usesSurfaceContents = false
+        let reference = self.makeRenderer()
+        self.render(reference, data: makeYuvaFrame(width: self.width, height: self.height, seed: 1))
+        let imageSpace = try XCTUnwrap(reference.currentFrameImage?.cgImage?.colorSpace)
+        XCTAssertTrue(CFEqual(imageSpace, expected))
+    }
+
+    // MARK: giving buffers back
+
+    func testFreeBuffersGoWhenTheStickerLeavesAndOnlyTheShownOneStays() throws {
+        let pool = SoftwareFrameSurfacePool(isInUse: { _ in false })
+        let before = SoftwareAnimationSurfaceDiagnostics.snapshot
+        var shown: SoftwareFrameSurfacePool.Slot?
+        for _ in 0 ..< 10 {
+            let slot = try XCTUnwrap(pool.acquire(width: 64, height: 64))
+            pool.show(slot)
+            shown = slot
+        }
+        XCTAssertGreaterThan(pool.bufferCount, 1)
+        // A frame being written is not taken from under the writer.
+        do {
+            let writing = try XCTUnwrap(pool.acquire(width: 64, height: 64))
+            pool.releaseUnused()
+            XCTAssertEqual(pool.bufferCount, 2, "the shown buffer and the one being written")
+            pool.discard(writing)
+        }
+        pool.releaseUnused()
+        XCTAssertEqual(pool.bufferCount, 1)
+        XCTAssertTrue(pool.isShown(try XCTUnwrap(shown).surface))
+        let after = SoftwareAnimationSurfaceDiagnostics.snapshot
+        XCTAssertEqual(after.alive - before.alive, 1, "the others were freed")
+        // Playing again makes buffers again.
+        let next = try XCTUnwrap(pool.acquire(width: 64, height: 64))
+        XCTAssertTrue(next !== shown)
+    }
+
+    func testBackgroundAndMemoryWarningReleaseEveryPoolsFreeBuffers() throws {
+        let pool = SoftwareFrameSurfacePool(isInUse: { _ in false })
+        for _ in 0 ..< 6 {
+            let slot = try XCTUnwrap(pool.acquire(width: 32, height: 32))
+            pool.show(slot)
+        }
+        XCTAssertGreaterThan(pool.bufferCount, 1)
+        NotificationCenter.default.post(name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
+        XCTAssertEqual(pool.bufferCount, 1)
+        for _ in 0 ..< 6 {
+            let slot = try XCTUnwrap(pool.acquire(width: 32, height: 32))
+            pool.show(slot)
+        }
+        XCTAssertGreaterThan(pool.bufferCount, 1)
+        NotificationCenter.default.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+        XCTAssertEqual(pool.bufferCount, 1)
+    }
+
+    func testALeavingRendererKeepsOnlyTheFrameItShows() throws {
+        let renderer = self.makeRenderer()
+        for index in 0 ..< 8 {
+            self.render(renderer, data: makeYuvaFrame(width: self.width, height: self.height, seed: index))
+        }
+        let before = SoftwareAnimationSurfaceDiagnostics.snapshot.alive
+        renderer.releaseIdleResources()
+        let after = SoftwareAnimationSurfaceDiagnostics.snapshot.alive
+        XCTAssertLessThan(after, before)
+        XCTAssertTrue(isSurface(renderer.layer.contents), "the frame on screen stays")
+        // And it plays on.
+        self.render(renderer, data: makeYuvaFrame(width: self.width, height: self.height, seed: 20))
+        XCTAssertTrue(isSurface(renderer.layer.contents))
+    }
+
+    // MARK: one path per playback
+
+    func testTheSurfaceSwitchIsReadWhenTheRendererStartsNotPerFrame() {
+        SoftwareAnimationRenderer.usesSurfaceContents = true
+        let renderer = self.makeRenderer()
+        self.render(renderer, data: makeYuvaFrame(width: self.width, height: self.height, seed: 1))
+        XCTAssertTrue(isSurface(renderer.layer.contents))
+        SoftwareAnimationRenderer.usesSurfaceContents = false
+        self.render(renderer, data: makeYuvaFrame(width: self.width, height: self.height, seed: 2))
+        XCTAssertTrue(isSurface(renderer.layer.contents), "a renderer that started on surfaces stays on them")
+        let later = self.makeRenderer()
+        self.render(later, data: makeYuvaFrame(width: self.width, height: self.height, seed: 3))
+        XCTAssertTrue(isImage(later.layer.contents), "one that starts after the change takes the bitmap path")
     }
 
     // MARK: renderer
@@ -214,8 +326,8 @@ final class SoftwareAnimationSurfaceTests: XCTestCase {
             self.render(renderer, data: makeYuvaFrame(width: self.width, height: self.height, seed: index))
             let contents = renderer.layer.contents
             XCTAssertTrue(isSurface(contents), "frame \(index)")
-            if let contents, isSurface(contents) {
-                surfaces.insert(IOSurfaceGetID(unsafeBitCast(contents as AnyObject, to: IOSurface.self)))
+            if let contents, isSurface(contents), let surface = CVPixelBufferGetIOSurface(unsafeBitCast(contents as AnyObject, to: CVPixelBuffer.self))?.takeUnretainedValue() {
+                surfaces.insert(IOSurfaceGetID(surface))
             }
         }
         XCTAssertLessThanOrEqual(surfaces.count, SoftwareFrameSurfacePool.maximumBufferCount)
@@ -234,11 +346,9 @@ final class SoftwareAnimationSurfaceTests: XCTestCase {
         XCTAssertTrue((renderer.layer.contents as AnyObject?) === image)
     }
 
-    // The surface shows what the bitmap path shows: the same alpha, the colours within rounding. The smooth frames look like
-    // stickers; the harsh ones change colour at every pixel, which 4:2:0 chroma with a per-pixel alpha cannot follow (the
-    // limit of any premultiplied YUVA surface, the emoji cache's included), so only a loose bound holds for them.
-    func testSurfaceFramePixelsMatchTheBitmapPath() throws {
-        for (width, height, seed, smooth) in [(96, 80, 1, true), (64, 64, 2, true), (160, 96, 3, true), (96, 80, 1, false), (160, 96, 3, false)] {
+    // The surface holds the bytes the bitmap path makes: the same conversion, premultiplied the same way.
+    func testSurfaceFramePixelsAreTheBitmapPathsPixels() throws {
+        for (width, height, seed, smooth) in [(96, 80, 1, true), (64, 64, 2, true), (160, 96, 3, true), (96, 80, 1, false), (160, 96, 3, false), (384, 384, 4, true)] {
             let frame = makeYuvaFrame(width: width, height: height, seed: seed, smooth: smooth)
 
             SoftwareAnimationRenderer.usesSurfaceContents = false
@@ -249,32 +359,24 @@ final class SoftwareAnimationSurfaceTests: XCTestCase {
             SoftwareAnimationRenderer.usesSurfaceContents = true
             let renderer = self.makeRenderer()
             self.render(renderer, data: frame, width: width, height: height)
-            XCTAssertTrue(isSurface(renderer.layer.contents))
-            let actual = bgraBytes(of: try XCTUnwrap(renderer.currentFrameImage?.cgImage))
+            let contents = try XCTUnwrap(renderer.layer.contents)
+            XCTAssertTrue(isSurface(contents))
+            let actual = bgraBytes(ofBuffer: unsafeBitCast(contents as AnyObject, to: CVPixelBuffer.self))
             XCTAssertEqual(expected.count, actual.count)
-
-            var maxOpaque = 0, maxEdge = 0, alphaDifferences = 0
-            var totalEdge = 0, edgeCount = 0
+            var maxDifference = 0, alphaDifferences = 0
             for p in 0 ..< width * height {
-                let a = Int(expected[p * 4 + 3])
-                if a != Int(actual[p * 4 + 3]) {
+                if expected[p * 4 + 3] != actual[p * 4 + 3] {
                     alphaDifferences += 1
                 }
                 for c in 0 ..< 3 {
-                    let difference = abs(Int(expected[p * 4 + c]) - Int(actual[p * 4 + c]))
-                    if a == 255 {
-                        maxOpaque = max(maxOpaque, difference)
-                    } else {
-                        maxEdge = max(maxEdge, difference)
-                        totalEdge += difference
-                        edgeCount += 1
-                    }
+                    maxDifference = max(maxDifference, abs(Int(expected[p * 4 + c]) - Int(actual[p * 4 + c])))
                 }
             }
-            print("SURFACE-DIFF \(width)x\(height) smooth=\(smooth): alpha differences \(alphaDifferences), max RGB difference opaque \(maxOpaque), edge \(maxEdge), mean edge \(Double(totalEdge) / Double(max(1, edgeCount)))")
-            XCTAssertEqual(alphaDifferences, 0, "\(width)x\(height)")
-            XCTAssertLessThanOrEqual(maxOpaque, smooth ? 6 : 16, "\(width)x\(height) smooth=\(smooth)")
-            XCTAssertLessThanOrEqual(maxEdge, smooth ? 10 : 64, "\(width)x\(height) smooth=\(smooth)")
+            XCTAssertEqual(alphaDifferences, 0, "\(width)x\(height) smooth=\(smooth)")
+            XCTAssertLessThanOrEqual(maxDifference, 1, "\(width)x\(height) smooth=\(smooth)")
+            // The image a clone or a tint gets is the same pixels again.
+            let image = bgraBytes(of: try XCTUnwrap(renderer.currentFrameImage?.cgImage))
+            XCTAssertEqual(image, actual, "\(width)x\(height)")
         }
     }
 

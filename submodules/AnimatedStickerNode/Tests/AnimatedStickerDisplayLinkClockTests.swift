@@ -111,6 +111,7 @@ final class AnimatedStickerDisplayLinkClockTests: XCTestCase {
         let driver: AnimatedStickerFrameDriver
         let log: Log
         var divisor: Atomic<Int>
+        var clock: Atomic<AnimatedStickerClock>
     }
 
     private func makeFixture(divisor: Int = 1) -> Fixture {
@@ -118,10 +119,11 @@ final class AnimatedStickerDisplayLinkClockTests: XCTestCase {
         let center = NotificationCenter()
         let links = FakeLinks()
         let divisorBox = Atomic<Int>(value: divisor)
-        let driver = AnimatedStickerFrameDriver(queue: queue, didEnterBackground: self.background, willEnterForeground: self.foreground, notificationCenter: center, clock: { .displayLink }, rateDivisor: {
+        let clockBox = Atomic<AnimatedStickerClock>(value: .displayLink)
+        let driver = AnimatedStickerFrameDriver(queue: queue, didEnterBackground: self.background, willEnterForeground: self.foreground, notificationCenter: center, clock: { clockBox.with { $0 } }, rateDivisor: {
             return divisorBox.with { $0 }
         }, linkFactory: links.factory)
-        return Fixture(queue: queue, center: center, links: links, driver: driver, log: Log(), divisor: divisorBox)
+        return Fixture(queue: queue, center: center, links: links, driver: driver, log: Log(), divisor: divisorBox, clock: clockBox)
     }
 
     private func add(_ fixture: Fixture, id: Int, framesPerSecond: Int, repeats: Bool = true) -> AnimatedStickerFrameDriver.Playback {
@@ -258,7 +260,9 @@ final class AnimatedStickerDisplayLinkClockTests: XCTestCase {
         let snapshot = fixture.log.snapshot
         XCTAssertEqual(Double(snapshot.frames[1] ?? 0), 60.0, accuracy: 4.0, "30 shown frames a second over two seconds")
         XCTAssertEqual(Double(snapshot.frames[2] ?? 0), 30.0, accuracy: 4.0, "15 a second")
-        XCTAssertEqual(snapshot.skipped[1], snapshot.frames[1].map { $0 }, "one decoded frame dropped before each shown one: the animation keeps its speed")
+        // One content frame dropped for each shown one (more after a late tick): the animation keeps its speed.
+        XCTAssertEqual(Double((snapshot.skipped[1] ?? 0) + (snapshot.frames[1] ?? 0)), 120.0, accuracy: 6.0)
+        XCTAssertGreaterThanOrEqual(snapshot.skipped[1] ?? 0, snapshot.frames[1] ?? 0)
     }
 
     func testThePowerStateChangingMidPlayHalvesAndRestoresTheRate() {
@@ -330,6 +334,94 @@ final class AnimatedStickerDisplayLinkClockTests: XCTestCase {
         XCTAssertTrue(links.snapshot.requests.isEmpty, "the timer clock never touches the display link")
         XCTAssertEqual(Double(log.snapshot.frames[1] ?? 0), 30.0, accuracy: 8.0, "60 fps on the timer, whatever the power state")
         XCTAssertNil(log.snapshot.skipped[1], "the timer clock never skips")
+    }
+
+    // MARK: speed independent of the link and of hitches
+
+    /// Fires a link at `linkHz` for `seconds` of synthetic time (a 100 ms hitch with no refresh after one second) and returns
+    /// the content frames the sticker moved on (shown and dropped) against what its rate says it should have.
+    private func contentSpeed(fps: Int, divisor: Int, linkHz: Double, seconds: Double) -> (moved: Int, expected: Double) {
+        let fixture = self.makeFixture(divisor: divisor)
+        let begin = DispatchTime.now().uptimeNanoseconds
+        let playback = self.add(fixture, id: 1, framesPerSecond: fps)
+        self.spin(0.02)
+        var t = 0.0
+        var hitched = false
+        var last = 0.0
+        while t <= seconds {
+            fixture.links.fire(target: begin + UInt64(t * 1e9))
+            fixture.queue.sync {}
+            last = t
+            t += 1.0 / linkHz
+            if !hitched && t >= 1.0 {
+                hitched = true
+                t += 0.1
+            }
+        }
+        fixture.queue.sync {}
+        self.spin(0.02)
+        playback.invalidate()
+        fixture.queue.sync {}
+        let snapshot = fixture.log.snapshot
+        let moved = (snapshot.frames[1] ?? 0) + (snapshot.skipped[1] ?? 0)
+        return (moved, Double(fps) * last)
+    }
+
+    func testStickersKeepTheirSpeedOnLinksOf24To120HzWithAHitch() {
+        for linkHz in [24.0, 40.0, 48.0, 80.0, 120.0] {
+            for fps in [25, 30, 60] {
+                let result = self.contentSpeed(fps: fps, divisor: 1, linkHz: linkHz, seconds: 3.0)
+                XCTAssertEqual(Double(result.moved), result.expected, accuracy: 3.0, "\(fps) fps on a \(linkHz) Hz link")
+            }
+        }
+    }
+
+    func testHalvedStickersKeepTheirSpeedToo() {
+        for linkHz in [30.0, 48.0, 60.0] {
+            for fps in [25, 30, 60] {
+                let result = self.contentSpeed(fps: fps, divisor: 2, linkHz: linkHz, seconds: 3.0)
+                XCTAssertEqual(Double(result.moved), result.expected, accuracy: 4.0, "\(fps) fps halved on a \(linkHz) Hz link")
+            }
+        }
+    }
+
+    func testAOneShotUnderPowerSavingSkipsNothing() {
+        let fixture = self.makeFixture(divisor: 2)
+        let playback = self.add(fixture, id: 1, framesPerSecond: 30, repeats: false)
+        self.spin(0.05)
+        _ = self.fireRefreshes(fixture, count: 30, interval: 1.0 / 60.0)
+        XCTAssertEqual(fixture.log.snapshot.frames[1], 1)
+        XCTAssertNil(fixture.log.snapshot.skipped[1], "the frame a still or a first-frame playback was asked for is the frame it shows")
+        playback.invalidate()
+    }
+
+    // MARK: the clock choice
+
+    func testChangingTheClockWhileStickersPlayTakesEffectAtTheNextTick() {
+        let fixture = self.makeFixture()
+        let playback = self.add(fixture, id: 1, framesPerSecond: 30)
+        self.spin(0.05)
+        XCTAssertEqual(fixture.links.snapshot.live, 30)
+        fixture.clock.swap(.timer)
+        // The next display-link tick notices and hands over to the timer: the link goes, frames keep coming.
+        fixture.links.fire(target: DispatchTime.now().uptimeNanoseconds + 50_000_000)
+        fixture.queue.sync {}
+        self.spin(0.05)
+        XCTAssertNil(fixture.links.snapshot.live, "the link is released")
+        let before = fixture.log.snapshot.frames[1] ?? 0
+        self.spin(0.5)
+        fixture.queue.sync {}
+        let after = fixture.log.snapshot.frames[1] ?? 0
+        XCTAssertGreaterThan(after - before, 8, "the timer clock takes over and the sticker keeps playing")
+        // And back.
+        fixture.clock.swap(.displayLink)
+        self.spin(0.2)
+        fixture.queue.sync {}
+        self.spin(0.1)
+        XCTAssertEqual(fixture.links.snapshot.live, 30, "the display link is asked for again")
+        playback.invalidate()
+        fixture.queue.sync {}
+        self.spin(0.05)
     }
 }
 
