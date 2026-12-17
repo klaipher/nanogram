@@ -4,6 +4,8 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+## 13.5 (202612171043) — 2026-12-17 — c7a3d7643 (TestFlight; since 202612170935 / cab006767)
+
 - **Crash fix: the database open no longer reads the `-shm` file itself** (SIGBUS crash loop, TestFlight 202612162201: six crashes from two testers on 2026-12-17, "FS pagein error: 22" in `walFindFrame` / `walIndexAppend`). The WAL open diagnostic (4db152cc3, 2026-12-16) opened, read and closed the `-shm` at every database open; `close()` drops every POSIX lock the process holds on that file, SQLite's dead-man-switch read lock included, so the next process to open the database (the notification extension on every push, Siri, Share) believed it was first and truncated the `-shm` under the app's mapping. `SqliteValueBox` now records the open with `walFrames: nil`; `SqliteWalIndexHeader.read(shmPath:)` and its test are gone (only `parse` stays). Raw descriptors on `-wal` (the page scan) stay: SQLite holds no POSIX locks there. `PostboxTests` passed (381 s).
 - **The "Send Report" item is gone from the message context menu** (owner, 2026-12-17). Upstream shows "Send Logs" on every media message whenever logging is on, which it always is in Nanogram; it only added the media's resource ids to the same report Settings > Send Report sends (`ChatInterfaceStateContextMenus.swift`).
 
