@@ -4,6 +4,8 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+## 13.5 (202612172215) — 2026-12-17 — 6a11f0250 (TestFlight, since 202612172008 / 466287514)
+
 - CPU sticker playback. Free slots retain the IOSurface without a CVPixelBuffer wrapper. The wrapper itself
   keeps IOSurfaceIsInUse true, exhausting a four-slot pool by frame five. Rewrap on acquisition, propagate
   the bitmap color space, and check real use even outside a window. The iPhone 1623 report showed 1,193 bitmap
