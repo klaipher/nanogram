@@ -4,6 +4,10 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- Swift 6 shared state. The GIF decoder switch now keeps its flag and lock in one instance, matching the
+  hardware slot budget. UploadByteBudget documents its synchronized access for Sendable checks. The existing
+  limits, lock scope and behavior of TestFlight 202612172008 are unchanged.
+
 ## 13.5 (202612172008) — 2026-12-17 — 466287514 (TestFlight, since 202612171623 / 2ec25c972)
 
 - The bitmap report captures the app delegate weakly on both the utility queue and the main queue.

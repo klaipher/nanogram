@@ -7,7 +7,8 @@ import Foundation
 /// of the shared multiplexer pool (12 x 512 KB). An upload asks before it starts a part; one that holds nothing in flight
 /// always gets its first part (never starved, never deadlocked), whatever the budget says. An upload refused a part
 /// leaves a wake-up, called when any bytes are released.
-final class UploadByteBudget {
+// The lock guards every mutable field. Wake callbacks only dispatch onto the owning upload queue.
+final class UploadByteBudget: @unchecked Sendable {
     static let defaultLimit = 12 * 512 * 1024
     static let shared = UploadByteBudget(limit: UploadByteBudget.defaultLimit)
 
