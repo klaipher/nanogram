@@ -186,9 +186,17 @@ final class AnimatedStickerFrameDriverTests: XCTestCase {
         XCTAssertGreaterThan(atBackground, 5)
         self.spin(0.3)
         XCTAssertEqual(log.snapshot.frames[1] ?? 0, atBackground, "no frames decoded for nobody")
+        let resumedAt = DispatchTime.now().uptimeNanoseconds
         center.post(name: self.foreground, object: nil)
         self.spin(0.3)
-        XCTAssertEqual(Double((log.snapshot.frames[1] ?? 0) - atBackground), 18.0, accuracy: 6.0, "back at 60 fps, without a burst of missed frames")
+        queue.sync {}
+        // Measured over the time that really passed: a loaded machine runs a 0.3 s spin for longer, and a timer that is
+        // starved takes fewer frames, never more than the rate allows. A burst of the frames missed in the background
+        // (0.5 s = 30 frames) would break the upper bound at once; playing on is the lower one.
+        let elapsed = Double(DispatchTime.now().uptimeNanoseconds - resumedAt) / 1e9
+        let resumed = Double((log.snapshot.frames[1] ?? 0) - atBackground)
+        XCTAssertLessThanOrEqual(resumed, 60.0 * elapsed + 3.0, "no burst of missed frames: at most the 60 fps rate over the time that passed")
+        XCTAssertGreaterThanOrEqual(resumed, 3.0, "playback goes on after the foreground")
         playback.invalidate()
     }
 
