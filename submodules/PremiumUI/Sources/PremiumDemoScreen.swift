@@ -1637,6 +1637,9 @@ public class PremiumDemoScreen: ViewControllerComponentContainer {
         self.navigationPresentation = .flatModal
         // VoiceOver reads only the sheet while it shows (it is presented over the screen that opened it).
         self.blocksBackgroundWhenInOverlay = true
+
+        // NANOGRAM store-note hook: store builds show the neutral note instead of this pitch screen.
+        self.suppressForStorePremiumNote(context: context)
     }
     
     required public init(coder aDecoder: NSCoder) {

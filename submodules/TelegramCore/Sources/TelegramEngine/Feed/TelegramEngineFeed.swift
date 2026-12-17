@@ -50,7 +50,7 @@ public extension TelegramEngine {
             guard newsFeedSwitchIsOn.with({ $0 }) else {
                 return
             }
-            _ = self.account.feedEventReporter
+            self.account.feedEventReporter.resume()
 #endif
         }
 

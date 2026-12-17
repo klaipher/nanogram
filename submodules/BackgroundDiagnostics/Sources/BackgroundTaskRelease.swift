@@ -50,6 +50,19 @@ public final class BackgroundTaskRelease {
         return min(BackgroundTaskRelease.taskMaximumWait, max(BackgroundTaskRelease.minimumWait, secondsToDeadline - BackgroundTaskRelease.expirationMargin))
     }
 
+    /// How long before a push handler's deadline its completion is released (the app's timer ends that long before it).
+    public static let pushCompletionMargin: Double = 5.0
+
+    /// The delay of the timer that releases a push's completion: `pushCompletionMargin` before the handler's deadline,
+    /// counted from now (not from the handler's entry: a replacement that comes late has less than `timeout` left), and
+    /// never negative (a deadline closer than the margin, or past, releases at once). NaN counts as past.
+    public static func pushReleaseTimerDelay(secondsToDeadline: Double) -> Double {
+        if secondsToDeadline.isNaN {
+            return 0.0
+        }
+        return max(0.0, secondsToDeadline - BackgroundTaskRelease.pushCompletionMargin)
+    }
+
     /// What the wait leaves before the background time runs out, so the drain ends the task before its expiration
     /// even when that expiration is not wired to `Drain.endNow()` (a task held past it is a task-timeout kill).
     public static let expirationMargin: Double = 2.0

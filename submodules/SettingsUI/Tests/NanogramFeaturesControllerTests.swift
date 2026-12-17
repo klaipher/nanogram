@@ -138,4 +138,25 @@ final class NanogramFeaturesControllerTests: XCTestCase {
         XCTAssertEqual(self.botWidgetEntries(other).switchValue, true)
         XCTAssertFalse(NanogramBotWidgetsScreenState.make(on: true, extensionAvailable: false, policy: StorePurchasePolicy(isStoreBuild: false)).available)
     }
+
+    // MARK: Transcription footer
+
+    /// The footer sends the user to Data and Storage > Transcription only where that row is offered.
+    func testTranscriptionFooterPointsAtTheSettingsRowOnlyWhereItExists() {
+        XCTAssertEqual(nanogramTranscriptionServerFooterText(info: "Info.", settingsPointer: "See Transcription.", settingsRowOffered: true), "Info. See Transcription.")
+        XCTAssertEqual(nanogramTranscriptionServerFooterText(info: "Info.", settingsPointer: "See Transcription.", settingsRowOffered: false), "Info.")
+    }
+
+    func testEntriesCarryTheTranscriptionRowAvailabilityIntoTheFooter() {
+        for offered in [true, false] {
+            let entries = nanogramFeaturesControllerEntries(features: .defaultSettings, experimental: .defaultSettings, transcriptionSettingsOffered: offered)
+            var seen: Bool?
+            for entry in entries {
+                if case let .transcriptionServerFooter(settingsRowOffered) = entry {
+                    seen = settingsRowOffered
+                }
+            }
+            XCTAssertEqual(seen, offered)
+        }
+    }
 }

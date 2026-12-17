@@ -109,6 +109,29 @@ private func debugGroupNoiseModeTitle(_ mode: Int32) -> String {
     }
 }
 
+/// After the transcription engine changed (picked, or put back by Reset Debug Settings): the chosen languages' install state
+/// is read again, and what they need downloads when this phone transcribes on the device. `preparesDownloads` is that
+/// condition; the two closures are the real downloads' in the app.
+func debugApplyTranscriptionEngineChange(choice: TranscriptionEngineChoice, languages: [String], preparesDownloads: Bool, refresh: (TranscriptionEngineChoice, [String]) -> Void, prepare: ([String], TranscriptionEngineChoice) -> Void) {
+    refresh(choice, languages)
+    if preparesDownloads {
+        prepare(languages, choice)
+    }
+}
+
+private func debugRefreshTranscriptionDownloads(choice: TranscriptionEngineChoice, context: AccountContext?) {
+    let features = NanogramFeaturesSettings.current.with { $0 }
+    var preparesDownloads = false
+    if let context, ChatInputDictationModels.speechSettings.transcribesLocally(isPremium: context.isPremium), ChatInputDictationModels.isAvailable, DictationDeviceCapability.supportsTinyASR {
+        preparesDownloads = true
+    }
+    debugApplyTranscriptionEngineChange(choice: choice, languages: features.transcriptionLanguages, preparesDownloads: preparesDownloads, refresh: { choice, languages in
+        NanogramTranscriptionDownloads.shared.refresh(choice: choice, languages: languages)
+    }, prepare: { languages, choice in
+        NanogramTranscriptionDownloads.shared.prepare(languages: languages, choice: choice)
+    })
+}
+
 private func debugTranscriptionEngineTitle(_ choice: TranscriptionEngineChoice) -> String {
     switch choice {
     case .automatic:
@@ -524,13 +547,7 @@ enum DebugControllerEntry: ItemListNodeEntry {
                             return settings
                         })
                         |> deliverOnMainQueue).start(completed: {
-                            // As the Features screen did: the chosen languages' install state is read again, and what they
-                            // need downloads when this phone transcribes on the device.
-                            let features = NanogramFeaturesSettings.current.with { $0 }
-                            NanogramTranscriptionDownloads.shared.refresh(choice: option, languages: features.transcriptionLanguages)
-                            if let context = arguments.context, ChatInputDictationModels.speechSettings.transcribesLocally(isPremium: context.isPremium), ChatInputDictationModels.isAvailable, DictationDeviceCapability.supportsTinyASR {
-                                NanogramTranscriptionDownloads.shared.prepare(languages: features.transcriptionLanguages, choice: option)
-                            }
+                            debugRefreshTranscriptionDownloads(choice: option, context: arguments.context)
                         })
                     }))
                 }
@@ -841,11 +858,15 @@ enum DebugControllerEntry: ItemListNodeEntry {
                 // Bot Widgets (a user switch kept in UserDefaults, not in the shared data) goes back to off too.
                 MessageWidgetLocalSettings.resetToDefaults()
                 // The transcription engine is a Debug row now, so it goes back to Automatic with the others.
-                let _ = updateNanogramFeaturesSettingsInteractively(accountManager: arguments.sharedContext.accountManager, { settings in
+                // The engine changes as when it is picked, so the install state of the chosen languages and their downloads follow.
+                let _ = (updateNanogramFeaturesSettingsInteractively(accountManager: arguments.sharedContext.accountManager, { settings in
                     var settings = settings
                     settings.transcriptionEngine = NanogramFeaturesSettings.defaultSettings.transcriptionEngine
                     return settings
-                }).start()
+                })
+                |> deliverOnMainQueue).start(completed: {
+                    debugRefreshTranscriptionDownloads(choice: TranscriptionEngineChoice(rawValue: NanogramFeaturesSettings.defaultSettings.transcriptionEngine) ?? .automatic, context: arguments.context)
+                })
                 let _ = (updateExperimentalUISettingsInteractively(accountManager: arguments.sharedContext.accountManager, { settings in
                     return settings.resettingDebugSwitches()
                 })

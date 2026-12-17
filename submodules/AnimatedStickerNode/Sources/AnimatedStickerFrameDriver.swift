@@ -8,7 +8,7 @@ import Display
 /// per display refresh, on which each due sticker advances when its own next frame time (its rate's grid, as below) is
 /// at or before the link's target timestamp. Stickers keep their own rates and phases, a late refresh fires a sticker
 /// once, and every due sticker of a tick goes to the main thread in one block, as with the timer. The link asks the
-/// system for 15-30 Hz (preferred 30) while no sticker runs above 30 fps and 30-60 Hz (preferred 60) otherwise, is
+/// system for 30 Hz while no sticker runs above 30 fps and 60 Hz otherwise (never 15 Hz: the link does not run below 30 Hz), is
 /// added while a sticker plays and removed when none does (no idle wake-ups), and in Low Power Mode or at a serious
 /// thermal state each sticker shows every second frame of its own clock (the animation keeps its speed). The GCD timer
 /// below is the previous clock, kept behind `AnimatedStickerClock.timer` (Debug Settings ▸ "Stickers: clock").

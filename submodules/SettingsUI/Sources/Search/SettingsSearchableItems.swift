@@ -19,6 +19,8 @@ import InstantPageCache
 import NotificationPeerExceptionController
 import QrCodeUI
 import PremiumUI
+import InAppPurchaseManager
+import TelegramPresentationData
 import StorageUsageScreen
 import PeerInfoStoryGridScreen
 import WallpaperGridScreen
@@ -542,6 +544,10 @@ private func devicesSearchableItems(context: AccountContext, activeSessionsConte
         )
     }
     return items
+}
+
+func settingsSearchOffersPremiumItems(policy: StorePurchasePolicy, isPremium: Bool) -> Bool {
+    return policy.sellsPremium || isPremium
 }
 
 private func premiumSearchableItems(context: AccountContext) -> [SettingsSearchableItem] {
@@ -1341,24 +1347,34 @@ private func chatFoldersSearchableItems(context: AccountContext) -> [SettingsSea
 }
 
 /// Settings ▸ Nanogram Features (its own section after Chat Folders) and each option on it, all visible rows.
-private func nanogramFeaturesSearchableItems(context: AccountContext) -> [SettingsSearchableItem] {
+/// The options of Nanogram Features in the order of the screen. The Bot Widgets row is among them only where the screen has it.
+func nanogramFeaturesSearchOptionIds(botWidgetsAvailable: Bool) -> [String] {
+    let ids = ["search-operators", "news", "strip-tracking", "confirm-telegram-links", "translation", "widgets", "bot-widgets", "enhance-voice", "transcribe-on-server", "call-video-codec"]
+    return ids.filter { botWidgetsAvailable || $0 != "bot-widgets" }
+}
+
+/// `botWidgetsAvailable`: the Bot Widgets row exists on this screen (`NanogramBotWidgetsScreenState.available`); a store build
+/// has no such row, so search does not offer it either.
+func nanogramFeaturesSearchableItems(strings: PresentationStrings, botWidgetsAvailable: Bool) -> [SettingsSearchableItem] {
     let icon: SettingsSearchableItemIcon = .nanogramFeatures
-    let strings = context.sharedContext.currentPresentationData.with { $0 }.strings
     let presentFeatures: (AccountContext, (SettingsSearchableItemPresentation, ViewController?) -> Void) -> Void = { context, present in
         present(.push, nanogramFeaturesController(context: context))
     }
-    let options: [(id: String, title: String, alternate: [String])] = [
-        ("search-operators", strings.NanogramFeatures_Search_Operators, ["from:", "before:", "after:", "Filter"]),
-        ("news", strings.NanogramFeatures_News_Switch, ["News", "Feed", "Add to News"]),
-        ("strip-tracking", strings.NanogramFeatures_Links_StripTracking, ["utm", "fbclid", "Privacy", "Clean Links"]),
-        ("confirm-telegram-links", strings.NanogramFeatures_Links_ConfirmTelegram, ["t.me", "tg://", "Confirm"]),
-        ("translation", strings.NanogramFeatures_Translation_Switch, ["Translate", "Apple Translation"]),
-        ("widgets", strings.NanogramFeatures_Widgets_Switch, ["Widget", "Live Activity", "Shortcuts", "Siri"]),
-        ("bot-widgets", strings.NanogramFeatures_BotWidgets_Switch, ["Bot", "Mini App"]),
-        ("enhance-voice", strings.NanogramFeatures_Voice_Enhance, ["Voice Message", "Speech Enhancement"]),
-        ("transcribe-on-server", strings.NanogramFeatures_Voice_ServerButton, ["Transcribe", "Voice Transcription"]),
-        ("call-video-codec", strings.NanogramFeatures_CallVideoCodec_Header, ["Video Call", "AV1", "H.265", "HEVC", "Save Battery", "Codec"])
+    let details: [String: (title: String, alternate: [String])] = [
+        "search-operators": (strings.NanogramFeatures_Search_Operators, ["from:", "before:", "after:", "Filter"]),
+        "news": (strings.NanogramFeatures_News_Switch, ["News", "Feed", "Add to News"]),
+        "strip-tracking": (strings.NanogramFeatures_Links_StripTracking, ["utm", "fbclid", "Privacy", "Clean Links"]),
+        "confirm-telegram-links": (strings.NanogramFeatures_Links_ConfirmTelegram, ["t.me", "tg://", "Confirm"]),
+        "translation": (strings.NanogramFeatures_Translation_Switch, ["Translate", "Apple Translation"]),
+        "widgets": (strings.NanogramFeatures_Widgets_Switch, ["Widget", "Live Activity", "Shortcuts", "Siri"]),
+        "bot-widgets": (strings.NanogramFeatures_BotWidgets_Switch, ["Bot", "Mini App"]),
+        "enhance-voice": (strings.NanogramFeatures_Voice_Enhance, ["Voice Message", "Speech Enhancement"]),
+        "transcribe-on-server": (strings.NanogramFeatures_Voice_ServerButton, ["Transcribe", "Voice Transcription"]),
+        "call-video-codec": (strings.NanogramFeatures_CallVideoCodec_Header, ["Video Call", "AV1", "H.265", "HEVC", "Save Battery", "Codec"])
     ]
+    let options: [(id: String, title: String, alternate: [String])] = nanogramFeaturesSearchOptionIds(botWidgetsAvailable: botWidgetsAvailable).compactMap { id in
+        return details[id].map { (id, $0.title, $0.alternate) }
+    }
     var items: [SettingsSearchableItem] = [
         SettingsSearchableItem(
             id: "nanogram-features",
@@ -4457,7 +4473,7 @@ func settingsSearchableItems(
         let chatFolders = chatFoldersSearchableItems(context: context)
         allItems.append(contentsOf: chatFolders)
         
-        allItems.append(contentsOf: nanogramFeaturesSearchableItems(context: context))
+        allItems.append(contentsOf: nanogramFeaturesSearchableItems(strings: strings, botWidgetsAvailable: nanogramBotWidgetsAvailableInThisBuild()))
         
         let stickerItems = stickerSearchableItems(context: context, archivedStickerPacks: archivedStickerPacks)
         allItems.append(contentsOf: stickerItems)
@@ -4483,8 +4499,11 @@ func settingsSearchableItems(
         let languageItems = languageSearchableItems(context: context, localizations: localizations)
         allItems.append(contentsOf: languageItems)
         
-        let premiumItems = premiumSearchableItems(context: context)
-        allItems.append(contentsOf: premiumItems)
+        // A store build sells no Premium: its Premium rows would only open the neutral note, so search offers them to Premium users only.
+        if settingsSearchOffersPremiumItems(policy: .current, isPremium: context.isPremium) {
+            let premiumItems = premiumSearchableItems(context: context)
+            allItems.append(contentsOf: premiumItems)
+        }
         
         let storiesItems = myProfileSearchableItems(context: context)
         allItems.append(contentsOf: storiesItems)

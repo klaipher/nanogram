@@ -170,6 +170,9 @@ final class FeedEventReporter {
         case retry
         /// FLOOD_WAIT_X: asked again X seconds later.
         case wait(Double)
+        /// News is switched off: nothing was sent and nothing is asked again (no backoff, no count of failures) until it is
+        /// turned back on (`resume`). The events stay queued on disk.
+        case paused
     }
 
     /// T: an event older than this by its end is dropped before every send, and a hold ends at T (reads.md §5).
@@ -221,6 +224,16 @@ final class FeedEventReporter {
                 self.schedule(after: self.batchDelay)
             } else {
                 self.schedule(after: self.retryDelay)
+            }
+        }
+    }
+
+    /// News was switched back on: the queued events go out again, from the first backoff step.
+    func resume() {
+        self.queue.async {
+            self.failures = 0
+            if !self.events.isEmpty {
+                self.schedule(after: self.batchDelay)
             }
         }
     }
@@ -366,6 +379,10 @@ final class FeedEventReporter {
             case let .wait(seconds):
                 self.schedule(after: max(seconds, self.retryDelay))
                 return
+            case .paused:
+                // Not a failure: no backoff, and the count starts again at the next real attempt.
+                self.failures = 0
+                return
             }
             self.dirty = true
             _ = self.prepareOutbox()
@@ -427,7 +444,7 @@ func makeFeedEventReporter(account: Account) -> FeedEventReporter {
     return FeedEventReporter(file: URL(fileURLWithPath: account.basePath).appendingPathComponent("feed-events.json"), clock: { Int32(Date().timeIntervalSince1970) &+ feedTimeOffset(network) }, send: { [weak account] events in
         guard let account else { return .single(.retry) }
         // News switched off: nothing is sent; the events stay queued on disk and go out when News is turned back on.
-        guard newsFeedSwitchIsOn.with({ $0 }) else { return .single(.retry) }
+        guard newsFeedSwitchIsOn.with({ $0 }) else { return .single(.paused) }
         return account.postbox.transaction { transaction -> [Api.InputPeer]? in
             var peers: [PeerId: Api.InputPeer] = [:]
             var result: [Api.InputPeer] = []

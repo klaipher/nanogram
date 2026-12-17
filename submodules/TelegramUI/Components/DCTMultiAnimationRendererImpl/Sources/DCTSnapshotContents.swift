@@ -63,6 +63,12 @@ public func dctSnapshotImage(fromContents contents: Any?) -> CGImage? {
 /// in the layer subclass, not its overriding property, which has side effects). A layer that shows anything else
 /// renders as before.
 public func dctRenderWithImageContents(contents: Any?, setRawContents: (Any?) -> Void, render: () -> Void) {
+    // The swap changes the model layer, so it is made on the main thread only (where the renderer writes the contents
+    // too); off it the layer draws as it is, as `MetalImageLayer` does.
+    guard Thread.isMainThread else {
+        render()
+        return
+    }
     guard let image = dctSnapshotImage(fromContents: contents) else {
         render()
         return

@@ -589,4 +589,37 @@ final class SoftwareAnimationSurfaceTests: XCTestCase {
         XCTAssertNil(surfaceSnapshotImage(fromContents: nil))
         XCTAssertNil(surfaceSnapshotImage(fromContents: "text"))
     }
+
+    private func opaquePixels(rendering layer: CALayer, width: Int, height: Int) -> Int {
+        var bytes = [UInt8](repeating: 0, count: width * height * 4)
+        bytes.withUnsafeMutableBytes { buffer in
+            let context = CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
+            layer.render(in: context)
+        }
+        var opaque = 0
+        for p in 0 ..< width * height where bytes[p * 4 + 3] > 0 {
+            opaque += 1
+        }
+        return opaque
+    }
+
+    // App code renders PARENT layers (a sticker message's node, a bubble, a quote or share snapshot), not the sticker's
+    // layer: the surface layers' `render(in:)` overrides must run through a parent's `render(in:)` too, or the sticker is
+    // blank in the snapshot (the dust effect of a deleted message, message share images).
+    func testRenderInOfAParentLayerDrawsTheStickersSurface() throws {
+        let renderer = self.makeRenderer()
+        self.render(renderer, data: makeYuvaFrame(width: self.width, height: self.height, seed: 6))
+        let contents = try XCTUnwrap(renderer.layer.contents)
+        XCTAssertTrue(isSurface(contents))
+
+        let parent = UIView(frame: CGRect(x: 0, y: 0, width: 48, height: 40))
+        let inner = UIView(frame: CGRect(x: 0, y: 0, width: 48, height: 40))
+        parent.addSubview(inner)
+        renderer.frame = CGRect(x: 0, y: 0, width: 48, height: 40)
+        inner.addSubview(renderer.view)
+
+        let opaque = self.opaquePixels(rendering: parent.layer, width: 48, height: 40)
+        XCTAssertGreaterThan(opaque, 48 * 40 / 4, "a parent's render(in:) drew nothing for the sticker's surface")
+        XCTAssertTrue((renderer.layer.contents as AnyObject?) === (contents as AnyObject), "the surface is the contents again")
+    }
 }

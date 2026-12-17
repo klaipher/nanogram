@@ -1195,6 +1195,9 @@ public class PremiumLimitsListScreen: ViewControllerComponentContainer {
         // VoiceOver reads only the sheet while it shows (it is presented over the screen that opened it).
         self.blocksBackgroundWhenInOverlay = true
         self.supportedOrientations = ViewControllerSupportedOrientations(regularSize: .all, compactSize: .portrait)
+
+        // NANOGRAM store-note hook: store builds show the neutral note instead of this pitch screen.
+        self.suppressForStorePremiumNote(context: context)
     }
 
     required public init(coder aDecoder: NSCoder) {

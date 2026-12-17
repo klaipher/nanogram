@@ -111,6 +111,7 @@ swift_library(
         "//submodules/TelegramUI/Components/Stories/PeerListItemComponent",
         "//submodules/InvisibleInkDustNode",
         "//submodules/AlertUI",
+        "//submodules/StorePremiumNote",
         "//submodules/TelegramUI/Components/Chat/MergedAvatarsNode",
         "//submodules/TelegramUI/Components/LottieComponent",
         "//submodules/TelegramUI/Components/ListSectionComponent",

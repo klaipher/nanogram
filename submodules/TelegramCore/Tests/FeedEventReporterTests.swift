@@ -188,5 +188,41 @@ final class FeedEventReporterTests: XCTestCase {
         wait(for: [sent], timeout: 3)
         withExtendedLifetime(reporter) { self.assertOutboxDrained(file) }
     }
+
+    // News off: the send says `.paused`. Nothing is asked again (it used to be `.retry`, a backoff up to 256 s forever);
+    // the event stays queued on disk, and goes out when News is turned back on.
+    func testPausedSendsAreNotRescheduledUntilResumed() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("outbox.json")
+        let newsOn = Atomic<Bool>(value: false)
+        let attempts = Atomic<Int>(value: 0)
+        let delivered = self.expectation(description: "delivered after News is turned on")
+        let reporter = FeedEventReporter(file: file, batchDelay: 0.01, retryDelay: 0.01, send: { events in
+            XCTAssertEqual(events.map(\.randomId), [4321])
+            _ = attempts.modify { $0 + 1 }
+            if !newsOn.with({ $0 }) {
+                return .single(.paused)
+            }
+            delivered.fulfill()
+            return .single(.accepted)
+        })
+        reporter.enqueue(try XCTUnwrap(self.event(4321)))
+
+        // 0.4 s is 40 retry delays: a retry loop would have asked many times.
+        let quiet = self.expectation(description: "quiet")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { quiet.fulfill() }
+        wait(for: [quiet], timeout: 3)
+        XCTAssertEqual(attempts.with { $0 }, 1)
+        let stored = try JSONDecoder().decode([PendingFeedEvent].self, from: Data(contentsOf: file))
+        XCTAssertEqual(stored.map(\.randomId), [4321], "the event stays queued on disk")
+
+        _ = newsOn.swap(true)
+        reporter.resume()
+        wait(for: [delivered], timeout: 3)
+        withExtendedLifetime(reporter) { self.assertOutboxDrained(file) }
+        XCTAssertEqual(attempts.with { $0 }, 2)
+    }
 }
 #endif

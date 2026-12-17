@@ -1909,6 +1909,9 @@ public class PremiumLimitScreen: ViewControllerComponentContainer {
             }
         }
         self.action = actionImpl
+
+        // NANOGRAM store-note hook: store builds show the neutral note instead of this pitch screen.
+        self.suppressForStorePremiumNote(context: context)
     }
     
     required public init(coder aDecoder: NSCoder) {

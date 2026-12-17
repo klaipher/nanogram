@@ -221,4 +221,20 @@ final class BackgroundTaskReleaseTests: XCTestCase {
         XCTAssertEqual(BackgroundTaskRelease.completionWait(secondsToDeadline: nil), BackgroundTaskRelease.completionMaximumWait)
         XCTAssertEqual(BackgroundTaskRelease.completionWait(secondsToDeadline: Double.nan), BackgroundTaskRelease.completionMaximumWait)
     }
+
+    /// The push release timer counts down to the handler's deadline from now: a replacement that arrives late (the handler's
+    /// entry was `elapsed` s ago) waits `timeout - elapsed - 5`, not `timeout - 5`, and never a negative time.
+    func testPushReleaseTimerCountsFromTheCallToTheHandlersDeadline() {
+        let entry = 1000.0
+        let timeout = 25.0
+        let deadline = entry + timeout
+        XCTAssertEqual(BackgroundTaskRelease.pushReleaseTimerDelay(secondsToDeadline: deadline - entry), 20.0, accuracy: 0.0001)
+        XCTAssertEqual(BackgroundTaskRelease.pushReleaseTimerDelay(secondsToDeadline: deadline - (entry + 12.0)), 8.0, accuracy: 0.0001)
+        XCTAssertEqual(BackgroundTaskRelease.pushReleaseTimerDelay(secondsToDeadline: deadline - (entry + 22.0)), 0.0)
+        XCTAssertEqual(BackgroundTaskRelease.pushReleaseTimerDelay(secondsToDeadline: deadline - (entry + 40.0)), 0.0, "a deadline already past releases at once")
+        XCTAssertEqual(BackgroundTaskRelease.pushReleaseTimerDelay(secondsToDeadline: 3.0), 0.0)
+        XCTAssertEqual(BackgroundTaskRelease.pushReleaseTimerDelay(secondsToDeadline: .nan), 0.0)
+        XCTAssertEqual(BackgroundTaskRelease.pushReleaseTimerDelay(secondsToDeadline: -.infinity), 0.0)
+        XCTAssertEqual(BackgroundTaskRelease.pushReleaseTimerDelay(secondsToDeadline: .greatestFiniteMagnitude), .greatestFiniteMagnitude)
+    }
 }

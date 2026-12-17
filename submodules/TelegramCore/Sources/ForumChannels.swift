@@ -739,8 +739,30 @@ struct LoadMessageHistoryThreadsResult {
     }
 }
 
+/// What a topic-list page's request can be sent to, read from the stored peer.
+enum ForumTopicsRequestTarget {
+    /// The peer is not stored (yet).
+    case notStored
+    /// Stored, and not a forum: a channel without the forum flag, a user that is not a bot with forum mode.
+    case notAForum
+    /// Stored forum (a forum channel, a bot with forum mode).
+    case forum(Peer)
+}
+
+func forumTopicsRequestTarget(peer: Peer?) -> ForumTopicsRequestTarget {
+    guard let peer else {
+        return .notStored
+    }
+    if let channel = peer as? TelegramChannel {
+        return channel.flags.contains(.isForum) ? .forum(channel) : .notAForum
+    } else if let user = peer as? TelegramUser, let botInfo = user.botInfo, botInfo.flags.contains(.hasForum) {
+        return .forum(user)
+    }
+    return .notAForum
+}
+
 enum LoadMessageHistoryThreadsError {
-    /// No server answer to read: the peer is not stored.
+    /// No server answer to read: the peer is not stored yet, or is a forum the store has no usable input peer for. Transient.
     case generic
     /// The peer is stored but is not a forum (a channel without the forum flag, a user bot without forum mode): no request
     /// is sent, and asking again with the backoff only reads the same store (`forumTopicListErrorIsPermanent`, A-F11).
@@ -1245,25 +1267,24 @@ func _internal_requestMessageHistoryThreads(accountPeerId: PeerId, postbox: Post
             }
             return signal
         } else {
-            let signal: Signal<LoadMessageHistoryThreadsResult, LoadMessageHistoryThreadsError> = postbox.transaction { transaction -> Api.InputPeer? in
-                guard let peer = transaction.getPeer(peerId) else {
-                    return nil
-                }
-                if let channel = peer as? TelegramChannel {
-                    if !channel.flags.contains(.isForum) {
-                        return nil
-                    }
-                    return apiInputPeer(channel)
-                } else if let user = peer as? TelegramUser, let botInfo = user.botInfo, botInfo.flags.contains(.hasForum) {
-                    return apiInputPeer(user)
-                } else {
-                    return nil
-                }
+            let signal: Signal<LoadMessageHistoryThreadsResult, LoadMessageHistoryThreadsError> = postbox.transaction { transaction -> ForumTopicsRequestTarget in
+                return forumTopicsRequestTarget(peer: transaction.getPeer(peerId))
             }
             |> castError(LoadMessageHistoryThreadsError.self)
-            |> mapToSignal { inputPeer -> Signal<LoadMessageHistoryThreadsResult, LoadMessageHistoryThreadsError> in
-                guard let inputPeer else {
+            |> mapToSignal { target -> Signal<LoadMessageHistoryThreadsResult, LoadMessageHistoryThreadsError> in
+                let inputPeer: Api.InputPeer
+                switch target {
+                case .notStored:
+                    // Nothing stored to read yet: a later attempt may find the peer (`.generic` retries with the backoff).
+                    return .fail(.generic)
+                case .notAForum:
                     return .fail(.notAForum)
+                case let .forum(peer):
+                    // A forum the store has no usable input peer for (no access hash) is read again at the next attempt.
+                    guard let value = apiInputPeer(peer) else {
+                        return .fail(.generic)
+                    }
+                    inputPeer = value
                 }
                 let offset = offsetIndex.map { ForumTopicsPage.Offset(date: $0.timestamp, messageId: $0.messageId, topicId: Int32(clamping: $0.threadId)) }
                 let request = forumTopicsPageRequest(peer: inputPeer, query: query, iconEmojiId: iconEmojiId, isClosed: nil, offset: offset, limit: Int32(limit))

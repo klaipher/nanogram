@@ -10,6 +10,7 @@ import PresentationDataUtils
 import AccountContext
 import InAppPurchaseManager
 import MessageWidget
+import ChatInputDictation
 
 final class NanogramFeaturesControllerArguments {
     let updateFeatures: (@escaping (NanogramFeaturesSettings) -> NanogramFeaturesSettings) -> Void
@@ -38,6 +39,11 @@ struct NanogramBotWidgetsScreenState: Equatable {
     static func make(on: Bool, extensionAvailable: Bool, policy: StorePurchasePolicy) -> NanogramBotWidgetsScreenState {
         return NanogramBotWidgetsScreenState(on: on, available: extensionAvailable && policy.runsBotWidgets)
     }
+}
+
+/// Whether the Bot Widgets row exists in this build on this device (the screen's rule, for Settings search too).
+func nanogramBotWidgetsAvailableInThisBuild() -> Bool {
+    return NanogramBotWidgetsScreenState.make(on: false, extensionAvailable: MessageWidgetIsolation.extensionAvailable, policy: .current).available
 }
 
 private enum NanogramFeaturesSection: Int32 {
@@ -88,7 +94,8 @@ enum NanogramFeaturesEntry: ItemListNodeEntry {
 
     case voiceTranscriptionHeader
     case transcriptionServerButton(Bool)
-    case transcriptionServerFooter
+    /// `settingsRowOffered`: Data and Storage > Transcription exists on this device, so the footer may point at it.
+    case transcriptionServerFooter(settingsRowOffered: Bool)
 
     case callVideoCodecHeader
     case callVideoCodec(NanogramCallVideoCodec, Bool)
@@ -290,8 +297,8 @@ enum NanogramFeaturesEntry: ItemListNodeEntry {
                     return settings
                 }
             })
-        case .transcriptionServerFooter:
-            return ItemListTextItem(presentationData: presentationData, text: .plain(strings.NanogramFeatures_Voice_ServerButtonInfo), sectionId: self.section)
+        case let .transcriptionServerFooter(settingsRowOffered):
+            return ItemListTextItem(presentationData: presentationData, text: .plain(nanogramTranscriptionServerFooterText(info: strings.NanogramFeatures_Voice_ServerButtonInfo, settingsPointer: strings.NanogramFeatures_Voice_ServerButtonSettingsPointer, settingsRowOffered: settingsRowOffered)), sectionId: self.section)
         case .callVideoCodecHeader:
             return ItemListSectionHeaderItem(presentationData: presentationData, text: strings.NanogramFeatures_CallVideoCodec_Header, sectionId: self.section)
         case let .callVideoCodec(codec, isSelected):
@@ -315,7 +322,13 @@ enum NanogramFeaturesEntry: ItemListNodeEntry {
     }
 }
 
-func nanogramFeaturesControllerEntries(features: NanogramFeaturesSettings, experimental: ExperimentalUISettings, botWidgets: NanogramBotWidgetsScreenState = .initial) -> [NanogramFeaturesEntry] {
+/// The server button's footer. It sends the user to Data and Storage > Transcription only where that row exists
+/// (`ChatInputDictationModels.isOfferedForMessages`); elsewhere it would point at nothing.
+func nanogramTranscriptionServerFooterText(info: String, settingsPointer: String, settingsRowOffered: Bool) -> String {
+    return settingsRowOffered ? info + " " + settingsPointer : info
+}
+
+func nanogramFeaturesControllerEntries(features: NanogramFeaturesSettings, experimental: ExperimentalUISettings, botWidgets: NanogramBotWidgetsScreenState = .initial, transcriptionSettingsOffered: Bool = true) -> [NanogramFeaturesEntry] {
     var entries: [NanogramFeaturesEntry] = []
     entries.append(.searchHeader)
     entries.append(.searchOperators(features.searchOperators))
@@ -352,7 +365,7 @@ func nanogramFeaturesControllerEntries(features: NanogramFeaturesSettings, exper
 
     entries.append(.voiceTranscriptionHeader)
     entries.append(.transcriptionServerButton(features.transcribeOnServerButton))
-    entries.append(.transcriptionServerFooter)
+    entries.append(.transcriptionServerFooter(settingsRowOffered: transcriptionSettingsOffered))
 
     entries.append(.callVideoCodecHeader)
     entries.append(.callVideoCodec(.auto, features.callVideoCodec == .auto))
@@ -389,7 +402,7 @@ public func nanogramFeaturesController(context: AccountContext) -> ViewControlle
         let experimental = sharedData.entries[ApplicationSpecificSharedDataKeys.experimentalUISettings]?.get(ExperimentalUISettings.self) ?? ExperimentalUISettings.defaultSettings
 
         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(presentationData.strings.NanogramFeatures_Title), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
-        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: nanogramFeaturesControllerEntries(features: features, experimental: experimental, botWidgets: NanogramBotWidgetsScreenState.make(on: botWidgetsValue, extensionAvailable: MessageWidgetIsolation.extensionAvailable, policy: .current)), style: .blocks, animateChanges: false)
+        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: nanogramFeaturesControllerEntries(features: features, experimental: experimental, botWidgets: NanogramBotWidgetsScreenState.make(on: botWidgetsValue, extensionAvailable: MessageWidgetIsolation.extensionAvailable, policy: .current), transcriptionSettingsOffered: ChatInputDictationModels.isOfferedForMessages(context: context)), style: .blocks, animateChanges: false)
         return (controllerState, (listState, arguments))
     }
 

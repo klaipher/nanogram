@@ -78,6 +78,7 @@ swift_library(
         "//submodules/TelegramCore:TelegramCore",
         "//submodules/TelegramPresentationData:TelegramPresentationData",
         "//submodules/TelegramUIPreferences:TelegramUIPreferences",
+        "//submodules/TelegramUI/Components/Chat/ChatInputDictationEngine",
         "//submodules/WatchReport:WatchReport",
     ],
 )

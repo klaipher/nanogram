@@ -63,6 +63,12 @@ func surfaceSnapshotImage(fromContents contents: Any?) -> CGImage? {
 /// contents in the same transaction. A layer that shows anything else renders as before.
 final class SurfaceSnapshotLayer: CALayer {
     override func render(in ctx: CGContext) {
+        // The swap changes the model layer, so it is made on the main thread only (where the renderer writes the contents
+        // too); off it the layer draws as it is, as `MetalImageLayer` does.
+        guard Thread.isMainThread else {
+            super.render(in: ctx)
+            return
+        }
         let contents = self.contents
         guard let image = surfaceSnapshotImage(fromContents: contents) else {
             super.render(in: ctx)

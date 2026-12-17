@@ -565,6 +565,14 @@ extension SqliteValueBox {
         return lastCode
     }
 
+    /// Page 1 of the main database file, read through a raw descriptor.
+    ///
+    /// RULE: only while this process has no SQLite connection open on that file. POSIX advisory locks belong to the
+    /// process, not to a descriptor: `close` on ANY descriptor of the file drops every lock the process holds on it, SQLite's
+    /// own included (sqlite.org/howtocorrupt.html, section 2.2), and a connection that then writes without its lock can
+    /// corrupt the database. The key probes that call this (`probeMainFileCode`, `probePageOneCode`) run before a box is
+    /// opened on the file (launch's key check, a migration) and in tests, never beside an open `SqliteValueBox`. A caller
+    /// that would run beside one reads through that connection instead.
     private static func readPageOneBytes(databasePath: String) -> Data? {
         let fd = Darwin.open(databasePath, O_RDONLY)
         if fd < 0 {

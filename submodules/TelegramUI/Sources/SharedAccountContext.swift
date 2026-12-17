@@ -3829,25 +3829,10 @@ public final class SharedAccountContextImpl: SharedAccountContext {
         return mappedSource
     }
     
-    /// Store builds show a neutral note instead of a Premium pitch screen (owner decision, App Review). Premium
-    /// users and screens about something the user owns still get the real screen.
-    private func storePremiumNoteController(context: AccountContext, isOwnedGiftSource: Bool = false, dismissed: (() -> Void)? = nil) -> ViewController? {
-        guard let note = StorePurchasePolicy.current.premiumUpsellNote(isPremium: context.isPremium, isOwnedGiftSource: isOwnedGiftSource) else {
-            return nil
-        }
-        let controller = StorePremiumNoteController(context: context, note: note)
-        controller.onClose = dismissed
-        return controller
-    }
+    // Store builds show a neutral note instead of a Premium pitch screen (owner decision, App Review): the gate is in
+    // PremiumUI (`suppressForStorePremiumNote`, called by each screen's init), so every route to a screen gets it.
 
     public func makePremiumIntroController(context: AccountContext, source: PremiumIntroSource, forceDark: Bool, dismissed: (() -> Void)?) -> ViewController {
-        var isOwnedGiftSource = false
-        if case .premiumGift = source {
-            isOwnedGiftSource = true
-        }
-        if let note = self.storePremiumNoteController(context: context, isOwnedGiftSource: isOwnedGiftSource, dismissed: dismissed) {
-            return note
-        }
         var modal = true
         if case .settings = source {
             modal = false
@@ -3868,9 +3853,6 @@ public final class SharedAccountContextImpl: SharedAccountContext {
     }
     
     public func makePremiumDemoController(context: AccountContext, subject: PremiumDemoSubject, forceDark: Bool, action: @escaping () -> Void, dismissed: (() -> Void)?) -> ViewController {
-        if let note = self.storePremiumNoteController(context: context, dismissed: dismissed) {
-            return note
-        }
         let presentationData = context.sharedContext.currentPresentationData.with { $0 }
         var buttonText: String = presentationData.strings.Common_OK
         let mappedSubject: PremiumDemoScreen.Subject
@@ -3949,9 +3931,6 @@ public final class SharedAccountContextImpl: SharedAccountContext {
     }
     
     public func makePremiumLimitController(context: AccountContext, subject: PremiumLimitSubject, count: Int32, forceDark: Bool, cancel: @escaping () -> Void, action: @escaping () -> Bool) -> ViewController {
-        if let note = self.storePremiumNoteController(context: context, dismissed: cancel) {
-            return note
-        }
         let mappedSubject: PremiumLimitScreen.Subject
         switch subject {
         case .folders:

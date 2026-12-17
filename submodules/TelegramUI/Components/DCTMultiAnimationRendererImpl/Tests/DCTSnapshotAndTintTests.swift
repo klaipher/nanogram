@@ -191,6 +191,57 @@ final class DCTSnapshotAndTintTests: XCTestCase {
         XCTAssertTrue(layer.contents.map { $0 as AnyObject === surface as AnyObject } ?? false, "the surface is back")
     }
 
+    // App code renders PARENT layers (a message bubble, a quote, a share image): the surface layers inside them (inline
+    // emoji, the keyboard's items, reply pattern tiles) must draw their surface through the parent's `render(in:)`.
+    func testRenderInOfAParentLayerDrawsTheSurfaceLayersInside() throws {
+        let data = Data((0 ..< solidSide * solidSide).flatMap { _ in [UInt8(40), UInt8(40), UInt8(200), UInt8(255)] })
+        let pixelBuffer = try XCTUnwrap(makeBgraFrameSurface(data: data, width: solidSide, height: solidSide, bytesPerRow: solidSide * 4, alphaOnly: false))
+        let surface = try XCTUnwrap(CVPixelBufferGetIOSurface(pixelBuffer)?.takeUnretainedValue())
+
+        let parent = CALayer()
+        parent.frame = CGRect(x: 0, y: 0, width: solidSide * 2, height: solidSide)
+        let middle = CALayer()
+        middle.frame = parent.bounds
+        parent.addSublayer(middle)
+        let emoji = SurfaceHoldingLayer()
+        emoji.frame = CGRect(x: 0, y: 0, width: solidSide, height: solidSide)
+        emoji.contents = surface
+        middle.addSublayer(emoji)
+        let tile = DCTSurfaceSnapshotSimpleLayer()
+        tile.frame = CGRect(x: solidSide, y: 0, width: solidSide, height: solidSide)
+        tile.contents = surface
+        middle.addSublayer(tile)
+
+        let width = solidSide * 2
+        var bytes = [UInt8](repeating: 0, count: width * solidSide * 4)
+        bytes.withUnsafeMutableBytes { buffer in
+            let context = CGContext(data: buffer.baseAddress, width: width, height: solidSide, bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
+            parent.render(in: context)
+        }
+        for x in [solidSide / 2, solidSide + solidSide / 2] {
+            let centre = (solidSide / 2 * width + x) * 4
+            XCTAssertEqual(bytes[centre + 3], 255, "the parent's render(in:) drew nothing for the surface layer at x \(x)")
+            XCTAssertGreaterThan(bytes[centre + 2], bytes[centre + 0])
+        }
+        XCTAssertTrue(emoji.contents.map { $0 as AnyObject === surface as AnyObject } ?? false, "the surface is back")
+        XCTAssertTrue(tile.contents.map { $0 as AnyObject === surface as AnyObject } ?? false, "the surface is back")
+    }
+
+    // Off the main thread the layer is not touched (the swap would change the model layer under the renderer): it draws as it is.
+    func testRenderOffTheMainThreadLeavesTheContentsAlone() throws {
+        let data = Data((0 ..< solidSide * solidSide).flatMap { _ in [UInt8(40), UInt8(40), UInt8(200), UInt8(255)] })
+        let pixelBuffer = try XCTUnwrap(makeBgraFrameSurface(data: data, width: solidSide, height: solidSide, bytesPerRow: solidSide * 4, alphaOnly: false))
+        let surface = try XCTUnwrap(CVPixelBufferGetIOSurface(pixelBuffer)?.takeUnretainedValue())
+        var swaps = 0
+        let done = expectation(description: "rendered off the main thread")
+        DispatchQueue.global().async {
+            dctRenderWithImageContents(contents: surface, setRawContents: { _ in swaps += 1 }, render: {})
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 5)
+        XCTAssertEqual(swaps, 0)
+    }
+
     func testSnapshotImageOfAnythingElseIsNil() {
         XCTAssertNil(dctSnapshotImage(fromContents: nil))
         XCTAssertNil(dctSnapshotImage(fromContents: "text"))

@@ -18,6 +18,19 @@ private func resolveTheme(baseTheme: PresentationTheme, theme: ViewControllerCom
     }
 }
 
+/// NANOGRAM store-note hook: what a container hosts while its content is suppressed (nothing).
+private struct SuppressedContentComponent: Component {
+    typealias EnvironmentType = ViewControllerComponentContainer.Environment
+
+    static func ==(lhs: SuppressedContentComponent, rhs: SuppressedContentComponent) -> Bool {
+        return true
+    }
+
+    func update(view: UIView, availableSize: CGSize, state: EmptyComponentState, environment: Environment<ViewControllerComponentContainer.Environment>, transition: ComponentTransition) -> CGSize {
+        return availableSize
+    }
+}
+
 open class ViewControllerComponentContainer: ViewController {
     public enum NavigationBarAppearance {
         case none
@@ -353,6 +366,18 @@ open class ViewControllerComponentContainer: ViewController {
     
     public var wasDismissed: (() -> Void)?
     public var customProceed: (() -> Void)?
+
+    // NANOGRAM store-note hook. A suppressed container never hosts its component (the screen is built, but nothing of
+    // it is laid out or shown) and calls `onAppear` once when it first appears; the Premium screens use it to show a
+    // neutral note in a store build instead. Set it right after `init`, before the view loads.
+    private var suppressedContentOnAppear: (() -> Void)?
+    private var didNotifySuppressedAppear = false
+    public var isContentSuppressed: Bool {
+        return self.suppressedContentOnAppear != nil
+    }
+    public func suppressContent(onAppear: @escaping () -> Void) {
+        self.suppressedContentOnAppear = onAppear
+    }
     
     public init<C: Component>(
         context: AccountContext,
@@ -489,7 +514,9 @@ open class ViewControllerComponentContainer: ViewController {
     }
     
     override open func loadDisplayNode() {
-        self.displayNode = Node(presentationData: self.presentationData, controller: self, component: self.component, theme: self.theme)
+        // NANOGRAM store-note hook: a suppressed container hosts an empty component.
+        let hostedComponent: AnyComponent<ViewControllerComponentContainer.Environment> = self.isContentSuppressed ? AnyComponent(SuppressedContentComponent()) : self.component
+        self.displayNode = Node(presentationData: self.presentationData, controller: self, component: hostedComponent, theme: self.theme)
         
         self.displayNodeDidLoad()
     }
@@ -507,6 +534,12 @@ open class ViewControllerComponentContainer: ViewController {
         super.viewDidAppear(animated)
         
         self.node.updateIsVisible(isVisible: true, animated: true)
+
+        // NANOGRAM store-note hook
+        if !self.didNotifySuppressedAppear, let onAppear = self.suppressedContentOnAppear {
+            self.didNotifySuppressedAppear = true
+            onAppear()
+        }
     }
     
     override open func viewDidDisappear(_ animated: Bool) {
@@ -556,6 +589,10 @@ open class ViewControllerComponentContainer: ViewController {
     
     public func updateComponent(component: AnyComponent<ViewControllerComponentContainer.Environment>, transition: ComponentTransition) {
         self.component = component
+        // NANOGRAM store-note hook: a suppressed container keeps the new component but never hosts it.
+        if self.isContentSuppressed {
+            return
+        }
         self.node.updateComponent(component: component, transition: transition)
     }
 }

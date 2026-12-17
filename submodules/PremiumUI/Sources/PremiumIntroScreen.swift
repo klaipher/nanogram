@@ -4245,6 +4245,19 @@ public final class PremiumIntroScreen: ViewControllerComponentContainer {
             navigationController.pushViewController(peerSelectionController)
         }
         
+        // NANOGRAM store-note hook: store builds show the neutral note instead of this pitch screen (a received gift link
+        // and a Premium gift stay real; an unauthorized sign-in context has no AccountContext and keeps its screen).
+        if case let .accountContext(context) = screenContext, !forceHasPremium {
+            var isOwnedGiftSource = false
+            switch source {
+            case .gift, .premiumGift:
+                isOwnedGiftSource = true
+            default:
+                break
+            }
+            self.suppressForStorePremiumNote(context: context, isOwnedGiftSource: isOwnedGiftSource)
+        }
+
         if case .business = mode, case let .accountContext(context) = screenContext {
             context.account.viewTracker.keepQuickRepliesApproximatelyUpdated()
             context.account.viewTracker.keepBusinessLinksApproximatelyUpdated()
