@@ -19,7 +19,7 @@ Marketing https://klaipher.github.io/nanogram-releases/ ; Privacy https://klaiph
 
 ## Default What to Test (per build: replace with the changelog written for that upload)
 
-Rule for every build's What to Test: list only what changed in this build and is reachable in it, one line each with its path (for example "Settings > Nanogram Features > Bot Widgets: ..."). Never mention what is absent, off or removed ("turned off", "hidden", "disabled in this build", "not available in this build"): a tester or reviewer reads that as a feature that exists and is concealed (App Review 5.6). `tools/dev/check_store_text.py` rejects those words (`tg testflight` runs it on the What to Test file). <!-- 5.6-rule-quote -->
+Rule for every build's What to Test: list only what changed in this build and is reachable in it, one line each with its path (for example "Settings > Nanogram Features > Video Call Codec: ..."). Never mention what is absent, off or removed ("turned off", "hidden", "disabled in this build", "not available in this build"): a tester or reviewer reads that as a feature that exists and is concealed (App Review 5.6). `tools/dev/check_store_text.py` rejects those words (`tg testflight` runs it on the What to Test file). <!-- 5.6-rule-quote -->
 
 ```
 Sign in with your Telegram account, send and receive messages, make a call, and try the on-device options in Settings > Nanogram Features. If something is wrong, use Settings > Send Report.
