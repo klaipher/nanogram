@@ -446,6 +446,15 @@ public final class InlineStickerItemLayer: MultiAnimationRenderTarget {
         }
     }
     
+    // The mirror shows every frame too (memory log leak witnesses).
+    override public var diagnosticsLinkedLayers: [CALayer] {
+        var result = super.diagnosticsLinkedLayers
+        if let mirrorLayer = self.mirrorLayer {
+            result.append(mirrorLayer)
+        }
+        return result
+    }
+    
     override public var contents: Any? {
         get {
             return super.contents

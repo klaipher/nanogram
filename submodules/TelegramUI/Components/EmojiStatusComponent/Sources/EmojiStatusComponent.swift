@@ -2,6 +2,7 @@ import Foundation
 import UIKit
 import SwiftSignalKit
 import Display
+import AsyncDisplayKit
 import AnimationCache
 import MultiAnimationRenderer
 import ComponentFlow
@@ -316,6 +317,9 @@ public final class EmojiStatusComponent: Component {
             }
         }
         
+        /// Counted in the memory log ("live EmojiStatusComponent.View"): a count that only grows names a view kept alive
+        /// with its emoji layer.
+        private let liveToken = ASLiveObjectToken(kind: .emojiStatusView)
         private weak var state: EmptyComponentState?
         private var component: EmojiStatusComponent?
         private var starsLayer: StarsEffectLayer?

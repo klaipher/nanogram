@@ -4,6 +4,35 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- **Memory log: leak witnesses that name what keeps the dead 64x64 / 72x72 px emoji frames' bitmaps alive** (device
+  builds 202612162003 and 202612162201: the 16 384 byte site stays at sampled live == made while `ItemAnimationContext.Frame`
+  objects are freed and no layer in the windows shows such an image). All of it runs from the existing `logMemoryDetail`
+  block, only while a bitmap site qualifies, on the main thread, bounded; nothing changes a frame, layer or lifetime other
+  than the kept witnesses. `DCTBitmapHolderDiagnostics.fullReport` (called by AppDelegate for the top two sites from the new
+  `ASCGImageBufferTopSiteAtRank`) prints: "Memory bitmap holders" (as before, plus a layer census for the second site);
+  "Memory bitmap targets" (every live `MultiAnimationRenderTarget`, from a new registry of Swift weak boxes filled in its
+  main `init` — not an NSHashTable of weak objects, which autoreleases the entries it probes and so kept targets alive
+  until their pool drained; that broke `testManySharedEmojiKeepNoFrames` until replaced —
+  by class: in a window / detached / no superlayer / showing a site-length image, the detached trees' roots, and how often
+  a target's `contents` was set off the main thread with the first such queue and stack, from a new `contents` override in
+  the base class); "Memory bitmap witnesses <length>B" per site length (`DCTFrameLeakWitnesses`: every image frame's death
+  is grouped by size, origin — tick, first, first-sync, as-image, index, show-first — first target class, alpha-mask,
+  whether a target still showed it, and its image/provider retain counts above a baseline measured at run time on an
+  unheld image made the same way, counted after its autorelease pool drained (counted inside it, the baseline was one
+  too high and a single real holder read as "bytes outlive image"); one frame per length every 5 s is kept (its CGImage, ≤ 6 on probation + 4 held per
+  length) with its buffer watched through the new `ASCGImageBufferWatchBytes` (64 slots, checked on free only while one
+  is in use); at the next log a kept frame is "released" (nothing else held it; letting go freed the buffer), "HELD"
+  (searched for by identity in every window layer, mask, presentation layer, CAAnimation from/to/by/values, UIImageView
+  image, every live target and its mirror/badge layers and their detached trees, and the renderers' current frames, then
+  printed with its owner chain or "NOT FOUND"), or "BYTES OUTLIVE IMAGE" (the image was free, but its buffer stayed
+  alive after we let go: held below the image, by its data provider or data)); "Memory bitmap frame deaths" (the
+  groups). Also "live EmojiStatusComponent.View" (new `ASLiveObjectKindEmojiStatusView`) and `InlineStickerItemLayer`
+  exposes its mirror layer to the search (`diagnosticsLinkedLayers`). Not detected: an explicit `CATransaction` that never
+  commits (no cheap public signal). Tests: `DCTFrameLeakWitnessesTests` (calibration, released / held / bytes-outlive,
+  found on a layer, in an animation, in a detached target tree, not found, target census, the registry keeping no
+  target alive, off-main sets, site ranking as AppDelegate reads it, buffer watch); `DCTMultiAnimationRendererImplTests`
+  87 tests, 0 failures.
+
 ## 13.5 (202612162201) — 2026-12-16 — d59a25d69 (TestFlight; since 202612162003 / 67161efc9)
 
 Built from r1215/integration d59a25d69 (`git log e210a048b..d59a25d69`: a52c594f4 Lean sync core default, c5515b922 Debug Settings cuts with tgcalls 7d58e34, d59a25d69 leak holder diagnostics). Tests before the build: `LeanSyncCoreKeyTests`, `LeanSyncCoreLoginKeyTests`, `PtsTotalLimitDebugOverrideTests`; the tgcalls policy host tests (`audio_call_policy`, `capture_frame_policy`, `call_system_policy`); `DebugSettingsUITests`, `TelegramUIPreferencesTests`, `TelegramCallsUITests`; `DCTMultiAnimationRendererImplTests` (72, incl. 11 real-target retention tests); all passed. The push hook's TelegramCore targets run after this build. What to Test: `~/traces/r1215/release-notes/r5/ios-whats-new.txt`. Needs on device: a Send Report after 10-15 min in the chat that leaked 64x64 emoji frames (lines "Memory bitmap sites" and "Memory bitmap holders"), sync on the Lean core for an existing account.

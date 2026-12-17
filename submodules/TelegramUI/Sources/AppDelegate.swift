@@ -2561,14 +2561,20 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             let sites = ASCGImageBufferTopSites(3, 64)
             if !sites.isEmpty {
                 Logger.shared.log("App \(episodeId)", "Memory bitmap sites: \(sites)")
-                // Who holds them: the animation renderer (frames, contexts, targets and whether those are in a window)
-                // or the windows' layer trees (layers whose contents is an image of the top site's length). Main thread,
-                // only while a site qualifies; the walk stops at 200 000 layers.
-                var siteLength: Int = 0
-                var siteSampledLive: Int64 = 0
-                if ASCGImageBufferTopSite(&siteLength, &siteSampledLive, nil) {
-                    let siteLiveEstimate = siteSampledLive * ASCGImageBufferSiteSampleEvery()
-                    let siteBufferLength = siteLength
+                // Who holds them, for the two sites holding the most: the animation renderer, the windows' layer trees,
+                // every live render target (in a window or not), and the leak witnesses (frames that died whose image
+                // or bytes something still holds, searched for by identity). Main thread, only while a site qualifies;
+                // each walk stops at 200 000 layers. The lines are described in DCTBitmapHolderDiagnostics.fullReport.
+                var bitmapSites: [DCTBitmapSite] = []
+                for rank in 0 ..< 2 {
+                    var siteLength: Int = 0
+                    var siteSampledLive: Int64 = 0
+                    if ASCGImageBufferTopSiteAtRank(rank, &siteLength, &siteSampledLive, nil) {
+                        bitmapSites.append(DCTBitmapSite(length: siteLength, liveEstimate: siteSampledLive * ASCGImageBufferSiteSampleEvery()))
+                    }
+                }
+                if !bitmapSites.isEmpty {
+                    let reportedSites = bitmapSites
                     DispatchQueue.main.async {
                         var windowLayers: [CALayer] = []
                         for scene in UIApplication.shared.connectedScenes {
@@ -2578,8 +2584,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                                 }
                             }
                         }
-                        let holders = DCTBitmapHolderDiagnostics.report(windowLayers: windowLayers, siteBufferLength: siteBufferLength, siteLiveEstimate: siteLiveEstimate)
-                        Logger.shared.log("App \(episodeId)", "Memory bitmap holders: \(holders)")
+                        for line in DCTBitmapHolderDiagnostics.fullReport(windowLayers: windowLayers, sites: reportedSites) {
+                            Logger.shared.log("App \(episodeId)", line)
+                        }
                     }
                 }
             }

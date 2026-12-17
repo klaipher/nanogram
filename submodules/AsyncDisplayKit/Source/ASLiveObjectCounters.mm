@@ -7,7 +7,7 @@
 
 #import <atomic>
 
-static const NSInteger kASLiveObjectKindCount = 5;
+static const NSInteger kASLiveObjectKindCount = 6;
 
 static std::atomic<int64_t> gLiveObjectCounts[kASLiveObjectKindCount];
 
@@ -24,6 +24,7 @@ NSString *ASLiveObjectKindName(ASLiveObjectKind kind)
     case ASLiveObjectKindChatMessageItemView: return @"ChatMessageItemView";
     case ASLiveObjectKindInlineStickerItemLayer: return @"InlineStickerItemLayer";
     case ASLiveObjectKindReactionIconView: return @"ReactionIconView";
+    case ASLiveObjectKindEmojiStatusView: return @"EmojiStatusComponent.View";
   }
   return @"";
 }

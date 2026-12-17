@@ -328,13 +328,22 @@ final class ItemAnimationContext {
         private var blurredRepresentationValue: UIImage?
         private var isCounted = false
 
+        // For the memory log's leak witnesses (DCTFrameLeakWitnesses): who made the frame, for which item, where its
+        // bitmap's bytes start (image frames), and the targets it was shown on.
+        let origin: DCTFrameOrigin
+        let itemIdForDiagnostics: String
+        private let bytesAddress: UInt
+        private let shownState = Atomic<DCTFrameShownState>(value: DCTFrameShownState())
+
         // Badges made on the main thread (cache misses there), for tests.
         static var mainThreadBlurredRepresentationBuildsForTesting: Int = 0
 
-        init?(frame: AnimationCacheItemFrame) {
+        init?(frame: AnimationCacheItemFrame, origin: DCTFrameOrigin = .other, itemId: String = "") {
             self.frame = frame
             self.duration = frame.duration
             self.remainingDuration = frame.duration
+            self.origin = origin
+            self.itemIdForDiagnostics = itemId
 
             switch frame.format {
             case let .rgba(data, width, height, bytesPerRow):
@@ -345,6 +354,8 @@ final class ItemAnimationContext {
                 data.withUnsafeBytes { bytes -> Void in
                     memcpy(context.bytes, bytes.baseAddress!, height * bytesPerRow)
                 }
+                // Read before generateImage: the context gives no bytes after it.
+                let bytesAddress = UInt(bitPattern: context.bytes)
 
                 guard let image = context.generateImage() else {
                     return nil
@@ -353,10 +364,12 @@ final class ItemAnimationContext {
                 self.contentsAsImage = image
                 self.contentsAsCVPixelBuffer = nil
                 self.size = CGSize(width: CGFloat(width), height: CGFloat(height))
+                self.bytesAddress = bytesAddress
             case let .yuva(y, u, v, a):
                 guard let pixelBuffer = makeVideoRangeYuvaPixelBuffer(y: y, u: u, v: v, a: a) else {
                     return nil
                 }
+                self.bytesAddress = 0
                 self.contentsAsImage = nil
                 self.contentsAsCVPixelBuffer = pixelBuffer
                 self.size = CGSize(width: CGFloat(y.width), height: CGFloat(y.height))
@@ -368,6 +381,20 @@ final class ItemAnimationContext {
         deinit {
             if self.isCounted {
                 DCTMultiAnimationRendererDiagnostics.frameFreed()
+            }
+            if let image = self.contentsAsImage {
+                DCTFrameLeakWitnesses.frameStore.frameDied(image: image, bytesAddress: self.bytesAddress, origin: self.origin, itemId: self.itemIdForDiagnostics, shown: self.shownState.with { $0 })
+            }
+        }
+
+        // Diagnostics only (DCTFrameLeakWitnesses): the targets an image frame was shown on, at most four, and whether
+        // it was ever shown off the main thread.
+        func noteShown(on target: MultiAnimationRenderTarget) {
+            let isMainThread = Thread.isMainThread
+            let _ = self.shownState.modify { current in
+                var current = current
+                current.note(target: target, isMainThread: isMainThread)
+                return current
             }
         }
 
@@ -693,6 +720,8 @@ final class ItemAnimationContext {
 
     private let cache: AnimationCache
     let queueAffinity: Int
+    // The item's id, for the memory log's leak witnesses.
+    private let itemIdForDiagnostics: String
     private let stateUpdated: () -> Void
 
     private var disposable: Disposable?
@@ -736,9 +765,14 @@ final class ItemAnimationContext {
         return self.loadingFrameTaskId != nil
     }
 
+    var currentFrameImageForDiagnostics: CGImage? {
+        return self.currentFrame?.contentsAsImage?.cgImage
+    }
+
     init(cache: AnimationCache, queueAffinity: Int, itemId: String, size: CGSize, useYuvA: Bool, fetch: @escaping (AnimationCacheFetchOptions) -> Disposable, stateUpdated: @escaping () -> Void) {
         self.cache = cache
         self.queueAffinity = queueAffinity
+        self.itemIdForDiagnostics = itemId
         // Small emoji gain nothing from a YUVA surface (measured), so they keep the image path.
         self.useYuvA = useYuvA && min(size.width, size.height) >= yuvaMinimumPixelSize
         self.stateUpdated = stateUpdated
@@ -787,10 +821,11 @@ final class ItemAnimationContext {
         self.loadingFrameTaskId = taskId
 
         let queue = self.queueAffinity % 2 == 0 ? ItemAnimationContext.queue0 : ItemAnimationContext.queue1
+        let itemId = self.itemIdForDiagnostics
         queue.async { [weak self] in
             let frame = item.with { item -> Frame? in
                 item.reset()
-                return item.advance(advance: .frames(1), requestedFormat: .rgba).flatMap { Frame(frame: $0.frame) }
+                return item.advance(advance: .frames(1), requestedFormat: .rgba).flatMap { Frame(frame: $0.frame, origin: .showFirst, itemId: itemId) }
             }
             Queue.mainQueue().async {
                 guard let self, self.loadingFrameTaskId == taskId else {
@@ -834,7 +869,7 @@ final class ItemAnimationContext {
 
             self.loadingFrameTaskId = nil
 
-            if let nextFrame = nextFrame, let currentFrame = Frame(frame: nextFrame) {
+            if let nextFrame = nextFrame, let currentFrame = Frame(frame: nextFrame, origin: .frameIndex, itemId: self.itemIdForDiagnostics) {
                 self.currentFrame = currentFrame
 
                 for target in self.targets.copyItems() {
@@ -859,6 +894,9 @@ final class ItemAnimationContext {
     }
 
     static func show(_ frame: Frame, on target: MultiAnimationRenderTarget, didLoop: Bool) {
+        if frame.contentsAsImage != nil {
+            frame.noteShown(on: target)
+        }
         if let contents = frame.contents(alphaIsMask: target.contentsAlphaIsMask) {
             target.transitionToContents(contents, didLoop: didLoop)
         }
@@ -957,6 +995,7 @@ final class ItemAnimationContext {
             // saturation matrix). It is made here with the frame, on the loading queue, so main only assigns it;
             // made on main it took about 5% of the main thread while the emoji panel was open. Same colour choice
             // as the main-thread path: the first target that shows a badge.
+            let itemId = self.itemIdForDiagnostics
             var blurredRepresentationColor: UIColor??
             for target in self.targets.copyItems() {
                 if let target = target.value, target.blurredRepresentationTarget != nil {
@@ -981,7 +1020,7 @@ final class ItemAnimationContext {
                         } else {
                             return nil
                         }
-                    }), let mappedFrame = Frame(frame: frame) {
+                    }), let mappedFrame = Frame(frame: frame, origin: .tick, itemId: itemId) {
                         currentFrame = (mappedFrame, didLoop)
                     } else {
                         currentFrame = nil
@@ -1154,10 +1193,13 @@ public final class DCTMultiAnimationRendererImpl: MultiAnimationRenderer {
                 guard let frame = item.advance(advance: .frames(1), requestedFormat: .rgba) else {
                     return false
                 }
-                guard let loadedFrame = ItemAnimationContext.Frame(frame: frame.frame) else {
+                guard let loadedFrame = ItemAnimationContext.Frame(frame: frame.frame, origin: .firstFrameSync, itemId: itemId) else {
                     return false
                 }
 
+                if loadedFrame.contentsAsImage != nil {
+                    loadedFrame.noteShown(on: target)
+                }
                 if let contents = loadedFrame.contents(alphaIsMask: target.contentsAlphaIsMask) {
                     target.contents = contents
                 }
@@ -1187,7 +1229,7 @@ public final class DCTMultiAnimationRendererImpl: MultiAnimationRenderer {
 
                 let loadedFrame: ItemAnimationContext.Frame?
                 if let frame = item.advance(advance: .frames(1), requestedFormat: .rgba) {
-                    loadedFrame = ItemAnimationContext.Frame(frame: frame.frame)
+                    loadedFrame = ItemAnimationContext.Frame(frame: frame.frame, origin: .firstFrame, itemId: itemId)
                 } else {
                     loadedFrame = nil
                 }
@@ -1199,6 +1241,9 @@ public final class DCTMultiAnimationRendererImpl: MultiAnimationRenderer {
                     }
                     target.numFrames = item.numFrames
                     if let loadedFrame = loadedFrame {
+                        if loadedFrame.contentsAsImage != nil {
+                            loadedFrame.noteShown(on: target)
+                        }
                         if let contents = loadedFrame.contents(alphaIsMask: target.contentsAlphaIsMask) {
                             if hadIntermediateUpdate {
                                 target.transitionToContents(contents, didLoop: false)
@@ -1230,7 +1275,7 @@ public final class DCTMultiAnimationRendererImpl: MultiAnimationRenderer {
 
                 let loadedFrame: ItemAnimationContext.Frame?
                 if let frame = item.advance(advance: .frames(1), requestedFormat: .rgba) {
-                    loadedFrame = ItemAnimationContext.Frame(frame: frame.frame)
+                    loadedFrame = ItemAnimationContext.Frame(frame: frame.frame, origin: .asImage, itemId: itemId)
                 } else {
                     loadedFrame = nil
                 }

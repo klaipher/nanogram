@@ -129,6 +129,17 @@ struct DCTRendererCensus {
     }
 }
 
+/// A bitmap allocation site the memory log reports: its buffer length and estimated live buffers.
+public struct DCTBitmapSite: Equatable {
+    public var length: Int
+    public var liveEstimate: Int64
+
+    public init(length: Int, liveEstimate: Int64) {
+        self.length = length
+        self.liveEstimate = liveEstimate
+    }
+}
+
 public enum DCTBitmapHolderDiagnostics {
     static func typeName(_ object: AnyObject) -> String {
         return String(reflecting: type(of: object))
@@ -215,6 +226,100 @@ public enum DCTBitmapHolderDiagnostics {
         let renderers = censusRenderers(windowLayers: windowLayers)
         let layers = censusLayers(roots: windowLayers, bufferLength: siteBufferLength, layerLimit: layerLimit)
         return formatReport(renderers: renderers, layers: layers, windows: windowLayers.count, siteLiveEstimate: siteLiveEstimate)
+    }
+
+    /// The memory log's leak lines for the bitmap sites holding the most (`sites`, largest first; the AppDelegate passes
+    /// the top two from ASCGImageBufferTopSiteAtRank). Main thread; walks at most `layerLimit` layers per walk.
+    ///
+    /// - "Memory bitmap holders: ..." for the first site, as `report`.
+    /// - "Memory bitmap holders <length>B: ..." for each further site: layers in the windows showing such an image.
+    /// - "Memory bitmap targets: ..." every live render target by class (in a window, detached, no superlayer), the
+    ///   roots of the detached trees, and how often a target's contents were set off the main thread.
+    /// - "Memory bitmap witnesses <length>B: ..." per site length: what the kept frames turned out to be (see
+    ///   DCTFrameLeakWitnesses) and, for each one still held, where it was found.
+    /// - "Memory bitmap frame deaths: ..." the frames that died, grouped.
+    public static func fullReport(windowLayers: [CALayer], sites: [DCTBitmapSite], layerLimit: Int = 200_000) -> [String] {
+        return self.fullReport(windowLayers: windowLayers, sites: sites, layerLimit: layerLimit, witnesses: DCTFrameLeakWitnesses.shared, targets: MultiAnimationRenderTargetDiagnostics.liveTargets())
+    }
+
+    static func fullReport(windowLayers: [CALayer], sites: [DCTBitmapSite], layerLimit: Int, witnesses: DCTFrameLeakWitnesses, targets: (targets: [MultiAnimationRenderTarget], skipped: Int)) -> [String] {
+        var lines: [String] = []
+        var lengths: [Int] = []
+        for site in sites where site.length > 0 && !lengths.contains(site.length) {
+            lengths.append(site.length)
+        }
+        if let first = sites.first {
+            lines.append("Memory bitmap holders: " + self.report(windowLayers: windowLayers, siteBufferLength: first.length, siteLiveEstimate: first.liveEstimate, layerLimit: layerLimit))
+        }
+        for site in sites.dropFirst() where site.length > 0 && site.length != sites.first?.length {
+            let layers = self.censusLayers(roots: windowLayers, bufferLength: site.length, layerLimit: layerLimit)
+            let top = layers.topGroups(5)
+            lines.append("Memory bitmap holders \(site.length)B: layers scanned \(layers.layersScanned)\(layers.truncated ? "+ (cut)" : ""); images on layers \(layers.matchingLayers) (distinct \(layers.distinctImages)) of site live~\(site.liveEstimate)\(top.isEmpty ? "" : "; top: " + top)")
+        }
+
+        let windowRoots = Set(windowLayers.map { ObjectIdentifier($0) })
+        let census = DCTTargetCensus.make(targets: targets.targets, windowRoots: windowRoots, siteLengths: Set(lengths))
+        let offMain = MultiAnimationRenderTargetDiagnostics.offMainContentsSetsSummary
+        var targetsLine = "Memory bitmap targets: " + census.summary(top: 6)
+        if targets.skipped > 0 {
+            targetsLine += "; not registered (table full) \(targets.skipped)"
+        }
+        targetsLine += "; contents set off main \(offMain.count)"
+        if let first = offMain.first {
+            targetsLine += ", first: " + first
+        }
+        lines.append(targetsLine)
+
+        // Check the kept frames, then look for the ones still held.
+        witnesses.evaluate()
+        let held = witnesses.heldWitnesses()
+        var search = DCTWitnessSearch(wanted: Set(held.compactMap { $0.image.map { ObjectIdentifier($0) } }), windowRoots: windowRoots, layerLimit: layerLimit)
+        if !held.isEmpty {
+            search.searchAll(windowLayers: windowLayers, targets: targets.targets)
+            search.searchRenderers()
+            for witness in held {
+                if let image = witness.image {
+                    witness.found = search.hits[ObjectIdentifier(image)] ?? []
+                }
+            }
+        }
+        let baseline = DCTImageRetainCounts.witnessBaseline
+        let frameBaseline = DCTImageRetainCounts.frameBaseline
+        for length in lengths.isEmpty ? witnesses.trackedLengths : lengths {
+            lines.append(self.witnessLine(length: length, witnesses: witnesses, search: held.isEmpty ? nil : search, baseline: baseline, frameBaseline: frameBaseline))
+        }
+        let deaths = witnesses.deathsSummary(top: 8)
+        if !deaths.isEmpty {
+            lines.append("Memory bitmap frame deaths: " + deaths)
+        }
+        return lines
+    }
+
+    static func witnessLine(length: Int, witnesses: DCTFrameLeakWitnesses, search: DCTWitnessSearch?, baseline: DCTImageCounts, frameBaseline: DCTImageCounts) -> String {
+        var line = "Memory bitmap witnesses \(length)B: "
+        guard let counters = witnesses.counters(length: length) else {
+            return line + "no renderer image frame of this length died (not a renderer frame site)"
+        }
+        line += counters.summary
+        line += "; baseline frame ui \(frameBaseline.uiImage) img \(frameBaseline.image) prov \(frameBaseline.provider), witness img \(baseline.image) prov \(baseline.provider)"
+        let now = CACurrentMediaTime()
+        let (held, bytesOutlive) = witnesses.witnesses(length: length)
+        for (index, witness) in held.enumerated() {
+            let place: String
+            if witness.found.isEmpty {
+                place = "NOT FOUND in any reachable layer, presentation layer, animation or image view (a holder that is not a layer: Core Animation internals or a Swift/ObjC object)"
+            } else {
+                place = "FOUND: " + witness.found.joined(separator: " ; ")
+            }
+            line += "; held #\(index + 1) \(witness.describe(now: now)) -> \(place)"
+        }
+        for (index, witness) in bytesOutlive.enumerated() {
+            line += "; bytes-outlive #\(index + 1) \(witness.describe(now: now)) -> image freed, buffer still live (held under the image, by its data provider or data)"
+        }
+        if let search {
+            line += "; searched \(search.layersScanned) layers\(search.truncated ? "+ (cut)" : ""), \(search.animationsScanned) animations, \(search.detachedRootsWalked) detached roots"
+        }
+        return line
     }
 
     static func formatReport(renderers: DCTRendererCensus, layers: DCTLayerContentsCensus, windows: Int, siteLiveEstimate: Int64) -> String {

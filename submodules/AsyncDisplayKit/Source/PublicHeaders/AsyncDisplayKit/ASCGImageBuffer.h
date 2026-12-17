@@ -33,6 +33,21 @@ AS_EXTERN NSString *ASCGImageBufferTopSites(NSInteger maxSites, int64_t minSampl
 /// a live buffer.
 AS_EXTERN BOOL ASCGImageBufferTopSite(NSUInteger *_Nullable outLength, int64_t *_Nullable outSampledLive, int64_t *_Nullable outSampledMade);
 
+/// The site at `rank` (0 the top one, 1 the second, ...) by live sampled buffers, as ASCGImageBufferTopSite. NO, and
+/// zeros, when fewer sites hold a live buffer.
+AS_EXTERN BOOL ASCGImageBufferTopSiteAtRank(NSInteger rank, NSUInteger *_Nullable outLength, int64_t *_Nullable outSampledLive, int64_t *_Nullable outSampledMade);
+
+/// Watches the buffer whose bytes start at `bytes` (an ASCGImageBuffer's mutableBytes, while it is alive) without
+/// holding it: ASCGImageBufferWatchState says later whether it was freed. A slot (0-63), or -1 when all 64 are in use.
+/// Diagnostics for the memory log; a free checks the table only while a slot is in use.
+AS_EXTERN NSInteger ASCGImageBufferWatchBytes(const void *bytes);
+
+/// 1 while the watched buffer lives, 2 once it was freed, 0 for a slot not in use.
+AS_EXTERN NSInteger ASCGImageBufferWatchState(NSInteger slot);
+
+/// Gives a slot back.
+AS_EXTERN void ASCGImageBufferWatchRelease(NSInteger slot);
+
 /// How many buffers one site sample stands for.
 AS_EXTERN int64_t ASCGImageBufferSiteSampleEvery(void);
 

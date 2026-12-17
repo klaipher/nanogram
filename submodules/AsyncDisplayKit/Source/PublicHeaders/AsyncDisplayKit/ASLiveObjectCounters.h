@@ -19,6 +19,7 @@ typedef NS_ENUM(NSInteger, ASLiveObjectKind) {
   ASLiveObjectKindChatMessageItemView = 2,
   ASLiveObjectKindInlineStickerItemLayer = 3,
   ASLiveObjectKindReactionIconView = 4,
+  ASLiveObjectKindEmojiStatusView = 5,
 };
 
 /// Number of kinds above.

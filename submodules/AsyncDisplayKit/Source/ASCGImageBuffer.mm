@@ -176,20 +176,35 @@ NSString *ASCGImageBufferTopSites(NSInteger maxSites, int64_t minSampledLive)
   return [lines componentsJoinedByString:@" | "];
 }
 
-BOOL ASCGImageBufferTopSite(NSUInteger *outLength, int64_t *outSampledLive, int64_t *outSampledMade)
+BOOL ASCGImageBufferTopSiteAtRank(NSInteger rank, NSUInteger *outLength, int64_t *outSampledLive, int64_t *outSampledMade)
 {
   NSUInteger length = 0;
   int64_t live = 0;
   int64_t made = 0;
-  os_unfair_lock_lock(&gSitesLock);
-  for (int i = 0; i < gSiteCount; i++) {
-    if (gSites[i].live > live) {
-      length = gSites[i].length;
-      live = gSites[i].live;
-      made = gSites[i].total;
+  if (rank >= 0 && rank < kMaxSites) {
+    // The sites by sampled live count, largest first (ties by table order, so the ranking is stable); the one at `rank`.
+    bool taken[kMaxSites] = {};
+    os_unfair_lock_lock(&gSitesLock);
+    for (NSInteger n = 0; n <= rank; n++) {
+      int best = -1;
+      for (int i = 0; i < gSiteCount; i++) {
+        if (!taken[i] && gSites[i].live > 0 && (best < 0 || gSites[i].live > gSites[best].live)) {
+          best = i;
+        }
+      }
+      if (best < 0) {
+        length = 0;
+        live = 0;
+        made = 0;
+        break;
+      }
+      taken[best] = true;
+      length = gSites[best].length;
+      live = gSites[best].live;
+      made = gSites[best].total;
     }
+    os_unfair_lock_unlock(&gSitesLock);
   }
-  os_unfair_lock_unlock(&gSitesLock);
   if (outLength) {
     *outLength = length;
   }
@@ -200,6 +215,80 @@ BOOL ASCGImageBufferTopSite(NSUInteger *outLength, int64_t *outSampledLive, int6
     *outSampledMade = made;
   }
   return live > 0;
+}
+
+BOOL ASCGImageBufferTopSite(NSUInteger *outLength, int64_t *outSampledLive, int64_t *outSampledMade)
+{
+  return ASCGImageBufferTopSiteAtRank(0, outLength, outSampledLive, outSampledMade);
+}
+
+// Watched buffers (the memory log's leak witnesses): a frame that died registers its buffer's bytes, and a later read
+// says whether that buffer was freed since, with no reference held to it. Frees check the table only while a watch is
+// registered.
+static const int kMaxWatches = 64;
+static const void *gWatchBytes[kMaxWatches];
+static uint8_t gWatchStates[kMaxWatches];
+static std::atomic<int> gWatchCount;
+static os_unfair_lock gWatchLock = OS_UNFAIR_LOCK_INIT;
+
+NSInteger ASCGImageBufferWatchBytes(const void *bytes)
+{
+  if (bytes == NULL) {
+    return -1;
+  }
+  NSInteger slot = -1;
+  os_unfair_lock_lock(&gWatchLock);
+  for (int i = 0; i < kMaxWatches; i++) {
+    if (gWatchStates[i] == 0) {
+      gWatchStates[i] = 1;
+      gWatchBytes[i] = bytes;
+      slot = i;
+      gWatchCount.fetch_add(1, std::memory_order_relaxed);
+      break;
+    }
+  }
+  os_unfair_lock_unlock(&gWatchLock);
+  return slot;
+}
+
+NSInteger ASCGImageBufferWatchState(NSInteger slot)
+{
+  if (slot < 0 || slot >= kMaxWatches) {
+    return 0;
+  }
+  os_unfair_lock_lock(&gWatchLock);
+  NSInteger state = gWatchStates[slot];
+  os_unfair_lock_unlock(&gWatchLock);
+  return state;
+}
+
+void ASCGImageBufferWatchRelease(NSInteger slot)
+{
+  if (slot < 0 || slot >= kMaxWatches) {
+    return;
+  }
+  os_unfair_lock_lock(&gWatchLock);
+  if (gWatchStates[slot] != 0) {
+    gWatchStates[slot] = 0;
+    gWatchBytes[slot] = NULL;
+    gWatchCount.fetch_sub(1, std::memory_order_relaxed);
+  }
+  os_unfair_lock_unlock(&gWatchLock);
+}
+
+static void ASCGImageBufferNoteFreedForWatches(const void *bytes)
+{
+  if (gWatchCount.load(std::memory_order_relaxed) <= 0) {
+    return;
+  }
+  os_unfair_lock_lock(&gWatchLock);
+  for (int i = 0; i < kMaxWatches; i++) {
+    // Only a live watch turns freed: the address is reused once freed, and a later buffer there is not the watched one.
+    if (gWatchStates[i] == 1 && gWatchBytes[i] == bytes) {
+      gWatchStates[i] = 2;
+    }
+  }
+  os_unfair_lock_unlock(&gWatchLock);
 }
 
 int64_t ASCGImageBufferSiteSampleEvery(void)
@@ -326,6 +415,7 @@ void ASCGImageBufferLiveStats(NSInteger bucket, int64_t *outCount, int64_t *outB
   if (buf != NULL) {
     ASCGImageBufferCount(length, -1);
     ASCGImageBufferReleaseSite(site);
+    ASCGImageBufferNoteFreedForWatches(buf);
   }
 }
 
