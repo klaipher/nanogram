@@ -93,6 +93,8 @@ swift_library(
     ]),
     deps = [
         ":GalleryUI",
+        "//submodules/MediaPlayer:UniversalMediaPlayer",
+        "//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit",
     ],
 )
 

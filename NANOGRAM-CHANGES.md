@@ -8,6 +8,13 @@ History of builds: [CHANGELOG.md](CHANGELOG.md). Last checked against `git diff 
 This file is a first version assembled from docs/local-development.md, CHANGELOG.md and the former CLAUDE.md. Entries
 marked (check) were not re-verified against the code; correct them on the next change in that area.
 
+### Viewing and scrolling performance (iOS, 2026-12-17)
+
+Native video gallery pages create the scrub-preview decoder (`UniversalSoftwareVideoSource`) lazily on the first scrub; the
+gallery scrubber's display link pauses while the controls are hidden (`MediaPlayerScrubbingNode.isProgressAnimationSuspended`);
+image text recognition runs only on the central page at full quality; round videos with an empty visible rect no longer decode;
+web-file and media-grid previews decode at the pixels they draw (`ImageDecodeSizing`).
+
 ### Sticker/GIF render review round 3 (iOS, 2026-12-17)
 
 - The stickers' and emoji's own half-rate saving (Low Power Mode, thermal pressure, two cores) follows the Power Saving slider: "Off" keeps the full rate (`AnimationFrameHalvingPolicy`; upstream has no such halving).

@@ -52,6 +52,7 @@ swift_library(
         "//submodules/TelegramAudio:TelegramAudio",
         "//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit",
         "//submodules/DiskWriteAccounting",
+        "//submodules/AsyncDisplayKit:AsyncDisplayKit",
     ],
 )
 

@@ -312,6 +312,24 @@ public final class MediaPlayerScrubbingNode: ASDisplayNode {
     private var displayLink: SharedDisplayLinkDriver.Link?
     private var isInHierarchyValue: Bool = false
     
+    /// Set while the scrubber is not visible (gallery controls hidden): the per-frame progress link stays paused,
+    /// and the bar snaps to the current position when it is cleared.
+    public var isProgressAnimationSuspended: Bool = false {
+        didSet {
+            if self.isProgressAnimationSuspended != oldValue {
+                self.updateProgressAnimations()
+            }
+        }
+    }
+    
+    /// True while the per-frame progress link is actively firing.
+    public var isProgressLinkRunning: Bool {
+        if let displayLink = self.displayLink {
+            return !displayLink.isPaused
+        }
+        return false
+    }
+    
     private var playbackStatusValue: MediaPlayerPlaybackStatus?
     private var scrubbingBeginTimestamp: Double?
     private var scrubbingTimestampValue: Double?
@@ -823,7 +841,7 @@ public final class MediaPlayerScrubbingNode: ASDisplayNode {
         
         let needsAnimation: Bool
         
-        if !self.isInHierarchyValue {
+        if !self.isInHierarchyValue || self.isProgressAnimationSuspended {
             needsAnimation = false
         } else if let _ = self.scrubbingTimestampValue {
             needsAnimation = false

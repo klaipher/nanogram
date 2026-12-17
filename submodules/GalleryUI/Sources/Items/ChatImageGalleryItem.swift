@@ -256,6 +256,7 @@ final class ChatImageGalleryItemNode: ZoomableContentGalleryItemNode {
     private let statusDisposable = MetaDisposable()
     private let dataDisposable = MetaDisposable()
     private let recognitionDisposable = MetaDisposable()
+    private var textRecognitionGate = CentralPageGate<PendingTextRecognition>()
     private var status: EngineMediaResource.FetchStatus?
     private var fetchedDimensions: PixelDimensions?
     
@@ -364,7 +365,15 @@ final class ChatImageGalleryItemNode: ZoomableContentGalleryItemNode {
         transition.updateFrame(node: self.statusNode, frame: CGRect(origin: CGPoint(), size: statusSize))
     }
     
-    private func setupImageRecognition(_ generate: @escaping (TransformImageArguments) -> DrawingContext?, dimensions: PixelDimensions) {
+    private struct PendingTextRecognition {
+        let generate: (TransformImageArguments) -> DrawingContext?
+        let displaySize: CGSize
+        let messageId: EngineMessage.Id
+    }
+    
+    /// `recognizesText` is false for a low-quality frame: the Live Text image is still offered, but text recognition
+    /// is cached by message id and must not store results of a blurry frame.
+    private func setupImageRecognition(_ generate: @escaping (TransformImageArguments) -> DrawingContext?, dimensions: PixelDimensions, recognizesText: Bool = true) {
         guard let message = self.message, !message.isCopyProtected() && message.paidContent == nil else {
             return
         }
@@ -387,7 +396,25 @@ final class ChatImageGalleryItemNode: ZoomableContentGalleryItemNode {
             ))
         })
         
-        self.recognitionDisposable.set((recognizedContent(context: self.context, image: { return generate(TransformImageArguments(corners: ImageCorners(), imageSize: displaySize, boundingSize: displaySize, intrinsicInsets: UIEdgeInsets()))?.generateImage() }, messageId: message.id)
+        guard recognizesText else {
+            return
+        }
+        // Only the central page recognizes text: a neighbouring page keeps the request until it becomes central.
+        let pending = PendingTextRecognition(generate: generate, displaySize: displaySize, messageId: message.id)
+        Queue.mainQueue().async { [weak self] in
+            guard let self else {
+                return
+            }
+            if let start = self.textRecognitionGate.offer(pending) {
+                self.startTextRecognition(start)
+            }
+        }
+    }
+    
+    private func startTextRecognition(_ pending: PendingTextRecognition) {
+        let generate = pending.generate
+        let displaySize = pending.displaySize
+        self.recognitionDisposable.set((recognizedContent(context: self.context, image: { return generate(TransformImageArguments(corners: ImageCorners(), imageSize: displaySize, boundingSize: displaySize, intrinsicInsets: UIEdgeInsets()))?.generateImage() }, messageId: pending.messageId)
         |> deliverOnMainQueue).start(next: { [weak self] results in
             if let strongSelf = self {
                 strongSelf.recognizedContentNode?.removeFromSupernode()
@@ -514,6 +541,7 @@ final class ChatImageGalleryItemNode: ZoomableContentGalleryItemNode {
     fileprivate func setImage(userLocation: MediaResourceUserLocation, imageReference: ImageMediaReference) {
         if self.contextAndMedia == nil || !self.contextAndMedia!.1.media.isEqual(to: imageReference.media) {
             self.systemLiveText.reset()
+            self.textRecognitionGate.discardPending()
             if let largestSize = largestRepresentationForPhoto(imageReference.media, maxSize: PixelDimensions(fullScreenImageMaxSize)) {
                 let displaySize = largestSize.dimensions.cgSize.fitted(fullScreenImageMaxSize).dividedByScreenScale().integralFloor
                 self.imageNode.asyncLayout()(TransformImageArguments(corners: ImageCorners(), imageSize: displaySize, boundingSize: displaySize, intrinsicInsets: UIEdgeInsets()))()
@@ -528,8 +556,9 @@ final class ChatImageGalleryItemNode: ZoomableContentGalleryItemNode {
                             strongSelf.statusNodeContainer.isHidden = true
                             
                             if !imageReference.media.flags.contains(.hasStickers) {
+                                let recognizesText = quality == .full
                                 Queue.concurrentDefaultQueue().async {
-                                    strongSelf.setupImageRecognition(generate, dimensions: largestSize.dimensions)
+                                    strongSelf.setupImageRecognition(generate, dimensions: largestSize.dimensions, recognizesText: recognizesText)
                                 }
                             }
                         case .none, .blurred:
@@ -918,6 +947,7 @@ final class ChatImageGalleryItemNode: ZoomableContentGalleryItemNode {
     func setFile(context: AccountContext, userLocation: MediaResourceUserLocation, fileReference: FileMediaReference, force: Bool = false) {
         if self.contextAndMedia == nil || !self.contextAndMedia!.1.media.isEqual(to: fileReference.media) || force {
             self.systemLiveText.reset()
+            self.textRecognitionGate.discardPending()
             if var largestSize = (fileReference.media.dimensions ?? self.fetchedDimensions) {
                 var displaySize = largestSize.cgSize.dividedByScreenScale()
                 if let previewDimensions = largestImageRepresentation(fileReference.media.previewRepresentations)?.dimensions {
@@ -1195,6 +1225,10 @@ final class ChatImageGalleryItemNode: ZoomableContentGalleryItemNode {
         super.centralityUpdated(isCentral: isCentral)
         
         self.systemLiveText.centralityUpdated(isCentral: isCentral)
+        // Leaving the centre does not cancel a started recognition: it finishes and fills the cache.
+        if let pending = self.textRecognitionGate.centralityUpdated(isCentral) {
+            self.startTextRecognition(pending)
+        }
     }
     
     override func visibilityUpdated(isVisible: Bool) {

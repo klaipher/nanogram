@@ -932,6 +932,8 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
     private var videoNode: UniversalVideoNode?
     private var videoNodeUserInteractionEnabled: Bool = false
     private var videoFramePreview: FramePreview?
+    /// Native-file scrub previews open a second demuxer and decoder; build one only on the first scrub, drop it off-screen.
+    private var videoFramePreviewFactory: LazyFramePreview?
     private var pictureInPictureNode: UniversalVideoGalleryItemPictureInPictureNode?
     private var disablePictureInPicturePlaceholder: Bool = false
     private let statusButtonNode: HighlightableButtonNode
@@ -1387,6 +1389,7 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
             }
             let scrubberView = ChatVideoGalleryItemScrubberView(chapters: chapters)
             self.scrubberView = scrubberView
+            scrubberView.isProgressAnimationSuspended = !self.areControlsVisible
             let accessibilityStrings = self.presentationData.strings
             scrubberView.accessibilityTitle = accessibilityStrings.VoiceOver_Gallery_PlaybackPosition
             scrubberView.accessibilityValueFormat = { position, duration in
@@ -1402,6 +1405,9 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
                 
                 strongSelf.isInteractingPromise.set(timecode != nil)
                 
+                if strongSelf.videoFramePreview == nil, timecode != nil, let factory = strongSelf.videoFramePreviewFactory {
+                    strongSelf.videoFramePreview = factory.obtain()
+                }
                 if let videoFramePreview = strongSelf.videoFramePreview {
                     if let timecode = timecode {
                         if !strongSelf.scrubbingFrames {
@@ -1449,7 +1455,13 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
             var isAdaptive = false
             if let content = item.content as? NativeVideoContent {
                 isAnimated = content.fileReference.media.isAnimated
-                self.videoFramePreview = MediaPlayerFramePreview(postbox: item.context.account.postbox, userLocation: content.userLocation, userContentType: .video, fileReference: content.fileReference)
+                let postbox = item.context.account.postbox
+                let userLocation = content.userLocation
+                let fileReference = content.fileReference
+                self.videoFramePreview = nil
+                self.videoFramePreviewFactory = LazyFramePreview(create: {
+                    return MediaPlayerFramePreview(postbox: postbox, userLocation: userLocation, userContentType: .video, fileReference: fileReference)
+                })
                 if case let .message(message, _) = item.contentInfo, let _ = message.effectiveMedia.first(where: { $0 is TelegramMediaImage }) {
                     self.isLivePhoto = true
                     disablePlayerControls = true
@@ -2123,6 +2135,7 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
         
         self.videoNode?.isUserInteractionEnabled = isVisible ? self.videoNodeUserInteractionEnabled : false
         self.videoNode?.notifyPlaybackControlsHidden(!isVisible)
+        self.scrubberView?.isProgressAnimationSuspended = !isVisible
         
         if let validLayout = self.validLayout {
             self.containerLayoutUpdated(validLayout.layout, navigationBarHeight: validLayout.navigationBarHeight, transition: animated ? .animated(duration: 0.2, curve: .easeInOut) : .immediate)
@@ -2297,6 +2310,11 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
                 if let nativePictureInPictureContent = self.nativePictureInPictureContent as? NativePictureInPictureContentImpl {
                     nativePictureInPictureContent.updateIsCentral(isCentral: isCentral)
                 }
+            }
+            
+            if !isCentral, !self.scrubbingFrames, let factory = self.videoFramePreviewFactory {
+                factory.drop()
+                self.videoFramePreview = nil
             }
         }
     }

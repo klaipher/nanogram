@@ -72,6 +72,13 @@ final class ChatVideoGalleryItemScrubberView: UIView {
         }
     }
     
+    /// Pauses the scrubber's per-frame progress link while the controls are hidden.
+    var isProgressAnimationSuspended: Bool = false {
+        didSet {
+            self.scrubberNode.isProgressAnimationSuspended = self.isProgressAnimationSuspended
+        }
+    }
+    
     var updateScrubbing: (Double?) -> Void = { _ in }
     var updateScrubbingVisual: (Double?) -> Void = { _ in }
     var updateScrubbingHandlePosition: (CGFloat) -> Void = { _ in }

@@ -4,6 +4,23 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- **Viewing and scrolling performance (r1215 verified fixes): lazy scrub preview, text recognition only on the central full-quality page, scrubber link off while controls are hidden, round-video visibility, smaller decodes.**
+  (V1) `UniversalVideoGalleryItemNode` built a `MediaPlayerFramePreview` for every native video page; its `Promise.set` started a
+  `UniversalSoftwareVideoSource` (thread, avformat open, codec) next to the real player. Now a `LazyFramePreview` factory holds it:
+  the preview is created on the first `updateScrubbing(timecode)` and dropped when the page leaves the centre while not scrubbing
+  (HLS and YouTube previews unchanged); the per-header and per-frame `print`s in `UniversalSoftwareVideoSource` are gone.
+  (V2) `ChatImageGalleryItemNode.setupImageRecognition` ran `recognizedContent` (cached by message id) for `.medium` frames too, so
+  low-quality text could be stored; now only `.full` recognizes text (Live Text `imageReady` still runs for both), and the request
+  waits in a `CentralPageGate` until the page is central (`centralityUpdated(true)`); leaving the centre does not cancel it. No
+  power gate (owner decision pending). (V-L1) `MediaPlayerScrubbingNode.isProgressAnimationSuspended` keeps the 60 fps
+  `SharedDisplayLinkDriver` link paused while the gallery controls are hidden (`controlsVisibilityUpdated`, plumbed through
+  `ChatVideoGalleryItemScrubberView`; the bar snaps to the position on un-suspend). (S-L1) `ChatMessageInstantVideoBubbleContentNode`
+  treated `.visible(_, emptyRect)` as visible (missed spot of c20e9d420); `InstantVideoPlaybackVisibility.mayPlay` is `!rect.isEmpty`,
+  used for the old and new value, 0.05 s delayed hide kept. (S-L6) `chatWebFileImage` decodes through `ImageDecodeSizing` at the
+  screen pixels it fills (fitted rect from the source axes) instead of the full size. (S3) `mediaGridMessagePhoto` thumbnail size is
+  `min(400, aspect-filled draw x scale)` instead of a fixed 400. Tests: `MediaPlayerScrubbingNodeSuspensionTests`,
+  `LazyFramePreviewTests`, `CentralPageGateTests`, `InstantVideoPlaybackVisibilityTests`, `ViewingDecodeSizeTests`.
+
 - **Review of the round-3 commit (e87d4f755), fixes.** (a) The display link is never asked for 15 Hz (`linkFramesPerSecond`:
   30 up to 30 fps, else 60): the link does not run below 30 Hz, and 15 only made halved 20/24/25 fps stickers alternate
   between short and long intervals; a refresh with nothing due is still left alone by `isAnythingDue`. (b) A stopped sticker

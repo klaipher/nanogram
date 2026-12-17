@@ -1654,11 +1654,13 @@ public func mediaGridMessagePhoto(account: Account, userLocation: MediaResourceU
             if let fullSizeData = fullSizeData {
                 if fullSizeComplete {
                     let options = NSMutableDictionary()
-                    options.setValue(400 as NSNumber, forKey: kCGImageSourceThumbnailMaxPixelSize as String)
                     options.setValue(true as NSNumber, forKey: kCGImageSourceCreateThumbnailFromImageAlways as String)
-                    if let imageSource = CGImageSourceCreateWithData(fullSizeData as CFData, nil), let image = CGImageSourceCreateThumbnailAtIndex(imageSource, 0, options as CFDictionary) {
-                        imageOrientation = imageOrientationFromSource(imageSource)
-                        fullSizeImage = image
+                    if let imageSource = CGImageSourceCreateWithData(fullSizeData as CFData, nil) {
+                        options.setValue(mediaGridThumbnailMaxPixelSize(imageSource: imageSource, drawingSize: drawingRect.size, scale: arguments.scale) as NSNumber, forKey: kCGImageSourceThumbnailMaxPixelSize as String)
+                        if let image = CGImageSourceCreateThumbnailAtIndex(imageSource, 0, options as CFDictionary) {
+                            imageOrientation = imageOrientationFromSource(imageSource)
+                            fullSizeImage = image
+                        }
                     }
                 } else {
                     let imageSource = CGImageSourceCreateIncremental(nil)
@@ -2432,6 +2434,36 @@ private func webpageSnippetDecodedImage(data: Data, boundingSize: CGSize, scale:
     return (image, imageOrientationFromSource(imageSource), CGSize(width: CGFloat(image.width), height: CGFloat(image.height)))
 }
 
+/// `kCGImageSourceThumbnailMaxPixelSize` for a media-grid preview drawn aspect-filled into `drawingSize` points: the
+/// screen pixels that draw covers, never above 400 (the old fixed size), so a small tile does not decode 400 px.
+func mediaGridThumbnailMaxPixelSize(imageSource: CGImageSource, drawingSize: CGSize, scale: CGFloat?) -> Int {
+    let cap = 400
+    guard let size = ImageDecodeSizing.sourcePixelSize(imageSource), let filled = ImageDecodeSizing.filledSize(sourceWidth: size.width, sourceHeight: size.height, bounding: drawingSize) else {
+        return cap
+    }
+    let pixelsPerPoint = scale ?? UIScreenScale
+    let needed = (max(filled.width, filled.height) * pixelsPerPoint).rounded(.up)
+    guard needed.isFinite, needed >= 1.0 else {
+        return cap
+    }
+    return min(cap, Int(needed))
+}
+
+/// Full-size decode of a web-file picture aspect-filled into `boundingSize` points, at the screen pixels that draw
+/// covers. `sourceSize` is the full pixel size in the source's own axes, so the caller's fitted rect does not change
+/// with the decode size.
+func webFileDisplayDecodedImage(imageSource: CGImageSource, boundingSize: CGSize, scale: CGFloat?) -> (image: CGImage, orientation: UIImage.Orientation, sourceSize: CGSize)? {
+    if let size = ImageDecodeSizing.sourcePixelSize(imageSource), let filled = ImageDecodeSizing.filledSize(sourceWidth: size.width, sourceHeight: size.height, bounding: boundingSize), let decoded = displayDecodedImage(imageSource: imageSource, fittedSize: filled, scale: scale) {
+        return (decoded.image, decoded.orientation, CGSize(width: CGFloat(size.width), height: CGFloat(size.height)))
+    }
+    let options = NSMutableDictionary()
+    options[kCGImageSourceShouldCache as NSString] = false as NSNumber
+    guard let image = CGImageSourceCreateImageAtIndex(imageSource, 0, options as CFDictionary) else {
+        return nil
+    }
+    return (image, imageOrientationFromSource(imageSource), CGSize(width: CGFloat(image.width), height: CGFloat(image.height)))
+}
+
 /// Decode for a draw into `fittedSize` points at no more than the screen pixels it fills (r1215 CR-3).
 public func displayDecodedImage(imageSource: CGImageSource, fittedSize: CGSize, scale: CGFloat?) -> (image: CGImage, orientation: UIImage.Orientation)? {
     let orientation = imageOrientationFromSource(imageSource)
@@ -2952,16 +2984,16 @@ public func chatWebFileImage(account: Account, file: TelegramMediaWebFile) -> Si
             var fullSizeImage: CGImage?
             var imageOrientation: UIImage.Orientation = .up
             if fullSizeData.isComplete {
-                let options = NSMutableDictionary()
-                options[kCGImageSourceShouldCache as NSString] = false as NSNumber
-                if let imageSource = CGImageSourceCreateWithURL(URL(fileURLWithPath: fullSizeData.path) as CFURL, nil), let image = CGImageSourceCreateImageAtIndex(imageSource, 0, options as CFDictionary) {
-                    imageOrientation = imageOrientationFromSource(imageSource)
-                    fullSizeImage = image
+                var sourceSize = CGSize()
+                if let imageSource = CGImageSourceCreateWithURL(URL(fileURLWithPath: fullSizeData.path) as CFURL, nil), let decoded = webFileDisplayDecodedImage(imageSource: imageSource, boundingSize: arguments.drawingRect.size, scale: arguments.scale) {
+                    imageOrientation = decoded.orientation
+                    fullSizeImage = decoded.image
+                    sourceSize = decoded.sourceSize
                 }
                 
                 if let fullSizeImage = fullSizeImage {
                     let drawingRect = arguments.drawingRect
-                    var fittedSize = CGSize(width: CGFloat(fullSizeImage.width), height: CGFloat(fullSizeImage.height)).aspectFilled(drawingRect.size)
+                    var fittedSize = sourceSize.aspectFilled(drawingRect.size)
                     if abs(fittedSize.width - arguments.boundingSize.width).isLessThanOrEqualTo(CGFloat(1.0)) {
                         fittedSize.width = arguments.boundingSize.width
                     }

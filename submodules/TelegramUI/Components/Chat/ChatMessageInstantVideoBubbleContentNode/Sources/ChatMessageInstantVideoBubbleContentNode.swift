@@ -52,10 +52,7 @@ public class ChatMessageInstantVideoBubbleContentNode: ChatMessageBubbleContentN
     
     override public var visibility: ListViewItemNodeVisibility {
         didSet {
-            var wasVisible = false
-            if case .visible = oldValue {
-                wasVisible = true
-            }
+            let wasVisible = InstantVideoPlaybackVisibility.mayPlay(oldValue)
             let isVisible = self.isContentVisible
             if wasVisible != isVisible {
                 if !isVisible {
@@ -72,11 +69,7 @@ public class ChatMessageInstantVideoBubbleContentNode: ChatMessageBubbleContentN
     }
     
     private var isContentVisible: Bool  {
-        var isVisible = false
-        if case .visible = self.visibility {
-            isVisible = true
-        }
-        return isVisible
+        return InstantVideoPlaybackVisibility.mayPlay(self.visibility)
     }
     
     required public init() {
