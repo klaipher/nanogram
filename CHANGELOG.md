@@ -4,7 +4,10 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
-- **Media uploads.** UploadPartWindow allows up to 8 × 512 KiB in flight with a goodput horizon of 1.6 s.
+- **Cloud deletion after restart.** Renew Postbox's recent-deletion record for each acknowledged batch before
+  advancing pts and removing the queued operation. Delete any copies already reinserted. A rejected request keeps
+  the original behavior. Covered by OutboxFixesTests and DeletedMessageReturnTests.
+- **Media uploads (ed3f1277c).** UploadPartWindow allows up to 8 × 512 KiB in flight with a goodput horizon of 1.6 s.
   For big parts the shortest clean part plus 400 ms limits growth further. Simulated 100 Mbit/s at 300 ms took
   1/2.45 of the old time. At 20 Mbit/s and 100 ms, three parts suffice. UploadByteBudget shares a 6 MiB soft
   limit across uploads with a first-part exception per upload. History imports keep their own policy.

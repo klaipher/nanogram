@@ -2075,7 +2075,10 @@ M6's decision 0 fixed on both paths:
   fill, the validation, the topic list and the calendar apply, also skips the ids of a queued cloud deletion
   (`CloudChatRemoveMessages`: a removal's ids, a whole-chat clear's ids up to its top). The record of recent deletions is
   per process: after a relaunch a deletion not yet on the server is only in its entry. A definite refusal drops the
-  entry, and a later fetch stores the message (truth large 30). Both paths.
+  entry, and a later fetch stores the message (truth large 30). Both paths. On success each normal or channel batch renews the
+  recent-deletion record and removes any already-restored copy before advancing pts. After a relaunch this closes
+  the gap between removal of the operation and a late reply from an older fetch
+  (OutboxFixesTests.testAcknowledgedDeletionSurvivesALateHistoryAnswerAfterRestart).
 
 Pinned: `OutboxFixesTests`, `PinnedChatsRebaseTests`, `DraftNewerWinsTests`.
 

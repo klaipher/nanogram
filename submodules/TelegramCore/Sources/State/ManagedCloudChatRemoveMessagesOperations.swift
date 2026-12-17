@@ -224,7 +224,13 @@ private func removeMessages(postbox: Postbox, network: Network, stateManager: Ac
                         switch result {
                         case let .affectedMessages(affectedMessagesData):
                             let (pts, ptsCount) = (affectedMessagesData.pts, affectedMessagesData.ptsCount)
-                            stateManager.addUpdateGroups([.updateChannelPts(channelId: peer.id.id._internalGetInt64Value(), pts: pts, ptsCount: ptsCount)])
+                            return postbox.transaction { transaction -> Void in
+                                transaction.confirmMessageDeletions(ids)
+                            }
+                            |> mapToSignal { _ -> Signal<Void, NoError> in
+                                stateManager.addUpdateGroups([.updateChannelPts(channelId: peer.id.id._internalGetInt64Value(), pts: pts, ptsCount: ptsCount)])
+                                return .complete()
+                            }
                         }
                     }
                     return .complete()
@@ -260,7 +266,13 @@ private func removeMessages(postbox: Postbox, network: Network, stateManager: Ac
                         switch result {
                         case let .affectedMessages(affectedMessagesData):
                             let (pts, ptsCount) = (affectedMessagesData.pts, affectedMessagesData.ptsCount)
-                            stateManager.addUpdateGroups([.updatePts(pts: pts, ptsCount: ptsCount)])
+                            return postbox.transaction { transaction -> Void in
+                                transaction.confirmMessageDeletions(ids)
+                            }
+                            |> mapToSignal { _ -> Signal<Void, NoError> in
+                                stateManager.addUpdateGroups([.updatePts(pts: pts, ptsCount: ptsCount)])
+                                return .complete()
+                            }
                         }
                     }
                     return .complete()

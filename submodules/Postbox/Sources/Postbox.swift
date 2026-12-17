@@ -318,6 +318,21 @@ public final class Transaction {
         return self.postbox?.messageHistoryTable.wasDeletedRecently(id) ?? false
     }
 
+    /// A deletion queued by an earlier process just succeeded. Remember it before the operation
+    /// leaves the log, without applying counter updates again for messages that are already absent.
+    public func confirmMessageDeletions(_ ids: [MessageId]) {
+        assert(self.queue.isCurrent())
+        assert(!self.disposed)
+        guard let postbox = self.postbox else {
+            return
+        }
+        postbox.messageHistoryTable.recentlyDeletedMessages.add(ids: ids)
+        let restored = ids.filter { postbox.messageHistoryIndexTable.exists($0) }
+        if !restored.isEmpty {
+            postbox.deleteMessages(restored, forEachMedia: nil, recordsDeletion: false)
+        }
+    }
+
     /// Records that `peerId`'s chat-list folder changed now, by a local move or by the server's folder update (in
     /// memory, per process; ChatListFolderChanges.swift). A chat-list page requested before (`chatListFolderChangeMark`
     /// read then) writes no folder for it: its answer can predate the change.

@@ -713,6 +713,31 @@ final class OutboxFixesTests: StateSyncTestCase {
         }, isDone: { !self.pendingAction(.readReactionOrPollVote, id) })
     }
 
+    func testAcknowledgedDeletionSurvivesALateHistoryAnswerAfterRestart() {
+        self.launchWithUserChat()
+        let user = self.user
+        let deleted = self.messageId(user, 12)
+        let restored = self.messageId(user, 1)
+        self.addHistoryFillHole(user)
+        let stalePage = StateSyncApi.messages([
+            StateSyncApi.privateMessage(id: 12, peerUserId: self.userId, fromUserId: self.userId, date: self.baseDate + 12),
+            StateSyncApi.privateMessage(id: 10, peerUserId: self.userId, fromUserId: self.userId, date: self.baseDate + 10)
+        ])
+        self.fixture.transaction { transaction -> Void in
+            cloudChatAddRemoveMessagesOperation(transaction: transaction, peerId: user, threadId: nil, messageIds: [deleted, restored], type: .forEveryone)
+            transaction.forgetRecentlyDeletedMessages(peerId: user)
+        }
+        self.server.on("messages.deleteMessages", self.affectedMessages())
+        self.startLoop(managedCloudChatRemoveMessagesOperations(postbox: self.fixture.postbox, network: self.network, stateManager: self.stateManager))
+        self.fixture.eventually { self.queued(OperationLogTags.CloudChatRemoveMessages) == 0 }
+        XCTAssertEqual(self.count("messages.deleteMessages"), 1)
+        self.server.on("messages.getHistory", .result(stalePage))
+        let _ = self.runHistoryFill(peerInput: .direct(peerId: user, threadId: nil), direction: self.downwardFillDirection(user))
+        XCTAssertNotNil(self.fixture.message(self.messageId(user, 10)))
+        XCTAssertNil(self.fixture.message(deleted))
+        XCTAssertNil(self.fixture.message(restored))
+    }
+
     func testCloudMessageDeletionAsksATransientErrorAgain() {
         self.launchWithUserChat()
         let user = self.user
@@ -736,6 +761,7 @@ final class OutboxFixesTests: StateSyncTestCase {
         self.startLoop(managedCloudChatRemoveMessagesOperations(postbox: self.fixture.postbox, network: self.network, stateManager: self.stateManager))
         self.fixture.eventually { self.queued(OperationLogTags.CloudChatRemoveMessages) == 0 }
         XCTAssertEqual(self.count("messages.deleteMessages"), 1)
+        XCTAssertNotNil(self.fixture.message(id))
     }
 
     func testDraftsAskATransientErrorAgain() {

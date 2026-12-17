@@ -8,6 +8,12 @@ History of builds: [CHANGELOG.md](CHANGELOG.md). Last checked against `git diff 
 This file is a first version assembled from docs/local-development.md, CHANGELOG.md and the former CLAUDE.md. Entries
 marked (check) were not re-verified against the code; correct them on the next change in that area.
 
+### Late history pages after restart
+
+The successful cloud-delete reply renews the in-memory deletion guard before the durable outbox entry goes away.
+Keep Transaction.confirmMessageDeletions in the account and channel success paths in
+ManagedCloudChatRemoveMessagesOperations. Run OutboxFixesTests after merging an upstream change to those paths.
+
 ### Test caching and parallel execution
 
 Make.py uses Bazel’s automatic test cache. TelegramCore and Postbox share the sharded_ios_unit_test macro.
