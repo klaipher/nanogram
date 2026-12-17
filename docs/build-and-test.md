@@ -63,7 +63,7 @@ after the rest. `--target <label>` runs one test instead at bazel's default (a s
 once); a pattern (`//<package>:all`, `//<package>/...`) or a repeated `--target` runs several in one bazel run, four at
 a time like a suite (`tools/dev/tg test <label> <label> ...` passes each label as a `--target`; the pre-push hook runs
 all of its tests that way, in batches of 8 below the soft free-space floor). `--testFilter Class` or
-`Class/testMethod` narrows an `ios_unit_test`. E.g.:
+`Class/testMethod` narrows an `ios_unit_test` (not a sharded one, see below). E.g.:
 
 ```sh
 source ~/.zshrc 2>/dev/null; python3 build-system/Make/Make.py --overrideXcodeVersion --cacheDir ~/telegram-bazel-cache \
@@ -71,6 +71,40 @@ source ~/.zshrc 2>/dev/null; python3 build-system/Make/Make.py --overrideXcodeVe
  --gitCodesigningRepository git@gitlab.com:peter-iakovlev/fastlanematch.git \
  --gitCodesigningType development --gitCodesigningUseCurrent --target //submodules/TextFormat:TextFormatTests
 ```
+
+**Cached results and shards (2026-12-17).** Bazel's own test cache is on (`--cache_test_results=auto`): a test whose
+inputs (its code, its dependencies, the `--test_env` and flags) did not change and that passed is not run again, a failed
+test always is. `tg test --no-cache ...` (Make.py `--noCacheTestResults`) runs everything again; use it to chase a flaky
+test or to prove a green run. The pre-push hook keeps the cached default, so a push that touches one package reruns only
+the tests whose inputs changed. No test needed an `external` or `no-cache` tag: the tests that read the environment read
+only knobs passed through bazel (`LEAN_SYNC_CORE`, `TRUTH_*`, `WORLD_*`, `MODEL_*`, `TG_PERF`, which are part of the cache
+key), the "network" tests use loopback or a closed local port (`NewsTelemetryMockServerTests`, `RustEngineDrainTests`) or
+only URL strings, and nothing reads the time of day for a verdict that a cache could keep stale. A new test that does
+(a real network, the host's files or settings, a wall-clock date) must be tagged `external` (never cached) or `manual`.
+
+The slow suites are split into shards that run in parallel simulators: `sharded_ios_unit_test`
+(`build-system/bazel-utils/sharded_ios_unit_test.bzl`) makes one `ios_unit_test` per entry of a list, over the same test
+library, using rules_apple's `test_filter` (`Class,Class/testMethod`; `-Class` skips; rules_apple 5.5 has no
+`shard_count`), and a `test_suite` under the old name, so `//submodules/TelegramCore:TelegramCoreTests`,
+`:TelegramCoreTestsLeanSyncCore` and `//submodules/Postbox:PostboxTests` are used as before (the summary lists the shards
+`..._shard1`, ...; the hook counts a sharded label as passed when all its shards passed). The lists are in
+`submodules/TelegramCore/test_shards.bzl` and `submodules/Postbox/test_shards.bzl`: the first shards name their classes,
+the last one skips them all. For simulator logic tests xctestrunner ignores the runner's skip_tests. The macro therefore
+passes the positive class list with `-XCTestInvertScope YES` to XCTest. This means **a new test class always runs (in the last shard)** and needs no edit. Rebalance from a
+fresh `test.log` (or several; per class the largest total counts):
+
+```sh
+python3 tools/dev/test_shards.py generate --tests-dir submodules/TelegramCore/Tests --var TELEGRAM_CORE_TEST_SHARDS \
+  --shards 4 --log bazel-testlogs/submodules/TelegramCore/TelegramCoreTests_shard4/test.log ... --out submodules/TelegramCore/test_shards.bzl
+```
+
+`tools/dev/tests/test_test_shards.py` checks that every test class of both libraries is in exactly one shard and that the
+lists are valid. After updating Xcode or the runner, pass one --log per shard in numeric order to
+tools/dev/test_shards.py check to detect ignored exclusions and duplicate classes in actual XCTest logs. Deleting or renaming a class that a list names fails it until the list is regenerated. A bazel
+`--test_filter` (`--testFilter`) is added to a shard's own filter instead of narrowing it, so run one class through the
+unsharded bundles: `--target //submodules/TelegramCore:TelegramCoreTestsUnsharded --testFilter Class` (same for
+`PostboxTestsUnsharded`; both are `manual`). Each shard is its own `.xctest` bundle and simulator: more link time and disk
+than one bundle, 3 to 4 shards is the sweet spot.
 
 `Make.py build` and `test` first run `PostboxImportCheck.py` and `QuickJSImportCheck.py` (13.5: QuickJS stays inside
 the widget runtime's backend, `WidgetRuntime/Sources/Engine/QuickJS/`); after a build, `ICUImportCheck.py` and

@@ -8,6 +8,13 @@ History of builds: [CHANGELOG.md](CHANGELOG.md). Last checked against `git diff 
 This file is a first version assembled from docs/local-development.md, CHANGELOG.md and the former CLAUDE.md. Entries
 marked (check) were not re-verified against the code; correct them on the next change in that area.
 
+### Test caching and parallel execution
+
+Make.py uses Bazel’s automatic test cache. TelegramCore and Postbox share the sharded_ios_unit_test macro.
+Check tools/dev/tests/test_test_shards.py and verify actual XCTest logs after runner updates. The last shard
+uses XCTestInvertScope because simulator logic tests ignore xctestrunner's skip_tests. The production
+MessageCounterClock uses the original timers. Tests can advance it deterministically.
+
 ### Viewing and scrolling performance (iOS, 2026-12-17)
 
 Native video gallery pages create the scrub-preview decoder (`UniversalSoftwareVideoSource`) lazily on the first scrub; the

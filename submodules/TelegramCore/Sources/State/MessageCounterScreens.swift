@@ -27,11 +27,12 @@ final class MessageCounterScreens {
         var shownAt: Double = 0.0
         /// Routed while offline: asked when the connection is back.
         var askedOffline = false
-        var hideTimer: SwiftSignalKit.Timer?
-        var showTimer: SwiftSignalKit.Timer?
+        var hideTimer: Disposable?
+        var showTimer: Disposable?
     }
 
     private let queue: Queue
+    private let clock: MessageCounterClock
     private let hideDelay: Double
     private let showDelay: Double
     private let recentlyAsked: Double
@@ -47,9 +48,10 @@ final class MessageCounterScreens {
     /// `hideDelay` is longer than `showDelay`: a screen that replaces another (a pushed chat over its chat list, both
     /// told at the transition's end) routes the keys they share before the other's leave, so they stay on screen and are
     /// not asked again.
-    init(queue: Queue, hideDelay: Double, showDelay: Double, recentlyAsked: Double, route: @escaping (Int, Set<MessageCounterKey>) -> Void) {
+    init(queue: Queue, hideDelay: Double, showDelay: Double, recentlyAsked: Double, clock: MessageCounterClock = SystemCounterClock(), route: @escaping (Int, Set<MessageCounterKey>) -> Void) {
         assert(hideDelay > showDelay, "a screen replacing another must route the keys they share before the other leaves")
         self.queue = queue
+        self.clock = clock
         self.hideDelay = hideDelay
         self.showDelay = showDelay
         self.recentlyAsked = recentlyAsked
@@ -58,8 +60,8 @@ final class MessageCounterScreens {
 
     deinit {
         for (_, context) in self.contexts {
-            context.hideTimer?.invalidate()
-            context.showTimer?.invalidate()
+            context.hideTimer?.dispose()
+            context.showTimer?.dispose()
         }
     }
 
@@ -89,8 +91,8 @@ final class MessageCounterScreens {
             guard let value = self.contexts.removeValue(forKey: context) else {
                 return
             }
-            value.hideTimer?.invalidate()
-            value.showTimer?.invalidate()
+            value.hideTimer?.dispose()
+            value.showTimer?.dispose()
             if !value.routed.isEmpty {
                 self.route(context, [])
             }
@@ -124,7 +126,7 @@ final class MessageCounterScreens {
             if !isOnline {
                 return
             }
-            let now = CFAbsoluteTimeGetCurrent()
+            let now = self.clock.now
             for id in self.contexts.keys.sorted() {
                 guard var value = self.contexts[id], value.askedOffline else {
                     continue
@@ -146,7 +148,7 @@ final class MessageCounterScreens {
             }
             self.isUpdating = isUpdating
             if isUpdating {
-                self.cycleStartedAt = CFAbsoluteTimeGetCurrent()
+                self.cycleStartedAt = self.clock.now
                 return
             }
             let onScreen = self.contexts.keys.sorted().filter { id in
@@ -164,7 +166,7 @@ final class MessageCounterScreens {
             for id in onScreen {
                 self.route(id, [])
             }
-            let now = CFAbsoluteTimeGetCurrent()
+            let now = self.clock.now
             for id in onScreen {
                 if var value = self.contexts[id] {
                     value.shownAt = now
@@ -183,45 +185,43 @@ final class MessageCounterScreens {
         }
         let target = value.isShown && self.inForeground ? value.keys : []
         if target == value.routed {
-            value.hideTimer?.invalidate()
+            value.hideTimer?.dispose()
             value.hideTimer = nil
-            value.showTimer?.invalidate()
+            value.showTimer?.dispose()
             value.showTimer = nil
         } else if target.isEmpty {
-            value.showTimer?.invalidate()
+            value.showTimer?.dispose()
             value.showTimer = nil
             if !value.keys.isEmpty {
                 // Hidden with keys: routed once it has lasted.
                 if value.hideTimer == nil {
-                    let timer = SwiftSignalKit.Timer(timeout: self.hideDelay, repeat: false, completion: { [weak self] in
+                    let timer = self.clock.schedule(after: self.hideDelay, on: self.queue) { [weak self] in
                         self?.hideLasted(id)
-                    }, queue: self.queue)
+                    }
                     value.hideTimer = timer
-                    timer.start()
                 }
             } else {
                 // The screen emptied its keys: at once.
-                value.hideTimer?.invalidate()
+                value.hideTimer?.dispose()
                 value.hideTimer = nil
                 value.routed = []
                 self.route(id, [])
             }
         } else if value.routed.isEmpty {
             // Coming on screen: routed once it has lasted.
-            value.hideTimer?.invalidate()
+            value.hideTimer?.dispose()
             value.hideTimer = nil
             if value.showTimer == nil {
-                let timer = SwiftSignalKit.Timer(timeout: self.showDelay, repeat: false, completion: { [weak self] in
+                let timer = self.clock.schedule(after: self.showDelay, on: self.queue) { [weak self] in
                     self?.showLasted(id)
-                }, queue: self.queue)
+                }
                 value.showTimer = timer
-                timer.start()
             }
         } else {
             // Keys a shown screen changes: at once.
-            value.hideTimer?.invalidate()
+            value.hideTimer?.dispose()
             value.hideTimer = nil
-            value.showTimer?.invalidate()
+            value.showTimer?.dispose()
             value.showTimer = nil
             value.routed = target
             if !self.isOnline {
@@ -241,7 +241,7 @@ final class MessageCounterScreens {
         let target = value.isShown && self.inForeground ? value.keys : []
         if !target.isEmpty && target != value.routed {
             if value.routed.isEmpty {
-                value.shownAt = CFAbsoluteTimeGetCurrent()
+                value.shownAt = self.clock.now
                 value.askedOffline = !self.isOnline
             }
             value.routed = target
@@ -268,5 +268,20 @@ final class MessageCounterScreens {
         } else {
             self.contexts[id] = value
         }
+    }
+}
+
+protocol MessageCounterClock {
+    var now: Double { get }
+    func schedule(after delay: Double, on queue: Queue, _ action: @escaping () -> Void) -> Disposable
+}
+
+struct SystemCounterClock: MessageCounterClock {
+    var now: Double { CFAbsoluteTimeGetCurrent() }
+
+    func schedule(after delay: Double, on queue: Queue, _ action: @escaping () -> Void) -> Disposable {
+        let timer = SwiftSignalKit.Timer(timeout: delay, repeat: false, completion: action, queue: queue)
+        timer.start()
+        return ActionDisposable { timer.invalidate() }
     }
 }

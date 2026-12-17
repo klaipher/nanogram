@@ -49,7 +49,7 @@ TEST_DOWNGRADED_RULES = {'force_unwrapping', 'force_try', 'force_cast', 'implici
 
 WIDE_TYPES = r'(?:Int|Int64|UInt64|Double|Float|Float64|CGFloat|TimeInterval|CFAbsoluteTime|CFTimeInterval|Date)'
 
-TEST_RULE_KINDS = ('ios_unit_test', 'swift_test', 'strict_swift_test', 'cc_test', 'objc_test', 'macos_unit_test')
+TEST_RULE_KINDS = ('ios_unit_test', 'sharded_ios_unit_test', 'swift_test', 'strict_swift_test', 'cc_test', 'objc_test', 'macos_unit_test')
 
 # Fallback to dependents' tests is capped so a core module does not run half the suite.
 MAX_DEPENDENT_TESTS = 3
@@ -538,6 +538,11 @@ def python_suites(paths):
         suites.append('tools/dev/lint/tests')
     if any(p.startswith('build-system/Make/') for p in paths):
         suites.append('build-system/Make/tests')
+    if any(p in ('tools/dev/test_shards.py', 'build-system/bazel-utils/sharded_ios_unit_test.bzl')
+           or p.startswith('tools/dev/tests/')
+           or re.match(r'^submodules/(TelegramCore|Postbox)/(Tests/|BUILD$|test_shards\.bzl$)', p)
+           for p in paths):
+        suites.append('tools/dev/tests')
     # Pure-Python source guards (no build): they read the Swift sources, so any Swift change runs them.
     if any(p.startswith('tools/dev/source-guards/') or (p.endswith('.swift') and p.startswith(('submodules/', 'Telegram/'))) for p in paths):
         suites.append('tools/dev/source-guards')
@@ -614,13 +619,14 @@ def test_bundle_paths(label, bin_dirs):
     if not name:
         name = os.path.basename(package)
     prefix = name + '.__internal__.__test_bundle'
+    shard = re.compile(re.escape(name) + r'_shard\d+(?:\.__internal__\.__test_bundle.*|\.xctest)$')
     paths = []
     for bin_dir in bin_dirs:
         base = os.path.join(bin_dir, package)
         if not os.path.isdir(base):
             continue
         for entry in sorted(os.listdir(base)):
-            if entry.startswith(prefix) or entry == name + '.xctest':
+            if entry.startswith(prefix) or entry == name + '.xctest' or shard.match(entry):
                 paths.append(os.path.join(base, entry))
     return paths
 
@@ -672,6 +678,15 @@ def test_summary_statuses(output):
     return statuses
 
 
+def sharded_status(statuses, label):
+    """A sharded test (`sharded_ios_unit_test`) is a test_suite: the summary lists its shards (`<label>_shard1` ...), not
+    the label. PASSED when every shard passed, the first other status otherwise, None when there are no shards."""
+    shards = [status for name, status in sorted(statuses.items()) if re.fullmatch(re.escape(label) + r'_shard\d+', name)]
+    if not shards:
+        return None
+    return 'PASSED' if all(s == 'PASSED' for s in shards) else next(s for s in shards if s != 'PASSED')
+
+
 def failed_test_labels(labels, output, returncode):
     """The labels of one `tg test` run that did not pass. A label passed only when bazel's summary says PASSED (FLAKY,
     TIMEOUT, NO STATUS, FAILED TO BUILD fail), or when the run passed and the summary has no line for it. A failed run
@@ -680,6 +695,8 @@ def failed_test_labels(labels, output, returncode):
     failed = []
     for label in labels:
         status = statuses.get(canonical_label(label))
+        if status is None:
+            status = sharded_status(statuses, canonical_label(label))
         if status == 'PASSED' or (status is None and returncode == 0):
             continue
         failed.append(label)

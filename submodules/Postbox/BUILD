@@ -1,5 +1,7 @@
 load("@build_bazel_rules_swift//swift:swift.bzl", "swift_library")
 load("@build_bazel_rules_apple//apple:ios.bzl", "ios_unit_test")
+load(":test_shards.bzl", "POSTBOX_TEST_SHARDS")
+load("//build-system/bazel-utils:sharded_ios_unit_test.bzl", "sharded_ios_unit_test")
 load("@build_bazel_rules_apple//apple/testing/default_runner:ios_test_runner.bzl", "ios_test_runner")
 load("//build-system/bazel-utils:test_simulator.bzl", "TEST_SIMULATOR_DEVICE", "TEST_SIMULATOR_OS")
 
@@ -115,15 +117,29 @@ ios_test_runner(
 # Since 13.5 the suites run past the default 300 s: upstream's new SqliteValueBoxKeyRotationTests (~43 s),
 # MediaBoxRequestReentryTests (~26 s) and the encryption suites come on top of TimeBasedCleanupTests (~110 s, real 10 s
 # scan and touch delays). The 300 s cut killed the run inside TimeBasedCleanupTests, which looked like a hung test.
-ios_unit_test(
+# Run serially they took ~6 minutes, so they are sharded (`sharded_ios_unit_test`, test_shards.bzl, tools/dev/test_shards.py).
+sharded_ios_unit_test(
     name = "PostboxTests",
     timeout = "long",
     minimum_os_version = "26.0",
     runner = ":PostboxTestRunner",
+    shards = POSTBOX_TEST_SHARDS,
     deps = [
         ":PostboxTestsLib",
     ],
     visibility = [
         "//visibility:public",
+    ],
+)
+
+# One unsharded bundle, for `--testFilter Class` (a bazel test filter does not narrow a shard).
+ios_unit_test(
+    name = "PostboxTestsUnsharded",
+    timeout = "long",
+    minimum_os_version = "26.0",
+    runner = ":PostboxTestRunner",
+    tags = ["manual"],
+    deps = [
+        ":PostboxTestsLib",
     ],
 )

@@ -4,7 +4,13 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
-- **Bitmap diagnostics.** The deferred report reads the delegate’s episode ID directly, rechecks logging and foreground
+- Test runs reuse successful Bazel results by default. Use tg test --no-cache for a fresh run. TelegramCore, its Lean
+  variant and Postbox use parallel XCTest bundles. The final bundle selects the complement with XCTestInvertScope.
+  Counter screen and retry tests advance an injected clock. Eviction tests start the scan immediately while touch
+  batching still uses the production interval. The hook checks shard lists and the wrappers test signing preflights
+  with fixture profiles.
+
+- **Bitmap diagnostics (e380ba45b).** The deferred report reads the delegate’s episode ID directly, rechecks logging and foreground
   state and visits only buffer sizes due for a report. A new size no longer triggers another layer walk for a recent one.
 
 - **Regression-hunt fixes (r1215): the Premium note cannot be bypassed, forum list retry, push release timer, News-off reporter, stickers in snapshots, records.**

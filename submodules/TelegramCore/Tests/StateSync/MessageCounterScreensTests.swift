@@ -10,6 +10,7 @@ import Postbox
 /// ends that began after one of them was asked, a show while offline counting as asked when the connection is back.
 final class MessageCounterScreensTests: XCTestCase {
     private let queue = Queue(name: "MessageCounterScreensTests")
+    private let clock = ManualCounterClock()
     private var routed: [(context: Int, keys: Set<MessageCounterKey>)] = []
     private let hideDelay = 0.2
     private let showDelay = 0.15
@@ -19,7 +20,7 @@ final class MessageCounterScreensTests: XCTestCase {
     private let b = MessageCounterKey(peerId: PeerId(namespace: Namespaces.Peer.CloudUser, id: PeerId.Id._internalFromInt64Value(201)), threadId: nil, kind: .reaction)
 
     private func makeScreens() -> MessageCounterScreens {
-        return MessageCounterScreens(queue: self.queue, hideDelay: self.hideDelay, showDelay: self.showDelay, recentlyAsked: self.recentlyAsked, route: { [unowned self] context, keys in
+        return MessageCounterScreens(queue: self.queue, hideDelay: self.hideDelay, showDelay: self.showDelay, recentlyAsked: self.recentlyAsked, clock: self.clock, route: { [unowned self] context, keys in
             assert(self.queue.isCurrent())
             self.routed.append((context, keys))
         })
@@ -37,7 +38,7 @@ final class MessageCounterScreensTests: XCTestCase {
     }
 
     private func wait(_ seconds: Double) {
-        Thread.sleep(forTimeInterval: seconds)
+        self.queue.sync { self.clock.advance(seconds) }
     }
 
     /// The context's screen shown with `keys`, and the show lasted (`showDelay`), so its keys are routed.
@@ -64,7 +65,9 @@ final class MessageCounterScreensTests: XCTestCase {
         screens.setShown(context: 1, isShown: true)
         screens.update(context: 1, keys: [self.a])
         XCTAssertEqual(self.log(), [])
-        self.wait(self.showDelay + 0.1)
+        self.wait(self.showDelay - 0.001)
+        XCTAssertEqual(self.log(), [])
+        self.wait(0.001)
         XCTAssertEqual(self.log(), ["1:a"])
     }
 
@@ -273,5 +276,42 @@ final class MessageCounterScreensTests: XCTestCase {
         screens.setUpdating(true)
         screens.setUpdating(false)
         XCTAssertEqual(self.log(), ["1:a", "1:"])
+    }
+}
+
+final class ManualCounterClock: MessageCounterClock {
+    private final class Entry {
+        let deadline: Double
+        var action: (() -> Void)?
+
+        init(_ deadline: Double, _ action: @escaping () -> Void) {
+            self.deadline = deadline
+            self.action = action
+        }
+    }
+
+    private(set) var now: Double = 0
+    private var pending: [Entry] = []
+
+    var nextDelay: Double? {
+        return self.pending.first(where: { $0.action != nil }).map { $0.deadline - self.now }
+    }
+
+    func schedule(after delay: Double, on queue: Queue, _ action: @escaping () -> Void) -> Disposable {
+        XCTAssertTrue(queue.isCurrent())
+        let entry = Entry(self.now + delay, action)
+        self.pending.append(entry)
+        self.pending.sort { $0.deadline < $1.deadline }
+        return ActionDisposable { entry.action = nil }
+    }
+
+    func advance(_ seconds: Double) {
+        let target = self.now + seconds
+        while let first = self.pending.first, first.deadline <= target {
+            self.pending.removeFirst()
+            self.now = first.deadline
+            first.action?()
+        }
+        self.now = target
     }
 }

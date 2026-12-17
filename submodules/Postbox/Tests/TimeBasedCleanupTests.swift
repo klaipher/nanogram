@@ -6,8 +6,8 @@ import SwiftSignalKit
 /// Covers `TimeBasedCleanup` end to end (touch flushing, age and size eviction) and the
 /// parts of the scan that decide what is counted and what can be evicted.
 ///
-/// The end-to-end tests go through the real 10 s scan delay and 10 s touch batching, so
-/// each takes about 11 s. Size-limit tests use sparse files: the limit is set in whole
+/// Eviction tests wait for scan completion with the initial delay injected as zero.
+/// Touch tests keep the real 10 s batch interval. Size-limit tests use sparse files: the limit is set in whole
 /// gigabytes and the scan reads `st_size`, so a 600 MB file costs no disk space.
 final class TimeBasedCleanupTests: XCTestCase {
     private var basePath: String!
@@ -127,11 +127,11 @@ final class TimeBasedCleanupTests: XCTestCase {
         return (result, visits)
     }
 
-    private func makeCleanup(scanDelay: Double = 10.0) -> TimeBasedCleanup {
+    private func makeCleanup(scanDelay: Double = 0.0) -> TimeBasedCleanup {
         return self.makeCleanupWithStorage(scanDelay: scanDelay).cleanup
     }
 
-    private func makeCleanupWithStorage(scanDelay: Double = 10.0) -> (cleanup: TimeBasedCleanup, storageBox: StorageBox, cacheStorageBox: StorageBox) {
+    private func makeCleanupWithStorage(scanDelay: Double = 0.0) -> (cleanup: TimeBasedCleanup, storageBox: StorageBox, cacheStorageBox: StorageBox) {
         let storageBox = StorageBox(logger: StorageBox.Logger(impl: { _ in }), basePath: self.basePath + "/storage", isMainProcess: true)
         let cacheStorageBox = StorageBox(logger: StorageBox.Logger(impl: { _ in }), basePath: self.basePath + "/cache-storage", isMainProcess: true)
         self.openedStorageBoxes.append(contentsOf: [storageBox, cacheStorageBox])

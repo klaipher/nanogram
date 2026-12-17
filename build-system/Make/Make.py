@@ -380,17 +380,18 @@ class BazelCommandLine:
         print(subprocess.list2cmdline(redacted_arguments(combined_arguments)))
         call_executable(combined_arguments)
 
-    def invoke_test(self, test_patterns, test_filter=None, test_jobs=None):
+    def invoke_test(self, test_patterns, test_filter=None, test_jobs=None, cache_test_results=True):
         """Runs the tests `test_patterns` match (bazel target patterns; a `-` one subtracts), iOS and host (macOS) tests
         in one run: only tests are built, and every test runs even after one failed to build or pass. `test_jobs`: at
-        most that many tests at once (bazel's default: one per core)."""
+        most that many tests at once (bazel's default: one per core). `cache_test_results`: bazel's `auto` (a test whose
+        inputs did not change and that passed is not run again; a failed one always is), False: `no`, every test runs."""
         combined_arguments = [
             self.build_environment.bazel_path
         ]
         combined_arguments += self.get_startup_bazel_arguments()
         combined_arguments += ['test']
 
-        combined_arguments += ['--cache_test_results=no']
+        combined_arguments += ['--cache_test_results={}'.format('auto' if cache_test_results else 'no')]
         combined_arguments += ['--test_output=errors']
         combined_arguments += ['--build_tests_only']
         combined_arguments += ['--keep_going']
@@ -871,7 +872,12 @@ def test(bazel, arguments):
     bazel_command_line.set_build_number('10000')
 
     test_patterns, test_jobs = test_patterns_and_jobs(arguments.target, arguments.suite)
-    bazel_command_line.invoke_test(test_patterns=test_patterns, test_filter=arguments.testFilter, test_jobs=test_jobs)
+    bazel_command_line.invoke_test(
+        test_patterns=test_patterns,
+        test_filter=arguments.testFilter,
+        test_jobs=test_jobs,
+        cache_test_results=not arguments.noCacheTestResults,
+    )
 
 
 def query(bazel, arguments):
@@ -1124,6 +1130,14 @@ if __name__ == '__main__':
         type=str,
         default=None,
         help='Run only the matching tests (bazel --test_filter; for an ios_unit_test, Class or Class/testMethod).'
+    )
+
+    testParser.add_argument(
+        '--noCacheTestResults',
+        action='store_true',
+        default=False,
+        help='Run every test again (bazel --cache_test_results=no). By default a test whose inputs are unchanged and '
+             'that passed last time is not run again.'
     )
 
     generateProjectParser = subparsers.add_parser('generateProject', help='Generate Xcode project')

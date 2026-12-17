@@ -47,6 +47,7 @@ final class MessageCounterConfirmations {
     private typealias Ended = [MessageCounterKey]
 
     private let queue: Queue
+    private let clock: MessageCounterClock
     private let postbox: Postbox
     private let network: Network
     private let accountPeerId: PeerId
@@ -58,20 +59,21 @@ final class MessageCounterConfirmations {
     /// The keys on screen waiting to be asked (`arrivalDelay`), and when the first of them came.
     private var arriving = Set<MessageCounterKey>()
     private var firstArrivalAt: Double?
-    private var arrivalTimer: SwiftSignalKit.Timer?
+    private var arrivalTimer: Disposable?
     private var inFlight = Set<MessageCounterKey>()
     /// Keys whose own request ended on a definite error: not asked again until they come on screen again.
     private var ended = Set<MessageCounterKey>()
     private var latestStats: [MessageCounterKey: MessageCounterStats] = [:]
     private var backoff: [MessageCounterKey: Backoff] = [:]
-    private var reAskTimers: [MessageCounterKey: SwiftSignalKit.Timer] = [:]
+    private var reAskTimers: [MessageCounterKey: Disposable] = [:]
 
     private let statsDisposable = MetaDisposable()
     private var requestDisposables: [Int: Disposable] = [:]
     private var nextRequestId = 0
 
-    init(queue: Queue, postbox: Postbox, network: Network, accountPeerId: PeerId) {
+    init(queue: Queue, postbox: Postbox, network: Network, accountPeerId: PeerId, clock: MessageCounterClock = SystemCounterClock()) {
         self.queue = queue
+        self.clock = clock
         self.postbox = postbox
         self.network = network
         self.accountPeerId = accountPeerId
@@ -83,9 +85,9 @@ final class MessageCounterConfirmations {
             disposable.dispose()
         }
         for (_, timer) in self.reAskTimers {
-            timer.invalidate()
+            timer.dispose()
         }
-        self.arrivalTimer?.invalidate()
+        self.arrivalTimer?.dispose()
     }
 
     /// The keys a screen context shows now (empty: none).
@@ -107,7 +109,7 @@ final class MessageCounterConfirmations {
                 self.ended.remove(key)
                 self.backoff.removeValue(forKey: key)
                 self.latestStats.removeValue(forKey: key)
-                self.reAskTimers.removeValue(forKey: key)?.invalidate()
+                self.reAskTimers.removeValue(forKey: key)?.dispose()
             }
             self.visible = visible
             self.asked.formIntersection(visible)
@@ -123,7 +125,7 @@ final class MessageCounterConfirmations {
     private func scheduleArrivals(restart: Bool) {
         assert(self.queue.isCurrent())
         if self.arriving.isEmpty {
-            self.arrivalTimer?.invalidate()
+            self.arrivalTimer?.dispose()
             self.arrivalTimer = nil
             self.firstArrivalAt = nil
             return
@@ -131,12 +133,12 @@ final class MessageCounterConfirmations {
         if self.arrivalTimer != nil && !restart {
             return
         }
-        let now = CFAbsoluteTimeGetCurrent()
+        let now = self.clock.now
         let first = self.firstArrivalAt ?? now
         self.firstArrivalAt = first
         let delay = max(0.0, min(MessageCounterConfirmations.arrivalDelay, first + MessageCounterConfirmations.arrivalDelayLimit - now))
-        self.arrivalTimer?.invalidate()
-        let timer = SwiftSignalKit.Timer(timeout: delay, repeat: false, completion: { [weak self] in
+        self.arrivalTimer?.dispose()
+        let timer = self.clock.schedule(after: delay, on: self.queue) { [weak self] in
             guard let self else {
                 return
             }
@@ -146,9 +148,8 @@ final class MessageCounterConfirmations {
             self.arriving.removeAll()
             self.asked.formUnion(coming)
             self.confirm(coming)
-        }, queue: self.queue)
+        }
         self.arrivalTimer = timer
-        timer.start()
     }
 
     private func observeStats() {
@@ -170,7 +171,7 @@ final class MessageCounterConfirmations {
     /// The stats of keys on screen, as the view or a finished request read them: unconfirmed ones are asked again.
     private func takeStats(_ stats: [MessageCounterKey: MessageCounterStats]) {
         assert(self.queue.isCurrent())
-        let now = CFAbsoluteTimeGetCurrent()
+        let now = self.clock.now
         for (key, value) in stats where self.visible.contains(key) {
             self.latestStats[key] = value
             var backoff = self.backoff[key] ?? Backoff()
@@ -203,7 +204,7 @@ final class MessageCounterConfirmations {
         }
         let step = self.backoff[key]?.step ?? 0
         let delay = MessageCounterConfirmations.reAskDelays[min(step, MessageCounterConfirmations.reAskDelays.count - 1)]
-        let timer = SwiftSignalKit.Timer(timeout: delay, repeat: false, completion: { [weak self] in
+        let timer = self.clock.schedule(after: delay, on: self.queue) { [weak self] in
             guard let self else {
                 return
             }
@@ -212,9 +213,8 @@ final class MessageCounterConfirmations {
                 self.backoff[key, default: Backoff()].step += 1
                 self.confirm([key])
             }
-        }, queue: self.queue)
+        }
         self.reAskTimers[key] = timer
-        timer.start()
     }
 
     private func confirm(_ keys: Set<MessageCounterKey>) {

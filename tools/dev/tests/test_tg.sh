@@ -29,11 +29,15 @@ run_testflight() {
   (
     # shellcheck source=../tg
     source "$TG"
+    export TG_DEVICE_CODESIGNING="$TMP/signing"
+    mkdir -p "$TMP/signing/profiles"
+    : > "$TMP/signing/profiles/WidgetRuntime.mobileprovision"
     cmd_device() { echo "$*" > "$TMP/device_args"; }
     archive_dsyms() { ARCHIVED_DSYM_DIR="$TMP/dsyms/202611031200"; mkdir -p "$ARCHIVED_DSYM_DIR"; }
     python3() {
       case "$*" in
         *tf_notes.py\ --check*) return 0 ;;
+        *check_store_text.py*) command python3 "$@" ;;
         *device_signing.py\ check-notification-filtering*) echo filtering-check >> "$TMP/calls"; return "${FILTERING_CHECK_STATUS:-0}" ;;
         *device_signing.py\ testflight*) echo upload >> "$TMP/calls"; echo "$*" > "$TMP/upload_args"; return "$upload_status" ;;
         *tf_notes.py\ IOS*) echo notes >> "$TMP/calls"; return "$notes_status" ;;
@@ -93,6 +97,7 @@ run_device() {
     source "$TG"
     make_py() { echo "$*" > "$TMP/make_args"; }
     archive_dsyms() { echo "$1" >> "$TMP/archived_ipa"; return "${ARCHIVE_STATUS:-0}"; }
+    profile_is_development() { [ "${DEVELOPMENT_PROFILE:-1}" = 1 ]; }
     profile_aps_environment() { echo "$profile_aps"; }
     profile_has_enhanced_security() { [ "${ES_PROFILES:-all}" = "all" ] || [ "$(basename "$1")" != "${ES_PROFILES}.mobileprovision" ]; }
     profile_has_notification_filtering() { [ "${NS_PROFILE:-}" = "filtering" ]; }
@@ -104,6 +109,9 @@ run_device() {
 # A development profile makes the push token a sandbox one, while release_arm64 registers it as
 # production: Telegram's pushes, calls included, never reach that install.
 test_device_push_environment() {
+  DEVELOPMENT_PROFILE=0 run_device production
+  check "a distribution profile stops the device build" [ "$STATUS" -ne 0 ]
+  check "the profile type is diagnosed" grep -q "not a development profile" "$TMP/err"
   run_device development
   check "a development-signed device build succeeds" [ "$STATUS" -eq 0 ]
   check "it warns that pushes and calls will not arrive" grep -q "NO PUSH NOTIFICATIONS OR INCOMING CALLS" "$TMP/err"
@@ -345,6 +353,11 @@ test_tg_test_labels() {
   run_tg_test --suite sync
   check "--suite is passed on unchanged" [ "$(grep -A1 -x -- '--suite' "$TMP/make_args" | tail -1)" = "sync" ]
   check "--suite adds no --target" not grep -q -- '^--target' "$TMP/make_args"
+  run_tg_test --no-cache //a:ATests
+  check "--no-cache becomes --noCacheTestResults" grep -qx -- '--noCacheTestResults' "$TMP/make_args"
+  check "--no-cache is not a target" [ "$(grep -c -- '^--target=//a:ATests' "$TMP/make_args")" -eq 1 ]
+  run_tg_test //a:ATests
+  check "results are cached by default" not grep -q -- 'noCache' "$TMP/make_args"
   run_tg_test
   check "no label runs Make.py's default suite" not grep -q -- '^--\(target\|suite\)' "$TMP/make_args"
 }

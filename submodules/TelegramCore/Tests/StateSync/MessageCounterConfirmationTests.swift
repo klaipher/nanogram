@@ -30,8 +30,8 @@ final class MessageCounterConfirmationTests: StateSyncTestCase {
     /// Held for the test, as the view tracker holds it: released, it cancels its requests.
     private var confirmations: MessageCounterConfirmations?
 
-    private func makeConfirmations() -> MessageCounterConfirmations {
-        let confirmations = MessageCounterConfirmations(queue: Queue(name: "MessageCounterConfirmationTests"), postbox: self.fixture.postbox, network: self.network, accountPeerId: StateSyncFixture.accountPeerId)
+    private func makeConfirmations(queue: Queue = Queue(name: "MessageCounterConfirmationTests"), clock: MessageCounterClock = SystemCounterClock()) -> MessageCounterConfirmations {
+        let confirmations = MessageCounterConfirmations(queue: queue, postbox: self.fixture.postbox, network: self.network, accountPeerId: StateSyncFixture.accountPeerId, clock: clock)
         self.confirmations = confirmations
         // Teardown blocks run before the fixture closes the Postbox, which must not be held then.
         self.addTeardownBlock {
@@ -441,22 +441,30 @@ final class MessageCounterConfirmationTests: StateSyncTestCase {
         let user = self.seedUserChat(200)
         let key = self.key(user, .mention)
         self.server.always(self.getPeerDialogs, { _ in self.dialogs(top: 10, mentions: 2) })
-        let confirmations = self.makeConfirmations()
-
+        let queue = Queue(name: "CounterBackoff")
+        let clock = ManualCounterClock()
+        let confirmations = self.makeConfirmations(queue: queue, clock: clock)
         confirmations.update(context: 1, keys: [key])
-        let start = Date()
-        var unconfirmed = 0
-        while Date().timeIntervalSince(start) < 3.5 {
-            if self.stats(key)?.confirmed == true {
-                self.fixture.transaction { transaction -> Void in
-                    transaction.setMessageCounterConfirmed(key, confirmed: false)
-                }
-                unconfirmed += 1
+        queue.sync { clock.advance(0.3) }
+        for (index, delay) in [1.0, 2.0, 4.0].enumerated() {
+            self.fixture.eventually { self.stats(key)?.confirmed == true }
+            self.fixture.transaction { transaction -> Void in
+                transaction.setMessageCounterConfirmed(key, confirmed: false)
             }
-            Thread.sleep(forTimeInterval: 0.02)
+            self.fixture.eventually {
+                var scheduled = false
+                queue.sync { scheduled = clock.nextDelay != nil }
+                return scheduled
+            }
+            queue.sync {
+                XCTAssertEqual(clock.nextDelay ?? -1, delay, accuracy: 0.00001)
+                clock.advance(delay - 0.01)
+            }
+            XCTAssertEqual(self.requests(self.getPeerDialogs).count, index + 1)
+            queue.sync { clock.advance(0.011) }
         }
-        XCTAssertGreaterThanOrEqual(unconfirmed, 2, "asked again at all")
-        XCTAssertLessThanOrEqual(self.requests(self.getPeerDialogs).count, 3)
+        self.fixture.eventually { self.stats(key)?.confirmed == true }
+        XCTAssertEqual(self.requests(self.getPeerDialogs).count, 4)
     }
 
     /// An answer that comes while a read of the key is pending leaves it unconfirmed (the writer's guard); once the read

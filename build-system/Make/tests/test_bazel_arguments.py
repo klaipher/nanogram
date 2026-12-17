@@ -72,6 +72,13 @@ class BazelArgumentsTest(unittest.TestCase):
         self.command_line.invoke_test(test_patterns=['//foo:bar'])
         self.assertFalse([a for a in self.calls[-1] if a.startswith('--local_test_jobs')])
 
+    def test_test_results_are_cached_unless_asked_not_to(self):
+        self.command_line.invoke_test(test_patterns=['//foo:bar'])
+        self.assertIn('--cache_test_results=auto', self.calls[-1])
+        self.command_line.invoke_test(test_patterns=['//foo:bar'], cache_test_results=False)
+        self.assertIn('--cache_test_results=no', self.calls[-1])
+        self.assertNotIn('--cache_test_results=auto', self.calls[-1])
+
     def test_query_passes_arguments_before_query_expression(self):
         self.command_line.add_additional_args('--jobs=4')
         self.command_line.invoke_query(['deps(//foo)'])
@@ -132,14 +139,16 @@ class TestPatternsAndJobsTest(unittest.TestCase):
     def test_make_test_passes_the_jobs_to_bazel(self):
         arguments = types.SimpleNamespace(
             overrideBazelVersion=False, overrideXcodeVersion=False, bazelUserRoot=None, cacheDir=None, cacheHost=None,
-            bazelArguments=None, target=['//a:ATests', '//b:BTests'], suite='all', testFilter=None)
+            bazelArguments=None, target=['//a:ATests', '//b:BTests'], suite='all', testFilter=None,
+            noCacheTestResults=False)
         with mock.patch.object(Make.PostboxImportCheck, 'run', return_value=0), \
                 mock.patch.object(Make.QuickJSImportCheck, 'run', return_value=0), \
                 mock.patch.object(Make, 'resolve_configuration'), \
                 mock.patch.object(Make, 'BazelCommandLine') as command_line:
             Make.test('/fake/bazel', arguments)
         command_line.return_value.invoke_test.assert_called_once_with(
-            test_patterns=['//a:ATests', '//b:BTests'], test_filter=None, test_jobs=Make.TEST_SUITE_JOBS)
+            test_patterns=['//a:ATests', '//b:BTests'], test_filter=None, test_jobs=Make.TEST_SUITE_JOBS,
+            cache_test_results=True)
 
 
 if __name__ == '__main__':

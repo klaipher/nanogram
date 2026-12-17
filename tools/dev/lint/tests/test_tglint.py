@@ -221,6 +221,16 @@ class AffectedTestsTests(RepoTestCase):
         self.assertIn('//submodules/TelegramUI/Components/AnimationCache/ImageDCT:SparseCoefficientsSanitizerTests', tests)
         self.assertIn('//submodules/TelegramUI/Components/DCTAnimationCacheImpl:DCTAnimationCacheImplTests', tests)
 
+    def test_shard_coverage_runs_when_sources_or_shards_change(self):
+        for path in ('submodules/Postbox/Tests/File.swift', 'submodules/TelegramCore/Tests/StateSync/File.swift',
+                     'submodules/TelegramCore/test_shards.bzl', 'submodules/Postbox/BUILD',
+                     'tools/dev/test_shards.py', 'build-system/bazel-utils/sharded_ios_unit_test.bzl'):
+            self.assertIn('tools/dev/tests', tglint.python_suites([path]), path)
+        for package in ('Postbox', 'TelegramCore'):
+            labels = tglint.test_targets_in_package('submodules/' + package, root=os.path.join(HERE, '../../../..'))
+            self.assertIn('//submodules/{0}:{0}Tests'.format(package), labels)
+            self.assertFalse(any('Unsharded' in label for label in labels))
+
     def test_python_suites(self):
         self.assertEqual(tglint.python_suites(['tools/dev/lint/tglint.py', 'build-system/Make/Make.py', 'a.swift']),
                          ['tools/dev/lint/tests', 'build-system/Make/tests'])
@@ -552,11 +562,30 @@ class TestSummaryTests(unittest.TestCase):
             '//i:ITests': 'PASSED', '//j/JTests:JTests': 'PASSED',
         })
 
+    def test_a_sharded_test_is_a_test_target_and_its_bundles_are_found(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, 'p'))
+            with open(os.path.join(tmp, 'p', 'BUILD'), 'w') as f:
+                f.write('sharded_ios_unit_test(\n    name = "PTests",\n    shards = S,\n)\n')
+            self.assertEqual(tglint.test_targets_in_package('p', root=tmp), ['//p:PTests'])
+            bin_dir = os.path.join(tmp, 'bin')
+            os.makedirs(os.path.join(bin_dir, 'p', 'PTests_shard2.__internal__.__test_bundle'))
+            os.makedirs(os.path.join(bin_dir, 'p', 'POtherTests.__internal__.__test_bundle'))
+            self.assertEqual([os.path.basename(x) for x in tglint.test_bundle_paths('//p:PTests', [bin_dir])],
+                             ['PTests_shard2.__internal__.__test_bundle'])
+
     def test_labels_compare_in_their_canonical_form(self):
         self.assertEqual(tglint.canonical_label('//j/JTests'), '//j/JTests:JTests')
         self.assertEqual(tglint.canonical_label('@@//a:ATests'), '//a:ATests')
         self.assertEqual(tglint.canonical_label('@//a:ATests'), '//a:ATests')
         self.assertEqual(tglint.canonical_label('//a:ATests'), '//a:ATests')
+
+    def test_a_sharded_test_passes_when_every_shard_passed(self):
+        summary = ('//s:STests_shard1   PASSED in 3.0s\n//s:STests_shard2   (cached) PASSED in 3.0s\n'
+                   '//t:TTests_shard1   PASSED in 3.0s\n//t:TTests_shard2   FAILED in 3.0s\n')
+        self.assertEqual(tglint.failed_test_labels(['//s:STests', '//t:TTests'], summary, 3), ['//t:TTests'])
+        self.assertEqual(tglint.failed_test_labels(['//s:STests'], summary, 0), [])
 
     def test_only_passed_counts_as_passed(self):
         labels = ['//a:ATests', '//b:BTests', '//c:CTests', '//d:DTests', '//e:ETests', '//f:FTests', '//g:GTests',
