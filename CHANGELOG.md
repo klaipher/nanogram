@@ -4,7 +4,7 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
-- **Store build: bot widgets are off with no way to turn them on** (owner, 2026-12-17). `StorePurchasePolicy` has a new blocked
+- **Store build: bot widgets are off with no way to turn them on** (owner, 2026-12-17), commit ea3669350. `StorePurchasePolicy` has a new blocked
   entry `.botWidgets` (`runsBotWidgets`, false in a store build like the TON dice and Premium screens). The gate
   `MessageWidgetLocalSettings.widgetsRun(allowedByBuild:)` (MessageWidget cannot depend on the policy, so
   `chatMessageWidgetRenderingEnabled()` and the pill pass `StorePurchasePolicy.current.runsBotWidgets`) is false whatever
