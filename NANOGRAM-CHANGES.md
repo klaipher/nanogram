@@ -8,6 +8,13 @@ History of builds: [CHANGELOG.md](CHANGELOG.md). Last checked against `git diff 
 This file is a first version assembled from docs/local-development.md, CHANGELOG.md and the former CLAUDE.md. Entries
 marked (check) were not re-verified against the code; correct them on the next change in that area.
 
+### CPU sticker IOSurface lifetime
+
+SoftwareFrameSurfacePool keeps free BGRA surfaces separately from the pixel buffer wrapper used to write and
+show each frame. Reuse requires a free, unreserved surface that is neither shown nor in use, including after
+detaching a window. Keep SoftwareAnimationSurfaceTests.testRealPoolReusesUnpresentedFramesWithoutIgnoringServerUse
+and testRealPoolRefusesBusySurfacesAndRecoversWhenReleased when merging upstream renderer changes.
+
 ### History, News and upload review
 
 ManagedCloudChatRemoveMessagesOperations renews cleared ranges for acknowledged whole histories.

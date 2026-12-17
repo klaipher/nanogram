@@ -165,6 +165,46 @@ final class SoftwareAnimationSurfaceTests: XCTestCase {
 
     // MARK: pool
 
+    func testRealPoolReusesUnpresentedFramesWithoutIgnoringServerUse() throws {
+        for side in [72, 80] {
+            let pool = SoftwareFrameSurfacePool()
+            var surfaces = Set<IOSurfaceID>()
+            for frame in 0 ..< 120 {
+                try autoreleasepool {
+                    let slot = try XCTUnwrap(pool.acquire(width: side, height: side), "frame \(frame), side \(side)")
+                    XCTAssertFalse(slot.surface === pool.shown?.surface)
+                    surfaces.insert(IOSurfaceGetID(slot.surface))
+                    XCTAssertEqual(CVPixelBufferGetWidth(slot.buffer), side)
+                    XCTAssertEqual(CVPixelBufferGetPixelFormatType(slot.buffer), kCVPixelFormatType_32BGRA)
+                    XCTAssertNotNil(CVBufferCopyAttachment(slot.buffer, kCVImageBufferCGColorSpaceKey, nil))
+                    pool.show(slot)
+                }
+            }
+            XCTAssertGreaterThan(surfaces.count, 1)
+            XCTAssertLessThanOrEqual(surfaces.count, SoftwareFrameSurfacePool.maximumBufferCount)
+        }
+    }
+
+    func testRealPoolRefusesBusySurfacesAndRecoversWhenReleased() throws {
+        let pool = SoftwareFrameSurfacePool()
+        var held: [IOSurface] = []
+        defer { for surface in held { IOSurfaceDecrementUseCount(surface) } }
+        for _ in 0 ..< SoftwareFrameSurfacePool.maximumBufferCount {
+            try autoreleasepool {
+                let slot = try XCTUnwrap(pool.acquire(width: 80, height: 80))
+                IOSurfaceIncrementUseCount(slot.surface)
+                held.append(slot.surface)
+                pool.show(slot)
+            }
+        }
+        XCTAssertNil(pool.acquire(width: 80, height: 80))
+        let released = held.removeFirst()
+        IOSurfaceDecrementUseCount(released)
+        let next = try XCTUnwrap(pool.acquire(width: 80, height: 80))
+        XCTAssertTrue(next.surface === released)
+        pool.discard(next)
+    }
+
     func testPoolStaysBoundedOverManyFrames() throws {
         var inUse = Set<ObjectIdentifier>()
         let pool = SoftwareFrameSurfacePool(isInUse: { inUse.contains(ObjectIdentifier($0)) })

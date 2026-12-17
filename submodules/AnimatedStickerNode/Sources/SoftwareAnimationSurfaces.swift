@@ -118,12 +118,34 @@ final class SoftwareFrameSurfacePool {
     static let normalBufferCount = 3
     static let maximumBufferCount = 4
 
-    final class Slot {
-        let buffer: CVPixelBuffer
+    /// A free surface must not retain a CVPixelBuffer. The wrapper itself makes
+    /// IOSurfaceIsInUse true, even for a frame that never reached Core Animation.
+    final class Storage {
         let surface: IOSurface
         fileprivate var reserved = false
         fileprivate var lastUse: UInt64 = 0
         private let bytes: Int
+
+        fileprivate init(surface: IOSurface, width: Int, height: Int) {
+            self.surface = surface
+            self.bytes = IOSurfaceGetAllocSize(surface)
+            SoftwareAnimationSurfaceDiagnostics.surfaceMade(bytes: self.bytes, width: width, height: height)
+        }
+
+        deinit {
+            SoftwareAnimationSurfaceDiagnostics.surfaceFreed(bytes: self.bytes)
+        }
+    }
+
+    final class Slot {
+        let buffer: CVPixelBuffer
+        fileprivate let storage: Storage
+        var surface: IOSurface { self.storage.surface }
+
+        fileprivate init(buffer: CVPixelBuffer, storage: Storage) {
+            self.buffer = buffer
+            self.storage = storage
+        }
 
         /// What the layer holds to show this slot: the pixel buffer; in the simulator its IOSurface (tagged with the colour
         /// space like the buffer), as the simulator does not show the contents of a pixel buffer (the emoji layers do the
@@ -135,22 +157,11 @@ final class SoftwareFrameSurfacePool {
             return self.buffer
             #endif
         }
-
-        fileprivate init(buffer: CVPixelBuffer, surface: IOSurface, width: Int, height: Int) {
-            self.buffer = buffer
-            self.surface = surface
-            self.bytes = IOSurfaceGetAllocSize(surface)
-            SoftwareAnimationSurfaceDiagnostics.surfaceMade(bytes: self.bytes, width: width, height: height)
-        }
-
-        deinit {
-            SoftwareAnimationSurfaceDiagnostics.surfaceFreed(bytes: self.bytes)
-        }
     }
 
     private let lock = NSLock()
     /// Read by the tests (`@testable`), under no lock.
-    private(set) var slots: [Slot] = []
+    private(set) var slots: [Storage] = []
     private var width = 0
     private var height = 0
     private(set) var shown: Slot?
@@ -168,9 +179,7 @@ final class SoftwareFrameSurfacePool {
 
     /// A slot to write the next frame of this size into, or nil when every buffer is busy (the caller then takes the
     /// bitmap path for that frame).
-    /// - Parameter ignoreServerUse: the layer is not in a window, so the render server never sees what it shows (a layer
-    ///   that is not committed does not release the surfaces it showed before either); only the buffer it shows is kept.
-    func acquire(width: Int, height: Int, ignoreServerUse: Bool = false) -> Slot? {
+    func acquire(width: Int, height: Int) -> Slot? {
         guard width > 0, height > 0, width <= 4096, height <= 4096 else {
             return nil
         }
@@ -185,23 +194,31 @@ final class SoftwareFrameSurfacePool {
             self.width = width
             self.height = height
         }
-        var best: Slot?
-        for slot in self.slots where !slot.reserved && slot !== self.shown && (ignoreServerUse || !self.isInUse(slot.surface)) {
+        var best: Storage?
+        for slot in self.slots where !slot.reserved && slot !== self.shown?.storage && !self.isInUse(slot.surface) {
             if let current = best, current.lastUse <= slot.lastUse {
                 continue
             }
             best = slot
         }
-        if best == nil, self.slots.count < SoftwareFrameSurfacePool.maximumBufferCount, let created = SoftwareFrameSurfacePool.makeSlot(width: width, height: height, colorSpace: self.colorSpace) {
-            self.slots.append(created)
-            best = created
-        }
-        guard let slot = best else {
-            return nil
+        let slot: Slot
+        if let best {
+            var created: Unmanaged<CVPixelBuffer>?
+            guard CVPixelBufferCreateWithIOSurface(kCFAllocatorDefault, best.surface, nil, &created) == kCVReturnSuccess, let buffer = created?.takeRetainedValue() else {
+                return nil
+            }
+            CVBufferSetAttachment(buffer, kCVImageBufferCGColorSpaceKey, self.colorSpace, .shouldPropagate)
+            slot = Slot(buffer: buffer, storage: best)
+        } else {
+            guard self.slots.count < SoftwareFrameSurfacePool.maximumBufferCount, let created = SoftwareFrameSurfacePool.makeSlot(width: width, height: height, colorSpace: self.colorSpace) else {
+                return nil
+            }
+            self.slots.append(created.storage)
+            slot = created
         }
         self.tick &+= 1
-        slot.lastUse = self.tick
-        slot.reserved = true
+        slot.storage.lastUse = self.tick
+        slot.storage.reserved = true
         return slot
     }
 
@@ -211,9 +228,9 @@ final class SoftwareFrameSurfacePool {
         defer {
             self.lock.unlock()
         }
-        slot.reserved = false
+        slot.storage.reserved = false
         self.tick &+= 1
-        slot.lastUse = self.tick
+        slot.storage.lastUse = self.tick
         self.shown = slot
     }
 
@@ -223,7 +240,7 @@ final class SoftwareFrameSurfacePool {
         defer {
             self.lock.unlock()
         }
-        slot.reserved = false
+        slot.storage.reserved = false
     }
 
     /// The layer shows something else now.
@@ -234,7 +251,7 @@ final class SoftwareFrameSurfacePool {
         }
         if let shown = self.shown {
             self.tick &+= 1
-            shown.lastUse = self.tick
+            shown.storage.lastUse = self.tick
         }
         self.shown = nil
     }
@@ -244,7 +261,7 @@ final class SoftwareFrameSurfacePool {
     /// makes buffers again for what was given back.
     func releaseUnused(keepingFree: Int = 0) {
         self.lock.lock()
-        let shown = self.shown
+        let shown = self.shown?.storage
         var free = self.slots.filter { !$0.reserved && $0 !== shown }.sorted(by: { $0.lastUse > $1.lastUse })
         free.removeFirst(min(max(0, keepingFree), free.count))
         let released = Set(free.map { ObjectIdentifier($0) })
@@ -308,7 +325,7 @@ final class SoftwareFrameSurfacePool {
         if let properties = colorSpace.copyPropertyList() {
             IOSurfaceSetValue(surface, kIOSurfaceColorSpace, properties)
         }
-        return Slot(buffer: buffer, surface: surface, width: width, height: height)
+        return Slot(buffer: buffer, storage: Storage(surface: surface, width: width, height: height))
     }
 }
 

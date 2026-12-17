@@ -11,6 +11,10 @@
   >= 320 px and hold one of 16 `HardwareDecoderBudget` slots per hardware reader; every path that
   drops a reader must go through `releaseReader()` or the slot leaks. The tiles detect a loop by pts
   going backwards, so they need presentation-order frames: never feed them passthrough samples.
+- **CPU sticker surfaces.** Only a pending or displayed frame owns a CVPixelBuffer. A free pool entry retains
+  the IOSurface alone. Wrapping it in a CVPixelBuffer increments the surface use count, so retaining the wrapper
+  in a free entry makes IOSurfaceIsInUse permanently true. Check IOSurfaceIsInUse before wrapping a free entry,
+  even for detached layers. Never infer availability from a numeric use count.
 - **Video-sticker `.cached` files** (`makeVideoStickerFrameCache`, AnimatedStickerNode) stay LZFSE:
   on their XOR deltas LZ4 decodes slower and every displayed frame is decoded again. The hardware
   VP9 path must produce byte-identical files to libvpx (`VideoStickerFrameCacheTests` keeps the

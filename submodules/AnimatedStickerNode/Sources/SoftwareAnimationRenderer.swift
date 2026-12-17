@@ -191,7 +191,6 @@ final class SoftwareAnimationRenderer: ASDisplayNode, AnimationRenderer {
         // A tint, a template image and the average colour need a bitmap; so do frames that do not fit a surface.
         let wantsSurface = self.usesSurfaces && type == .yuva && !renderAsTemplateImage && self.highlightedColor == nil && averageColor == nil && width >= 2 && height >= 2 && width % 2 == 0 && height % 2 == 0 && bytesPerRow > 0 && bytesPerRow * height <= data.count
         let surfacePool = self.surfacePool
-        let isOnScreen = self.isNodeLoaded && self.view.window != nil
         // The image is made on `queue` and shown on the main thread; within a tick of the sticker clock, together with
         // the other stickers' frames (`hopBatch`).
         AnimationRenderHopBatch.dispatch(hopBatch, queue: queue) { [weak self] in
@@ -210,7 +209,7 @@ final class SoftwareAnimationRenderer: ASDisplayNode, AnimationRenderer {
             var surfaceSlot: SoftwareFrameSurfacePool.Slot?
             
             if wantsSurface {
-                if let slot = surfacePool.acquire(width: width, height: height, ignoreServerUse: !isOnScreen) {
+                if let slot = surfacePool.acquire(width: width, height: height) {
                     if writeYuvaStickerFrame(data: data, width: width, height: height, into: slot.buffer) {
                         surfaceSlot = slot
                     } else {

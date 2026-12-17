@@ -4,7 +4,12 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
-- Swift 6 shared state. The GIF decoder switch now keeps its flag and lock in one instance, matching the
+- CPU sticker playback. Free slots retain the IOSurface without a CVPixelBuffer wrapper. The wrapper itself
+  keeps IOSurfaceIsInUse true, exhausting a four-slot pool by frame five. Rewrap on acquisition, propagate
+  the bitmap color space, and check real use even outside a window. The iPhone 1623 report showed 1,193 bitmap
+  fallbacks in 1,252 eligible frames. Two regression tests exercise actual use counts, reuse and external holds.
+
+- Swift 6 shared state (5bd5d0c17). The GIF decoder switch now keeps its flag and lock in one instance, matching the
   hardware slot budget. UploadByteBudget documents its synchronized access for Sendable checks. The existing
   limits, lock scope and behavior of TestFlight 202612172008 are unchanged.
 
