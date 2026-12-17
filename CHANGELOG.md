@@ -4,6 +4,10 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+## 13.5 (202612170103) — 2026-12-17 — 9b8cc8a63 (TestFlight; since 202612162201 / d59a25d69)
+
+Built from r1215/integration 9b8cc8a63 (`git log d59a25d69..9b8cc8a63`: the shared manifest move 7fcb598fd, the 202612162201 record, the leak-witness diagnostics 504fccc46). Tests before the build: `DCTMultiAnimationRendererImplTests` (87, incl. 15 `DCTFrameLeakWitnessesTests`); the push of 7fcb598fd ran `TelegramCoreTests` (802 s), `TelegramCoreTestsLeanSyncCore` (1071 s), `TelegramCoreTestsOneMachine` (1019 s), all passed. What to Test: `~/traces/r1215/release-notes/r6/ios-whats-new.txt`. Needs on device: a Send Report after 10-15 min in the chat that leaks 64x64 emoji frames, the chat closed a minute before (lines "Memory bitmap witnesses", "targets", "frame deaths").
+
 - **Memory log: leak witnesses that name what keeps the dead 64x64 / 72x72 px emoji frames' bitmaps alive** (device
   builds 202612162003 and 202612162201: the 16 384 byte site stays at sampled live == made while `ItemAnimationContext.Frame`
   objects are freed and no layer in the windows shows such an image). All of it runs from the existing `logMemoryDetail`
