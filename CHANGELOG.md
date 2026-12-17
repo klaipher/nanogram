@@ -36,6 +36,10 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
   frame image of whole pages for 64x64 / 128x128 / YUVA-to-image, the same pixels as the cache frame, other sizes keep
   their rows, the rule for awkward heights); `DCTMultiAnimationRendererImplTests` 95 tests, 0 failures (7 new). (a189b1254)
 
+## 13.5 (202612170935) — 2026-12-17 — cab006767 (TestFlight; since 202612170103 / 9b8cc8a63)
+
+Built from r1215/integration cab006767 (`git log 9b8cc8a63..cab006767`: the 202612170103 record, the shared pin e97c9fc, store texts without bot widgets, and the crash fix below), an urgent build with only the crash fix in product code. What to Test: `~/traces/r1215/release-notes/r8/ios-whats-new.txt`.
+
 - **Crash fix: the memory log's leak-witness search no longer asks Core Animation for presentation layers.** `layer.presentation()` copies a layer through `init(layer:)`, which `MediaPlayerNodeLayer` does not implement, so TestFlight 202612170103 trapped in `MediaPlayerNodeLayer.init(layer:)` < `DCTWitnessSearch.walk(root:)` while a video preview played and the 64x64 site was over its threshold (TestFlight crash 2026-12-17 09:14). The walk reads model contents and animations only (`DCTFrameLeakWitnesses.swift`); test `testSearchDoesNotCopyLayersForPresentation`.
 
 ## 13.5 (202612170103) — 2026-12-17 — 9b8cc8a63 (TestFlight; since 202612162201 / d59a25d69)
