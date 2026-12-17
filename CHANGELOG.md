@@ -4,7 +4,9 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
-- Review fixes. The last successful page of a whole-chat clear renews its known deleted range across relaunch.
+- Shared native pins (2026-12-17). tgcalls 80c69b2 corrects the fork record for 7d58e34. Shared manifest adb8ef4.
+
+- Review fixes (2722ed8fa). The last successful page of a whole-chat clear renews its known deleted range across relaunch.
   Filtered and thread clears are excluded. News checks the switch again after resolving peers. A growing upload
   waits for confirmation of a large-size hint. Video estimates use trim and bounce duration. Filtered test runs
   use one bundle for the requested sync variant, including the Lean core.
