@@ -738,6 +738,29 @@ final class OutboxFixesTests: StateSyncTestCase {
         XCTAssertNil(self.fixture.message(restored))
     }
 
+    func testAcknowledgedHistoryClearProtectsOnlyTheClearedRangeAfterRestart() {
+        self.launchWithUserChat()
+        let user = self.user
+        self.addHistoryFillHole(user)
+        let top = self.messageId(user, 12)
+        let stalePage = StateSyncApi.messages([
+            self.incomingMessage(13, from: self.userId, date: self.baseDateOffset(by: 13)),
+            self.incomingMessage(10, from: self.userId, date: self.baseDateOffset(by: 10))
+        ])
+        self.fixture.transaction { transaction -> Void in
+            cloudChatAddClearHistoryOperation(transaction: transaction, peerId: user, threadId: nil, explicitTopMessageId: top, minTimestamp: nil, maxTimestamp: nil, type: .forLocalPeer)
+            transaction.forgetRecentlyDeletedMessages(peerId: user)
+        }
+        self.server.on("messages.deleteHistory", self.affectedHistory())
+        self.startLoop(managedCloudChatRemoveMessagesOperations(postbox: self.fixture.postbox, network: self.network, stateManager: self.stateManager))
+        self.fixture.eventually { self.queued(OperationLogTags.CloudChatRemoveMessages) == 0 }
+        XCTAssertEqual(self.count("messages.deleteHistory"), 1)
+        self.server.on("messages.getHistory", .result(stalePage))
+        let _ = self.runHistoryFill(peerInput: .direct(peerId: user, threadId: nil), direction: self.downwardFillDirection(user))
+        XCTAssertNotNil(self.fixture.message(self.messageId(user, 13)))
+        XCTAssertNil(self.fixture.message(self.messageId(user, 10)))
+    }
+
     func testCloudMessageDeletionAsksATransientErrorAgain() {
         self.launchWithUserChat()
         let user = self.user

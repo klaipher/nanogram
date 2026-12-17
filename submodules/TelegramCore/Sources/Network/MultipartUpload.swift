@@ -322,6 +322,10 @@ final class MultipartUploadManager {
         if self.isFinished {
             return
         }
+        // Do not commit to a large-file hint until the growing file actually crosses the limit.
+        if let data = self.resourceData, !data.complete, self.bigParts, data.size <= StreamingUploadPolicy.bigFileLimit {
+            return
+        }
         if let resourceData = self.resourceData, resourceData.size > StreamingUploadPolicy.bigFileLimit, !self.bigParts, !self.forceNoBigParts, self.committedOffset > (resourceData.complete ? 0 : self.heldHeaderLength) || !self.uploadedParts.isEmpty || !self.uploadingParts.isEmpty {
             // Parts went out while the file was still growing, as a small file; it is over the small-file limit
             // (complete or still growing), which the server accepts only as a big file. Start over under a new id

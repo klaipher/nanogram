@@ -226,7 +226,7 @@ private let streamingVideoUploadChunkSize: Int64 = 512 * 1024
 
 /// The size from which a chat video's growing export is uploaded: from the start when the export's own average
 /// bitrates say it ends up at 8 MB or less, otherwise after 10 MB (`StreamingUploadPolicy`). Stories always stream.
-private func streamingVideoMinimumSize(isStory: Bool, configuration: MediaEditorVideoExport.Configuration, duration: Double) -> Int64 {
+private func streamingVideoMinimumSize(isStory: Bool, configuration: MediaEditorVideoExport.Configuration, duration: Double, isVideo: Bool) -> Int64 {
     if isStory {
         return 0
     }
@@ -234,8 +234,9 @@ private func streamingVideoMinimumSize(isStory: Bool, configuration: MediaEditor
     if let properties = configuration.videoSettings[AVVideoCompressionPropertiesKey] as? [String: Any] {
         videoBitrate = properties[AVVideoAverageBitRateKey] as? Int
     }
-    let audioBitrate = configuration.audioSettings[AVEncoderBitRateKey] as? Int
-    let estimate = StreamingUploadPolicy.estimatedExportBytes(videoBitsPerSecond: videoBitrate, audioBitsPerSecond: audioBitrate, duration: duration)
+    let bounce = isVideo && configuration.values.videoBounce
+    let audioBitrate = bounce && configuration.values.audioTrack == nil ? nil : configuration.audioSettings[AVEncoderBitRateKey] as? Int
+    let estimate = StreamingUploadPolicy.estimatedExportBytes(videoBitsPerSecond: videoBitrate, audioBitsPerSecond: audioBitrate, duration: duration, trim: isVideo ? configuration.values.videoTrimRange : nil, bounce: bounce)
     return StreamingUploadPolicy.chatVideoMinimumSize(estimatedBytes: estimate)
 }
 
@@ -420,7 +421,7 @@ public func fetchVideoLibraryMediaResource(postbox: Postbox, resource: VideoLibr
                         configuration.useStreamingWriter = isStory ? useStreamingStoryVideoWriter : useStreamingChatVideoWriter
                         let videoExport = MediaEditorVideoExport(postbox: postbox, subject: .video(asset: avAsset, isStory: isStory), configuration: configuration, outputPath: tempFile.path)
                         let streamingHeaderEnd = Atomic<Int64>(value: 0)
-                        let streamingMinimumSize = streamingVideoMinimumSize(isStory: isStory, configuration: configuration, duration: duration)
+                        let streamingMinimumSize = streamingVideoMinimumSize(isStory: isStory, configuration: configuration, duration: duration, isVideo: true)
                         videoExport.streamingFileGrowth = { fileSize, headerEnd in
                             emitStreamingVideoGrowth(path: tempFile.path, resourceId: resource.id.stringRepresentation, fileSize: fileSize, headerEnd: headerEnd, minimumSize: streamingMinimumSize, updatedSize: updatedSize, streamingHeaderEnd: streamingHeaderEnd, subscriber: subscriber)
                         }
@@ -615,7 +616,7 @@ public func fetchLocalFileVideoMediaResource(postbox: Postbox, resource: LocalFi
             configuration.useStreamingWriter = isStory ? useStreamingStoryVideoWriter : useStreamingChatVideoWriter
             let videoExport = MediaEditorVideoExport(postbox: postbox, subject: subject, configuration: configuration, outputPath: tempFile.path)
             let streamingHeaderEnd = Atomic<Int64>(value: 0)
-            let streamingMinimumSize = streamingVideoMinimumSize(isStory: isStory, configuration: configuration, duration: duration)
+            let streamingMinimumSize = streamingVideoMinimumSize(isStory: isStory, configuration: configuration, duration: duration, isVideo: !isImage)
             videoExport.streamingFileGrowth = { fileSize, headerEnd in
                 emitStreamingVideoGrowth(path: tempFile.path, resourceId: resource.id.stringRepresentation, fileSize: fileSize, headerEnd: headerEnd, minimumSize: streamingMinimumSize, updatedSize: updatedSize, streamingHeaderEnd: streamingHeaderEnd, subscriber: subscriber)
             }

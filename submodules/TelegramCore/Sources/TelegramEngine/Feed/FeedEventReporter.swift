@@ -414,6 +414,7 @@ func requestFeedEvents(
     _ events: [Api.InputFeedEvent],
     request: (NewsRPC<Api.Bool>) -> Signal<Api.Bool, MTRpcError>
 ) -> Signal<FeedEventReporter.DeliveryResult, NoError> {
+    guard newsFeedSwitchIsOn.with({ $0 }) else { return .single(.paused) }
     let ids = events.compactMap { event -> Int64? in
         if case let .inputFeedEvent(value) = event { return value.randomId }
         return nil
@@ -458,7 +459,9 @@ func makeFeedEventReporter(account: Account) -> FeedEventReporter {
             return result
         }
         |> mapToSignal { peers -> Signal<FeedEventReporter.DeliveryResult, NoError> in
-            guard let peers else { return .single(.refused) }
+            guard let peers else {
+                return .single(newsFeedSwitchIsOn.with({ $0 }) ? .refused : .paused)
+            }
             return requestFeedEvents(zip(events, peers).map { $0.apiEvent(peer: $1) }, request: { request in
                 account.network.request(request, automaticFloodWait: false)
             })

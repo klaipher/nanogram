@@ -20,7 +20,9 @@ public enum StreamingUploadPolicy {
     }
 
     /// Bytes of an export at these average bitrates (bits per second) over `duration` seconds, or nil if unusable.
-    public static func estimatedExportBytes(videoBitsPerSecond: Int?, audioBitsPerSecond: Int?, duration: Double) -> Int64? {
+    public static func estimatedExportBytes(videoBitsPerSecond: Int?, audioBitsPerSecond: Int?, duration: Double, trim: Range<Double>? = nil, bounce: Bool = false) -> Int64? {
+        let source = trim.map { $0.upperBound - $0.lowerBound } ?? duration
+        let duration = bounce ? source * 2 : source
         guard let videoBitsPerSecond, videoBitsPerSecond > 0, duration.isFinite, duration > 0 else {
             return nil
         }

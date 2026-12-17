@@ -352,6 +352,36 @@ final class MultipartUploadTests: XCTestCase {
         XCTAssertEqual(value.partCount, 21, "the abandoned small parts are not counted")
     }
 
+    func testOverestimatedGrowingVideoStillUsesSmallParts() throws {
+        let path = NSTemporaryDirectory() + "multipart-upload-" + UUID().uuidString
+        let size = 6 * 1024 * 1024
+        XCTAssertTrue(FileManager.default.createFile(atPath: path, contents: Data(count: size)))
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        let data = Promise<MultipartUploadData>()
+        let sent = Atomic<[UploadPart]>(value: [])
+        let finished = expectation(description: "small export uploaded")
+        let manager = MultipartUploadManager(headerSize: { 32 * 1024 }, data: data.get(), encryptionKey: nil, hintFileSize: nil, hintFileIsLarge: true, forceNoBigParts: false, useLargerParts: false, increaseParallelParts: false, uploadPart: { part in
+            let _ = sent.modify { $0 + [part] }
+            return .complete()
+        }, progress: { _ in }, completed: { result in
+            XCTAssertNotNil(result)
+            XCTAssertNil(result?.bigTotalParts)
+            finished.fulfill()
+        })
+        manager.start()
+        manager.queue.sync {
+            data.set(.single(.resourceData(MediaResourceData(path: path, offset: 0, size: 2 * 1024 * 1024, complete: false))))
+        }
+        manager.queue.sync {}
+        data.set(.single(.resourceData(MediaResourceData(path: path, offset: 0, size: Int64(size), complete: true))))
+        wait(for: [finished], timeout: 10)
+        let parts = sent.with { $0 }
+        XCTAssertFalse(parts.isEmpty)
+        XCTAssertFalse(parts.contains { $0.bigPart })
+        XCTAssertEqual(parts.reduce(0) { $0 + $1.data.count }, size)
+        withExtendedLifetime(manager) {}
+    }
+
     func testASmallFileOfKnownSizeIsUploadedIn128KBParts() {
         let size = 300 * 1024
         let sentParts = Atomic<[UploadPart]>(value: [])

@@ -8,6 +8,13 @@ History of builds: [CHANGELOG.md](CHANGELOG.md). Last checked against `git diff 
 This file is a first version assembled from docs/local-development.md, CHANGELOG.md and the former CLAUDE.md. Entries
 marked (check) were not re-verified against the code; correct them on the next change in that area.
 
+### History, News and upload review
+
+ManagedCloudChatRemoveMessagesOperations renews cleared ranges for acknowledged whole histories.
+FeedEventReporter checks the News switch after peer resolution. MultipartUpload treats large hints as estimates,
+and StreamingUploadPolicy accounts for trimmed and bouncing exports. Keep the late-page, switch-off and
+overestimate cases in OutboxFixesTests, FeedEventReporterTests and MultipartUploadTests when syncing.
+
 ### Per-connection WAL policy
 
 SqliteValueBox uses an immutable 6,000-frame default. Only the internal comparison test injects another threshold.

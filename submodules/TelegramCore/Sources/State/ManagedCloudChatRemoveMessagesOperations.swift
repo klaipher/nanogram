@@ -400,7 +400,7 @@ private func removeChat(transaction: Transaction, postbox: Postbox, network: Net
     }
 }
 
-private func requestClearHistory(postbox: Postbox, network: Network, stateManager: AccountStateManager, inputPeer: Api.InputPeer, maxId: Int32, justClear: Bool, minTimestamp: Int32?, maxTimestamp: Int32?, type: CloudChatClearHistoryType, once: SyncCoreOutboxAttempt? = nil) -> Signal<Void, NoError> {
+private func requestClearHistory(postbox: Postbox, network: Network, stateManager: AccountStateManager, inputPeer: Api.InputPeer, maxId: Int32, justClear: Bool, minTimestamp: Int32?, maxTimestamp: Int32?, type: CloudChatClearHistoryType, clearedThrough: MessageId? = nil, once: SyncCoreOutboxAttempt? = nil) -> Signal<Void, NoError> {
     var flags: Int32 = 0
     if justClear {
         flags |= 1 << 0
@@ -431,6 +431,13 @@ private func requestClearHistory(postbox: Postbox, network: Network, stateManage
                     let (pts, ptsCount, offset) = (affectedHistoryData.pts, affectedHistoryData.ptsCount, affectedHistoryData.offset)
                     stateManager.addUpdateGroups([.updatePts(pts: pts, ptsCount: ptsCount)])
                     if offset == 0 {
+                        if let clearedThrough, justClear, minTimestamp == nil, maxTimestamp == nil {
+                            return postbox.transaction { transaction -> Void in
+                                transaction.confirmHistoryClear(through: clearedThrough)
+                            }
+                            |> castError(Bool.self)
+                            |> mapToSignal { _ -> Signal<Void, Bool> in .fail(true) }
+                        }
                         return .fail(true)
                     } else {
                         return .complete()
@@ -534,7 +541,7 @@ private func _internal_clearHistory(transaction: Transaction, postbox: Postbox, 
                     }
                 }
             } else {
-                return requestClearHistory(postbox: postbox, network: network, stateManager: stateManager, inputPeer: inputPeer, maxId: operation.topMessageId.id, justClear: true, minTimestamp: operation.minTimestamp, maxTimestamp: operation.maxTimestamp, type: operation.type, once: once)
+                return requestClearHistory(postbox: postbox, network: network, stateManager: stateManager, inputPeer: inputPeer, maxId: operation.topMessageId.id, justClear: true, minTimestamp: operation.minTimestamp, maxTimestamp: operation.maxTimestamp, type: operation.type, clearedThrough: operation.threadId == nil ? operation.topMessageId : nil, once: once)
             }
         } else {
             return .complete()
@@ -621,6 +628,15 @@ private func _internal_clearHistory(transaction: Transaction, postbox: Postbox, 
                 }
                 |> mapToSignal { updates -> Signal<Void, NoError> in
                     if let updates = updates {
+                        if operation.threadId == nil, operation.minTimestamp == nil, operation.maxTimestamp == nil {
+                            return postbox.transaction { transaction -> Void in
+                                transaction.confirmHistoryClear(through: operation.topMessageId)
+                            }
+                            |> mapToSignal { _ -> Signal<Void, NoError> in
+                                stateManager.addUpdates(updates)
+                                return .complete()
+                            }
+                        }
                         stateManager.addUpdates(updates)
                     }
                     return .complete()

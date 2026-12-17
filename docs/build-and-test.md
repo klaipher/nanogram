@@ -101,9 +101,9 @@ python3 tools/dev/test_shards.py generate --tests-dir submodules/TelegramCore/Te
 `tools/dev/tests/test_test_shards.py` checks that every test class of both libraries is in exactly one shard and that the
 lists are valid. After updating Xcode or the runner, pass one --log per shard in numeric order to
 tools/dev/test_shards.py check to detect ignored exclusions and duplicate classes in actual XCTest logs. Deleting or renaming a class that a list names fails it until the list is regenerated. A bazel
-`--test_filter` (`--testFilter`) is added to a shard's own filter instead of narrowing it, so run one class through the
-unsharded bundles: `--target //submodules/TelegramCore:TelegramCoreTestsUnsharded --testFilter Class` (same for
-`PostboxTestsUnsharded`; both are `manual`). Each shard is its own `.xctest` bundle and simulator: more link time and disk
+`--test_filter` (`--testFilter`) is added to a shard's own filter instead of narrowing it, so Make.py routes exact filtered targets to their manual
+unsharded bundles, including TelegramCoreTestsLeanSyncCoreUnsharded. For example, `--target //submodules/TelegramCore:TelegramCoreTestsUnsharded --testFilter Class` (same for
+`PostboxTestsUnsharded`). Each shard is its own `.xctest` bundle and simulator: more link time and disk
 than one bundle, 3 to 4 shards is the sweet spot.
 
 `Make.py build` and `test` first run `PostboxImportCheck.py` and `QuickJSImportCheck.py` (13.5: QuickJS stays inside

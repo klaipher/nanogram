@@ -11,16 +11,15 @@ relies on. Chat videos still on the legacy converter (`TGMediaVideoConverter`), 
 `MediaEditorVideoExport` callers are unchanged.
 
 **Stories and chat videos upload while they are exported** whenever this writer is used:
-`FetchVideoMediaResource` hands the growing file to `MediaBox` in 512 KB `dataPart`s (a chat video once it is past
-10 MB, a story from the start), through
+`FetchVideoMediaResource` hands the growing file to `MediaBox` in 512 KB `dataPart`s (a chat video from the start when its trimmed or bouncing
+export is estimated at up to 8 MiB, otherwise after 10 MiB, and a story from the start), through
 `MediaEditorVideoExport.streamingFileGrowth`, then the rest, the final head (`replaceHeader` over `0 ..< headerEnd`)
 and completion. The uploader (`MultipartUploadManager`) holds back every part the head touches until the file is
 complete, reading the head's length from the resource's `headerSize` when the first data arrives; the fetch registers the
 real `headerEnd` for the resource (`setStreamingVideoHeaderSize` in `LocalMediaResources`) before handing over any data,
-so a long video's head (several parts) is never sent with the placeholder in it. Small parts (`saveFilePart`) cannot
-carry a file over 10 MB, and an uploader that already sent a part cannot change its part size, so nothing is handed over
-below 10 MB, and `MultipartUploadManager` switches an incomplete source that grows past 10 MB before its first part to
-512 KB big parts (`MultipartUploadTests` covers both). Stories upload with `forceNoBigParts` (`uploadedStoryContent`),
+so a long video's head (several parts) is never sent with the placeholder in it. An overestimated large-file hint waits for the actual size.
+If an early small upload crosses 10 MiB, MultipartUploadManager restarts with a new file ID and 512 KiB big parts.
+MultipartUploadTests covers both cases. Stories upload with `forceNoBigParts` (`uploadedStoryContent`),
 so they keep 128 KB small parts whatever their size, also when streamed, and need no threshold.
 
 Turning it off, separately for stories and chats:

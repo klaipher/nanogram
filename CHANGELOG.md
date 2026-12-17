@@ -4,7 +4,11 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
-- Postbox WAL comparisons inject the threshold on one connection, keeping the process default immutable at
+- Review fixes. The last successful page of a whole-chat clear renews its known deleted range across relaunch.
+  Filtered and thread clears are excluded. News checks the switch again after resolving peers. A growing upload
+  waits for confirmation of a large-size hint. Video estimates use trim and bounce duration. Filtered test runs
+  use one bundle for the requested sync variant, including the Lean core.
+- Postbox WAL comparisons (dd91164a5) inject the threshold on one connection, keeping the process default immutable at
   6,000 frames. Snapshot tests report bitmap setup failures and counter tests handle teardown safely.
 - **Cloud deletion after restart (4e7356575).** Renew Postbox's recent-deletion record for each acknowledged batch before
   advancing pts and removing the queued operation. Delete any copies already reinserted. A rejected request keeps

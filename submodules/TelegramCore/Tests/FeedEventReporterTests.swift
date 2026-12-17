@@ -30,6 +30,21 @@ final class FeedEventReporterTests: XCTestCase {
         XCTFail("Acknowledged events were not removed from disk")
     }
 
+    func testNewsDisabledAfterResolvingThePeerPreventsTheRequest() throws {
+        let event = try XCTUnwrap(self.event(1)).apiEvent(peer: .inputPeerSelf)
+        let previous = newsFeedSwitchIsOn.swap(false)
+        defer { _ = newsFeedSwitchIsOn.swap(previous) }
+        var paused = false
+        let disposable = requestFeedEvents([event], request: { _ in
+            XCTFail("No request after disabling News")
+            return .single(.boolTrue)
+        }).start(next: { result in
+            if case .paused = result { paused = true }
+        })
+        disposable.dispose()
+        XCTAssertTrue(paused)
+    }
+
     func testValidatesIdsAndEncodesActionKinds() throws {
         XCTAssertNil(self.event(0))
         XCTAssertNil(self.event(1, messageId: 0))

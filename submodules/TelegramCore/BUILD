@@ -128,6 +128,20 @@ sharded_ios_unit_test(
     ],
 )
 
+ios_unit_test(
+    name = "TelegramCoreTestsLeanSyncCoreUnsharded",
+    timeout = "eternal",
+    minimum_os_version = "26.0",
+    runner = ":TelegramCoreTestRunner",
+    env = {
+        "LEAN_SYNC_CORE": "1",
+    },
+    tags = ["manual"],
+    deps = [
+        ":TelegramCoreTestsLib",
+    ],
+)
+
 # The same tests on the one machine's host (`ios_lean_sync_core` 2, `SyncCoreHost2`; the one machine's phase B): the
 # core path's environment, every gate on `LEAN_SYNC_CORE` as there, and StateSyncFixture builds every manager on the one
 # machine (`LEAN_SYNC_ONE_MACHINE`). One class: `Make.py test --target //submodules/TelegramCore:TelegramCoreTestsOneMachine

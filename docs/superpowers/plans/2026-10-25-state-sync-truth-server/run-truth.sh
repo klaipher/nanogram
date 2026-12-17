@@ -13,6 +13,7 @@ ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 cd "$ROOT" || exit 1
 FIRST="$1"; LAST="$2"; OUT="$3"; CHUNK="${4:-250}"
 TARGET="${TRUTH_TARGET:-TelegramCoreTests}"
+case "$TARGET" in TelegramCoreTests|TelegramCoreTestsLeanSyncCore) TARGET="${TARGET}Unsharded" ;; esac
 mkdir -p "$OUT"
 : > "$OUT/results.txt"
 : > "$OUT/summary.txt"
@@ -22,7 +23,7 @@ while [ "$START" -le "$LAST" ]; do
     END=$((START + CHUNK - 1))
     if [ "$END" -gt "$LAST" ]; then END=$LAST; fi
     LOG="$OUT/chunk-$START-$END.log"
-    "$ROOT/build-input/bazel-9.2.0-darwin-arm64" test --cache_test_results=no --test_output=errors \
+    "$ROOT/build-input/bazel-$(python3 -c 'import json; print(json.load(open("versions.json"))["bazel"].split(":")[0])')-darwin-arm64" test --cache_test_results=no --test_output=errors \
         "//submodules/TelegramCore:$TARGET" --announce_rc --features=swift.use_global_module_cache \
         --verbose_failures --remote_cache_async --define=buildNumber=10000 --disk_cache="$HOME/telegram-bazel-cache" \
         -c dbg --ios_multi_cpus=sim_arm64 --watchos_cpus=arm64_32 \

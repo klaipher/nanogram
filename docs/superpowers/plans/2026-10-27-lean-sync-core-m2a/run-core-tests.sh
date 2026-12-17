@@ -11,8 +11,8 @@ ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 cd "$ROOT" || exit 1
 OUT="$ROOT/build-input/lean-core-tests"
 mkdir -p "$OUT"
-TARGET=//submodules/TelegramCore:TelegramCoreTestsLeanSyncCore
-TESTLOG="$ROOT/bazel-testlogs/submodules/TelegramCore/TelegramCoreTestsLeanSyncCore/test.log"
+TARGET=//submodules/TelegramCore:TelegramCoreTestsLeanSyncCoreUnsharded
+TESTLOG="$ROOT/bazel-testlogs/submodules/TelegramCore/TelegramCoreTestsLeanSyncCoreUnsharded/test.log"
 if [ "$#" -eq 0 ]; then
     set -- ""
 fi
@@ -23,7 +23,7 @@ for CLASS in "$@"; do
     if [ -n "$CLASS" ]; then
         FILTER=(--test_filter="$CLASS")
     fi
-    "$ROOT/build-input/bazel-9.2.0-darwin-arm64" test --cache_test_results=no --test_output=errors \
+    "$ROOT/build-input/bazel-$(python3 -c 'import json; print(json.load(open("versions.json"))["bazel"].split(":")[0])')-darwin-arm64" test --cache_test_results=no --test_output=errors \
         "$TARGET" --announce_rc --features=swift.use_global_module_cache \
         --verbose_failures --remote_cache_async --define=buildNumber=10000 --disk_cache="$HOME/telegram-bazel-cache" \
         -c dbg --ios_multi_cpus=sim_arm64 --watchos_cpus=arm64_32 \

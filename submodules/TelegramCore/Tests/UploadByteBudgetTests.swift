@@ -100,6 +100,15 @@ final class StreamingUploadPolicyTests: XCTestCase {
         XCTAssertEqual(StreamingUploadPolicy.chatVideoMinimumSize(estimatedBytes: long), 10 * mb)
     }
 
+    func testTrimAndBounceUseExportedDuration() {
+        let short = StreamingUploadPolicy.estimatedExportBytes(videoBitsPerSecond: 1_600_000, audioBitsPerSecond: 64_000, duration: 60, trim: 5 ..< 10)
+        XCTAssertEqual(short, 1_040_000)
+        XCTAssertEqual(StreamingUploadPolicy.chatVideoMinimumSize(estimatedBytes: short), 0)
+        let bounce = StreamingUploadPolicy.estimatedExportBytes(videoBitsPerSecond: 4_000_000, audioBitsPerSecond: nil, duration: 10, bounce: true)
+        XCTAssertEqual(bounce, 10_000_000)
+        XCTAssertEqual(StreamingUploadPolicy.chatVideoMinimumSize(estimatedBytes: bounce), StreamingUploadPolicy.bigFileLimit)
+    }
+
     func testAnUnusableEstimateIsNil() {
         XCTAssertNil(StreamingUploadPolicy.estimatedExportBytes(videoBitsPerSecond: Int.max, audioBitsPerSecond: 1, duration: 10))
         XCTAssertNil(StreamingUploadPolicy.estimatedExportBytes(videoBitsPerSecond: nil, audioBitsPerSecond: 64_000, duration: 10))

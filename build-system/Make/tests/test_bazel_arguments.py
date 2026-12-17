@@ -72,6 +72,13 @@ class BazelArgumentsTest(unittest.TestCase):
         self.command_line.invoke_test(test_patterns=['//foo:bar'])
         self.assertFalse([a for a in self.calls[-1] if a.startswith('--local_test_jobs')])
 
+    def test_filters_run_once_on_the_matching_bundle(self):
+        for label in ['//submodules/Postbox:PostboxTests', '//submodules/TelegramCore:TelegramCoreTests',
+                      '//submodules/TelegramCore:TelegramCoreTestsLeanSyncCore', '//foo:bar']:
+            self.command_line.invoke_test(test_patterns=[label], test_filter="Example/test")
+            self.assertEqual(self.calls[-1][-1], label if label == '//foo:bar' else label + 'Unsharded')
+            self.assertIn('--test_filter=Example/test', self.calls[-1])
+
     def test_test_results_are_cached_unless_asked_not_to(self):
         self.command_line.invoke_test(test_patterns=['//foo:bar'])
         self.assertIn('--cache_test_results=auto', self.calls[-1])

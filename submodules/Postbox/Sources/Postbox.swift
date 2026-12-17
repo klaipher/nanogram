@@ -378,6 +378,14 @@ public final class Transaction {
         return self.postbox?.chatListFolderChanges.changed(peerId, since: mark) ?? false
     }
 
+    /// Retain the range for stale pages without deleting the history-cleared service message.
+    public func confirmHistoryClear(through top: MessageId) {
+        assert(self.queue.isCurrent())
+        assert(!self.disposed)
+        guard top.id > 0, top.id < Int32.max else { return }
+        self.postbox?.messageHistoryTable.recentlyDeletedMessages.add(peerId: top.peerId, namespace: top.namespace, range: 1 ... top.id)
+    }
+
     /// Forgets the deletions recorded for `peerId` (`wasMessageDeletedRecently` answers false for its messages
     /// again; global ids stay). Only for a removal that was local only, whose messages the server still has and
     /// the next fetch must store: a debug reset of a chat's cached history.
