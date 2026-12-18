@@ -129,7 +129,14 @@
     "path": "tools/dev/lint/tglint.py",
     "line": 867,
     "rule": "ruff:S603",
-    "reason": "Calls this repository\u2019s quality checker via the running interpreter, without a shell and with git commit hashes.",
+    "reason": "Calls this repository’s quality checker via the running interpreter, without a shell and with git commit hashes.",
     "sha256": "7c5ddc51a8350fc7edccc61541bcd0f49ccd885110d78ca12740f32d07e9b7fa"
+  },
+  {
+    "path": "tools/dev/source-guards/test_call_video_planes.py",
+    "rule": "ruff:S603",
+    "line": 26,
+    "reason": "Fixed xcrun Metal invocation in a test. Repository shader and temporary output are separate arguments without a shell.",
+    "sha256": "c7c76982f2d5350deb365c87e003e5e721f8b2c7c0ee7146434817f0fe57730a"
   }
 ]

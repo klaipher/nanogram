@@ -6,7 +6,6 @@ import TelegramCore
 import ImageIO
 import UniformTypeIdentifiers
 import Display
-import AVFoundation
 import WebPBinding
 import Lottie
 import MediaResources
@@ -19,7 +18,6 @@ import TelegramUniversalVideoContent
 import GradientBackground
 import LegacyImpl
 import UniversalMediaPlayer
-import RangeSet
 import PassRenderer
 
 public func fetchCachedResourceRepresentation(account: Account, resource: MediaResource, representation: CachedMediaResourceRepresentation) -> Signal<CachedMediaResourceRepresentationResult, NoError> {
@@ -177,27 +175,6 @@ private func fetchPassImageRepresentation(resourceData: MediaResourceData, repre
     }) |> runOn(passRenderingQueue)
 }
 
-private func videoFirstFrameData(account: Account, resource: MediaResource, chunkSize: Int64) -> Signal<CachedMediaResourceRepresentationResult, NoError> {
-    if let size = resource.size {
-        return TelegramEngine(account: account).resources.rangeData(resource: EngineMediaResource(resource), size: size, range: 0 ..< min(size, chunkSize))
-        |> mapToSignal { _ -> Signal<CachedMediaResourceRepresentationResult, NoError> in
-            return account.postbox.mediaBox.resourceData(resource, option: .incremental(waitUntilFetchStatus: false), attemptSynchronously: false)
-                |> mapToSignal { data -> Signal<CachedMediaResourceRepresentationResult, NoError> in
-                    return fetchCachedVideoFirstFrameRepresentation(resource: resource, resourceData: data)
-                    |> `catch` { _ -> Signal<CachedMediaResourceRepresentationResult, NoError> in
-                        if chunkSize > size {
-                            return .complete()
-                        } else {
-                            return videoFirstFrameData(account: account, resource: resource, chunkSize: chunkSize + chunkSize)
-                        }
-                    }
-            }
-        }
-    } else {
-        return .complete()
-    }
-}
-
 private func fetchCachedStickerAJpegRepresentation(resource: MediaResource, resourceData: MediaResourceData, representation: CachedStickerAJpegRepresentation) -> Signal<CachedMediaResourceRepresentationResult, NoError> {
     return Signal({ subscriber in
         // Set once the result is delivered; any other way out completes the signal, so a sticker that cannot be
@@ -341,28 +318,6 @@ private func fetchCachedScaledImageRepresentation(resource: MediaResource, resou
         }
         return EmptyDisposable
     }) |> runOn(Queue.concurrentDefaultQueue())
-}
-
-public enum FetchVideoFirstFrameError {
-    case generic
-}
-
-private func fetchCachedVideoFirstFrameRepresentation(resource: MediaResource, resourceData: MediaResourceData) -> Signal<CachedMediaResourceRepresentationResult, FetchVideoFirstFrameError> {
-    return mediaVideoPreview(path: resourceData.path, maximumSize: CGSize(width: 800, height: 800))
-    |> castError(FetchVideoFirstFrameError.self)
-    |> mapToSignal { image -> Signal<CachedMediaResourceRepresentationResult, FetchVideoFirstFrameError> in
-        guard let image else { return .fail(.generic) }
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        guard let destination = CGImageDestinationCreateWithURL(url as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else {
-            return .fail(.generic)
-        }
-        CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: 0.6] as CFDictionary)
-        guard CGImageDestinationFinalize(destination) else {
-            try? FileManager.default.removeItem(at: url)
-            return .fail(.generic)
-        }
-        return .single(.temporaryPath(url.path))
-    }
 }
 
 public func fetchCachedSharedResourceRepresentation(accountManager: AccountManager<TelegramAccountManagerTypes>, resource: MediaResource, representation: CachedMediaResourceRepresentation) -> Signal<CachedMediaResourceRepresentationResult, NoError> {
