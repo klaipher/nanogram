@@ -7814,7 +7814,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     private func setupScreenCaptureDetectionIfNeeded() {
         if case let .peer(peerId) = self.chatLocation, self.screenCaptureManager == nil {
             if peerId.namespace == Namespaces.Peer.SecretChat {
-                self.screenCaptureManager = ScreenCaptureDetectionManager(check: { [weak self] in
+                self.screenCaptureManager = ScreenCaptureDetectionManager(controller: self, check: { [weak self] in
                     // Returning false keeps the screen-recording poll alive until the chat is actually
                     // visible in the foreground, so a recording started behind a covering screen or while
                     // backgrounded is still reported once the chat comes into view.
@@ -7826,7 +7826,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                     }
                 })
             } else if peerId.isTelegramNotifications {
-                self.screenCaptureManager = ScreenCaptureDetectionManager(check: { [weak self] in
+                self.screenCaptureManager = ScreenCaptureDetectionManager(controller: self, check: { [weak self] in
                     if let strongSelf = self, strongSelf.traceVisibility() {
                         let loginCodeRegex = try? NSRegularExpression(pattern: "\\b\\d{5,7}\\b", options: [])
                         var loginCodesToInvalidate: [String] = []
@@ -7844,7 +7844,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                     }
                 })
             } else if peerId.namespace == Namespaces.Peer.CloudUser {
-                self.screenCaptureManager = ScreenCaptureDetectionManager(check: { [weak self] in
+                self.screenCaptureManager = ScreenCaptureDetectionManager(controller: self, check: { [weak self] in
                     guard let self else {
                         return false
                     }

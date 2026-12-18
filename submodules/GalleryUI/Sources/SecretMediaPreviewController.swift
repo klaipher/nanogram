@@ -419,7 +419,7 @@ public final class SecretMediaPreviewController: ViewController {
         super.viewDidAppear(animated)
         
         if self.screenCaptureEventsDisposable == nil {
-            self.screenCaptureEventsDisposable = (screenCaptureEvents()
+            self.screenCaptureEventsDisposable = (screenCaptureEvents(in: self)
             |> deliverOnMainQueue).start(next: { [weak self] _ in
                 if let strongSelf = self, strongSelf.traceVisibility() {
                     if strongSelf.messageId.peerId.namespace == Namespaces.Peer.CloudUser {

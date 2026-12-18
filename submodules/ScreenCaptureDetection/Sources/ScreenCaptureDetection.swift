@@ -7,162 +7,138 @@ public enum ScreenCaptureEvent {
     case video
 }
 
-private final class ScreenRecordingObserver: NSObject {
-    let f: (Bool) -> Void
-    
-    init(_ f: @escaping (Bool) -> Void) {
-        self.f = f
-        
-        super.init()
-        
-        UIScreen.main.addObserver(self, forKeyPath: "captured", options: [.new], context: nil)
-    }
-    
-    func clear() {
-        UIScreen.main.removeObserver(self, forKeyPath: "captured")
-    }
-    
-    override func observeValue(forKeyPath keyPath: String?, of object: Any?, change: [NSKeyValueChangeKey : Any]?, context: UnsafeMutableRawPointer?) {
-        if keyPath == "captured" {
-            if let value = change?[.newKey] as? Bool {
-                self.f(value)
-            }
+struct RecordingState {
+    private var active: Bool?
+
+    mutating func update(_ state: UISceneCaptureState) -> Bool? {
+        let value: Bool
+        switch state {
+        case .active:
+            value = true
+        case .inactive:
+            value = false
+        case .unspecified:
+            return nil
+        @unknown default:
+            return nil
         }
+        guard value != self.active else { return nil }
+        self.active = value
+        return value
     }
 }
 
-private func screenRecordingActive() -> Signal<Bool, NoError> {
-    return Signal { subscriber in
-        if #available(iOSApplicationExtension 11.0, iOS 11.0, *) {
-            subscriber.putNext(UIScreen.main.isCaptured)
-            let observer = ScreenRecordingObserver({ value in
-                subscriber.putNext(value)
-            })
-            return ActionDisposable {
-                Queue.mainQueue().async {
-                    observer.clear()
-                }
+@MainActor
+final class RecordingObservation {
+    private weak var controller: UIViewController?
+    private var registration: (any UITraitChangeRegistration)?
+    private var state = RecordingState()
+
+    init(controller: UIViewController, changed: @escaping (Bool) -> Void) {
+        self.controller = controller
+        self.registration = controller.registerForTraitChanges([UITraitSceneCaptureState.self]) { [weak self] (controller: UIViewController, _: UITraitCollection) in
+            guard let self, self.registration != nil else { return }
+            if let active = self.state.update(controller.traitCollection.sceneCaptureState) {
+                changed(active)
             }
-        } else {
-            subscriber.putNext(false)
-            return EmptyDisposable
         }
-    } |> runOn(Queue.mainQueue())
+        if let active = self.state.update(controller.traitCollection.sceneCaptureState) {
+            changed(active)
+        }
+    }
+
+    func invalidate() {
+        if let registration = self.registration {
+            self.registration = nil
+            self.controller?.unregisterForTraitChanges(registration)
+        }
+    }
+
+    isolated deinit {
+        self.invalidate()
+    }
 }
 
-// UIKit can deliver userDidTakeScreenshotNotification more than once for a single screenshot
-// (observed: two back-to-back deliveries to the same observer), which reported every secret-chat
-// screenshot twice. Each observer drops a repeat that arrives within this interval of the previous
-// one. The state is per observer, never shared: a shared stamp would make the second of two
-// legitimate observers (a chat and a gallery over it) discard the same screenshot.
-private let screenshotRepeatInterval: CFAbsoluteTime = 0.5
-
+// Deduplicate notifications per observer so a gallery and its chat do not suppress each other.
+@MainActor
 private final class ScreenshotNotificationObserver {
-    private var observer: NSObjectProtocol?
+    private var observer: NotificationCenter.ObservationToken?
     private var lastTimestamp: CFAbsoluteTime?
-    
+
     init(_ f: @escaping () -> Void) {
-        self.observer = NotificationCenter.default.addObserver(forName: UIApplication.userDidTakeScreenshotNotification, object: nil, queue: .main, using: { [weak self] _ in
-            guard let self else {
-                return
-            }
+        self.observer = NotificationCenter.default.addObserver(for: UIApplication.UserDidTakeScreenshotMessage.self) { [weak self] _ in
+            guard let self, self.observer != nil else { return }
             let timestamp = CFAbsoluteTimeGetCurrent()
-            if let lastTimestamp = self.lastTimestamp, timestamp - lastTimestamp < screenshotRepeatInterval {
+            if let lastTimestamp = self.lastTimestamp, timestamp - lastTimestamp < 0.5 {
                 return
             }
             self.lastTimestamp = timestamp
             f()
-        })
-    }
-    
-    func clear() {
-        if let observer = self.observer {
-            self.observer = nil
-            NotificationCenter.default.removeObserver(observer)
         }
     }
-    
-    deinit {
-        self.clear()
+
+    func clear() {
+        self.observer = nil
     }
 }
 
-public func screenCaptureEvents() -> Signal<ScreenCaptureEvent, NoError> {
-    return Signal { subscriber in
-        let observer = ScreenshotNotificationObserver({
+@MainActor
+public func screenCaptureEvents(in controller: UIViewController) -> Signal<ScreenCaptureEvent, NoError> {
+    return Signal { [weak controller] subscriber in
+        guard let controller else {
+            subscriber.putCompletion()
+            return EmptyDisposable
+        }
+        let observer = ScreenshotNotificationObserver {
             subscriber.putNext(.still)
-        })
-        
-        var previous = false
-        let screenRecordingDisposable = screenRecordingActive().start(next: { value in
-            if value != previous {
-                previous = value
-                if value {
-                    subscriber.putNext(.video)
-                }
+        }
+        let recording = RecordingObservation(controller: controller) { active in
+            if active {
+                subscriber.putNext(.video)
             }
-        })
-        
+        }
         return ActionDisposable {
-            Queue.mainQueue().async {
+            DispatchQueue.main.async {
                 observer.clear()
-                screenRecordingDisposable.dispose()
+                recording.invalidate()
             }
         }
     }
     |> runOn(Queue.mainQueue())
 }
 
+@MainActor
 public final class ScreenCaptureDetectionManager {
     private var observer: ScreenshotNotificationObserver?
-    private var screenRecordingDisposable: Disposable?
+    private var recording: RecordingObservation?
     private var screenRecordingCheckTimer: SwiftSignalKit.Timer?
-    
-    public var isRecordingActive = false
-    
-    public init(check: @escaping () -> Bool) {
-        self.observer = ScreenshotNotificationObserver({ [weak self] in
-            guard let _ = self else {
-                return
-            }
+
+    public private(set) var isRecordingActive = false
+
+    public init(controller: UIViewController, check: @escaping () -> Bool) {
+        self.observer = ScreenshotNotificationObserver {
             let _ = check()
-        })
-        
-        self.screenRecordingDisposable = screenRecordingActive().start(next: { [weak self] value in
-            Queue.mainQueue().async {
-                guard let strongSelf = self else {
-                    return
-                }
-                var value = value
-#if DEBUG
-                value = !"".isEmpty
-#endif          
-                strongSelf.isRecordingActive = value
-                if value {
-                    if strongSelf.screenRecordingCheckTimer == nil {
-                        strongSelf.screenRecordingCheckTimer = SwiftSignalKit.Timer(timeout: 0.5, repeat: true, completion: {
-                            guard let strongSelf = self else {
-                                return
-                            }
-                            if check() {
-                                strongSelf.screenRecordingCheckTimer?.invalidate()
-                                strongSelf.screenRecordingCheckTimer = nil
-                            }
-                        }, queue: Queue.mainQueue())
-                        strongSelf.screenRecordingCheckTimer?.start()
+        }
+        self.recording = RecordingObservation(controller: controller) { [weak self] active in
+            guard let self else { return }
+            self.isRecordingActive = active
+            self.screenRecordingCheckTimer?.invalidate()
+            self.screenRecordingCheckTimer = nil
+            if active {
+                let timer = SwiftSignalKit.Timer(timeout: 0.5, repeat: true, completion: { [weak self] in
+                    guard let self, self.isRecordingActive else { return }
+                    if check() {
+                        self.screenRecordingCheckTimer?.invalidate()
+                        self.screenRecordingCheckTimer = nil
                     }
-                } else if strongSelf.screenRecordingCheckTimer != nil {
-                    strongSelf.screenRecordingCheckTimer?.invalidate()
-                    strongSelf.screenRecordingCheckTimer = nil
-                }
+                }, queue: Queue.mainQueue())
+                self.screenRecordingCheckTimer = timer
+                timer.start()
             }
-        })
+        }
     }
-    
-    deinit {
-        self.observer?.clear()
-        self.screenRecordingDisposable?.dispose()
+
+    isolated deinit {
         self.screenRecordingCheckTimer?.invalidate()
-        self.screenRecordingCheckTimer = nil
     }
 }
