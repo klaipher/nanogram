@@ -4,6 +4,12 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- Direct CPU sticker frames (0821bb926). Small untinted BGRA frames from a direct source now use
+  the existing surface pool during the first playback. The 12–28 KiB range matches the monitored
+  allocation sites. Check dimensions and stride before reading and track direct surface presentations
+  separately. The 09:20 report showed two persistent buffer increases with zero YUVA surface fallbacks.
+  The report does not identify their owner. Verify retention and the extra typed copy on device.
+
 - Animation cache (88cb918e6). Drop cancelled first-frame work before the cache lookup and fetch,
   propagate cancellation to in-flight writers and remove abandoned temporary files. A ready local
   resource and a terminal download error compete for one conversion. Skip queued Lottie, WebP

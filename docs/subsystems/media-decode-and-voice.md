@@ -15,6 +15,9 @@
   the IOSurface alone. Wrapping it in a CVPixelBuffer increments the surface use count, so retaining the wrapper
   in a free entry makes IOSurfaceIsInUse permanently true. Check IOSurfaceIsInUse before wrapping a free entry,
   even for detached layers. Never infer availability from a numeric use count.
+  An uncached first loop can deliver direct BGRA (the .argb enum case). For 12–28 KiB frames,
+  check the independent source and destination strides and honour multiplyAlpha. Direct surface
+  frames are included in total surface frames. A zero fallback count describes eligible frames only.
 - **Video-sticker `.cached` files** (`makeVideoStickerFrameCache`, AnimatedStickerNode) stay LZFSE:
   on their XOR deltas LZ4 decodes slower and every displayed frame is decoded again. The hardware
   VP9 path must produce byte-identical files to libvpx (`VideoStickerFrameCacheTests` keeps the

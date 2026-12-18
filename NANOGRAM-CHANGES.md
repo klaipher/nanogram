@@ -8,6 +8,13 @@ History of builds: [CHANGELOG.md](CHANGELOG.md). Last checked against `git diff 
 This file is a first version assembled from docs/local-development.md, CHANGELOG.md and the former CLAUDE.md. Entries
 marked (check) were not re-verified against the code; correct them on the next change in that area.
 
+### Direct CPU sticker frames (0821bb926)
+
+- AnimatedStickerNode applies the existing pool to small direct BGRA frames as well as cached YUVA.
+  Typed vImage buffers crop row padding and premultiply when requested. Tinted and larger direct
+  frames preserve their image path. The direct frame counter is a subset of total surface frames.
+  This extends Nanogram's surface pool and memory diagnostics. Device retention remains to be measured.
+
 ### Animation cache cancellation and profile gift symbols
 
 - DCTAnimationCacheImpl (88cb918e6) shares one atomic request state with the preview writer and
