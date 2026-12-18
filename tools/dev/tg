@@ -1044,6 +1044,8 @@ Usage: tools/dev/tg <command> [options]
   strict-report         Count Swift 6 concurrency problems per module (~15 min)
   refresh-fake-profiles Re-date and re-sign the fake provisioning profiles (device builds)
   fake-signing [--remove]  Install (or remove) the fake signing identity for device builds
+  api-audit         inspect Apple deprecations (--log FILE), Swift style (--format-lint FILE) or --verify-tools
+  quality           offline changed-line checks (--base REV --tip REV), --require-tools or native/index audits
   lint [args]           Lint changed Swift lines (tools/dev/lint/tglint.py; default: lint, then parity)
   build-drift [--module M] [--strict]  Report differences between BUILD and Package.swift of the shared core modules (never fails without --strict)
   perf run|check|record|model  Performance tests with repository baselines per machine model (tools/dev/perfgate.py; docs/profiling.md)
@@ -1131,6 +1133,8 @@ case "$command" in
   new-module) cmd_new_module "$@" ;;
   strict-report) cmd_strict_report "$@" ;;
   refresh-fake-profiles) python3 "$ROOT/build-system/Make/RefreshFakeProfiles.py" "$@" ;;
+  api-audit) python3 -B "$ROOT/tools/dev/lint/apple_api.py" "$@" ;;
+  quality) python3 -B "$ROOT/tools/dev/lint/quality.py" "$@" ;;
   lint)
     if [ $# -eq 0 ]; then
       python3 "$ROOT/tools/dev/lint/tglint.py" lint && python3 "$ROOT/tools/dev/parity/parity.py" fast --root "$ROOT"

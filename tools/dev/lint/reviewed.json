@@ -1,0 +1,114 @@
+[
+  {
+    "path": "Telegram/NotificationService/Sources/NotificationService.swift",
+    "rule": "synchronous_main_dispatch",
+    "line": 3890,
+    "reason": "The same branch runs inline on main. Only an off-main caller synchronizes.",
+    "sha256": "d79461c9242325abe2eb0f8aef283246e13beb6be4d382f0e1e2cf8246c97a9e"
+  },
+  {
+    "path": "submodules/SSignalKit/SwiftSignalKitTesting/Behavior/CoreQueueTests.swift",
+    "rule": "identical_operands",
+    "line": 22,
+    "reason": "Intentional identity or reflexivity assertion in the core behavior suite.",
+    "sha256": "cca703ffa63b826a254124a5a2c1bf79c6ed26f8d98f7fb74134158804e20d14"
+  },
+  {
+    "path": "submodules/SSignalKit/SwiftSignalKitTesting/Behavior/CoreQueueTests.swift",
+    "rule": "identical_operands",
+    "line": 27,
+    "reason": "Intentional identity or reflexivity assertion in the core behavior suite.",
+    "sha256": "39f4f2e10e266d4fd295db94f4c719a1f663e357b1bea54aff153882a6e1cc47"
+  },
+  {
+    "path": "submodules/SSignalKit/SwiftSignalKitTesting/Behavior/CoreQueueTests.swift",
+    "rule": "identical_operands",
+    "line": 28,
+    "reason": "Intentional identity or reflexivity assertion in the core behavior suite.",
+    "sha256": "1f05d9919aa719aa01a5ff73ad66fd1e1582df44796aa7df998896e014adb056"
+  },
+  {
+    "path": "submodules/SSignalKit/SwiftSignalKitTesting/Behavior/CoreDisposableTests.swift",
+    "rule": "identical_operands",
+    "line": 11,
+    "reason": "Intentional identity or reflexivity assertion in the core behavior suite.",
+    "sha256": "608aec4b3e0a50a47aaa2f5b7e7744e0e98e928814d2189d824ab2178ab85dbd"
+  },
+  {
+    "path": "submodules/SSignalKit/SwiftSignalKitTesting/Behavior/CoreThreadPoolTimerTests.swift",
+    "rule": "identical_operands",
+    "line": 158,
+    "reason": "Intentional identity or reflexivity assertion in the core behavior suite.",
+    "sha256": "d3f9442a1d522d5a192b8a4c1bb9d7c0ef7744288341a9cf932038aeb86cec12"
+  },
+  {
+    "path": "submodules/TelegramUI/Components/MessageWidget/MessageWidget/Sources/MessageWidgetExtensionReleaseCheck.swift",
+    "rule": "synchronous_main_dispatch",
+    "line": 213,
+    "reason": "The same branch runs inline on main. Only an off-main caller synchronizes.",
+    "sha256": "aadad95efe87ec57ef269de9524ce17e3dfaffee575ddad5b998fc243c14c063"
+  },
+  {
+    "path": "tools/dev/lint/apple_api.py",
+    "rule": "ruff:S603",
+    "line": 61,
+    "reason": "Reviewed argument list with a fixed tool or a locally resolved executable and no shell. Recheck any argument change.",
+    "sha256": "bd2aab66cabe7034dffcb7bc6f62c8aa7f819b93f8157296e024d02900b52a3e"
+  },
+  {
+    "path": "tools/dev/lint/apple_api.py",
+    "rule": "ruff:S603",
+    "line": 66,
+    "reason": "Reviewed argument list with a fixed tool or a locally resolved executable and no shell. Recheck any argument change.",
+    "sha256": "565e38d9e6e63dd0543134277382cc8ff3f1cc627aa6efa1483ca649bb61c7e7"
+  },
+  {
+    "path": "tools/dev/lint/apple_api.py",
+    "rule": "ruff:S603",
+    "line": 84,
+    "reason": "Reviewed argument list with a fixed tool or a locally resolved executable and no shell. Recheck any argument change.",
+    "sha256": "097acd2ea01a0a2266b161392f626681ea4f49194db04c5951242b569257dbb9"
+  },
+  {
+    "path": "tools/dev/lint/quality.py",
+    "rule": "ruff:S603",
+    "line": 58,
+    "reason": "Reviewed argument list with a fixed tool or a locally resolved executable and no shell. Recheck any argument change.",
+    "sha256": "c2a91b122bac09cf01ec30862e9d0f7afc7e5667b7c7e06ca87bf9a9938d9f53"
+  },
+  {
+    "path": "tools/dev/lint/quality.py",
+    "rule": "ruff:S603",
+    "line": 67,
+    "reason": "Reviewed argument list with a fixed tool or a locally resolved executable and no shell. Recheck any argument change.",
+    "sha256": "36307fd10fe0b140007f4569501c7ec1787906b4b02bbccd0f744f1b8fe8f6d6"
+  },
+  {
+    "path": "tools/dev/lint/quality.py",
+    "rule": "ruff:S603",
+    "line": 131,
+    "reason": "Reviewed argument list with a fixed tool or a locally resolved executable and no shell. Recheck any argument change.",
+    "sha256": "8aa28e31b7c20194ae179e1a28748eb6fee0e4c386b1ed520d5b0193d7b6e4f3"
+  },
+  {
+    "path": "tools/dev/lint/quality.py",
+    "rule": "ruff:S603",
+    "line": 134,
+    "reason": "Reviewed argument list with a fixed tool or a locally resolved executable and no shell. Recheck any argument change.",
+    "sha256": "3dacc116aa7489eff9a8f904e200beeb3ce40407b4deceb522690e18126d869e"
+  },
+  {
+    "path": "tools/dev/lint/quality.py",
+    "rule": "ruff:S603",
+    "line": 150,
+    "reason": "Reviewed argument list with a fixed tool or a locally resolved executable and no shell. Recheck any argument change.",
+    "sha256": "a34d33539b364fac0f88056e102c3a6c8cc9697d9d2caf4722cf051e44376833"
+  },
+  {
+    "path": "tools/dev/lint/quality.py",
+    "rule": "ruff:S603",
+    "line": 174,
+    "reason": "Reviewed argument list with a fixed tool or a locally resolved executable and no shell. Recheck any argument change.",
+    "sha256": "4da98719a185d9549886f5dd9679f6c6aebda60ca3626689a42b4180c49b1f79"
+  }
+]

@@ -180,6 +180,10 @@ class AffectedTestsTests(RepoTestCase):
         self.assertEqual(tests, ['//submodules/A:ATests', '//submodules/F:FTests', '//submodules/D:DTests', '//submodules/D:DHostTests'])
         self.assertEqual(notes, [])
 
+    def test_tag_expressions_are_not_executed(self):
+        block = 'cc_test(\n    tags = ["manual"] if "x".isalpha() else [],\n)'
+        self.assertFalse(tglint.is_manual(block, ""))
+
     def test_manual_tests_are_left_out(self):
         # `manual` tests are run by hand (`bazel test` skips them in wildcards); the hook does the same. Tags may be a
         # literal list, a module-level name, or a conditional on module-level booleans.

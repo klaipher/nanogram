@@ -246,6 +246,19 @@ def declared_wide_before(source_lines, name, line):
     return False
 
 
+def reviewed_findings(violations, sources):
+    if not violations:
+        return violations
+    import importlib.util
+    directory = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(LINT_DIR))), "tools/dev/lint")
+    spec = importlib.util.spec_from_file_location("nanogram_lint_reviews", os.path.join(directory, "reviews.py"))
+    reviews = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(reviews)
+    entries = reviews.read(os.path.join(LINT_DIR, "reviewed.json"))
+    return [v for v in violations if not reviews.reviewed(
+        entries, v["path"], v["rule_id"], v["line"], sources.get(v["path"], []))]
+
+
 def filter_violations(violations, changed, sources):
     """Keeps violations on changed lines and applies the repo's adjustments.
 
@@ -269,7 +282,7 @@ def filter_violations(violations, changed, sources):
             v['severity'] = 'warning'
         kept.append(v)
     kept.sort(key=lambda v: (v['path'], v['line'], v.get('character') or 0))
-    return kept
+    return reviewed_findings(kept, sources)
 
 
 def run_swiftlint(files, cwd):
@@ -453,8 +466,14 @@ def is_manual(block, text):
         except (ValueError, SyntaxError):
             pass
     try:
-        value = eval(compile(ast.parse(tags.group(1).strip(), mode='eval'), '<tags>', 'eval'), {'__builtins__': {}}, constants)
-    except Exception:
+        node = ast.parse(tags.group(1).strip(), mode="eval").body
+        if isinstance(node, ast.IfExp):
+            condition = constants.get(node.test.id) if isinstance(node.test, ast.Name) else ast.literal_eval(node.test)
+            if not isinstance(condition, bool):
+                return False
+            node = node.body if condition else node.orelse
+        value = constants.get(node.id) if isinstance(node, ast.Name) else ast.literal_eval(node)
+    except (ValueError, SyntaxError, TypeError, RecursionError):
         return False
     return isinstance(value, (list, tuple)) and 'manual' in value
 
@@ -828,6 +847,9 @@ def cmd_pre_push(args):
             print('(skip this check once with: git push --no-verify)', file=sys.stderr)
             return 1
         blocking += report(violations, os.environ.get('TG_LINT_STRICT') == '1')
+        quality = os.path.join(ROOT, "tools/dev/lint/quality.py")
+        if subprocess.run([sys.executable, "-B", quality, "--base", base, "--tip", local_sha, "--require-tools"], cwd=ROOT).returncode:
+            return 1
         all_paths += git('diff', '--name-only', '--no-renames', base, local_sha).splitlines()
     if blocking:
         print('tglint: {} blocking lint finding(s); push stopped. Fix them, or push with --no-verify.'.format(blocking), file=sys.stderr)
