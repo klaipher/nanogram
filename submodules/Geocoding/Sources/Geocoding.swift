@@ -17,20 +17,39 @@ public func geocodeLocation(address: String, locale: Locale? = nil) -> Signal<[C
     }
 }
 
-public func geocodeLocation(address: CNPostalAddress, locale: Locale? = nil) -> Signal<(Double, Double)?, NoError> {
+func coordinateSearchAddress(_ address: CNPostalAddress) -> String {
+    return CNPostalAddressFormatter.string(from: address, style: .mailingAddress)
+}
+
+func coordinateRequest(address: String, locale: Locale?) -> MKGeocodingRequest? {
+    let query = address.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !query.isEmpty, let request = MKGeocodingRequest(addressString: query) else { return nil }
+    request.preferredLocale = locale
+    return request
+}
+
+/// Resolve a map position when the caller does not need structured street or state fields.
+public func geocodeCoordinate(address: String, locale: Locale? = nil) -> Signal<CLLocationCoordinate2D?, NoError> {
     return Signal { subscriber in
-        let geocoder = CLGeocoder()
-        geocoder.geocodePostalAddress(address, preferredLocale: locale) { placemarks, _ in
-            if let location = placemarks?.first?.location {
-                subscriber.putNext((location.coordinate.latitude, location.coordinate.longitude))
-            } else {
-                subscriber.putNext(nil)
-            }
+        guard let request = coordinateRequest(address: address, locale: locale) else {
+            subscriber.putNext(nil)
+            subscriber.putCompletion()
+            return EmptyDisposable
+        }
+        request.getMapItems { items, _ in
+            subscriber.putNext(items?.first?.location.coordinate)
             subscriber.putCompletion()
         }
         return ActionDisposable {
-            geocoder.cancelGeocode()
+            request.cancel()
         }
+    }
+}
+
+public func geocodeLocation(address: CNPostalAddress, locale: Locale? = nil) -> Signal<(Double, Double)?, NoError> {
+    return geocodeCoordinate(address: coordinateSearchAddress(address), locale: locale)
+    |> map { coordinate in
+        coordinate.map { ($0.latitude, $0.longitude) }
     }
 }
 

@@ -4,6 +4,7 @@ import Display
 import ComponentFlow
 import SwiftSignalKit
 import TelegramCore
+import CoreLocation
 import MapKit
 import TelegramPresentationData
 import AccountContext
@@ -39,8 +40,7 @@ public final class OpenInOptionsScreen: ViewControllerComponentContainer {
             case let .openUrl(url):
                 openUrl(url)
             case let .openLocation(latitude, longitude, directions):
-                let placemark = MKPlacemark(coordinate: CLLocationCoordinate2DMake(latitude, longitude), addressDictionary: [:])
-                let mapItem = MKMapItem(placemark: placemark)
+                let mapItem = MKMapItem(location: CLLocation(latitude: latitude, longitude: longitude), address: nil)
                 
                 if let directions = directions {
                     let options = [MKLaunchOptionsDirectionsModeKey: directions.launchOptions]

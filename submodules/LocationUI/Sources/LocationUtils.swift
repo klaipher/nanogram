@@ -3,6 +3,7 @@ import SwiftSignalKit
 import TelegramCore
 import TelegramPresentationData
 import TelegramStringFormatting
+import CoreLocation
 import MapKit
 import AccountContext
 
@@ -144,8 +145,7 @@ public func getExpectedTravelTime(coordinate: CLLocationCoordinate2D, transportT
     return Signal { subscriber in
         subscriber.putNext(.calculating)
         
-        let destinationPlacemark = MKPlacemark(coordinate: coordinate, addressDictionary: nil)
-        let destination = MKMapItem(placemark: destinationPlacemark)
+        let destination = MKMapItem(location: CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude), address: nil)
         
         let request = MKDirections.Request()
         request.source = MKMapItem.forCurrentLocation()

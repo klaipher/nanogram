@@ -197,14 +197,14 @@ final class BusinessLocationSetupScreenComponent: Component {
                 self.state?.updated(transition: .immediate)
                 
                 self.geocodeDisposable?.dispose()
-                self.geocodeDisposable = (geocodeLocation(address: initialGeocodedLocation)
-                |> deliverOnMainQueue).startStrict(next: { [weak self] venues in
+                self.geocodeDisposable = (geocodeCoordinate(address: initialGeocodedLocation)
+                |> deliverOnMainQueue).startStrict(next: { [weak self] coordinate in
                     guard let self else {
                         return
                     }
                     self.isLoadingGeocodedAddress = false
                     self.state?.updated(transition: .immediate)
-                    self.presentLocationPicker(initialLocation: venues?.first?.location?.coordinate)
+                    self.presentLocationPicker(initialLocation: coordinate)
                 })
             } else {
                 self.presentLocationPicker(initialLocation: initialLocation)

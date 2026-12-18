@@ -164,8 +164,7 @@ public final class LocationViewController: ViewController {
             let openInOptions = availableOpenInOptions(context: context, item: item)
             if openInOptions.count == 1, let action = openInOptions.first?.action() {
                 if case let .openLocation(latitude, longitude, directions) = action {
-                    let placemark = MKPlacemark(coordinate: CLLocationCoordinate2DMake(latitude, longitude), addressDictionary: [:])
-                    let mapItem = MKMapItem(placemark: placemark)
+                    let mapItem = MKMapItem(location: CLLocation(latitude: latitude, longitude: longitude), address: nil)
                     if let title = location.venue?.title {
                         mapItem.name = title
                     } else if let peerName = peerName {
