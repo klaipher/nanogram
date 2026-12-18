@@ -60,6 +60,7 @@ swift_library(
         ":CallScreenMetalSourcesBundle",
     ],
     deps = [
+        "//submodules/ImmediateVideoRendering",
         "//submodules/Display",
         "//submodules/MetalEngine",
         "//submodules/ComponentFlow",

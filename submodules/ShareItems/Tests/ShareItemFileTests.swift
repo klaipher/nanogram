@@ -203,6 +203,19 @@ final class ShareItemFileRepresentationTests: XCTestCase {
         XCTAssertEqual(item["mimeType"] as? String, "video/mp4")
     }
 
+    func testMovieProviderWithoutVideoKeepsItsFileAndBytes() throws {
+        let source = self.sourceDirectory + "/audio.wav"
+        writeWav(path: source, seconds: 1.0)
+        let url = URL(fileURLWithPath: source)
+        let items = load([fileProvider(url: url, typeIdentifier: UTType.movie.identifier, suggestedName: "audio.wav")])
+        let item = try XCTUnwrap(items?.first)
+        let path = try XCTUnwrap(item["path"] as? String)
+        XCTAssertTrue(isInShareDirectory(path))
+        XCTAssertEqual(item["treatAsFile"] as? Bool, true)
+        XCTAssertNil(item["video"])
+        XCTAssertEqual(try Data(contentsOf: url), try Data(contentsOf: URL(fileURLWithPath: path)))
+    }
+
     func testAudioIsSentFromAFileCopy() {
         let source = self.sourceDirectory + "/memo.wav"
         writeWav(path: source, seconds: 2.0)

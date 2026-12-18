@@ -13,6 +13,7 @@ swift_library(
         "-warnings-as-errors",
     ],
     deps = [
+        "//submodules/ImmediateVideoRendering",
         "//submodules/Display",
         "//submodules/TelegramUI/Components/BatchVideoRendering",
         "//submodules/AccountContext",

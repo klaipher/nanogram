@@ -1,44 +1,12 @@
 import Foundation
 import AVKit
 import AVFoundation
+import ImmediateVideoRendering
 import CoreMedia
 import UIKit
 import Display
 import ComponentFlow
 import SwiftSignalKit
-
-private func sampleBufferFromPixelBuffer(pixelBuffer: CVPixelBuffer) -> CMSampleBuffer? {
-    var maybeFormat: CMVideoFormatDescription?
-    let status = CMVideoFormatDescriptionCreateForImageBuffer(allocator: kCFAllocatorDefault, imageBuffer: pixelBuffer, formatDescriptionOut: &maybeFormat)
-    if status != noErr {
-        return nil
-    }
-    guard let format = maybeFormat else {
-        return nil
-    }
-
-    var timingInfo = CMSampleTimingInfo(
-        duration: CMTimeMake(value: 1, timescale: 30),
-        presentationTimeStamp: CMTimeMake(value: 0, timescale: 30),
-        decodeTimeStamp: CMTimeMake(value: 0, timescale: 30)
-    )
-
-    var maybeSampleBuffer: CMSampleBuffer?
-    let bufferStatus = CMSampleBufferCreateReadyWithImageBuffer(allocator: kCFAllocatorDefault, imageBuffer: pixelBuffer, formatDescription: format, sampleTiming: &timingInfo, sampleBufferOut: &maybeSampleBuffer)
-
-    if (bufferStatus != noErr) {
-        return nil
-    }
-    guard let sampleBuffer = maybeSampleBuffer else {
-        return nil
-    }
-
-    let attachments: NSArray = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: true)! as NSArray
-    let dict: NSMutableDictionary = attachments[0] as! NSMutableDictionary
-    dict[kCMSampleAttachmentKey_DisplayImmediately as NSString] = true as NSNumber
-
-    return sampleBuffer
-}
 
 final class PrivateCallPictureInPictureView: UIView {
     private final class SampleBufferView: UIView {
@@ -75,14 +43,18 @@ final class PrivateCallPictureInPictureView: UIView {
     
     private let videoContainerView: UIView
     private let sampleBufferView: SampleBufferView
+    private var frameRenderer: ImmediateVideoRenderer?
     
     private var videoMetrics: VideoContainerView.VideoMetrics?
     private var videoDisposable: Disposable?
     
     var isRenderingEnabled: Bool = false {
         didSet {
-            if self.isRenderingEnabled != oldValue {
+            guard self.isRenderingEnabled != oldValue else { return }
+            if self.isRenderingEnabled {
                 self.updateContents()
+            } else {
+                self.frameRenderer?.flush()
             }
         }
     }
@@ -149,9 +121,10 @@ final class PrivateCallPictureInPictureView: UIView {
             self.setNeedsLayout()
         }
         
-        if let sampleBuffer = sampleBufferFromPixelBuffer(pixelBuffer: pixelBuffer) {
-            (self.sampleBufferView.layer as? AVSampleBufferDisplayLayer)?.enqueue(sampleBuffer)
+        if self.frameRenderer == nil, let layer = self.sampleBufferView.layer as? AVSampleBufferDisplayLayer {
+            self.frameRenderer = ImmediateVideoRenderer(renderer: layer.sampleBufferRenderer)
         }
+        self.frameRenderer?.enqueue(pixelBuffer)
     }
     
     func updateLayout(size: CGSize) {

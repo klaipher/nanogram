@@ -570,7 +570,7 @@ static const CGFloat TGShareImageHighQualityMaxPixelSize = 2560.0;
         return false;
     }
     CGColorSpaceRef colorSpace = CGColorSpaceCreateDeviceRGB();
-    CGContextRef context = CGBitmapContextCreate(pixels, width, height, 8, bytesPerRow, colorSpace, kCGImageAlphaNoneSkipLast | kCGBitmapByteOrder32Big);
+    CGContextRef context = CGBitmapContextCreate(pixels, width, height, 8, bytesPerRow, colorSpace, (CGBitmapInfo)kCGImageAlphaNoneSkipLast | kCGBitmapByteOrder32Big);
     CGColorSpaceRelease(colorSpace);
     if (context == NULL) {
         free(pixels);
@@ -596,18 +596,47 @@ static const CGFloat TGShareImageHighQualityMaxPixelSize = 2560.0;
         return [[MTSignal alloc] initWithGenerator:^id<MTDisposable>(MTSubscriber *subscriber)
         {
             AVURLAsset *asset = [[AVURLAsset alloc] initWithURL:url options:nil];
-            // Loaded here, off the provider's callback, so the synchronous reads below do not block on I/O.
-            [asset loadValuesAsynchronouslyForKeys:@[@"tracks", @"metadata", @"duration"] completionHandler:^{
-                [subscriber putNext:asset];
-                [subscriber putCompletion];
+            MTAtomic *finished = [[MTAtomic alloc] initWithValue:@false];
+            [asset loadTracksWithMediaType:AVMediaTypeVideo completionHandler:^(NSArray<AVAssetTrack *> *tracks, __unused NSError *error) {
+                if ([[finished value] boolValue]) {
+                    return;
+                }
+                AVAssetTrack *track = tracks.firstObject;
+                if (track == nil) {
+                    if (![[finished swap:@true] boolValue]) {
+                        [subscriber putNext:@{@"asset": asset}];
+                        [subscriber putCompletion];
+                    }
+                    return;
+                }
+                dispatch_group_t ready = dispatch_group_create();
+                dispatch_group_enter(ready);
+                [track loadValuesAsynchronouslyForKeys:@[@"naturalSize", @"preferredTransform"] completionHandler:^{
+                    dispatch_group_leave(ready);
+                }];
+                dispatch_group_enter(ready);
+                [asset loadValuesAsynchronouslyForKeys:@[@"metadata", @"duration"] completionHandler:^{
+                    dispatch_group_leave(ready);
+                }];
+                dispatch_group_notify(ready, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+                    if (![[finished swap:@true] boolValue]) {
+                        [subscriber putNext:@{@"asset": asset, @"track": track}];
+                        [subscriber putCompletion];
+                    }
+                });
             }];
-            return nil;
+            return [[MTBlockDisposable alloc] initWithBlock:^{
+                if (![[finished swap:@true] boolValue]) {
+                    [asset cancelLoading];
+                }
+            }];
         }];
     }];
-    
-    return [assetSignal mapToSignal:^MTSignal *(AVURLAsset *asset)
+
+    return [assetSignal mapToSignal:^MTSignal *(NSDictionary *loaded)
     {
-        AVAssetTrack *videoTrack = [[asset tracksWithMediaType:AVMediaTypeVideo] firstObject];
+        AVURLAsset *asset = loaded[@"asset"];
+        AVAssetTrack *videoTrack = loaded[@"track"];
         if (videoTrack == nil)
         {
             // A movie with no video track (an audio-only .mov or .m4v) is sent as a file, from its copy.

@@ -1,8 +1,9 @@
 import XCTest
 import AVFoundation
-@testable import GifVideoLayer
+import QuartzCore
+@testable import ImmediateVideoRendering
 
-final class GifFrameRendererTests: XCTestCase {
+final class ImmediateVideoRendererTests: XCTestCase {
     private func makeFrame() throws -> CMSampleBuffer {
         var buffer: CVPixelBuffer?
         XCTAssertEqual(CVPixelBufferCreate(nil, 32, 32, kCVPixelFormatType_32BGRA, [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &buffer), kCVReturnSuccess)
@@ -13,26 +14,34 @@ final class GifFrameRendererTests: XCTestCase {
 
     func testImmediateDisplayKeepsTimingAndDoesNotMutateTheDecoderFrame() throws {
         let original = try self.makeFrame()
-        let copy = try XCTUnwrap(GifFrameRenderer.immediateCopy(original))
+        let copy = try XCTUnwrap(ImmediateVideoRenderer.immediateCopy(try CMSampleBuffer(copying: original)))
         XCTAssertEqual(copy.presentationTimeStamp, original.presentationTimeStamp)
         XCTAssertEqual(copy.duration, original.duration)
         XCTAssertEqual(copy.sampleAttachments.first?[.displayImmediately] as? Bool, true)
         XCTAssertNotEqual(original.sampleAttachments.first?[.displayImmediately] as? Bool, true)
         try original.invalidate()
-        XCTAssertNil(GifFrameRenderer.immediateCopy(original))
+        XCTAssertNil(ImmediateVideoRenderer.immediateCopy(original))
     }
 
-    func testBothPathsResumeAfterFlushAndReleaseTheLayer() throws {
+    @MainActor
+    func testBothPathsResumeAfterFlushAndReleaseTheLayer() async throws {
         for useReceiver in [false, true] {
             weak var retained: AVSampleBufferDisplayLayer?
             try autoreleasepool {
                 let layer = AVSampleBufferDisplayLayer()
                 retained = layer
-                let sink = GifFrameRenderer(renderer: layer.sampleBufferRenderer, useReceiver: useReceiver)
-                let frame = try self.makeFrame()
-                XCTAssertTrue(sink.enqueue(frame))
+                let sink = ImmediateVideoRenderer(renderer: layer.sampleBufferRenderer, useReceiver: useReceiver)
+                XCTAssertTrue(sink.enqueue(try self.makeFrame()))
+                let pixels = try XCTUnwrap(self.makeFrame().imageBuffer)
                 sink.flush()
-                XCTAssertTrue(sink.enqueue(frame))
+                XCTAssertTrue(sink.enqueue(pixels))
+                sink.flush()
+                XCTAssertTrue(sink.enqueue(try self.makeFrame()))
+            }
+            CATransaction.flush()
+            for _ in 0 ..< 100 {
+                if retained == nil { break }
+                try await Task.sleep(for: .milliseconds(20))
             }
             XCTAssertNil(retained)
         }

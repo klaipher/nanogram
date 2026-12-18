@@ -1,18 +1,22 @@
-import AVFoundation
+public import AVFoundation
+public import CoreMedia
+public import CoreVideo
+import CoreFoundation
 
-final class GifFrameRenderer {
-    private let enqueueFrame: (CMSampleBuffer) -> Bool
+public final class ImmediateVideoRenderer {
+    private let enqueueFrame: (sending CMSampleBuffer) -> Bool
     private let flushFrames: () -> Void
 
-    init(renderer: AVSampleBufferVideoRenderer, useReceiver: Bool = true) {
+    public convenience init(renderer: AVSampleBufferVideoRenderer) {
+        self.init(renderer: renderer, useReceiver: true)
+    }
+
+    init(renderer: AVSampleBufferVideoRenderer, useReceiver: Bool) {
         if #available(iOS 27, macOS 27, *), useReceiver {
             let clock = AVSampleBufferRenderSynchronizer()
             let receiver = clock.sampleBufferReceiver(adding: renderer)
             clock.setRate(1, time: .zero)
-            self.enqueueFrame = { sample in
-                guard let copy = Self.immediateCopy(sample) else {
-                    return false
-                }
+            self.enqueueFrame = { (copy: sending CMSampleBuffer) in
                 // Only the new, ready copy is handed off. The decoder retains its own sample.
                 let ready = CMReadySampleBuffer(unsafeBuffer: copy)
                 switch receiver.enqueueImmediately(ready) {
@@ -32,10 +36,7 @@ final class GifFrameRenderer {
                 withExtendedLifetime(clock) { receiver.flush() }
             }
         } else {
-            self.enqueueFrame = { sample in
-                guard let copy = Self.immediateCopy(sample) else {
-                    return false
-                }
+            self.enqueueFrame = { (copy: sending CMSampleBuffer) in
                 if renderer.requiresFlushToResumeDecoding || renderer.status == .failed {
                     renderer.flush()
                 }
@@ -46,7 +47,7 @@ final class GifFrameRenderer {
         }
     }
 
-    static func immediateCopy(_ sample: CMSampleBuffer) -> sending CMSampleBuffer? {
+    static func immediateCopy(_ sample: sending CMSampleBuffer) -> sending CMSampleBuffer? {
         guard sample.isValid, sample.dataReadiness == .ready, sample.numSamples == 1,
               sample.imageBuffer != nil || sample.dataBuffer != nil,
               let copy = try? CMSampleBuffer(copying: sample), !copy.sampleAttachments.isEmpty else {
@@ -57,11 +58,24 @@ final class GifFrameRenderer {
     }
 
     @discardableResult
-    func enqueue(_ sample: CMSampleBuffer) -> Bool {
+    public func enqueue(_ sample: sending CMSampleBuffer) -> Bool {
+        guard let copy = Self.immediateCopy(sample) else { return false }
+        return self.enqueueFrame(copy)
+    }
+
+    @discardableResult
+    public func enqueue(_ pixelBuffer: sending CVPixelBuffer) -> Bool {
+        let timing = CMSampleTimingInfo(duration: CMTime(value: 1, timescale: 30), presentationTimeStamp: .zero, decodeTimeStamp: .zero)
+        guard let format = try? CMVideoFormatDescription(imageBuffer: pixelBuffer),
+              let sample = try? CMSampleBuffer(imageBuffer: pixelBuffer, formatDescription: format, sampleTiming: timing),
+              !sample.sampleAttachments.isEmpty else {
+            return false
+        }
+        sample.sampleAttachments[0][.displayImmediately] = true as CFBoolean
         return self.enqueueFrame(sample)
     }
 
-    func flush() {
+    public func flush() {
         self.flushFrames()
     }
 

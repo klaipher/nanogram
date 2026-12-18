@@ -5,6 +5,7 @@ import BatchVideoRendering
 import AccountContext
 import TelegramCore
 import AVFoundation
+import ImmediateVideoRendering
 import SwiftSignalKit
 import PhotoResources
 
@@ -148,7 +149,7 @@ open class GifVideoLayer: AVSampleBufferDisplayLayer, BatchVideoRenderingContext
         }
     }
     
-    private lazy var frameRenderer = GifFrameRenderer(renderer: self.sampleBufferRenderer)
+    private lazy var frameRenderer = ImmediateVideoRenderer(renderer: self.sampleBufferRenderer)
 
     public func setSampleBuffer(sampleBuffer: CMSampleBuffer) {
         self.frameRenderer.enqueue(sampleBuffer)

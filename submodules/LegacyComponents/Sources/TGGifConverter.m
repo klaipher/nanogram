@@ -54,7 +54,7 @@ static BOOL TGGifDrawImage(CGImageRef image, CVPixelBufferRef buffer, UIImage **
     CGContextRef context = NULL;
     if (base != NULL && colorSpace != NULL) {
         context = CGBitmapContextCreate(base, width, height, 8, CVPixelBufferGetBytesPerRow(buffer),
-                                        colorSpace, kCGBitmapByteOrder32Little | kCGImageAlphaPremultipliedFirst);
+                                        colorSpace, kCGBitmapByteOrder32Little | (CGBitmapInfo)kCGImageAlphaPremultipliedFirst);
     }
     BOOL drawn = context != NULL;
     if (drawn) {
