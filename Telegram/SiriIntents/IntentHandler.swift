@@ -151,7 +151,7 @@ private final class SiriExtensionEnvironment {
         
         initializeAccountManagement()
         
-        guard let parameters = try? SessionStorage.open(rootPath: rootPath, appGroup: appGroupName, owner: false) else {
+        guard let parameters = try? SessionStorage.open(rootPath: rootPath, accessGroup: BuildConfig.sessionAccessGroup, owner: false) else {
             return nil
         }
         self.encryptionParameters = parameters

@@ -147,6 +147,9 @@ final class AccountManagerImpl<Types: AccountManagerTypes> {
     /// (Nanogram 13.1.1 (202611020509), MetricKit SIGTRAP in `WidgetIntentHandler.init`); upstream
     /// 13.5 fixed the same crash with this optional result, which replaced our `([], nil)`.
     static func getCurrentRecords(basePath: String, encryptionParameters: ValueBoxEncryptionParameters? = nil) -> (records: [AccountRecord<Types.Attribute>], currentId: AccountRecordId?)? {
+        if encryptionParameters?.sessionProtection == nil && ValueBoxEncryptionParameters.requiresSessionProtection(basePath: basePath) {
+            return nil
+        }
         let atomicStatePath = "\(basePath)/atomic-state"
         do {
             let data = try AccountStateFiles(protection: encryptionParameters?.sessionProtection).read(atomicStatePath)
@@ -168,6 +171,9 @@ final class AccountManagerImpl<Types: AccountManagerTypes> {
     }
     
     func mediaEncryptionKey(canCreate: Bool) -> MediaBoxEncryptionKey? {
+        if let key = self.stateFiles.protection?.sessionMediaKey(scope: "accounts-metadata") {
+            return key
+        }
         if let key = self.legacyMetadataTable.getMediaEncryptionKey() {
             return key
         }
@@ -196,6 +202,9 @@ final class AccountManagerImpl<Types: AccountManagerTypes> {
         
         self.queue = queue
         self.basePath = basePath
+        if encryptionParameters?.sessionProtection == nil && ValueBoxEncryptionParameters.requiresSessionProtection(basePath: basePath) {
+            return nil
+        }
         self.stateFiles = AccountStateFiles(protection: encryptionParameters?.sessionProtection)
         self.atomicStatePath = "\(basePath)/atomic-state"
         self.loginTokensPath = "\(basePath)/login-tokens"

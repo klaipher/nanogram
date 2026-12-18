@@ -215,7 +215,7 @@ final class InMemoryKeychain: NSObject, MTKeychain {
     private var storage: [String: Data] = [:]
 
     func setObject(_ object: Any!, forKey aKey: String!, group: String!) {
-        guard let object = object, let data = try? NSKeyedArchiver.archivedData(withRootObject: object, requiringSecureCoding: false) else {
+        guard let object = object, let data = try? NSKeyedArchiver.archivedData(withRootObject: object, requiringSecureCoding: true) else {
             return
         }
         self.lock.lock()
@@ -227,7 +227,13 @@ final class InMemoryKeychain: NSObject, MTKeychain {
         self.lock.lock()
         let data = self.storage[group + ":" + aKey]
         self.lock.unlock()
-        return data.flatMap { MTDeprecated.unarchiveDeprecated(with: $0) }
+        guard let data else {
+            return nil
+        }
+        if group == "primes" || aKey == "globalTimeDifference" {
+            return try? NSKeyedUnarchiver.unarchivedObject(ofClass: NSNumber.self, from: data)
+        }
+        return MTKeychainArchive.dictionary(from: data, forKey: aKey)
     }
 
     func dictionary(forKey aKey: String!, group: String!) -> [AnyHashable: Any]? {

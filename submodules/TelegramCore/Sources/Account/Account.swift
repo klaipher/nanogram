@@ -363,7 +363,7 @@ public func accountWithId(accountManager: AccountManager<TelegramAccountManagerT
                             }
                             
                             transaction.setState(backupState)
-                            if let data = try? NSKeyedArchiver.archivedData(withRootObject: dict, requiringSecureCoding: false) {
+                            if let data = try? NSKeyedArchiver.archivedData(withRootObject: dict, requiringSecureCoding: true) {
                                 transaction.setKeychainEntry(data, forKey: "persistent:datacenterAuthInfoById")
                             }
                         }
@@ -1182,7 +1182,7 @@ public func accountBackupData(postbox: Postbox) -> Signal<AccountBackupData?, No
         guard let authInfoData = transaction.keychainEntryForKey("persistent:datacenterAuthInfoById") else {
             return nil
         }
-        guard let authInfo = MTDeprecated.unarchiveDeprecated(with: authInfoData) as? NSDictionary else {
+        guard let authInfo = MTKeychainArchive.dictionary(from: authInfoData, forKey: "datacenterAuthInfoById") as NSDictionary? else {
             return nil
         }
         guard let datacenterAuthInfo = authInfo.object(forKey: state.masterDatacenterId as NSNumber) as? MTDatacenterAuthInfo else {

@@ -1852,11 +1852,11 @@ class Keychain: NSObject, MTKeychain {
     }
     
     func setObject(_ object: Any!, forKey aKey: String!, group: String!) {
-        guard let object = object else {
+        guard let object, let group, let aKey else {
             return
         }
         MTContext.perform(objCTry: {
-            if let data = try? NSKeyedArchiver.archivedData(withRootObject: object, requiringSecureCoding: false) {
+            if let data = try? NSKeyedArchiver.archivedData(withRootObject: object, requiringSecureCoding: true) {
                 self.set(group + ":" + aKey, data)
             }
         })
@@ -1866,33 +1866,23 @@ class Keychain: NSObject, MTKeychain {
         guard let aKey = aKey, let group = group else {
             return nil
         }
-        if let data = self.get(group + ":" + aKey) {
-            var result: NSDictionary?
-            result = MTDeprecated.unarchiveDeprecated(with: data as Data) as? NSDictionary
-            if let result = result {
-                return result as? [AnyHashable : Any]
-            }
-            assertionFailure("Unexpected keychain entry type")
-        }
-        return nil
-    }
-    
-    func number(forKey aKey: String!, group: String!) -> NSNumber? {
-        guard let aKey = aKey, let group = group else {
+        guard let data = self.get(group + ":" + aKey) else {
             return nil
         }
-        if let data = self.get(group + ":" + aKey) {
-            var result: NSNumber?
-            result = MTDeprecated.unarchiveDeprecated(with: data as Data) as? NSNumber
-            if let result = result {
-                return result
-            }
-            assertionFailure("Unexpected keychain entry type")
-        }
-        return nil
+        return MTKeychainArchive.dictionary(from: data, forKey: aKey)
     }
-    
+
+    func number(forKey aKey: String!, group: String!) -> NSNumber? {
+        guard let aKey, let group, let data = self.get(group + ":" + aKey) else {
+            return nil
+        }
+        return try? NSKeyedUnarchiver.unarchivedObject(ofClass: NSNumber.self, from: data)
+    }
+
     func removeObject(forKey aKey: String!, group: String!) {
+        guard let group, let aKey else {
+            return
+        }
         self.remove(group + ":" + aKey)
     }
 }

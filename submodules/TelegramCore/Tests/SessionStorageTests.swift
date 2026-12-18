@@ -115,6 +115,31 @@ final class SessionStorageTests: XCTestCase {
         XCTAssertEqual(first.salt.data, second.salt.data)
     }
 
+    func testMediaKeySeparatedByAccountAndStableAcrossProcesses() throws {
+        let first = try SessionStorage.open(root: self.root, store: self.store, owner: true)
+        let second = try SessionStorage.open(root: self.root, store: self.store, owner: false)
+        let account = try XCTUnwrap(first.sessionProtection?.sessionMediaKey(scope: "account-1"))
+        XCTAssertTrue(account.protectWrites)
+        XCTAssertEqual(account, second.sessionProtection?.sessionMediaKey(scope: "account-1"))
+        XCTAssertNotEqual(account.key, first.key.data)
+        XCTAssertNotEqual(account.key, first.sessionProtection?.sessionMediaKey(scope: "account-2")?.key)
+        XCTAssertNotEqual(account.key, first.sessionProtection?.sessionMediaKey(scope: "accounts-metadata")?.key)
+    }
+
+    func testMigrationRetriesWithoutReplacingKeysOrAdmittingExtensions() throws {
+        let database = self.root.appendingPathComponent("account-42/postbox/db")
+        try FileManager.default.createDirectory(at: database, withIntermediateDirectories: true)
+        let invalid = database.appendingPathComponent("db_sqlite")
+        let bytes = Data(repeating: 5, count: 4096)
+        try bytes.write(to: invalid)
+        let old = Data(repeating: 19, count: 48)
+        try old.write(to: self.root.appendingPathComponent(".tempkey"))
+        XCTAssertThrowsError(try SessionStorage.open(root: self.root, store: self.store, owner: true))
+        XCTAssertEqual(try Data(contentsOf: invalid), bytes)
+        XCTAssertThrowsError(try SessionStorage.open(root: self.root, store: self.store, owner: false))
+        XCTAssertEqual(self.store.items.count, 1)
+    }
+
     func testContextAndAuthentication() throws {
         let cipher = try SessionCipher(key: Data(repeating: 1, count: 32))
         let message = Data(repeating: 5, count: 256)

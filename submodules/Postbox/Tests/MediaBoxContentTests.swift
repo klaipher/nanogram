@@ -126,6 +126,21 @@ final class MediaBoxContentTests: XCTestCase {
         XCTAssertNil(MediaBoxContent.read(path: self.basePath + "/missing"))
     }
 
+    #if os(iOS)
+    func testURLOnlyConsumerReceivesAProtectedCopy() throws {
+        let data = MediaBoxContentTests.payload(40_000)
+        let (box, stored) = self.storeEncrypted(data)
+        let resource = try XCTUnwrap(self.completeResourceData(box, "resource"))
+        XCTAssertEqual(resource.storagePath, stored)
+        let copy = resource.path
+        XCTAssertNotEqual(copy, stored)
+        XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: copy)), data)
+        XCTAssertTrue(self.hasHeader(stored))
+        MediaBoxPlaintextLeaseStore.shared.purge(sourcePaths: [stored])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: copy))
+    }
+    #endif
+
     func testAKeylessBoxNeverHandsOutCiphertext() {
         let data = MediaBoxContentTests.payload(5000)
         let (_, path) = self.storeEncrypted(data)

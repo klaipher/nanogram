@@ -26,9 +26,27 @@ public struct ValueBoxFullTextTable {
 public protocol SessionDataProtection: AnyObject {
     func seal(_ data: Data, context: Data) throws -> Data
     func open(_ data: Data, context: Data) throws -> Data
+    func sessionMediaKey(scope: String) -> MediaBoxEncryptionKey?
+}
+
+public extension SessionDataProtection {
+    // macOS already stores MediaBox keys in its encrypted databases.
+    func sessionMediaKey(scope: String) -> MediaBoxEncryptionKey? {
+        return nil
+    }
 }
 
 public struct ValueBoxEncryptionParameters {
+    /// Only the iOS app group uses this layout. Test stores, scratch databases
+    /// and the independently provisioned macOS profiles have their own policy.
+    public static func requiresSessionProtection(basePath: String) -> Bool {
+        #if os(iOS)
+        return URL(fileURLWithPath: basePath).standardizedFileURL.pathComponents.contains("telegram-data")
+        #else
+        return false
+        #endif
+    }
+
     public struct Key {
         public let data: Data
         

@@ -1162,17 +1162,24 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         self.pushRegistry = pushRegistry
         pushRegistry.delegate = self
 
+        if buildConfig.isICloudEnabled {
+            Queue.concurrentDefaultQueue().async {
+                // Never import the old token list, even on a restored device.
+                NSUbiquitousKeyValueStore.default.removeObject(forKey: "T_SLTokens")
+            }
+        }
         self.registerDatabaseCleanup(baseAppBundleId: baseAppBundleId)
-        self.openSessionStorage(rootPath: rootPath, appGroup: appGroupName) { parameters, manager in
+        self.openSessionStorage(rootPath: rootPath) { parameters, manager in
             self.finishSessionLaunch(application: application, appGroupUrl: appGroupUrl, rootPath: rootPath, baseAppBundleId: baseAppBundleId, buildConfig: buildConfig, isUITest: isUITest, launchStartTime: launchStartTime, clearNotificationsManager: clearNotificationsManager, applicationBindings: applicationBindings, networkArguments: networkArguments, encryptionParameters: parameters, accountManager: manager)
         }
         return true
     }
 
-    private func openSessionStorage(rootPath: String, appGroup: String, retryOnce: Bool = true, completion: @escaping (ValueBoxEncryptionParameters, AccountManager<TelegramAccountManagerTypes>) -> Void) {
+    private func openSessionStorage(rootPath: String, retryOnce: Bool = true, completion: @escaping (ValueBoxEncryptionParameters, AccountManager<TelegramAccountManagerTypes>) -> Void) {
         Queue.concurrentDefaultQueue().async {
+            MediaBoxPlaintextLeaseStore.shared.removeAbandonedProcessDirectories()
             let result = Result {
-                try SessionStorage.open(rootPath: rootPath, appGroup: appGroup, owner: true)
+                try SessionStorage.open(rootPath: rootPath, accessGroup: BuildConfig.sessionAccessGroup, owner: true)
             }
             let parameters = try? result.get()
             let manager: AccountManager<TelegramAccountManagerTypes>? = parameters.flatMap { parameters in
@@ -1183,7 +1190,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             Queue.mainQueue().async {
                 guard let parameters, let manager else {
                     let retry: () -> Void = { [weak self] in
-                        self?.openSessionStorage(rootPath: rootPath, appGroup: appGroup, completion: completion)
+                        self?.openSessionStorage(rootPath: rootPath, completion: completion)
                     }
                     if !UIApplication.shared.isProtectedDataAvailable {
                         self.pendingSessionUnlock = retry
@@ -1191,7 +1198,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                     }
                     if retryOnce {
                         Queue.mainQueue().after(0.4) {
-                            self.openSessionStorage(rootPath: rootPath, appGroup: appGroup, retryOnce: false, completion: completion)
+                            self.openSessionStorage(rootPath: rootPath, retryOnce: false, completion: completion)
                         }
                         return
                     }

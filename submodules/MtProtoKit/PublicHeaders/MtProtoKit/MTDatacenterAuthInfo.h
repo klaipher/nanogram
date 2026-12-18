@@ -1,6 +1,6 @@
 #import <Foundation/Foundation.h>
 
-@interface MTDatacenterAuthKey: NSObject <NSCoding>
+@interface MTDatacenterAuthKey: NSObject <NSSecureCoding>
 
 @property (nonatomic, strong, readonly) NSData *authKey;
 @property (nonatomic, readonly) int64_t authKeyId;
@@ -17,7 +17,7 @@ typedef NS_ENUM(int64_t, MTDatacenterAuthInfoSelector) {
     MTDatacenterAuthInfoSelectorEphemeralMedia
 };
 
-@interface MTDatacenterAuthInfo : NSObject <NSCoding>
+@interface MTDatacenterAuthInfo : NSObject <NSSecureCoding>
 
 @property (nonatomic, strong, readonly) NSData *authKey;
 @property (nonatomic, readonly) int64_t authKeyId;

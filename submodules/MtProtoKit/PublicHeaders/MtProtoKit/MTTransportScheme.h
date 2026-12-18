@@ -8,7 +8,7 @@
 @protocol MTTransportDelegate;
 @class MTNetworkUsageCalculationInfo;
 
-@interface MTTransportScheme : NSObject <NSCoding>
+@interface MTTransportScheme : NSObject <NSSecureCoding>
 
 @property (nonatomic, strong, readonly) Class _Nonnull transportClass;
 @property (nonatomic, strong, readonly) MTDatacenterAddress * _Nonnull address;

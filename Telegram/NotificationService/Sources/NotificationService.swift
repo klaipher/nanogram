@@ -1203,7 +1203,7 @@ private final class NotificationServiceHandler {
             defaultLoggingSettings = LoggingSettings(logToFile: true, logToConsole: false, redactSensitiveData: true)
         }
 
-        guard let parameters = try? SessionStorage.open(rootPath: rootPath, appGroup: appGroupName, owner: false) else {
+        guard let parameters = try? SessionStorage.open(rootPath: rootPath, accessGroup: BuildConfig.sessionAccessGroup, owner: false) else {
             applyLoggingSettings(defaultLoggingSettings)
             queue.async { completed() }
             return nil

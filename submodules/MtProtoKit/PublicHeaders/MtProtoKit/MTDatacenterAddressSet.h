@@ -4,7 +4,7 @@
 
 @class MTDatacenterAddress;
 
-@interface MTDatacenterAddressSet : NSObject <NSCoding>
+@interface MTDatacenterAddressSet : NSObject <NSSecureCoding>
 
 @property (nonatomic, strong, readonly) NSArray *addressList;
 

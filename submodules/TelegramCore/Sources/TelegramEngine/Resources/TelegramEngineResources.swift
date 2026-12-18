@@ -163,7 +163,7 @@ public final class EngineMediaResource: Equatable {
 
         @available(macOS, deprecated, message: "The file may be encrypted: use read(), reader(), lease(fileName:) or export(to:), or storagePath for file management")
         public var path: String {
-            return self.storagePath
+            return MediaBoxContent.readablePath(self.storagePath) ?? "/dev/null/unavailable-media"
         }
 
         public var mediaResourceData: MediaResourceData {
@@ -552,7 +552,7 @@ public extension TelegramEngine {
 
         @available(macOS, deprecated, message: "The file may be encrypted: read it with MediaBoxContent, or use the StoragePath variant for file management")
         public func cachedRepresentationCompletePath(id: EngineMediaResource.Id, representation: EngineMediaResourceRepresentation) -> String {
-            return self.cachedRepresentationStoragePath(id: id, representation: representation)
+            return MediaBoxContent.readablePath(self.cachedRepresentationStoragePath(id: id, representation: representation)) ?? "/dev/null/unavailable-media"
         }
 
         public func cachedRepresentationStoragePath(id: EngineMediaResource.Id, representation: EngineMediaResourceRepresentation) -> String {
@@ -565,7 +565,7 @@ public extension TelegramEngine {
 
         @available(macOS, deprecated, message: "The file may be encrypted: read it with MediaBoxContent, or use the StoragePath variant for file management")
         public func cachedRepresentationPath(id: String, representationId: String, keepDuration: EngineCachedMediaRepresentationKeepDuration) -> String {
-            return self.cachedRepresentationStoragePath(id: id, representationId: representationId, keepDuration: keepDuration)
+            return MediaBoxContent.readablePath(self.cachedRepresentationStoragePath(id: id, representationId: representationId, keepDuration: keepDuration)) ?? "/dev/null/unavailable-media"
         }
 
         public func cachedRepresentationStoragePath(id: String, representationId: String, keepDuration: EngineCachedMediaRepresentationKeepDuration) -> String {
@@ -594,7 +594,7 @@ public extension TelegramEngine {
 
         @available(macOS, deprecated, message: "The file may be encrypted: read it with MediaBoxContent, or use the StoragePath variant for file management")
         public func resourcePath(resource: EngineMediaResource) -> String {
-            return self.resourceStoragePath(resource: resource)
+            return MediaBoxContent.readablePath(self.resourceStoragePath(resource: resource)) ?? "/dev/null/unavailable-media"
         }
 
         public func resourceStoragePath(resource: EngineMediaResource) -> String {
@@ -607,7 +607,7 @@ public extension TelegramEngine {
 
         @available(macOS, deprecated, message: "The file may be encrypted: read it with MediaBoxContent, or use the StoragePath variant for file management")
         public func completedResourcePath(id: EngineMediaResource.Id, pathExtension: String? = nil) -> String? {
-            return self.completedResourceStoragePath(id: id, pathExtension: pathExtension)
+            return self.completedResourceStoragePath(id: id, pathExtension: pathExtension).flatMap { MediaBoxContent.readablePath($0) }
         }
 
         public func completedResourceStoragePath(id: EngineMediaResource.Id, pathExtension: String? = nil) -> String? {

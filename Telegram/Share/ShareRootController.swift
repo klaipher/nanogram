@@ -75,7 +75,7 @@ class ShareRootController: UIViewController {
             
             let rootPath = appGroupUrl.path + "/telegram-data"
             
-            guard let encryptionParameters = try? SessionStorage.open(rootPath: rootPath, appGroup: appGroupName, owner: false) else {
+            guard let encryptionParameters = try? SessionStorage.open(rootPath: rootPath, accessGroup: BuildConfig.sessionAccessGroup, owner: false) else {
                 self.extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
                 return
             }

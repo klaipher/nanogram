@@ -91,7 +91,7 @@ public enum MediaBoxContent {
 
     static func read(_ reader: MediaBoxFileReader, offset: Int64, count: Int64) -> Data? {
         let lowerBound = min(max(0, offset), reader.contentSize)
-        let upperBound = min(max(lowerBound, offset + max(0, count)), reader.contentSize)
+        let upperBound = lowerBound + min(max(0, count), reader.contentSize - lowerBound)
         if lowerBound == 0 && upperBound == reader.contentSize {
             return reader.readAll()
         }
@@ -104,7 +104,10 @@ public enum MediaBoxContent {
             return result
         }
         let readCount = result.withUnsafeMutableBytes { bytes -> Int in
-            return reader.read(bytes.baseAddress!, count: length, at: lowerBound)
+            guard let base = bytes.baseAddress else {
+                return 0
+            }
+            return reader.read(base, count: length, at: lowerBound)
         }
         if readCount != length {
             return nil
@@ -150,7 +153,11 @@ public enum MediaBoxContent {
         }
         var success = true
         let chunkSize = 1024 * 1024
-        let buffer = malloc(chunkSize)!
+        guard let buffer = malloc(chunkSize) else {
+            close(destination)
+            unlink(temporaryPath)
+            return false
+        }
         var offset: Int64 = 0
         while offset < reader.contentSize {
             let count = min(chunkSize, Int(reader.contentSize - offset))
@@ -335,6 +342,17 @@ public enum MediaBoxContent {
         return MediaBoxPlaintextLeaseStore.shared.lease(sourcePath: path, fileName: fileName)
     }
 
+    /// Bridge for iOS clients that still require a file URL. Streaming and
+    /// byte consumers should use storagePath with a reader, or read() directly.
+    public static func readablePath(_ path: String) -> String? {
+        #if os(iOS)
+        if self.isProtected(path: path) {
+            return self.temporaryCopy(path: path, fileName: (path as NSString).lastPathComponent, keepAlive: 120)
+        }
+        #endif
+        return path
+    }
+
     public static func temporaryCopy(path: String, fileName: String, keepAlive: Double = 60 * 60) -> String? {
         guard let lease = MediaBoxContent.lease(path: path, fileName: fileName) else {
             return nil
@@ -512,6 +530,16 @@ public final class MediaBoxPlaintextLeaseStore {
         guard mkdir(directory, S_IRWXU) == 0 else {
             return nil
         }
+        #if os(iOS)
+        do {
+            // Use the data-protection class on the directory before the first
+            // clear byte is written. Already-open file handles survive locking.
+            try FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUnlessOpen], ofItemAtPath: directory)
+        } catch {
+            try? FileManager.default.removeItem(atPath: directory)
+            return nil
+        }
+        #endif
         let path = (directory as NSString).appendingPathComponent(name)
         let isDecryptedCopy: Bool
         if reader.isEncrypted {

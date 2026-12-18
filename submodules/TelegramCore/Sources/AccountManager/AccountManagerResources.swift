@@ -30,12 +30,12 @@ public final class AccountManagerResources {
 
     @available(macOS, deprecated, message: "The file may be encrypted: read it with MediaBoxContent, or use the StoragePath variant for file management")
     public func completedResourcePath(resource: EngineMediaResource, pathExtension: String? = nil) -> String? {
-        return self.completedResourceStoragePath(resource: resource, pathExtension: pathExtension)
+        return self.completedResourceStoragePath(resource: resource, pathExtension: pathExtension).flatMap { MediaBoxContent.readablePath($0) }
     }
 
     @available(macOS, deprecated, message: "The file may be encrypted: read it with MediaBoxContent, or use the StoragePath variant for file management")
     public func completedResourcePath(id: EngineMediaResource.Id, pathExtension: String? = nil) -> String? {
-        return self.completedResourceStoragePath(id: id, pathExtension: pathExtension)
+        return self.completedResourceStoragePath(id: id, pathExtension: pathExtension).flatMap { MediaBoxContent.readablePath($0) }
     }
 
     public func completedResourceStoragePath(resource: EngineMediaResource, pathExtension: String? = nil) -> String? {

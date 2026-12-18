@@ -2,7 +2,7 @@
 
 #import <Foundation/Foundation.h>
 
-@interface MTDatacenterSaltInfo : NSObject <NSCoding>
+@interface MTDatacenterSaltInfo : NSObject <NSSecureCoding>
 
 @property (nonatomic, readonly) int64_t salt;
 @property (nonatomic, readonly) int64_t firstValidMessageId;

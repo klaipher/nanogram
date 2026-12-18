@@ -63,7 +63,7 @@ public struct MediaResourceData: Equatable {
 
     @available(macOS, deprecated, message: "The file may be encrypted: use read(), reader(), lease(fileName:) or export(to:), or storagePath for file management")
     public var path: String {
-        return self.storagePath
+        return MediaBoxContent.readablePath(self.storagePath) ?? "/dev/null/unavailable-media"
     }
 }
 
@@ -272,14 +272,14 @@ public final class MediaBox {
         self.encryption.keyProvider = {
             return key
         }
-        self.encryption.encryptsWrites = MediaBox.encryptsNewMediaByDefault
+        self.encryption.encryptsWrites = key.protectWrites || MediaBox.encryptsNewMediaByDefault
         var replacedKey = false
         if self.isMainProcess && recordedKeyId != key.id {
             replacedKey = recordedKeyId != nil
             let id = key.id
             let _ = try? Data([UInt8(id & 0xff), UInt8((id >> 8) & 0xff), UInt8((id >> 16) & 0xff), UInt8((id >> 24) & 0xff)]).write(to: URL(fileURLWithPath: markerPath), options: [.atomic])
         }
-        if self.isMainProcess && MediaBox.encryptsNewMediaByDefault {
+        if self.isMainProcess && self.encryption.encryptsWrites {
             let basePath = self.basePath
             if replacedKey {
                 postboxLog("MediaBoxEncryption: \(basePath) has a new key, files sealed with the previous one are removed")
@@ -435,7 +435,7 @@ public final class MediaBox {
     
     @available(macOS, deprecated, message: "The file may be encrypted: read it with MediaBoxContent, or use the StoragePath variant for file management")
     public func cachedRepresentationPathForId(_ id: String, representationId: String, keepDuration: CachedMediaRepresentationKeepDuration) -> String {
-        return self.cachedRepresentationStoragePathForId(id, representationId: representationId, keepDuration: keepDuration)
+        return MediaBoxContent.readablePath(self.cachedRepresentationStoragePathForId(id, representationId: representationId, keepDuration: keepDuration)) ?? "/dev/null/unavailable-media"
     }
 
     public func cachedRepresentationStoragePathForId(_ id: String, representationId: String, keepDuration: CachedMediaRepresentationKeepDuration) -> String {
@@ -451,7 +451,7 @@ public final class MediaBox {
     
     @available(macOS, deprecated, message: "The file may be encrypted: read it with MediaBoxContent, or use the StoragePath variant for file management")
     public func cachedRepresentationCompletePath(_ id: MediaResourceId, representation: CachedMediaResourceRepresentation) -> String {
-        return self.cachedRepresentationStoragePath(id, representation: representation)
+        return MediaBoxContent.readablePath(self.cachedRepresentationStoragePath(id, representation: representation)) ?? "/dev/null/unavailable-media"
     }
 
     public func cachedRepresentationStoragePath(_ id: MediaResourceId, representation: CachedMediaResourceRepresentation) -> String {
@@ -467,7 +467,7 @@ public final class MediaBox {
     
     @available(macOS, deprecated, message: "The file may be encrypted: read it with MediaBoxContent, or use the StoragePath variant for file management")
     public func cachedRepresentationCompletePath(_ id: MediaResourceId, keepDuration: CachedMediaRepresentationKeepDuration, representationId: String) -> String {
-        return self.cachedRepresentationStoragePath(id, keepDuration: keepDuration, representationId: representationId)
+        return MediaBoxContent.readablePath(self.cachedRepresentationStoragePath(id, keepDuration: keepDuration, representationId: representationId)) ?? "/dev/null/unavailable-media"
     }
 
     public func cachedRepresentationStoragePath(_ id: MediaResourceId, keepDuration: CachedMediaRepresentationKeepDuration, representationId: String) -> String {
@@ -914,7 +914,7 @@ public final class MediaBox {
     
     @available(macOS, deprecated, message: "The file may be encrypted: read it with MediaBoxContent, or use the StoragePath variant for file management")
     public func resourcePath(_ resource: MediaResource) -> String {
-        return self.resourceStoragePath(resource)
+        return MediaBoxContent.readablePath(self.resourceStoragePath(resource)) ?? "/dev/null/unavailable-media"
     }
 
     public func resourceStoragePath(_ resource: MediaResource) -> String {
@@ -924,7 +924,7 @@ public final class MediaBox {
     
     @available(macOS, deprecated, message: "The file may be encrypted: read it with MediaBoxContent, or use the StoragePath variant for file management")
     public func completedResourcePath(_ resource: MediaResource, pathExtension: String? = nil) -> String? {
-        return self.completedResourceStoragePath(resource, pathExtension: pathExtension)
+        return self.completedResourceStoragePath(resource, pathExtension: pathExtension).flatMap { MediaBoxContent.readablePath($0) }
     }
 
     public func completedResourceStoragePath(_ resource: MediaResource, pathExtension: String? = nil) -> String? {
@@ -933,7 +933,7 @@ public final class MediaBox {
     
     @available(macOS, deprecated, message: "The file may be encrypted: read it with MediaBoxContent, or use the StoragePath variant for file management")
     public func completedResourcePath(id: MediaResourceId, pathExtension: String? = nil) -> String? {
-        return self.completedResourceStoragePath(id: id, pathExtension: pathExtension)
+        return self.completedResourceStoragePath(id: id, pathExtension: pathExtension).flatMap { MediaBoxContent.readablePath($0) }
     }
 
     public func completedResourceStoragePath(id: MediaResourceId, pathExtension: String? = nil) -> String? {

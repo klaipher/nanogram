@@ -31,6 +31,68 @@ class SessionStorageTests(unittest.TestCase):
         source = (ROOT / "submodules/Postbox/Sources/Postbox.swift").read_text()
         self.assertLess(source.index("KeychainTable.prepareProtection"), source.index("subscriber.putNext(.postbox(Postbox("))
 
+    def test_tokens_are_local_and_legacy_cloud_copy_is_only_removed(self):
+        text = (ROOT / "submodules/TelegramCore/Sources/Authorization.swift").read_text()
+        self.assertNotIn("NSUbiquitousKeyValueStore", text)
+        app = (ROOT / "submodules/TelegramUI/Sources/AppDelegate.swift").read_text()
+        self.assertIn('removeObject(forKey: "T_SLTokens")', app)
+        self.assertIn("transaction.setStoredLoginTokens(tokens)", text)
+        self.assertIn("transaction.getStoredLoginTokens()", text)
+
+    def test_session_decoders_use_secure_coding(self):
+        for name in ("Account/Account.swift", "Network/Network.swift"):
+            source = (ROOT / "submodules/TelegramCore/Sources" / name).read_text()
+            self.assertNotIn("requiringSecureCoding: false", source.split("class Keychain:")[-1])
+            self.assertNotIn("MTDeprecated.unarchiveDeprecated", source.split("class Keychain:")[-1])
+        for name in ("MTDatacenterAuthInfo", "MTDatacenterSaltInfo", "MTDatacenterAddress", "MTDatacenterAddressSet", "MTTransportScheme", "MTTransportSchemeStats"):
+            text = (ROOT / "submodules/MtProtoKit/Sources" / (name + ".m")).read_text()
+            self.assertIn("supportsSecureCoding", text, name)
+            self.assertNotIn("decodeObjectForKey:", text, name)
+
+    def test_plaintext_database_key_writer_is_retired(self):
+        source = (ROOT / "submodules/BuildConfig/Sources/BuildConfig.m").read_text()
+        self.assertFalse('stringByAppendingPathComponent:@".tempkey"' in source)
+
+    def test_protected_storage_cannot_open_without_vault(self):
+        box = (ROOT / "submodules/Postbox/Sources/Postbox.swift").read_text()
+        opening = box[box.index("public func openPostbox("):]
+        self.assertTrue("requiresSessionProtection" in opening.split("SqliteValueBox(")[0])
+        manager = (ROOT / "submodules/TelegramCore/Sources/AccountManager/AccountManagerImpl.swift").read_text()
+        self.assertGreaterEqual(manager.count("requiresSessionProtection"), 2)
+
+    def test_media_encryption_bound_to_session(self):
+        vault = (ROOT / "submodules/TelegramCore/Sources/AccountManager/SessionStorage.swift").read_text()
+        self.assertTrue("HKDF<SHA256>" in vault)
+        for name in ("Postbox/Sources/Postbox.swift", "TelegramCore/Sources/AccountManager/AccountManagerImpl.swift"):
+            self.assertTrue("sessionMediaKey" in (ROOT / "submodules" / name).read_text(), name)
+
+    def test_owner_validates_database_conversion_before_activation(self):
+        vault = (ROOT / "submodules/TelegramCore/Sources/AccountManager/SessionStorage.swift").read_text()
+        self.assertTrue("SqliteValueBox.migrateDatabaseEncryption" in vault)
+        self.assertLess(vault.index("try migrateSessionDatabases("), vault.index("item[0] = 1"))
+
+    def test_session_group_is_wired_to_every_reader(self):
+        for path in ("Telegram/Share/ShareRootController.swift",
+                     "Telegram/SiriIntents/IntentHandler.swift",
+                     "Telegram/WidgetKitWidget/TodayViewController.swift",
+                     "Telegram/NotificationService/Sources/NotificationService.swift",
+                     "submodules/TelegramUI/Sources/AppDelegate.swift"):
+            source = (ROOT / path).read_text()
+            self.assertIn("accessGroup: BuildConfig.sessionAccessGroup", source, path)
+        self.assertIn("{telegram_team_id}.{telegram_bundle_id}.sessions", (ROOT / "Telegram/BUILD").read_text())
+        self.assertIn("{}.{}.sessions", (ROOT / "submodules/BuildConfig/BUILD").read_text())
+
+    def test_encrypted_video_does_not_export_a_temporary_movie(self):
+        base = ROOT / "submodules/TelegramUniversalVideoContent/Sources"
+        node = (base / "PlatformVideoContent.swift").read_text()
+        loader = (base / "ProtectedVideoLoader.swift").read_text()
+        self.assertIn("completedResourceStoragePath(", node)
+        self.assertIn("ProtectedVideoLoader(reader: reader)", node)
+        self.assertIn("request.isCancelled", loader)
+        self.assertIn("self.reader.read(", loader)
+        self.assertNotIn("readAll()", loader)
+        self.assertNotIn("temporaryCopy", loader)
+
     def test_keychain_and_launch_policy(self):
         vault = (ROOT / "submodules/TelegramCore/Sources/AccountManager/SessionStorage.swift").read_text()
         self.assertIn("kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly", vault)

@@ -41,3 +41,12 @@ swift_test(
     copts = ["-warnings-as-errors"],
     deps = ["//submodules/HLSPlayback:HLSPlayback"],
 )
+
+swift_test(
+    name = "VideoReadRangeTests",
+    srcs = [
+        "Sources/VideoReadRange.swift",
+        "Tests/VideoReadRangeTests.swift",
+    ],
+    copts = ["-warnings-as-errors"],
+)

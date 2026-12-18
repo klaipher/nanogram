@@ -31,7 +31,6 @@ struct AccountStateFiles {
     }
 }
 
-#if os(iOS)
 import CryptoKit
 import Security
 import Darwin
@@ -43,18 +42,32 @@ public enum SessionStorageError: Error {
     case keychain(OSStatus)
 }
 
-final class SessionCipher: SessionDataProtection {
+@available(macOS 10.15, *)
+public final class SessionCipher: SessionDataProtection {
     private static let version = Data("NGS1".utf8)
     private let key: SymmetricKey
 
-    init(key: Data) throws {
+    public init(key: Data) throws {
         guard key.count == 32 else {
             throw SessionStorageError.invalid
         }
         self.key = SymmetricKey(data: key)
     }
 
-    func seal(_ data: Data, context: Data) throws -> Data {
+    #if os(iOS)
+    public func sessionMediaKey(scope: String) -> MediaBoxEncryptionKey? {
+        let material = HKDF<SHA256>.deriveKey(
+            inputKeyMaterial: self.key,
+            salt: Data("org.nanogram.media.v1".utf8),
+            info: Data(scope.utf8),
+            outputByteCount: 36
+        ).withUnsafeBytes { Data($0) }
+        let identifier = material.suffix(4).reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
+        return MediaBoxEncryptionKey(id: max(1, identifier), key: Data(material.prefix(32)), protectWrites: true)
+    }
+    #endif
+
+    public func seal(_ data: Data, context: Data) throws -> Data {
         let box = try AES.GCM.seal(data, using: self.key, authenticating: Self.version + context)
         guard let combined = box.combined else {
             throw SessionStorageError.invalid
@@ -62,15 +75,47 @@ final class SessionCipher: SessionDataProtection {
         return Self.version + combined
     }
 
-    func open(_ data: Data, context: Data) throws -> Data {
+    public func open(_ data: Data, context: Data) throws -> Data {
         guard data.starts(with: Self.version) else {
             throw SessionStorageError.invalid
         }
         let box = try AES.GCM.SealedBox(combined: data.dropFirst(Self.version.count))
         return try AES.GCM.open(box, using: self.key, authenticating: Self.version + context)
     }
+
+    /// The caller holds its container lock and supplies a persistent key.
+    /// Invoke only during enrollment or resumption of an interrupted enrollment.
+    public func migrateAccountFiles(metadataDirectory metadata: URL) throws {
+        let files = AccountStateFiles(protection: self)
+        for name in ["atomic-state", "login-tokens"] {
+            let url = metadata.appendingPathComponent(name)
+            if let data = try readSessionFileIfPresent(url) {
+                if (try? self.open(data, context: AccountStateFiles.context(url.path))) != nil {
+                    continue
+                }
+                if name == "atomic-state" {
+                    _ = try JSONDecoder().decode(AccountManagerAtomicState<TelegramAccountManagerTypes>.self, from: data)
+                } else {
+                    _ = try JSONDecoder().decode([Data].self, from: data)
+                }
+                try files.write(data, path: url.path)
+                guard try files.read(url.path) == data else {
+                    throw SessionStorageError.invalid
+                }
+            }
+        }
+    }
 }
 
+private func readSessionFileIfPresent(_ url: URL) throws -> Data? {
+    do {
+        return try Data(contentsOf: url)
+    } catch CocoaError.fileReadNoSuchFile {
+        return nil
+    }
+}
+
+#if os(iOS)
 protocol SessionKeyStore {
     func read(_ id: String) throws -> Data
     func insert(_ data: Data, id: String) throws
@@ -125,17 +170,44 @@ private struct SessionKeychain: SessionKeyStore {
     }
 }
 
-public enum SessionStorage {
-    public static func open(rootPath: String, appGroup: String, owner: Bool) throws -> EngineValueBoxEncryptionParameters {
-        return try self.open(root: URL(fileURLWithPath: rootPath), store: SessionKeychain(group: appGroup), owner: owner)
-    }
-
-    private static func readIfPresent(_ url: URL) throws -> Data? {
-        do {
-            return try Data(contentsOf: url)
-        } catch CocoaError.fileReadNoSuchFile {
-            return nil
+// Only enrollment runs this pass. SQLCipher performs its own journal recovery,
+// free-space check, verification and atomic replacement. If it cannot finish,
+// leave the Keychain phase pending so the next launch can resume.
+private func migrateSessionDatabases(root: URL, parameters: ValueBoxEncryptionParameters) throws {
+    let manager = root.appendingPathComponent("accounts-metadata")
+    var dirs = [manager.appendingPathComponent("db"), manager.appendingPathComponent("guard_db")]
+    let fm = FileManager.default
+    let accounts = try fm.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey], options: [.skipsHiddenFiles])
+    for account in accounts where account.lastPathComponent.hasPrefix("account-") {
+        guard UInt64(account.lastPathComponent.dropFirst("account-".count)) != nil else {
+            continue
         }
+        let info = try account.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+        guard info.isDirectory == true, info.isSymbolicLink == false else {
+            throw SessionStorageError.invalid
+        }
+        dirs.append(account.appendingPathComponent("postbox/db"))
+    }
+    for dir in dirs {
+        let db = dir.appendingPathComponent("db_sqlite")
+        guard fm.fileExists(atPath: db.path) else {
+            continue
+        }
+        guard db.resolvingSymlinksInPath().path == root.resolvingSymlinksInPath().appendingPathComponent(String(db.path.dropFirst(root.path.count + 1))).path else {
+            throw SessionStorageError.invalid
+        }
+        switch SqliteValueBox.migrateDatabaseEncryption(basePath: dir.path, encryptionParameters: parameters) {
+        case .alreadyCurrent, .migrated:
+            break
+        case .missing, .unavailable, .failed, .unreadable, .plaintextKept:
+            throw SessionStorageError.unavailable
+        }
+    }
+}
+
+public enum SessionStorage {
+    public static func open(rootPath: String, accessGroup: String, owner: Bool) throws -> EngineValueBoxEncryptionParameters {
+        return try self.open(root: URL(fileURLWithPath: rootPath), store: SessionKeychain(group: accessGroup), owner: owner)
     }
 
     private static func randomKey() -> Data {
@@ -167,7 +239,7 @@ public enum SessionStorage {
         let metadata = root.appendingPathComponent("accounts-metadata")
         let id: String
         var item: Data
-        if let bytes = try self.readIfPresent(reference) {
+        if let bytes = try readSessionFileIfPresent(reference) {
             guard let string = String(data: bytes, encoding: .utf8), UUID(uuidString: string) != nil else {
                 throw SessionStorageError.invalid
             }
@@ -180,7 +252,7 @@ public enum SessionStorage {
                 throw SessionStorageError.unavailable
             }
             var database: Data
-            if let existing = try self.readIfPresent(legacy) {
+            if let existing = try readSessionFileIfPresent(legacy) {
                 guard existing.count == 32 || existing.count == 48 else {
                     throw SessionStorageError.invalid
                 }
@@ -204,7 +276,7 @@ public enum SessionStorage {
             }
             let handle = Data(id.utf8)
             try handle.write(to: reference, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-            guard try self.readIfPresent(reference) == handle else {
+            guard try readSessionFileIfPresent(reference) == handle else {
                 throw SessionStorageError.invalid
             }
         }
@@ -219,41 +291,26 @@ public enum SessionStorage {
             throw SessionStorageError.invalid
         }
         let cipher = try SessionCipher(key: item.subdata(in: 49 ..< 81))
+        let parameters = ValueBoxEncryptionParameters(forceEncryptionIfNoSet: owner, key: key, salt: salt, sessionProtection: cipher)
         if item[0] == 0 {
             guard owner else {
                 throw SessionStorageError.unavailable
             }
-            let files = AccountStateFiles(protection: cipher)
-            for name in ["atomic-state", "login-tokens"] {
-                let url = metadata.appendingPathComponent(name)
-                if let data = try self.readIfPresent(url) {
-                    if (try? cipher.open(data, context: AccountStateFiles.context(url.path))) != nil {
-                        continue
-                    }
-                    if name == "atomic-state" {
-                        _ = try JSONDecoder().decode(AccountManagerAtomicState<TelegramAccountManagerTypes>.self, from: data)
-                    } else {
-                        _ = try JSONDecoder().decode([Data].self, from: data)
-                    }
-                    try files.write(data, path: url.path)
-                    guard try files.read(url.path) == data else {
-                        throw SessionStorageError.invalid
-                    }
-                }
-            }
-            if let previous = try self.readIfPresent(legacy) {
+            try cipher.migrateAccountFiles(metadataDirectory: metadata)
+            if let previous = try readSessionFileIfPresent(legacy) {
                 guard previous.count == 32 || previous.count == 48, item.dropFirst().starts(with: previous) else {
                     throw SessionStorageError.invalid
                 }
                 try fm.removeItem(at: legacy)
             }
+            try migrateSessionDatabases(root: root, parameters: parameters)
             item[0] = 1
             try store.replace(item, id: id)
-        } else if try self.readIfPresent(legacy) != nil {
+        } else if try readSessionFileIfPresent(legacy) != nil {
             // A downgrade may have written an unrelated key. Preserve both copies.
             throw SessionStorageError.invalid
         }
-        return ValueBoxEncryptionParameters(forceEncryptionIfNoSet: owner, key: key, salt: salt, sessionProtection: cipher)
+        return parameters
     }
 }
 #endif

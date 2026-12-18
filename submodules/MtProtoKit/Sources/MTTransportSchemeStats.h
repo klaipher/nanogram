@@ -2,7 +2,7 @@
 
 @class MTDatacenterAddress;
 
-@interface MTTransportSchemeStats : NSObject<NSCoding>
+@interface MTTransportSchemeStats : NSObject<NSSecureCoding>
 
 @property (nonatomic, readonly) int32_t lastFailureTimestamp;
 @property (nonatomic, readonly) int32_t lastResponseTimestamp;
