@@ -36,7 +36,7 @@ static bool _isDeviceRotating = false;
                 
                 if (NSClassFromString(@"NSUserActivity") == NULL) {
                     UIInterfaceOrientation orientation = [userInfo[@"UIWindowNewOrientationUserInfoKey"] integerValue];
-                    CGSize screenSize = [UIScreen mainScreen].bounds.size;
+                    CGSize screenSize = ((UIWindow *)object).windowScene.screen.bounds.size;
                     if (screenSize.width > screenSize.height)
                     {
                         CGFloat tmp = screenSize.height;

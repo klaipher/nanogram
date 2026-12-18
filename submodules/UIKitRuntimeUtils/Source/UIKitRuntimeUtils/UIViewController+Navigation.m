@@ -103,8 +103,9 @@ static bool notyfyingShiftState = false;
 @implementation CADisplayLink (FrameRateRangeOverride)
 
 - (void)_65087dc8_setPreferredFrameRateRange:(CAFrameRateRange)range API_AVAILABLE(ios(15.0)) {
-    if ([self associatedObjectForKey:forceFullRefreshRateKey] != nil) {
-        float maxFps = [UIScreen mainScreen].maximumFramesPerSecond;
+    NSNumber *screenRate = [self associatedObjectForKey:forceFullRefreshRateKey];
+    if (screenRate != nil) {
+        float maxFps = screenRate.floatValue;
         if (maxFps > 61.0f) {
             range = CAFrameRateRangeMake(maxFps, maxFps, maxFps);
         }
@@ -305,10 +306,10 @@ static NSMutableArray<CALayerSpringParametersOverride *> *currentSpringParameter
     if ([value isKindOfClass:[CADisplayLink class]]) {
         CADisplayLink *displayLink = (CADisplayLink *)value;
         if ([displayLink associatedObjectForKey:forceFullRefreshRateKey] == nil) {
-            [displayLink setAssociatedObject:@true forKey:forceFullRefreshRateKey];
+            float maxFps = self.window.windowScene.screen.maximumFramesPerSecond;
+            [displayLink setAssociatedObject:@(maxFps) forKey:forceFullRefreshRateKey];
             
             if (@available(iOS 15.0, *)) {
-                float maxFps = [UIScreen mainScreen].maximumFramesPerSecond;
                 if (maxFps > 61.0f) {
                     [displayLink setPreferredFrameRateRange:CAFrameRateRangeMake(maxFps, maxFps, maxFps)];
                 }

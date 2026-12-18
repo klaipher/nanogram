@@ -188,7 +188,7 @@ UIBlurEffect *makeCustomZoomBlurEffectImpl(bool isLight) {
         setField(result, [@[@"set", @"Grayscale", @"Tint", @"Alpha", @":"] componentsJoinedByString:@""], 0.0);
         setField(result, [@[@"set", @"Saturation", @"Delta", @"Factor", @":"] componentsJoinedByString:@""], 1.0);
         
-        if ([UIScreen mainScreen].scale > 2.5f) {
+        if ([UIGraphicsImageRendererFormat preferredFormat].scale > 2.5f) {
             setField(result, @"setScale:", 0.3);
         } else {
             setField(result, @"setScale:", 0.5);
