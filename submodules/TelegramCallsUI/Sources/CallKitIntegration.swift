@@ -77,6 +77,11 @@ public final class CallKitIntegration {
         sharedProviderDelegate?.answerCall(uuid: uuid)
     }
     
+    /// Checked on the main queue after the required PushKit report, never in place of it.
+    public func isLateEndedIncomingCall(uuid: UUID) -> Bool {
+        return sharedProviderDelegate?.isLateEndedIncomingCall(uuid: uuid) ?? false
+    }
+
     public func dropCall(uuid: UUID, reason: CXCallEndedReason = .remoteEnded) {
         #if DEBUG
         print("CallKitIntegration: Drop call \(uuid)")
@@ -147,6 +152,12 @@ class CallKitProviderDelegate: NSObject, CXProviderDelegate {
     private var currentStartCallAccount: (UUID, AccountContext)?
 
     private var alreadyReportedIncomingCalls = Set<UUID>()
+    private var endedIncoming = EndedIncomingHandoffs()
+
+    func isLateEndedIncomingCall(uuid: UUID) -> Bool {
+        return self.endedIncoming.isLate(uuid: uuid, now: Date())
+    }
+
     private var uuidToPeerIdMapping: [UUID: EnginePeer.Id] = [:]
     
     private var startCall: ((AccountContext, UUID, EnginePeer.Id?, String, Bool) -> Signal<Bool, NoError>)?
@@ -444,9 +455,17 @@ class CallKitProviderDelegate: NSObject, CXProviderDelegate {
             if let strongSelf = self, let disposable = disposable {
                 strongSelf.disposableSet.remove(disposable)
             }
-        }).start(next: { result in
+        }).start(next: { [weak self] result in
+            guard !action.isComplete else { return }
             if result {
-                action.fulfill(withDateEnded: Date())
+                let now = Date()
+                action.fulfill(withDateEnded: now)
+                if let self, self.alreadyReportedIncomingCalls.contains(action.callUUID) {
+                    self.endedIncoming.record(uuid: action.callUUID, now: now, incoming: true, fulfilled: action.isComplete)
+                    if self.activeCalls.contains(action.callUUID) {
+                        self.activeCalls.remove(action.callUUID)
+                    }
+                }
             } else {
                 action.fail()
             }

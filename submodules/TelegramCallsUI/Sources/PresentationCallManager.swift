@@ -385,7 +385,12 @@ public final class PresentationCallManagerImpl: PresentationCallManager {
         self.isConferenceReadyDisposable?.dispose()
     }
     
-    private func ringingStatesUpdated(_ ringingStates: [(AccountContext, EnginePeer, CallSessionRingingState, Bool, NetworkType)], enableCallKit: Bool) {
+    private func ringingStatesUpdated(_ states: [(AccountContext, EnginePeer, CallSessionRingingState, Bool, NetworkType)], enableCallKit: Bool) {
+        // MTProto can deliver the request again independently of the deferred push.
+        // Ignore the stale presentation without sending another discard to the server.
+        let ringingStates = states.filter { state in
+            return self.callKitIntegration?.isLateEndedIncomingCall(uuid: state.2.id) != true
+        }
         if let firstState = ringingStates.first {
             if self.currentCall == nil && self.currentGroupCall == nil {
                 self.currentCallDisposable.set((combineLatest(
@@ -397,6 +402,9 @@ public final class PresentationCallManagerImpl: PresentationCallManager {
                 )
                 |> deliverOnMainQueue).start(next: { [weak self] preferences, sharedData in
                     guard let strongSelf = self else {
+                        return
+                    }
+                    if strongSelf.callKitIntegration?.isLateEndedIncomingCall(uuid: firstState.2.id) == true {
                         return
                     }
                     if strongSelf.currentUpgradedToConferenceCallId == firstState.2.id {

@@ -36,3 +36,33 @@ struct CallKitPendingActions {
         self.entries = self.entries.filter { now.timeIntervalSince($0.value.date) <= CallKitPendingActions.timeout }
     }
 }
+
+/// CallKit can end a reported incoming call while a background launch still waits for
+/// its account. Only after the normal action window has closed should a later handoff
+/// for that exact UUID be ignored. An expired answer never implies an end.
+struct EndedIncomingHandoffs {
+    static let lifetime: TimeInterval = 300
+    static let limit = 32
+    private var ended: [(uuid: UUID, date: Date)] = []
+
+    mutating func record(uuid: UUID, now: Date, incoming: Bool, fulfilled: Bool) {
+        guard incoming, fulfilled else { return }
+        self.prune(now: now)
+        guard !self.ended.contains(where: { $0.uuid == uuid }) else { return }
+        if self.ended.count == Self.limit {
+            self.ended.removeFirst()
+        }
+        self.ended.append((uuid, now))
+    }
+
+    mutating func isLate(uuid: UUID, now: Date) -> Bool {
+        self.prune(now: now)
+        return self.ended.contains { entry in
+            entry.uuid == uuid && now.timeIntervalSince(entry.date) > CallKitPendingActions.timeout
+        }
+    }
+
+    private mutating func prune(now: Date) {
+        self.ended.removeAll { !(0 ... Self.lifetime).contains(now.timeIntervalSince($0.date)) }
+    }
+}

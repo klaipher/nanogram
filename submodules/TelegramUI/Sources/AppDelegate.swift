@@ -3448,6 +3448,11 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                     var processed = false
                     for (_, context, _) in activeAccounts.accounts {
                         if context.account.id == accountId {
+                            let uuid = CallSessionManager.getStableIncomingUUID(stableId: callUpdate.callId)
+                            if callKitIntegration.isLateEndedIncomingCall(uuid: uuid) {
+                                CallDiagnostics.log("Skipped a delayed incoming update after the CallKit end")
+                                return
+                            }
                             context.account.stateManager.processIncomingCallUpdate(data: updateData, completion: { _ in
                             })
                             
