@@ -3,6 +3,45 @@ import XCTest
 @testable import Display
 
 final class StandardImageRendererTests: XCTestCase {
+    func testAvatarMasksShareTheSixtyPointPlateAndRejectInvalidSizes() throws {
+        let shared = try XCTUnwrap(avatarCornerMask(diameter: 60))
+        XCTAssertTrue(shared === avatarCornerMask(diameter: 60))
+        let large = try XCTUnwrap(avatarCornerMask(diameter: 110))
+        XCTAssertEqual(large.width, large.height)
+        XCTAssertGreaterThan(large.width, shared.width)
+        XCTAssertNil(avatarCornerMask(diameter: .nan))
+        XCTAssertNil(avatarCornerMask(diameter: 0))
+    }
+
+    func testSnapshotUsesRequestedScaleAndCanRejectAnEmptyBackdrop() {
+        let view = UIView(frame: CGRect(x: 0, y: 0, width: 40, height: 16))
+        XCTAssertNil(renderViewSnapshot(view, scale: 2) { _ in false })
+        let image = renderViewSnapshot(view, scale: 3) { context in
+            context.fill(view.bounds)
+            return true
+        }
+        XCTAssertEqual(image?.cgImage?.width, 120)
+        XCTAssertEqual(image?.cgImage?.height, 48)
+        XCTAssertEqual(renderViewSnapshot(view) { _ in true }?.scale, view.nanogramDisplayScale)
+        view.bounds = .zero
+        XCTAssertNil(renderViewSnapshot(view) { _ in
+            XCTFail()
+            return true
+        })
+    }
+
+    func testUIKitDrawingRetainsTemplateAndClearCutout() throws {
+        let image = try XCTUnwrap(renderStandardImage(size: CGSize(width: 12, height: 12), scale: 2) { context in
+            UIColor.red.setFill()
+            UIRectFill(CGRect(x: 0, y: 0, width: 12, height: 12))
+            context.clear(CGRect(x: 3, y: 3, width: 6, height: 6))
+        })
+        XCTAssertEqual(image.withRenderingMode(.alwaysTemplate).renderingMode, .alwaysTemplate)
+        let bitmap = try XCTUnwrap(image.cgImage)
+        XCTAssertTrue([CGImageAlphaInfo.premultipliedFirst, .premultipliedLast].contains(bitmap.alphaInfo))
+        XCTAssertEqual(bitmap.width, 24)
+    }
+
     func testPixelScaleAndNestedDrawing() throws {
         for scale in [CGFloat(1), 2, 3] {
             let image = try XCTUnwrap(renderStandardImage(size: CGSize(width: 11, height: 9), scale: scale) { context in

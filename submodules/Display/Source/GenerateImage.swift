@@ -18,7 +18,7 @@ public let deviceColorSpace: CGColorSpace = {
 
 private let grayscaleColorSpace = CGColorSpaceCreateDeviceGray()
 
-let deviceScale = UIScreen.main.scale
+let deviceScale = UIScreenScale
 
 public func generateImagePixel(_ size: CGSize, scale: CGFloat, pixelGenerator: (CGSize, UnsafeMutablePointer<UInt8>, Int) -> Void) -> UIImage? {
     guard let context = DrawingContext(size: size, scale: scale, opaque: false, clear: false) else {
@@ -320,6 +320,31 @@ public func renderStandardImage(size: CGSize, scale: CGFloat = 0, opaque: Bool =
     }
 }
 
+public func renderViewSnapshot(_ view: UIView, scale: CGFloat = 0, draw: (CGContext) -> Bool) -> UIImage? {
+    var drawn = false
+    let image = renderStandardImage(size: view.bounds.size, scale: scale == 0 ? view.nanogramDisplayScale : scale) { context in
+        drawn = draw(context)
+    }
+    return drawn ? image : nil
+}
+
+private let standardAvatarMask = makeAvatarCornerMask(diameter: 60)
+
+private func makeAvatarCornerMask(diameter: CGFloat) -> CGImage? {
+    let rect = CGRect(x: 0, y: 0, width: diameter, height: diameter)
+    return renderStandardImage(size: rect.size) { context in
+        context.setBlendMode(.copy)
+        context.setFillColor(UIColor.black.cgColor)
+        context.fill(rect)
+        context.setFillColor(UIColor.clear.cgColor)
+        context.fillEllipse(in: rect)
+    }?.cgImage
+}
+
+public func avatarCornerMask(diameter: CGFloat) -> CGImage? {
+    return diameter == 60 ? standardAvatarMask : makeAvatarCornerMask(diameter: diameter)
+}
+
 public func generateTintedImage(image: UIImage?, color: UIColor, backgroundColor: UIColor? = nil, flipHorizontally: Bool = false) -> UIImage? {
     guard let image, let mask = image.cgImage else {
         return nil
@@ -478,15 +503,7 @@ public func getSharedDevideGraphicsContextSettings() -> DeviceGraphicsContextSet
             self.bitsPerPixel = context.bitsPerPixel
             self.bitsPerComponent = context.bitsPerComponent
             self.opaqueBitmapInfo = context.bitmapInfo
-            if #available(iOS 10.0, *) {
-                if UIScreen.main.traitCollection.displayGamut == .P3 {
-                    self.colorSpace = CGColorSpace(name: CGColorSpace.displayP3) ?? context.colorSpace!
-                } else {
-                    self.colorSpace = context.colorSpace!
-                }
-            } else {
-                self.colorSpace = context.colorSpace!
-            }
+            self.colorSpace = context.colorSpace ?? deviceColorSpace
             assert(self.rowAlignment == 32 || self.rowAlignment == 64)
             assert(self.bitsPerPixel == 32)
             assert(self.bitsPerComponent == 8)

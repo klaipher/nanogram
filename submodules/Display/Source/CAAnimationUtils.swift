@@ -81,7 +81,7 @@ func animationFrameRateRange(keyPath: String?, repeatCount: Float, maximumFrames
 private func adjustFrameRate(animation: CAAnimation) {
     if #available(iOS 15.0, *) {
         let keyPath = (animation as? CAPropertyAnimation)?.keyPath
-        if let range = animationFrameRateRange(keyPath: keyPath, repeatCount: animation.repeatCount, maximumFramesPerSecond: Float(UIScreen.main.maximumFramesPerSecond)) {
+        if let range = animationFrameRateRange(keyPath: keyPath, repeatCount: animation.repeatCount, maximumFramesPerSecond: Float(mainWindowScreen.maximumFramesPerSecond)) {
             animation.preferredFrameRateRange = range
         }
     }
@@ -91,7 +91,7 @@ public extension CAAnimation {
     /// For a repeating decorative animation (shimmer, spinner). Call after setting `repeatCount`:
     /// `makeAnimation` cannot see a repeat count set later.
     func setDecorativeLoopFrameRate() {
-        self.setDecorativeLoopFrameRate(maximumFramesPerSecond: Float(UIScreen.main.maximumFramesPerSecond))
+        self.setDecorativeLoopFrameRate(maximumFramesPerSecond: Float(mainWindowScreen.maximumFramesPerSecond))
     }
 
     internal func setDecorativeLoopFrameRate(maximumFramesPerSecond: Float) {

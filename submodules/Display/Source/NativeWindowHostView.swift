@@ -190,12 +190,6 @@ private final class WindowRootViewController: UIViewController {
         return windowPrefersInterfaceOrientationLocked(deviceType: UIDevice.current.userInterfaceIdiom == .pad ? .tablet : .phone, supportedOrientations: self.orientations)
     }
     
-    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
-        if #available(iOS 12.0, *) {
-            self._systemUserInterfaceStyle.set(WindowUserInterfaceStyle(style: self.traitCollection.userInterfaceStyle))
-        }
-    }
-    
     init() {
         super.init(nibName: nil, bundle: nil)
                 
@@ -204,10 +198,9 @@ private final class WindowRootViewController: UIViewController {
         self.voiceOverStatusObserver = NotificationCenter.default.addObserver(forName: UIAccessibility.voiceOverStatusDidChangeNotification, object: nil, queue: OperationQueue.main, using: { _ in
         })
         
-        if #available(iOS 13.0, *) {
-            self._systemUserInterfaceStyle.set(WindowUserInterfaceStyle(style: self.traitCollection.userInterfaceStyle))
-        } else {
-            self._systemUserInterfaceStyle.set(.light)
+        self._systemUserInterfaceStyle.set(WindowUserInterfaceStyle(style: self.traitCollection.userInterfaceStyle))
+        self.registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (controller: WindowRootViewController, _: UITraitCollection) in
+            controller._systemUserInterfaceStyle.set(WindowUserInterfaceStyle(style: controller.traitCollection.userInterfaceStyle))
         }
     }
     
@@ -325,7 +318,10 @@ private final class NativeWindow: UIWindow, WindowHost {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        
+        self.registerForTraitChanges([UITraitDisplayScale.self]) { (window: NativeWindow, _: UITraitCollection) in
+            mainWindowScaleSnapshot.update(window, scale: window.traitCollection.displayScale)
+        }
+
         if let gestureRecognizers = self.gestureRecognizers {
             for recognizer in gestureRecognizers {
                 recognizer.delaysTouchesBegan = false
@@ -354,6 +350,10 @@ private final class NativeWindow: UIWindow, WindowHost {
                 self.touchRelease.sceneDidActivate()
             }
         }
+    }
+
+    deinit {
+        mainWindowScaleSnapshot.clear(self)
     }
 
     override func sendEvent(_ event: UIEvent) {
@@ -434,7 +434,7 @@ private final class NativeWindow: UIWindow, WindowHost {
 }
 
 public func nativeWindowHostView() -> (UIWindow & WindowHost, WindowHostView) {
-    let window = NativeWindow(frame: UIScreen.main.bounds)
+    let window = NativeWindow(frame: mainWindowScreenBounds)
     registerMainWindowForScreenBounds(window)
     
     let rootViewController = WindowRootViewController()
