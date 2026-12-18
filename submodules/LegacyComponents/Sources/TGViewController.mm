@@ -349,7 +349,22 @@ static id<LegacyComponentsContext> _defaultContext = nil;
 {
     if ([TGViewController autorotationAllowed])
     {
-        [UIViewController attemptRotationToDeviceOrientation];
+        for (UIWindow *window in [[LegacyComponentsGlobals provider] applicationWindows]) {
+            if (!window.isKeyWindow || window.windowScene.activationState != UISceneActivationStateForegroundActive) {
+                continue;
+            }
+            UIViewController *root = window.rootViewController;
+            UIViewController *visible = root;
+            while (visible.presentedViewController != nil) {
+                visible = visible.presentedViewController;
+            }
+            [visible setNeedsUpdateOfPrefersInterfaceOrientationLocked];
+            [visible setNeedsUpdateOfSupportedInterfaceOrientations];
+            if (root != visible) {
+                [root setNeedsUpdateOfPrefersInterfaceOrientationLocked];
+                [root setNeedsUpdateOfSupportedInterfaceOrientations];
+            }
+        }
     }
 }
 
@@ -1102,16 +1117,9 @@ static id<LegacyComponentsContext> _defaultContext = nil;
         return 56.0f;
 }
 
-// iPhone Duo: its main screen is the 466x678 cover (also while unfolded), and the fixed inset table below knows neither
-// its side strip, its status corner nor the unfolded screen's status island. The hosting controller's context reports the
-// real layout's safe insets, so legacy controllers use those there.
 static bool TGViewControllerUsesContextSafeArea(id<LegacyComponentsContext> context)
 {
-    if (context == nil || TGIsPad())
-        return false;
-    // The main screen itself, not TGScreenSize(), which follows the app's window onto the inner screen.
-    CGSize screenSize = TGDeviceDisplay().bounds.size;
-    return (int)MIN(screenSize.width, screenSize.height) == 466 && (int)MAX(screenSize.width, screenSize.height) == 678;
+    return context != nil && [[LegacyComponentsGlobals provider] usesDuoLayout];
 }
 
 // The last context safe area read on iPhone Duo, for the class-level table lookup, which has no context (the photo

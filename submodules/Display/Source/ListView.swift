@@ -3735,7 +3735,7 @@ open class ListViewImpl: ASDisplayNode, ListView, ASScrollViewDelegate, ASGestur
                     }
                     
                     let screen = self.isNodeLoaded ? self.view.window?.windowScene?.screen : nil
-                    let refreshRate = Float((screen ?? mainWindowScreen).maximumFramesPerSecond)
+                    let refreshRate = Float(screen?.maximumFramesPerSecond ?? mainWindowMaximumFramesPerSecond)
                     let animationRate = CAFrameRateRange(minimum: refreshRate, maximum: refreshRate, preferred: refreshRate)
                     let animation: CABasicAnimation
                     let reverseAnimation: CABasicAnimation

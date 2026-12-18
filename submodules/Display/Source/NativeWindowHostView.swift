@@ -319,7 +319,7 @@ private final class NativeWindow: UIWindow, WindowHost {
     override init(frame: CGRect) {
         super.init(frame: frame)
         self.registerForTraitChanges([UITraitDisplayScale.self]) { (window: NativeWindow, _: UITraitCollection) in
-            mainWindowScaleSnapshot.update(window, scale: window.traitCollection.displayScale)
+            publishWindowGeometry(window)
         }
 
         if let gestureRecognizers = self.gestureRecognizers {
@@ -336,6 +336,7 @@ private final class NativeWindow: UIWindow, WindowHost {
         guard let scene = notification.object as? UIScene, scene === self.windowScene else {
             return
         }
+        publishWindowGeometry(self)
         let deactivates = notification.name == UIScene.willDeactivateNotification
         // After every other observer of this change, whatever their order: an owner that lets go of its own
         // recognizer's touch then (the chat list's pan, released at rest so that it does not fling as the app leaves)
@@ -434,7 +435,8 @@ private final class NativeWindow: UIWindow, WindowHost {
 }
 
 public func nativeWindowHostView() -> (UIWindow & WindowHost, WindowHostView) {
-    let window = NativeWindow(frame: mainWindowScreenBounds)
+    let window = NativeWindow(frame: .zero)
+    window.frame = window.screen.bounds
     registerMainWindowForScreenBounds(window)
     
     let rootViewController = WindowRootViewController()
@@ -475,7 +477,8 @@ public func nativeWindowHostView() -> (UIWindow & WindowHost, WindowHostView) {
         hostView?.updateSystemInsets?()
     }
     
-    window.updateSize = { _ in
+    window.updateSize = { [weak window] _ in
+        if let window { publishWindowGeometry(window) }
     }
     
     window.layoutSubviewsEvent = { [weak hostView] in

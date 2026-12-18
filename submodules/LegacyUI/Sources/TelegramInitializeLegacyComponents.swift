@@ -140,6 +140,26 @@ private final class LegacyComponentsGlobalsProviderImpl: NSObject, LegacyCompone
         return legacyComponentsApplication?.allWindowSceneWindows ?? []
     }
     
+    func hostDisplay() -> UIScreen? {
+        return mainWindowScreen
+    }
+
+    func hostDisplaySize() -> CGSize {
+        return mainWindowScreenBounds.size
+    }
+
+    func hostNativeDisplaySize() -> CGSize {
+        return mainWindowNativeSize
+    }
+
+    func usesDuoLayout() -> Bool {
+        return DeviceMetrics.hasMultipleDisplays
+    }
+
+    func usesDuoInnerDisplay() -> Bool {
+        return DeviceMetrics.hasMultipleDisplays && DeviceMetrics.iPhoneDuo.isIPhoneDuoInnerScreen(size: mainWindowScreenBounds.size)
+    }
+
     public func applicationStatusBarWindow() -> UIWindow! {
         return nil
     }
@@ -158,7 +178,7 @@ private final class LegacyComponentsGlobalsProviderImpl: NSObject, LegacyCompone
     }
     
     public func applicationStatusBarOrientation() -> UIInterfaceOrientation {
-        return legacyComponentsApplication?.delegate?.window??.windowScene?.interfaceOrientation ?? .portrait
+        return legacyComponentsApplication?.delegate?.window??.windowScene?.nanogramInterfaceOrientation() ?? .portrait
     }
     
     public func statusBarFrame() -> CGRect {

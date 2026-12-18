@@ -47,7 +47,8 @@
 	self = [super initWithFrame:frame];
     if (self != nil)
 	{
-        self.contentScaleFactor = TGCurrentDisplay().nativeScale;
+        CGFloat scale = TGCurrentDisplay().nativeScale;
+        self.contentScaleFactor = scale > 0 ? scale : TGScreenScaling();
 		
 #if TARGET_OS_MACCATALYST
 		// Catalyst: OpenGL ES is unavailable on Mac Catalyst; this GL code path is compiled out.

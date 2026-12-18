@@ -391,9 +391,12 @@ func keyboardGestureStart(location: CGPoint, windowSize: CGSize, inputHeight: CG
 }
 
 public final class WindowHostView {
-    fileprivate var displayScreen: UIScreen {
+    fileprivate var displayScreen: WindowDisplayGeometry {
         let window = (self.eventView as? UIWindow) ?? self.eventView.window
-        return window?.windowScene?.screen ?? window?.screen ?? mainWindowScreen
+        if let window {
+            return WindowDisplayGeometry(window: window)
+        }
+        return WindowDisplayGeometry(screen: mainWindowScreen, hostBounds: self.eventView.bounds.isEmpty ? mainWindowScreenBounds : self.eventView.bounds, scale: self.eventView.nanogramDisplayScale)
     }
 
     public let containerView: UIView

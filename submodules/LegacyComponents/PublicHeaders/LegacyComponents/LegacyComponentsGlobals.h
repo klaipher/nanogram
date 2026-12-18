@@ -36,6 +36,11 @@ typedef enum {
 - (TGLocalization *)effectiveLocalization;
 - (void)log:(NSString *)string;
 - (NSArray<UIWindow *> *)applicationWindows;
+- (UIScreen *)hostDisplay;
+- (CGSize)hostDisplaySize;
+- (CGSize)hostNativeDisplaySize;
+- (bool)usesDuoLayout;
+- (bool)usesDuoInnerDisplay;
 - (UIWindow *)applicationStatusBarWindow;
 - (UIWindow *)applicationKeyboardWindow;
 - (UIApplication *)applicationInstance;

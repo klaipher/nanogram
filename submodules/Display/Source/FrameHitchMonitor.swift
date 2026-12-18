@@ -410,7 +410,7 @@ public final class FrameHitchMonitor {
         let link = makeAnimationDisplayLink(scene: registeredMainWindow?.windowScene, target: FrameHitchLinkTarget({ [weak self] link in
             self?.tick(link)
         }), selector: #selector(FrameHitchLinkTarget.event(_:)))
-        let maxRate = Float(mainWindowScreen.maximumFramesPerSecond)
+        let maxRate = Float(mainWindowMaximumFramesPerSecond)
         link.preferredFrameRateRange = CAFrameRateRange(minimum: maxRate, maximum: maxRate, preferred: maxRate)
         link.add(to: .main, forMode: .common)
         self.link = link
