@@ -31,7 +31,7 @@ final class DisplayLinkRateGateTests: XCTestCase {
 
     func testAPanelThatIsNotAMultipleStillGivesTheRequestedRateOnAverage() {
         // 30 fps on a 48 Hz panel: the old gate waited for 2 refreshes (24 fps); the real rate is 30 on average.
-        for (fps, panel) in [(30.0, 48.0), (24.0, 80.0), (20.0, 48.0), (30.0, 80.0)] {
+        for (fps, panel) in [(60.0, 80.0), (30.0, 40.0), (30.0, 48.0), (24.0, 80.0), (20.0, 48.0), (30.0, 80.0)] {
             let fired = self.firedRefreshes(fps: fps, panelRate: panel, seconds: 10.0)
             XCTAssertEqual(Double(fired.count), 10.0 * fps, accuracy: 2.0, "\(fps) fps on \(panel) Hz")
         }

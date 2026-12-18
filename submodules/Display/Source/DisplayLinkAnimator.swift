@@ -1,30 +1,11 @@
 import Foundation
 import UIKit
-import Darwin
 
 public protocol SharedDisplayLinkDriverLink: AnyObject {
     var isPaused: Bool { get set }
     
     func invalidate()
 }
-
-private let isIpad: Bool = {
-    var systemInfo = utsname()
-    uname(&systemInfo)
-    let modelCode = withUnsafePointer(to: &systemInfo.machine) {
-        $0.withMemoryRebound(to: CChar.self, capacity: 1) {
-            ptr in String.init(validatingUTF8: ptr)
-        }
-    }
-    
-    if let modelCode {
-        if modelCode.lowercased().hasPrefix("ipad") {
-            return true
-        }
-    }
-    
-    return false
-}()
 
 /// Which refreshes of the display link an `.fps(n)` request takes: those at or after the next multiple of 1/n s from its
 /// first one, judged on the refresh's real target time. A request used to add up the nominal refresh duration of every
@@ -65,7 +46,7 @@ public final class SharedDisplayLinkDriver {
     /// The last frame's target timestamp and duration, for code that must land a change on a frame (a caught
     /// transition's swap). Nil before the first frame.
     public private(set) var lastTargetTimestamp: Double?
-    public private(set) var frameDuration: Double = 1.0 / Double(max(60, UIScreen.main.maximumFramesPerSecond))
+    public private(set) var frameDuration: Double = 1.0 / Double(max(60, mainWindowScreen.maximumFramesPerSecond))
 
 
     public enum FramesPerSecond: Comparable {
@@ -127,6 +108,9 @@ public final class SharedDisplayLinkDriver {
         }
     }
     
+    public static var timingLog: ((String) -> Void)?
+    private var timing = AnimationTickWindow()
+    private weak var displayScene: UIWindowScene?
     private var displayLink: CADisplayLink?
     private var requests: [RequestContext] = []
     
@@ -209,32 +193,35 @@ public final class SharedDisplayLinkDriver {
         
         if self.isInForeground && hasActiveItems {
             let displayLink: CADisplayLink
-            if let current = self.displayLink {
+            let scene = registeredMainWindow?.windowScene
+            if let current = self.displayLink, self.displayScene === scene {
                 displayLink = current
             } else {
-                displayLink = CADisplayLink(target: self, selector: #selector(self.displayLinkEvent))
+                self.displayLink?.invalidate()
+                self.timing.pause()
+                self.displayScene = scene
+                displayLink = makeAnimationDisplayLink(scene: scene, target: self, selector: #selector(self.displayLinkEvent))
                 self.displayLink = displayLink
                 displayLink.add(to: .main, forMode: .common)
             }
-            if #available(iOS 15.0, *) {
-                let maxFps = Float(UIScreen.main.maximumFramesPerSecond)
-                // Our rule (60 or 30 Hz when the animations need no more), on iPads too (B-1).
-                let frameRateRange = sharedDisplayLinkFrameRateRange(requested: maxFramesPerSecond, displayMaxFramesPerSecond: maxFps, isTablet: isIpad)
-                
-                if displayLink.preferredFrameRateRange != frameRateRange {
-                    displayLink.preferredFrameRateRange = frameRateRange
-                }
+            let maxFps = Float((scene?.screen ?? mainWindowScreen).maximumFramesPerSecond)
+            let range = sharedDisplayLinkFrameRateRange(requested: maxFramesPerSecond, displayMaxFramesPerSecond: maxFps)
+            if displayLink.preferredFrameRateRange != range {
+                displayLink.preferredFrameRateRange = range
             }
             displayLink.isPaused = false
         } else {
             if let displayLink = self.displayLink {
                 self.displayLink = nil
+                self.timing.pause()
                 displayLink.invalidate()
             }
         }
     }
 
     @objc private func displayLinkEvent(displayLink: CADisplayLink) {
+        let started = CACurrentMediaTime()
+        var callbackCount = 0
         self.isProcessingEvent = true
         
         let duration = displayLink.targetTimestamp - displayLink.timestamp
@@ -262,6 +249,7 @@ public final class SharedDisplayLinkDriver {
                         break
                     }
                     
+                    callbackCount += 1
                     link.update(itemDuration)
                 }
             } else {
@@ -280,6 +268,12 @@ public final class SharedDisplayLinkDriver {
             self.isUpdateRequested = true
         }
         
+        if let log = SharedDisplayLinkDriver.timingLog {
+            self.timing.record(timestamp: displayLink.timestamp, expected: duration, work: CACurrentMediaTime() - started, callbacks: callbackCount)
+            if let report = self.timing.takeReport(at: displayLink.timestamp) {
+                log(report.summary(power: SystemEnergyConditions.current()))
+            }
+        }
         self.isProcessingEvent = false
         if self.isUpdateRequested {
             self.isUpdateRequested = false
@@ -291,7 +285,7 @@ public final class SharedDisplayLinkDriver {
         let link = LinkImpl(driver: self, framesPerSecond: framesPerSecond, update: update)
         self.requests.append(RequestContext(link: link, framesPerSecond: framesPerSecond))
         
-        self.update()
+        self.requestUpdate()
         
         return link
     }

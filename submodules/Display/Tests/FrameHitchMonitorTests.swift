@@ -13,6 +13,35 @@ final class FrameHitchMonitorTests: XCTestCase {
         }
     }
 
+    func testPassiveTimingDoesNotBridgeIdleOrCountRateChanges() {
+        var window = AnimationTickWindow()
+        window.record(timestamp: 2, expected: 1.0 / 60, work: 0, callbacks: 1)
+        window.record(timestamp: 2 + 1.0 / 60, expected: 1.0 / 120, work: 0.006, callbacks: 3)
+        window.record(timestamp: 2.05, expected: 1.0 / 120, work: 0.001, callbacks: 1)
+        window.pause()
+        window.record(timestamp: 2.3, expected: 1.0 / 60, work: 0, callbacks: 2)
+        XCTAssertEqual(window.frameCount, 2)
+        XCTAssertEqual(window.hitchSeconds, 0.025, accuracy: 0.00001)
+        XCTAssertEqual(window.slowBatches, 1)
+        XCTAssertEqual(window.peakCallbacks, 3)
+        XCTAssertNil(window.takeReport(at: 2.3))
+    }
+
+    func testPassiveReportsAreThrottledAndBounded() {
+        var window = AnimationTickWindow()
+        for i in 0 ... 360 {
+            window.record(timestamp: Double(i) / 60, expected: 1.0 / 60, work: 0, callbacks: 2)
+        }
+        let report = window.takeReport(at: 6)
+        XCTAssertEqual(report?.millisecondsPerSecond, 0)
+        XCTAssertEqual(window.frameCount, 0)
+        for i in 361 ... 730 {
+            window.record(timestamp: Double(i) / 60, expected: 1.0 / 60, work: 0, callbacks: 1)
+        }
+        XCTAssertNil(window.takeReport(at: 13))
+        XCTAssertNotNil(window.takeReport(at: 66))
+    }
+
     func test_steadyFramesHaveNoHitches() {
         var stats = FrameHitchStats(startTime: 0.0)
         var t = 0.0

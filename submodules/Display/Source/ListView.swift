@@ -518,64 +518,21 @@ open class ListViewImpl: ASDisplayNode, ListView, ASScrollViewDelegate, ASGestur
     
     private let waitingForNodesDisposable = MetaDisposable()
     
-    private var auxiliaryDisplayLink: CADisplayLink?
     private lazy var frameHitchWindowName: String = "list:" + String(describing: type(of: self))
-    private var auxiliaryDisplayLinkHandle: SharedDisplayLinkDriver.Link?
-    private var debugView: UIView?
-    private var isAuxiliaryDisplayLinkEnabled: Bool = false {
-        didSet {
-            if self.isAuxiliaryDisplayLinkEnabled {
-                if self.auxiliaryDisplayLinkHandle == nil {
-                    self.auxiliaryDisplayLinkHandle = SharedDisplayLinkDriver.shared.add(framesPerSecond: .max, { [weak self] _ in
-                        guard let self else {
-                            return
-                        }
-                        if self.debugView == nil {
-                            let debugView = UIView(frame: CGRect(origin: CGPoint(), size: CGSize(width: 1.0, height: 1.0)))
-                            debugView.backgroundColor = .black
-                            debugView.alpha = 0.0001
-                            self.debugView = debugView
-                            self.view.addSubview(debugView)
-                        }
-                        if let debugView = self.debugView {
-                            if debugView.frame.origin.x == 0.0 {
-                                debugView.frame = CGRect(origin: CGPoint(x: 1.0, y: 0.0), size: CGSize(width: 1.0, height: 1.0))
-                            } else {
-                                debugView.frame = CGRect(origin: CGPoint(x: 0.0, y: 0.0), size: CGSize(width: 1.0, height: 1.0))
-                            }
-                        }
-                    })
-                }
-            } else if let auxiliaryDisplayLinkHandle = self.auxiliaryDisplayLinkHandle {
-                self.auxiliaryDisplayLinkHandle = nil
-                auxiliaryDisplayLinkHandle.invalidate()
-                if let debugView = self.debugView {
-                    self.debugView = nil
-                    debugView.removeFromSuperview()
-                }
-            }
-            
-            /*if self.isAuxiliaryDisplayLinkEnabled != oldValue {
-                if self.isAuxiliaryDisplayLinkEnabled {
-                    if self.auxiliaryDisplayLink == nil {
-                        let displayLink = CADisplayLink(target: DisplayLinkTarget({
-                        }), selector: #selector(DisplayLinkTarget.event))
-                        if #available(iOS 15.0, *) {
-                            displayLink.preferredFrameRateRange = CAFrameRateRange(minimum: Float(UIScreen.main.maximumFramesPerSecond), maximum: Float(UIScreen.main.maximumFramesPerSecond), preferred: Float(UIScreen.main.maximumFramesPerSecond))
-                        }
-                        displayLink.add(to: RunLoop.main, forMode: .common)
-                        self.auxiliaryDisplayLink = displayLink
-                    }
-                } else {
-                    if let auxiliaryDisplayLink = self.auxiliaryDisplayLink {
-                        self.auxiliaryDisplayLink = nil
-                        auxiliaryDisplayLink.invalidate()
-                    }
-                }
-            }*/
+    private var decelerationHint: UIUpdateLink?
+
+    private func updateDecelerationHint(_ scrolling: Bool) {
+        guard scrolling, let screen = self.view.window?.windowScene?.screen,
+              let range = listDecelerationRate(maximum: screen.maximumFramesPerSecond, reduced: systemRequestsEnergySaving(.current())) else {
+            self.decelerationHint?.isEnabled = false
+            return
         }
+        let hint = self.decelerationHint ?? UIUpdateLink(view: self.view)
+        hint.preferredFrameRateRange = range
+        hint.isEnabled = true
+        self.decelerationHint = hint
     }
-    
+
     /*override open var accessibilityElements: [Any]? {
         get {
             var accessibilityElements: [Any] = []
@@ -671,12 +628,10 @@ open class ListViewImpl: ASDisplayNode, ListView, ASScrollViewDelegate, ASGestur
         self.view.addGestureRecognizer(tapGestureRecognizer)
         self.tapGestureRecognizer = tapGestureRecognizer
         
-        self.displayLink = CADisplayLink(target: DisplayLinkProxy(target: self), selector: #selector(DisplayLinkProxy.displayLinkEvent))
+        self.displayLink = makeAnimationDisplayLink(scene: self.view.window?.windowScene ?? registeredMainWindow?.windowScene, target: DisplayLinkProxy(target: self), selector: #selector(DisplayLinkProxy.displayLinkEvent))
         self.displayLink.add(to: RunLoop.main, forMode: RunLoop.Mode.common)
         
-        if #available(iOS 15.0, iOSApplicationExtension 15.0, *) {
-            self.displayLink?.preferredFrameRateRange = CAFrameRateRange(minimum: 60.0, maximum: 120.0, preferred: 120.0)
-        }
+        self.displayLink?.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
         
         self.displayLink.isPaused = true
     }
@@ -987,6 +942,7 @@ open class ListViewImpl: ASDisplayNode, ListView, ASScrollViewDelegate, ASGestur
 
         self.scroller.forceDecelerating = false
         self.isDragging = true
+        self.updateDecelerationHint(false)
 
         if FrameHitchMonitor.isEnabled {
             FrameHitchMonitor.shared.begin(self.frameHitchWindowName)
@@ -1019,7 +975,7 @@ open class ListViewImpl: ASDisplayNode, ListView, ASScrollViewDelegate, ASGestur
             self.updateHeaderItemsFlashing(animated: true)
             self.resetScrollIndicatorFlashTimer(start: false)
             
-            self.isAuxiliaryDisplayLinkEnabled = true
+            self.updateDecelerationHint(true)
             
             if scrollView.contentOffset.y < -48.0 {
                 self.didEndScrollingWithOverscroll?()
@@ -1031,7 +987,7 @@ open class ListViewImpl: ASDisplayNode, ListView, ASScrollViewDelegate, ASGestur
             self.resetScrollIndicatorFlashTimer(start: true)
             
             self.lastContentOffsetTimestamp = 0.0
-            self.isAuxiliaryDisplayLinkEnabled = false
+            self.updateDecelerationHint(false)
         }
         self.ignoreScrollingEvents = true
         self.ignoreScrollingEvents = false
@@ -1048,7 +1004,7 @@ open class ListViewImpl: ASDisplayNode, ListView, ASScrollViewDelegate, ASGestur
         self.resetHeaderItemsFlashTimer(start: true)
         self.updateHeaderItemsFlashing(animated: true)
         self.resetScrollIndicatorFlashTimer(start: true)
-        self.isAuxiliaryDisplayLinkEnabled = false
+        self.updateDecelerationHint(false)
         if !scrollView.isTracking {
             FrameHitchMonitor.shared.end(self.frameHitchWindowName)
             self.didEndScrolling?(true)

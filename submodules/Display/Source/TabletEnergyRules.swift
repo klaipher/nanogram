@@ -16,7 +16,7 @@ import SwiftSignalKit
 /// 120 times a second there, four times the phone's rate. Here an iPad follows the phone rule: 120 Hz only when a link
 /// asks for more than 60 (Debug Settings switch on by default from 2026-11-07, removed 2026-11-08). `isTablet` is kept
 /// for callers and tests; the rule no longer depends on it.
-public func sharedDisplayLinkFrameRateRange(requested: SharedDisplayLinkDriver.FramesPerSecond, displayMaxFramesPerSecond: Float, isTablet: Bool) -> CAFrameRateRange {
+public func sharedDisplayLinkFrameRateRange(requested: SharedDisplayLinkDriver.FramesPerSecond, displayMaxFramesPerSecond: Float, isTablet: Bool = false) -> CAFrameRateRange {
     var frameRateRange: CAFrameRateRange = .default
     switch requested {
     case let .fps(fps):

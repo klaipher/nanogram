@@ -407,13 +407,11 @@ public final class FrameHitchMonitor {
         guard self.link == nil else {
             return
         }
-        let link = CADisplayLink(target: FrameHitchLinkTarget({ [weak self] link in
+        let link = makeAnimationDisplayLink(scene: registeredMainWindow?.windowScene, target: FrameHitchLinkTarget({ [weak self] link in
             self?.tick(link)
         }), selector: #selector(FrameHitchLinkTarget.event(_:)))
-        if #available(iOS 15.0, *) {
-            let maxRate = Float(UIScreen.main.maximumFramesPerSecond)
-            link.preferredFrameRateRange = CAFrameRateRange(minimum: maxRate, maximum: maxRate, preferred: maxRate)
-        }
+        let maxRate = Float(mainWindowScreen.maximumFramesPerSecond)
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: maxRate, maximum: maxRate, preferred: maxRate)
         link.add(to: .main, forMode: .common)
         self.link = link
         self.lastExpectedDuration = nil
@@ -425,6 +423,7 @@ public final class FrameHitchMonitor {
         }
         link.invalidate()
         self.link = nil
+        self.lastTickTimestamp = nil
     }
 
     private func tick(_ link: CADisplayLink) {

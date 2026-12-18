@@ -667,6 +667,9 @@ public final class SharedAccountContextImpl: SharedAccountContext {
         ChatInputTextView.deleteBurstLog = { line in
             Logger.shared.log("Composer", line)
         }
+        SharedDisplayLinkDriver.timingLog = { line in
+            Logger.shared.log("UIClock", line)
+        }
         FrameHitchMonitor.log = { line in
             Logger.shared.log("FrameHitch", line)
         }
