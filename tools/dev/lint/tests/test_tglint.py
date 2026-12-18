@@ -111,6 +111,27 @@ class DiffParsingTests(unittest.TestCase):
         self.assertTrue(tglint.is_lintable('submodules/A/Sources/A.swift'))
 
 
+class BuildDiagnosticsTests(RepoTestCase):
+    def test_checks_only_added_build_settings_in_the_requested_snapshot(self):
+        name = 'App/Project.xcconfig'
+        write(self.repo, name, 'SWIFT_SUPPRESS_WARNINGS = YES\n// unchanged\n')
+        base = commit_all(self.repo)
+        write(self.repo, name, 'SWIFT_SUPPRESS_WARNINGS = YES\n// unchanged\nGCC_WARN_INHIBIT_ALL_WARNINGS = YES\n')
+        bad = commit_all(self.repo)
+        write(self.repo, name, 'SWIFT_SUPPRESS_WARNINGS = YES\n// unchanged\n')
+        self.assertEqual(tglint.diagnostic_violations(base), [])
+        found = tglint.diagnostic_violations(base, bad)
+        self.assertEqual([(x['path'], x['line'], x['severity']) for x in found], [(name, 3, 'error')])
+
+    def test_new_manifest_and_vendor_boundary(self):
+        write(self.repo, 'README', 'base')
+        base = commit_all(self.repo)
+        write(self.repo, 'App/Package.swift', 'let flags = ["-suppress-warnings"]\n')
+        write(self.repo, 'third-party/Library/BUILD', 'copts = ["-w"]\n')
+        found = tglint.diagnostic_violations(base)
+        self.assertEqual([(x['path'], x['line']) for x in found], [('App/Package.swift', 1)])
+
+
 class FilterTests(unittest.TestCase):
     def violation(self, line, rule='int32_timestamp_arithmetic', path='submodules/A/Sources/A.swift', character=1, severity='error'):
         return {'path': path, 'line': line, 'character': character, 'severity': severity, 'rule_id': rule, 'reason': 'r'}
@@ -152,12 +173,25 @@ class FilterTests(unittest.TestCase):
         kept = tglint.filter_violations([self.violation(1, character=9)], {path: {1}}, {path: lines})
         self.assertEqual(len(kept), 1)
 
-    def test_force_rules_in_tests_are_warnings(self):
+    def test_crash_rules_keep_their_configured_severity_in_tests(self):
         path = 'submodules/A/Tests/ATests.swift'
-        kept = tglint.filter_violations([self.violation(1, rule='force_try', path=path)], {path: {1}}, {path: ['try! f()']})
-        self.assertEqual(kept[0]['severity'], 'warning')
-        kept = tglint.filter_violations([self.violation(1, path=path)], {path: {1}}, {path: ['until + 1']})
-        self.assertEqual(kept[0]['severity'], 'error')
+        for rule in ('force_try', 'force_cast', 'force_unwrapping', 'implicitly_unwrapped_optional'):
+            with self.subTest(rule=rule):
+                kept = tglint.filter_violations([self.violation(1, rule=rule, path=path)], {path: {1}}, {path: ['x']})
+                self.assertEqual(kept[0]['severity'], 'error')
+
+    def test_build_diagnostics_cannot_be_hidden(self):
+        for line in ('OTHER_SWIFT_FLAGS = $(inherited) -suppress-warnings',
+                     'SWIFT_SUPPRESS_WARNINGS = YES', 'GCC_WARN_INHIBIT_ALL_WARNINGS = YES',
+                     'build --copt=-Wno-deprecated-declarations',
+                     'copts = ["-disable-availability-checking"]',
+                     'SWIFT_STRICT_CONCURRENCY = minimal', 'flags = ["-strict-concurrency=minimal"]'):
+            with self.subTest(line=line):
+                self.assertTrue(tglint.hides_diagnostics(line))
+        for line in ('// -suppress-warnings', '# -Wno-deprecated-declarations', 'SWIFT_SUPPRESS_WARNINGS = NO',
+                     'SWIFT_STRICT_CONCURRENCY = complete', 'build --copt=-Wno-error=deprecated-declarations',
+                     'OTHER_SWIFT_FLAGS = $(inherited) -warnings-as-errors'):
+            self.assertFalse(tglint.hides_diagnostics(line), line)
 
 
 class AffectedTestsTests(RepoTestCase):
@@ -467,6 +501,14 @@ class SwiftLintRulesTests(RepoTestCase):
         commit_all(self.repo)
         write(self.repo, rel, text)
         return tglint.lint_changed(tglint.changed_lines_worktree('HEAD'))
+
+    def test_file_wide_swiftlint_disable_is_blocked(self):
+        violations = self.lint_new_file('submodules/P/Sources/P.swift', '// swiftlint:disable all\nlet text = "message"\n')
+        self.assertTrue(any(v['rule_id'] == 'blanket_disable_command' and v['severity'] == 'error' for v in violations))
+
+    def test_unused_setter_is_detected(self):
+        violations = self.lint_new_file('submodules/P/Sources/P.swift', 'class Box { var x: Int { get { 0 } set { print(x) } } }\n')
+        self.assertTrue(any(v['rule_id'] == 'unused_setter_value' for v in violations))
 
     def test_launch_crash_code_is_blocked(self):
         violations = self.lint_new_file('submodules/P/Sources/P.swift', fixture('presence_2c51ac0d.swift.txt'))

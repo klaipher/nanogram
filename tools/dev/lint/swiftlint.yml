@@ -2,6 +2,22 @@
 # keeps only violations on changed lines, so existing upstream code never fails it.
 # Block high-confidence crash and correctness risks. Review lifetime and performance warnings.
 only_rules:
+  - blanket_disable_command
+  - invalid_swiftlint_command
+  - superfluous_disable_command
+  - redundant_sendable
+  - unused_setter_value
+  - compiler_protocol_init
+  - dynamic_inline
+  - private_unit_test
+  - empty_xctest_method
+  - overridden_super_call
+  - prohibited_super_call
+  - contains_over_range_nil_comparison
+  - is_disjoint
+  - reduce_boolean
+  - flatmap_over_map_reduce
+  - unused_control_flow_label
   - force_cast
   - force_try
   - force_unwrapping
@@ -27,6 +43,11 @@ only_rules:
   - empty_count
   - custom_rules
 
+blanket_disable_command: error
+invalid_swiftlint_command: error
+superfluous_disable_command: error
+unused_setter_value: error
+private_unit_test: error
 empty_count: warning
 identical_operands: warning
 sorted_first_last: warning
@@ -38,7 +59,7 @@ unhandled_throwing_task: error
 force_cast: error
 force_try: error
 force_unwrapping: error
-implicitly_unwrapped_optional: warning
+implicitly_unwrapped_optional: error
 unowned_variable_capture: warning
 
 custom_rules:

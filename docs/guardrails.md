@@ -33,10 +33,10 @@ Rules (`only_rules`, so none of SwiftLint's style rules run):
 
 | Rule | Severity | Catches |
 | --- | --- | --- |
-| `force_unwrapping`, `force_try`, `force_cast` | error (warning in `Tests/`) | `x!`, `try!`, `as!` |
+| `force_unwrapping`, `force_try`, `force_cast` | error, including tests | `x!`, `try!`, `as!` |
 | `int32_timestamp_arithmetic` (custom) | error | `until + 1`, `lastActivity + 30`, `Int32(...) + 30`: a timestamp-like name, or an explicit `Int32(...)`, followed by `+`, `-` or `*` and an integer literal |
 | `narrowing_integer_conversion` (custom) | warning | `Int32(x)`, `UInt8(x)`, ... without `clamping:`, `exactly:` or `truncatingIfNeeded:`. They trap when the value does not fit, or when it is NaN or infinite. |
-| `implicitly_unwrapped_optional`, `unowned_variable_capture` | warning | `T!` declarations, `[unowned x]` |
+| `implicitly_unwrapped_optional`, `unowned_variable_capture` | error for optionals, warning for captures | `T!` declarations, `[unowned x]` |
 
 The timestamp rule is a regex, so it cannot see types. To keep it precise, `tglint.py` drops a match
 when the name is declared earlier in the same file as `Int`, `Int64`, `Double` or another wide type,

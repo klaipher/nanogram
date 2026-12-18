@@ -45,9 +45,6 @@ EXCLUDED_PREFIXES = (
     'bazel-',
 )
 
-# Force operations in tests crash only the test run; report them, don't block on them.
-TEST_DOWNGRADED_RULES = {'force_unwrapping', 'force_try', 'force_cast', 'implicitly_unwrapped_optional'}
-
 WIDE_TYPES = r'(?:Int|Int64|UInt64|Double|Float|Float64|CGFloat|TimeInterval|CFAbsoluteTime|CFTimeInterval|Date)'
 
 TEST_RULE_KINDS = ('ios_unit_test', 'sharded_ios_unit_test', 'swift_test', 'strict_swift_test', 'cc_test', 'objc_test', 'macos_unit_test')
@@ -236,10 +233,6 @@ def changed_lines_ours(base, head, patches=None):
 
 # --- Violations ------------------------------------------------------------------
 
-def is_test_path(path):
-    return '/Tests/' in '/' + path or path.startswith('Tests/')
-
-
 def declared_wide_before(source_lines, name, line):
     """True when `name` is declared with a 64-bit or floating type before `line` (1-based)."""
     escaped = re.escape(name)
@@ -279,8 +272,6 @@ def filter_violations(violations, changed, sources, entries=None):
                 match = re.match(r'\w+', text[v['line'] - 1][start:])
                 if match and match.group(0) != 'Int32' and declared_wide_before(text, match.group(0), v['line']):
                     continue
-        if v['severity'] == 'error' and is_test_path(v['path']) and v['rule_id'] in TEST_DOWNGRADED_RULES:
-            v['severity'] = 'warning'
         kept.append(v)
     kept.sort(key=lambda v: (v['path'], v['line'], v.get('character') or 0))
     return kept
@@ -368,6 +359,56 @@ def missing_swiftlint_message():
     return 'SwiftLint {} is not installed. Run: python3 tools/dev/lint/tglint.py install'.format(SWIFTLINT_VERSION)
 
 
+_BUILD_SETTINGS = ('*Package.swift', '*.xcconfig', '*.pbxproj', '*BUILD', '*BUILD.bazel', '*.bzl', '*.bazelrc')
+_HIDDEN_DIAGNOSTICS = re.compile(
+    r'(?<![\w-])-(?:suppress-warnings|disable-availability-checking|Wno-everything|Wno-deprecated-declarations'
+    r'|strict-concurrency(?:=| +)(?:minimal|targeted)|(?-i:w))(?![\w-])'
+    r'|\b(?:SWIFT_SUPPRESS_WARNINGS|GCC_WARN_INHIBIT_ALL_WARNINGS)\s*=\s*"?\b(?:YES|true|1)\b'
+    r'|\bSWIFT_STRICT_CONCURRENCY\s*=\s*"?\b(?:minimal|targeted)\b',
+    re.IGNORECASE,
+)
+
+
+def hides_diagnostics(line):
+    return not line.lstrip().startswith(('#', '//', '/*', '*')) and bool(_HIDDEN_DIAGNOSTICS.search(line))
+
+
+def diagnostic_violations(base, tip=None):
+    """Check additions in build settings, including new manifests that have not been staged."""
+    diff = git('-c', 'core.quotePath=false', 'diff', '-U0', '--no-color', '--no-ext-diff', '--no-textconv',
+               '--diff-filter=AM', '--no-renames', base, *([tip] if tip else []), '--', *_BUILD_SETTINGS)
+    findings = []
+
+    def check(path, row, text):
+        if not path.startswith(EXCLUDED_PREFIXES) and hides_diagnostics(text):
+            findings.append(dict(path=path, line=row, character=1, severity='error', rule_id='hidden_diagnostics',
+                                 reason='Keep compiler diagnostics enabled and address the affected source.'))
+
+    path = None
+    row = None
+    for line in diff.splitlines():
+        if line.startswith('diff --git '):
+            path = row = None
+        elif row is None and line.startswith('+++ b/'):
+            path = line[6:]
+        elif path and line.startswith('@@ '):
+            row = int(line.split(' +', 1)[1].split(',', 1)[0].split()[0])
+        elif path and row is not None and line.startswith(('+', ' ')):
+            if line.startswith('+'):
+                check(path, row, line[1:])
+            row += 1
+    if tip is None:
+        for name in git('ls-files', '--others', '--exclude-standard', '-z', '--', *_BUILD_SETTINGS).split('\0'):
+            if not name or name.startswith(EXCLUDED_PREFIXES):
+                continue
+            full = os.path.join(ROOT, name)
+            if os.path.islink(full) or not os.path.isfile(full):
+                continue
+            for number, text in enumerate(read_lines(full), 1):
+                check(name, number, text)
+    return findings
+
+
 def cmd_lint(args):
     if args.commits:
         if '...' in args.commits or '..' not in args.commits:
@@ -384,6 +425,7 @@ def cmd_lint(args):
     except FileNotFoundError:
         print('error: ' + missing_swiftlint_message(), file=sys.stderr)
         return 2
+    violations.extend(diagnostic_violations(base if args.commits else args.base, commit))
     errors = report(violations, args.strict)
     print('tglint: {} changed Swift file(s), {} finding(s), {} blocking'.format(len(changed), len(violations), errors))
     return 1 if errors else 0
@@ -860,8 +902,8 @@ def cmd_pre_push(args):
             violations = lint_changed(changed_lines_ours(base, local_sha), local_sha)
         except FileNotFoundError:
             print('error: ' + missing_swiftlint_message(), file=sys.stderr)
-            print('(skip this check once with: git push --no-verify)', file=sys.stderr)
             return 1
+        violations.extend(diagnostic_violations(base, local_sha))
         blocking += report(violations, os.environ.get('TG_LINT_STRICT') == '1')
         quality = os.path.join(ROOT, "tools/dev/lint/quality.py")
         if subprocess.run([sys.executable, "-B", quality, "--base", base, "--tip", local_sha, "--require-tools"], cwd=ROOT).returncode:

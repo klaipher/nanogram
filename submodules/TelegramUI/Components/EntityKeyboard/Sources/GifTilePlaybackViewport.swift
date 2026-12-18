@@ -8,6 +8,7 @@ struct GifTilePlaybackViewport {
     }
 
     func shows(_ frame: CGRect) -> Bool {
-        return !self.visibleBounds.intersection(frame).isEmpty
+        let overlap = self.visibleBounds.intersection(frame)
+        return !overlap.isEmpty
     }
 }
