@@ -18,6 +18,14 @@ final class MetricReportStoreTests: XCTestCase {
         return Data("{\"value\":\(value)}".utf8)
     }
 
+    func testAnimationTimingSkipsMissingOrInvalidDurations() {
+        XCTAssertNil(AnimationTimingSummary.line(hitch: 0, animation: 0))
+        XCTAssertNil(AnimationTimingSummary.line(hitch: .nan, animation: 8))
+        XCTAssertNil(AnimationTimingSummary.line(hitch: -1, animation: 10))
+        XCTAssertNil(AnimationTimingSummary.line(hitch: 0, animation: .infinity))
+        XCTAssertEqual(AnimationTimingSummary.line(hitch: 0.025, animation: 5), "UIHitch MetricKit trackedS=5.00 hitchMs=25.00 msPerS=5.00")
+    }
+
     func testSameReportIsStoredOnce() throws {
         let store = MetricReportStore(directory: self.directory)
         XCTAssertTrue(try store.store(self.json(1), kind: .diagnostics, intervalEnd: Date(timeIntervalSince1970: 100)))

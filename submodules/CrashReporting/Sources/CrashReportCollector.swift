@@ -1,5 +1,14 @@
 import Foundation
 
+public enum AnimationTimingSummary {
+    public static func line(hitch: Double, animation: Double) -> String? {
+        guard hitch >= 0, animation > 0, animation.isFinite, hitch <= animation else {
+            return nil
+        }
+        return String(format: "UIHitch MetricKit trackedS=%.2f hitchMs=%.2f msPerS=%.2f", locale: Locale(identifier: "en_US_POSIX"), animation, hitch * 1000, (hitch / animation) * 1000)
+    }
+}
+
 #if os(iOS)
 import MetricKit
 
@@ -42,7 +51,15 @@ public final class CrashReportCollector: NSObject, MXMetricManagerSubscriber {
         self.metricManager = metricManager
         self.metricTasks.append(Task.detached(priority: .utility) {
             for await report in metricManager.metricReports {
-                CrashReportCollector.storeReport(report, kind: .metrics, intervalEnd: report.timeRange.end)
+                guard CrashReportCollector.storeReport(report, kind: .metrics, intervalEnd: report.timeRange.end), !report.intervalEntries.isEmpty else {
+                    continue
+                }
+                for case let .hitchTime(metric) in report.intervalEntries.fullDayEntry.values {
+                    if let line = AnimationTimingSummary.line(hitch: metric.totalHitchTime.converted(to: .seconds).value, animation: metric.totalAnimationTime.converted(to: .seconds).value) {
+                        NSLog("%@", line)
+                    }
+                    break
+                }
             }
         })
         self.metricTasks.append(Task.detached(priority: .utility) {
@@ -74,14 +91,16 @@ public final class CrashReportCollector: NSObject, MXMetricManagerSubscriber {
         }
     }
 
-    private static func storeReport<T: Encodable>(_ report: T, kind: MetricReportStore.Kind, intervalEnd: Date) {
+    @discardableResult
+    private static func storeReport<T: Encodable>(_ report: T, kind: MetricReportStore.Kind, intervalEnd: Date) -> Bool {
         do {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.sortedKeys]
             encoder.dateEncodingStrategy = .iso8601
-            try MetricReportStore.shared.store(try encoder.encode(report), kind: kind, intervalEnd: intervalEnd)
+            return try MetricReportStore.shared.store(try encoder.encode(report), kind: kind, intervalEnd: intervalEnd)
         } catch {
             NSLog("MetricKit: could not store a %@ report (%@)", kind.rawValue, String(describing: type(of: error)))
+            return false
         }
     }
 
@@ -99,7 +118,12 @@ public final class CrashReportCollector: NSObject, MXMetricManagerSubscriber {
         }
         for payload in payloads {
             do {
-                try MetricReportStore.shared.store(payload.jsonRepresentation(), kind: .metrics, intervalEnd: payload.timeStampEnd)
+                if try MetricReportStore.shared.store(payload.jsonRepresentation(), kind: .metrics, intervalEnd: payload.timeStampEnd), let metrics = payload.animationMetrics {
+                    let ratio = metrics.hitchTimeRatio
+                    if ratio.value.isFinite && ratio.value >= 0 {
+                        NSLog("UIHitch MetricKit MX ratio=%.6f scrollRatio=%.6f", ratio.value, metrics.scrollHitchTimeRatio.value)
+                    }
+                }
             } catch {
                 NSLog("MetricKit: could not store a metric payload (%@)", String(describing: type(of: error)))
             }
