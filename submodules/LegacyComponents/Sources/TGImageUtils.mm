@@ -1,4 +1,5 @@
 #import <LegacyComponents/TGImageUtils.h>
+#import "TGImageRenderer.h"
 
 #import "LegacyComponentsInternal.h"
 
@@ -9,18 +10,6 @@
 #import <map>
 
 #import <objc/runtime.h>
-
-static bool retinaInitialized = false;
-static bool isRetina()
-{
-    static bool retina = false;
-    if (!retinaInitialized)
-    {
-        retina = [[UIScreen mainScreen] scale] > 1.9f;
-        retinaInitialized = true;
-    }
-    return retina;
-}
 
 static void addRoundedRectToPath(CGContextRef context, CGRect rect, float ovalWidth, float ovalHeight)
 {
@@ -65,7 +54,7 @@ UIImage *TGScaleAndRoundCornersWithOffsetAndFlags(UIImage *image, CGSize size, C
         imageSize = size;
     
     CGFloat scale = 1.0f;
-    if (isRetina())
+    if (TGScreenScaling() > 1.9f)
     {
         scale = TGScreenScaling(); //2.0f;
         size.width *= scale;
@@ -75,66 +64,54 @@ UIImage *TGScaleAndRoundCornersWithOffsetAndFlags(UIImage *image, CGSize size, C
         radius *= scale;
     }
     
-    UIGraphicsBeginImageContextWithOptions(imageSize, opaque, 1.0f);
-    CGContextRef context = UIGraphicsGetCurrentContext();
-    
-    //if (flags & TGScaleImageScaleSharper)
-    //    CGContextSetInterpolationQuality(context, kCGInterpolationLow);
-    
-    if (overlay != nil)
-        CGContextSaveGState(context);
-    
-    if (backgroundColor != nil)
-    {
-        CGContextSetFillColorWithColor(context, backgroundColor.CGColor);
-        CGContextFillRect(context, CGRectMake(0, 0, imageSize.width, imageSize.height));
-    }
-    else if (opaque)
-    {
-        static UIColor *whiteColor = nil;
-        if (whiteColor == nil)
-            whiteColor = [UIColor whiteColor];
-        CGContextSetFillColorWithColor(context, whiteColor.CGColor);
-        CGContextFillRect(context, CGRectMake(0, 0, imageSize.width, imageSize.height));
-    }
-    
-    if (radius > 0)
-    {
-        CGContextBeginPath(context);
-        CGRect rect = (flags & TGScaleImageRoundCornersByOuterBounds) ? CGRectMake(offset.x * scale, offset.y * scale, imageSize.width, imageSize.height) : CGRectMake(offset.x * scale, offset.y * scale, size.width, size.height);
-        addRoundedRectToPath(context, rect, radius, radius);
-        CGContextClosePath(context);
-        CGContextClip(context);
-    }
-    
-    CGPoint actualOffset = CGPointEqualToPoint(offset, CGPointZero) ? CGPointMake((int)((imageSize.width - size.width) / 2), (int)((imageSize.height - size.height) / 2)) : CGPointMake(offset.x * scale, offset.y * scale);
-    if (flags & TGScaleImageFlipVerical)
-    {
-        CGContextTranslateCTM(context, actualOffset.x + size.width / 2, actualOffset.y + size.height / 2);
-        CGContextScaleCTM(context, 1.0f, -1.0f);
-        CGContextTranslateCTM(context, -actualOffset.x - size.width / 2, -actualOffset.y - size.height / 2);
-    }
-    [image drawInRect:CGRectMake(actualOffset.x, actualOffset.y, size.width, size.height) blendMode:kCGBlendModeCopy alpha:1.0f];
-    
-    if (overlay != nil)
-    {
-        CGContextRestoreGState(context);
-        
-        if (flags & TGScaleImageScaleOverlay)
+    return TGRenderImage(imageSize, opaque, 1.0f, ^(CGContextRef context) {
+        if (overlay != nil)
+            CGContextSaveGState(context);
+
+        if (backgroundColor != nil)
         {
-            CGContextScaleCTM(context, scale, scale);
-            [overlay drawInRect:CGRectMake(0, 0, imageSize.width / scale, imageSize.height / scale)];
+            CGContextSetFillColorWithColor(context, backgroundColor.CGColor);
+            CGContextFillRect(context, CGRectMake(0, 0, imageSize.width, imageSize.height));
         }
-        else
+        else if (opaque)
         {
-            [overlay drawInRect:CGRectMake(0, 0, overlay.size.width * scale, overlay.size.height * scale)];
+            CGContextSetFillColorWithColor(context, UIColor.whiteColor.CGColor);
+            CGContextFillRect(context, CGRectMake(0, 0, imageSize.width, imageSize.height));
         }
-    }
-    
-    UIImage *result = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    
-    return result;
+
+        if (radius > 0)
+        {
+            CGContextBeginPath(context);
+            CGRect rect = (flags & TGScaleImageRoundCornersByOuterBounds) ? CGRectMake(offset.x * scale, offset.y * scale, imageSize.width, imageSize.height) : CGRectMake(offset.x * scale, offset.y * scale, size.width, size.height);
+            addRoundedRectToPath(context, rect, radius, radius);
+            CGContextClosePath(context);
+            CGContextClip(context);
+        }
+
+        CGPoint actualOffset = CGPointEqualToPoint(offset, CGPointZero) ? CGPointMake((int)((imageSize.width - size.width) / 2), (int)((imageSize.height - size.height) / 2)) : CGPointMake(offset.x * scale, offset.y * scale);
+        if (flags & TGScaleImageFlipVerical)
+        {
+            CGContextTranslateCTM(context, actualOffset.x + size.width / 2, actualOffset.y + size.height / 2);
+            CGContextScaleCTM(context, 1.0f, -1.0f);
+            CGContextTranslateCTM(context, -actualOffset.x - size.width / 2, -actualOffset.y - size.height / 2);
+        }
+        [image drawInRect:CGRectMake(actualOffset.x, actualOffset.y, size.width, size.height) blendMode:kCGBlendModeCopy alpha:1.0f];
+
+        if (overlay != nil)
+        {
+            CGContextRestoreGState(context);
+
+            if (flags & TGScaleImageScaleOverlay)
+            {
+                CGContextScaleCTM(context, scale, scale);
+                [overlay drawInRect:CGRectMake(0, 0, imageSize.width / scale, imageSize.height / scale)];
+            }
+            else
+            {
+                [overlay drawInRect:CGRectMake(0, 0, overlay.size.width * scale, overlay.size.height * scale)];
+            }
+        }
+    });
 }
 
 UIImage *TGScaleAndBlurImage(NSData *data, __unused CGSize size, __autoreleasing NSData **blurredData)
@@ -235,75 +212,45 @@ UIImage *TGScaleImageToPixelSize(UIImage *image, CGSize size)
         return image;
     }
     
-    UIGraphicsBeginImageContextWithOptions(size, true, 1.0f);
-    [image drawInRect:CGRectMake(0, 0, size.width, size.height) blendMode:kCGBlendModeCopy alpha:1.0f];
-    UIImage *result = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    
-    return result;
+    return TGRenderImage(size, YES, 1.0f, ^(__unused CGContextRef context) {
+        [image drawInRect:CGRectMake(0, 0, size.width, size.height) blendMode:kCGBlendModeCopy alpha:1.0f];
+    });
 }
 
 UIImage *TGRotateAndScaleImageToPixelSize(UIImage *image, CGSize size)
 {
-    UIGraphicsBeginImageContextWithOptions(size, true, 1.0f);
-    CGContextRef context = UIGraphicsGetCurrentContext();
-    
-    CGContextTranslateCTM(context, size.height / 2, size.width / 2);
-    CGContextRotateCTM(context, -(float)M_PI_2);
-    CGContextTranslateCTM(context, -size.height / 2 + (size.width - size.height) / 2, -size.width / 2 + (size.width - size.height) / 2);
-    
-    CGContextScaleCTM (context, size.width / image.size.height, size.height / image.size.width);
-    
-    [image drawAtPoint:CGPointMake(0, 0) blendMode:kCGBlendModeCopy alpha:1.0f];
-    
-    UIImage *result = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    
-    return result;
+    if (image.size.width <= 0 || image.size.height <= 0)
+        return nil;
+    return TGRenderImage(size, YES, 1.0f, ^(CGContextRef context) {
+        CGContextTranslateCTM(context, size.height / 2, size.width / 2);
+        CGContextRotateCTM(context, -(float)M_PI_2);
+        CGContextTranslateCTM(context, -size.height / 2 + (size.width - size.height) / 2, -size.width / 2 + (size.width - size.height) / 2);
+        CGContextScaleCTM(context, size.width / image.size.height, size.height / image.size.width);
+        [image drawAtPoint:CGPointZero blendMode:kCGBlendModeCopy alpha:1.0f];
+    });
 }
 
 UIImage *TGFixOrientationAndCrop(UIImage *source, CGRect cropFrame, CGSize imageSize)
 {
-    /*float scale = 1.0f;
-    if (isRetina())
-    {
-        scale = 2.0f;
-        imageSize.width *= 2;
-        imageSize.height *= 2;
-    }*/
-    
-    UIGraphicsBeginImageContextWithOptions(CGSizeMake(imageSize.width, imageSize.height), true, 1.0f);
-    CGContextRef context = UIGraphicsGetCurrentContext();
-    
-    CGSize sourceSize = source.size;
-    CGFloat sourceScale = source.scale;
-    sourceSize.width *= sourceScale;
-    sourceSize.height *= sourceScale;
-    
-    CGContextScaleCTM (context, imageSize.width / cropFrame.size.width, imageSize.height / cropFrame.size.height);
-    [source drawAtPoint:CGPointMake(-cropFrame.origin.x, -cropFrame.origin.y) blendMode:kCGBlendModeCopy alpha:1.0f];
-    //[source drawInRect:CGRectMake(-cropFrame.origin.x, -cropFrame.origin.y, sourceSize.width, sourceSize.height) blendMode:kCGBlendModeCopy alpha:1.0f];
-    UIImage *croppedImage = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    return croppedImage;
+    if (CGRectIsEmpty(cropFrame) || CGRectIsInfinite(cropFrame))
+        return nil;
+    return TGRenderImage(imageSize, YES, 1.0f, ^(CGContextRef context) {
+        CGContextScaleCTM(context, imageSize.width / cropFrame.size.width, imageSize.height / cropFrame.size.height);
+        [source drawAtPoint:CGPointMake(-cropFrame.origin.x, -cropFrame.origin.y) blendMode:kCGBlendModeCopy alpha:1.0f];
+    });
 }
 
 UIImage *TGRotateAndCrop(UIImage *source, CGRect cropFrame, CGSize imageSize)
 {
-    UIGraphicsBeginImageContextWithOptions(CGSizeMake(imageSize.width, imageSize.height), true, 1.0f);
-    
-    CGContextRef context = UIGraphicsGetCurrentContext();
-    
-    CGContextTranslateCTM(context, imageSize.width / 2, imageSize.height / 2);
-    CGContextRotateCTM(context, (float)M_PI_2);
-    CGContextTranslateCTM(context, -imageSize.width / 2, -imageSize.height / 2);
-    
-    CGContextScaleCTM (context, imageSize.width / cropFrame.size.width, imageSize.height / cropFrame.size.height);
-    
-    [source drawAtPoint:CGPointMake(-cropFrame.origin.x, -cropFrame.origin.y) blendMode:kCGBlendModeCopy alpha:1.0f];
-    UIImage *croppedImage = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    return croppedImage;
+    if (CGRectIsEmpty(cropFrame) || CGRectIsInfinite(cropFrame))
+        return nil;
+    return TGRenderImage(imageSize, YES, 1.0f, ^(CGContextRef context) {
+        CGContextTranslateCTM(context, imageSize.width / 2, imageSize.height / 2);
+        CGContextRotateCTM(context, (float)M_PI_2);
+        CGContextTranslateCTM(context, -imageSize.width / 2, -imageSize.height / 2);
+        CGContextScaleCTM(context, imageSize.width / cropFrame.size.width, imageSize.height / cropFrame.size.height);
+        [source drawAtPoint:CGPointMake(-cropFrame.origin.x, -cropFrame.origin.y) blendMode:kCGBlendModeCopy alpha:1.0f];
+    });
 }
 
 static int32_t get_bits(uint8_t const *bytes, unsigned int bitOffset, unsigned int numBits)
@@ -317,15 +264,6 @@ static int32_t get_bits(uint8_t const *bytes, unsigned int bitOffset, unsigned i
 
 UIImage *TGIdenticonImage(NSData *data, NSData *additionalData, CGSize size)
 {
-    uint8_t bits[128];
-    memset(bits, 0, 128);
-    
-    uint8_t additionalBits[256 * 8];
-    memset(additionalBits, 0, 256 * 8);
-    
-    [data getBytes:bits length:MIN((NSUInteger)128, data.length)];
-    [additionalData getBytes:additionalBits length:MIN((NSUInteger)256, additionalData.length)];
-    
     static CGColorRef colors[6];
     
     static dispatch_once_t onceToken;
@@ -345,87 +283,84 @@ UIImage *TGIdenticonImage(NSData *data, NSData *additionalData, CGSize size)
         }
     });
     
-    UIGraphicsBeginImageContextWithOptions(size, true, 0.0f);
-    CGContextRef context = UIGraphicsGetCurrentContext();
-    
-    CGContextSetFillColorWithColor(context, colors[0]);
-    CGContextFillRect(context, CGRectMake(0.0f, 0.0f, size.width, size.height));
-    
-    if (additionalData == nil) {
-        int bitPointer = 0;
-        
-        CGFloat rectSize = size.width / 8.0f;
-        
-        for (int iy = 0; iy < 8; iy++)
-        {
-            for (int ix = 0; ix < 8; ix++)
+    return TGRenderImage(size, YES, 0.0f, ^(CGContextRef context) {
+        uint8_t bits[128];
+        memset(bits, 0, 128);
+
+        uint8_t additionalBits[256 * 8];
+        memset(additionalBits, 0, 256 * 8);
+
+        [data getBytes:bits length:MIN((NSUInteger)128, data.length)];
+        [additionalData getBytes:additionalBits length:MIN((NSUInteger)256, additionalData.length)];
+
+        CGContextSetFillColorWithColor(context, colors[0]);
+        CGContextFillRect(context, CGRectMake(0.0f, 0.0f, size.width, size.height));
+
+        if (additionalData == nil) {
+            int bitPointer = 0;
+
+            CGFloat rectSize = size.width / 8.0f;
+
+            for (int iy = 0; iy < 8; iy++)
             {
-                int32_t byteValue = get_bits(bits, bitPointer, 2);
-                bitPointer += 2;
-                int colorIndex = ABS(byteValue) % 4;
-                
-                CGContextSetFillColorWithColor(context, colors[colorIndex]);
-                
-                CGRect rect = CGRectMake(ix * rectSize, iy * rectSize, rectSize, rectSize);
-                if (size.width > 200) {
-                    rect.origin.x = CGCeil(rect.origin.x);
-                    rect.origin.y = CGCeil(rect.origin.y);
-                    rect.size.width = CGCeil(rect.size.width);
-                    rect.size.height = CGCeil(rect.size.height);
+                for (int ix = 0; ix < 8; ix++)
+                {
+                    int32_t byteValue = get_bits(bits, bitPointer, 2);
+                    bitPointer += 2;
+                    int colorIndex = ABS(byteValue) % 4;
+
+                    CGContextSetFillColorWithColor(context, colors[colorIndex]);
+
+                    CGRect rect = CGRectMake(ix * rectSize, iy * rectSize, rectSize, rectSize);
+                    if (size.width > 200) {
+                        rect.origin.x = CGCeil(rect.origin.x);
+                        rect.origin.y = CGCeil(rect.origin.y);
+                        rect.size.width = CGCeil(rect.size.width);
+                        rect.size.height = CGCeil(rect.size.height);
+                    }
+                    CGContextFillRect(context, rect);
                 }
-                CGContextFillRect(context, rect);
+            }
+        } else {
+            int bitPointer = 0;
+
+            CGFloat rectSize = size.width / 12.0f;
+
+            for (int iy = 0; iy < 12; iy++)
+            {
+                for (int ix = 0; ix < 12; ix++)
+                {
+                    int32_t byteValue = 0;
+                    if (bitPointer < 128) {
+                        byteValue = get_bits(bits, bitPointer, 2);
+                    } else {
+                        byteValue = get_bits(additionalBits, bitPointer - 128, 2);
+                    }
+                    bitPointer += 2;
+                    int colorIndex = ABS(byteValue) % 4;
+
+                    CGContextSetFillColorWithColor(context, colors[colorIndex]);
+
+                    CGRect rect = CGRectMake(ix * rectSize, iy * rectSize, rectSize, rectSize);
+                    if (size.width > 200) {
+                        rect.origin.x = CGCeil(rect.origin.x);
+                        rect.origin.y = CGCeil(rect.origin.y);
+                        rect.size.width = CGCeil(rect.size.width);
+                        rect.size.height = CGCeil(rect.size.height);
+                    }
+                    CGContextFillRect(context, rect);
+                }
             }
         }
-    } else {
-        int bitPointer = 0;
-        
-        CGFloat rectSize = size.width / 12.0f;
-        
-        for (int iy = 0; iy < 12; iy++)
-        {
-            for (int ix = 0; ix < 12; ix++)
-            {
-                int32_t byteValue = 0;
-                if (bitPointer < 128) {
-                    byteValue = get_bits(bits, bitPointer, 2);
-                } else {
-                    byteValue = get_bits(additionalBits, bitPointer - 128, 2);
-                }
-                bitPointer += 2;
-                int colorIndex = ABS(byteValue) % 4;
-                
-                CGContextSetFillColorWithColor(context, colors[colorIndex]);
-                
-                CGRect rect = CGRectMake(ix * rectSize, iy * rectSize, rectSize, rectSize);
-                if (size.width > 200) {
-                    rect.origin.x = CGCeil(rect.origin.x);
-                    rect.origin.y = CGCeil(rect.origin.y);
-                    rect.size.width = CGCeil(rect.size.width);
-                    rect.size.height = CGCeil(rect.size.height);
-                }
-                CGContextFillRect(context, rect);
-            }
-        }
-    }
-    
-    UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    
-    return image;
+    });
 }
 
 UIImage *TGCircleImage(CGFloat radius, UIColor *color)
 {
-    UIGraphicsBeginImageContextWithOptions(CGSizeMake(radius, radius), false, 0.0f);
-    CGContextRef context = UIGraphicsGetCurrentContext();
-    
-    CGContextSetFillColorWithColor(context, color.CGColor);
-    CGContextFillEllipseInRect(context, CGRectMake(0.0f, 0.0f, radius, radius));
-    
-    UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    
-    return image;
+    return TGRenderImage(CGSizeMake(radius, radius), NO, 0.0f, ^(CGContextRef context) {
+        CGContextSetFillColorWithColor(context, color.CGColor);
+        CGContextFillEllipseInRect(context, CGRectMake(0.0f, 0.0f, radius, radius));
+    });
 }
 
 UIImage *TGImageNamed(NSString *name)
@@ -441,17 +376,13 @@ UIImage *TGTintedImage(UIImage *image, UIColor *color)
     if (image == nil)
         return nil;
     
-    UIGraphicsBeginImageContextWithOptions(image.size, false, 0.0f);
-    CGContextRef context = UIGraphicsGetCurrentContext();
-    [image drawInRect:CGRectMake(0, 0, image.size.width, image.size.height)];
-    CGContextSetBlendMode (context, kCGBlendModeSourceAtop);
-    CGContextSetFillColorWithColor(context, color.CGColor);
-    CGContextFillRect(context, CGRectMake(0, 0, image.size.width, image.size.height));
-    
-    UIImage *tintedImage = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    
-    return tintedImage;
+    return TGRenderImage(image.size, NO, 0.0f, ^(CGContextRef context) {
+        CGRect rect = CGRectMake(0, 0, image.size.width, image.size.height);
+        [image drawInRect:rect];
+        CGContextSetBlendMode(context, kCGBlendModeSourceAtop);
+        CGContextSetFillColorWithColor(context, color.CGColor);
+        CGContextFillRect(context, rect);
+    });
 }
 
 UIImage *TGTintedWithAlphaImage(UIImage *image, UIColor *color)
@@ -467,11 +398,9 @@ UIImage *TGTintedWithAlphaImage(UIImage *image, UIColor *color)
     }
     else
     {
-        UIGraphicsBeginImageContextWithOptions(tintedImage.size, false, 0.0f);
-        [tintedImage drawAtPoint:CGPointZero blendMode:kCGBlendModeNormal alpha:alpha];
-        UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
-        UIGraphicsEndImageContext();
-        return image;
+        return TGRenderImage(tintedImage.size, NO, 0.0f, ^(__unused CGContextRef context) {
+            [tintedImage drawAtPoint:CGPointZero blendMode:kCGBlendModeNormal alpha:alpha];
+        });
     }
 }
 
@@ -495,26 +424,20 @@ NSString *TGImageHash(NSData *data)
 
 - (UIImage *)preloadedImage
 {
-    UIGraphicsBeginImageContextWithOptions(self.size, false, self.scale);
-    [self drawInRect:CGRectMake(0, 0, self.size.width, self.size.height)];
-    UIImage *result = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    return result;
+    return TGRenderImage(self.size, NO, self.scale, ^(__unused CGContextRef context) {
+        [self drawInRect:CGRectMake(0, 0, self.size.width, self.size.height)];
+    });
 }
 
 - (UIImage *)preloadedImageWithAlpha {
-    UIGraphicsBeginImageContextWithOptions(self.size, false, self.scale);
-    [self drawInRect:CGRectMake(0, 0, self.size.width, self.size.height)];
-    UIImage *result = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    return result;
+    return [self preloadedImage];
 }
 
 - (void)tgPreload
 {
-    UIGraphicsBeginImageContextWithOptions(CGSizeMake(1, 1), true, 0);
-    [self drawAtPoint:CGPointZero];
-    UIGraphicsEndImageContext();
+    TGRenderImage(CGSizeMake(1, 1), YES, 0, ^(__unused CGContextRef context) {
+        [self drawAtPoint:CGPointZero];
+    });
 }
 
 static const char *mediumImageKey = "mediumImage";
@@ -671,40 +594,30 @@ CGFloat TGRetinaCeil(CGFloat value)
 
 CGFloat TGScreenPixelFloor(CGFloat value)
 {
-    static CGFloat scale = 2.0f;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^
-    {
-        scale = [UIScreen mainScreen].scale;
-    });
+    CGFloat scale = TGScreenScaling();
     return CGFloor(value * scale) / scale;
 }
 
 bool TGIsRetina()
 {
-    static bool value = true;
-    static bool initialized = false;
-    if (!initialized)
-    {
-        value = [[UIScreen mainScreen] scale] > 1.5f;
-        initialized = true;
-        
+    static bool value;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        CGFloat scale = TGScreenScaling();
+        value = scale > 1.5f;
         TGRetinaPixel = value ? 0.5f : 0.0f;
-        TGScreenPixel = 1.0f / [[UIScreen mainScreen] scale];
-    }
+        TGScreenPixel = 1.0f / scale;
+    });
     return value;
 }
 
 CGFloat TGScreenScaling()
 {
-    static CGFloat value = 2.0f;
-    
+    static CGFloat value;
     static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^
-    {
-        value = [UIScreen mainScreen].scale;
+    dispatch_once(&onceToken, ^{
+        value = [UIGraphicsImageRendererFormat preferredFormat].scale;
     });
-    
     return value;
 }
 
@@ -738,52 +651,52 @@ bool TGIsPad()
     return value;
 }
 
-CGSize TGScreenSize()
+UIScreen *TGDeviceDisplay(void)
 {
-    static CGSize size;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^
-    {
-        UIScreen *screen = [UIScreen mainScreen];
-        
-        if ([screen respondsToSelector:@selector(fixedCoordinateSpace)])
-            size = [screen.coordinateSpace convertRect:screen.bounds toCoordinateSpace:screen.fixedCoordinateSpace].size;
-        else
-            size = screen.bounds.size;
-    });
-    
-    // iPhone Duo: the main screen is the 466x678 cover screen even while the app shows on the unfolded inner screen
-    // (669x951), and legacy layouts size their rotation square from this (on the inner screen the square was smaller
-    // than the window, which put the photo viewer's landscape toolbar on screen in portrait). Answer with the screen
-    // the app's window is on, portrait-oriented like the cached size; every other device keeps the cached value.
-    if ((int)MIN(size.width, size.height) == 466 && (int)MAX(size.width, size.height) == 678 && [NSThread isMainThread])
-    {
-        UIScreen *windowScreen = [[LegacyComponentsGlobals provider] applicationWindows].firstObject.screen;
-        if (windowScreen != nil && windowScreen != [UIScreen mainScreen])
-        {
-            CGSize windowScreenSize = windowScreen.bounds.size;
-            return CGSizeMake(MIN(windowScreenSize.width, windowScreenSize.height), MAX(windowScreenSize.width, windowScreenSize.height));
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    return UIScreen.mainScreen;
+#pragma clang diagnostic pop
+}
+
+UIWindowScene *TGCurrentWindowScene(void)
+{
+    if (![NSThread isMainThread]) {
+        return nil;
+    }
+    UIWindowScene *best = nil;
+    NSInteger bestRank = -1;
+    for (UIWindow *window in [[LegacyComponentsGlobals provider] applicationWindows]) {
+        UIWindowScene *scene = window.windowScene;
+        if (scene == nil || scene.activationState == UISceneActivationStateUnattached) {
+            continue;
+        }
+        NSInteger rank = (scene.activationState == UISceneActivationStateForegroundActive ? 4 : 0)
+            + (window.isKeyWindow ? 2 : 0) + (window.hidden ? 0 : 1);
+        if (rank > bestRank) {
+            best = scene;
+            bestRank = rank;
+            if (rank == 7) break;
         }
     }
-    
-    return size;
+    return best;
+}
+
+UIScreen *TGCurrentDisplay(void)
+{
+    return TGCurrentWindowScene().screen ?: TGDeviceDisplay();
+}
+
+CGSize TGScreenSize()
+{
+    UIScreen *screen = TGCurrentDisplay();
+    return [screen.coordinateSpace convertRect:screen.bounds toCoordinateSpace:screen.fixedCoordinateSpace].size;
 }
 
 CGSize TGNativeScreenSize()
 {
-    static CGSize size;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^
-    {
-        UIScreen *screen = [UIScreen mainScreen];
-        
-        if ([screen respondsToSelector:@selector(nativeBounds)])
-            size = [screen.coordinateSpace convertRect:screen.nativeBounds toCoordinateSpace:screen.fixedCoordinateSpace].size;
-        else
-            size = TGScreenSize();
-    });
-    
-    return size;
+    UIScreen *screen = TGCurrentDisplay();
+    return [screen.coordinateSpace convertRect:screen.nativeBounds toCoordinateSpace:screen.fixedCoordinateSpace].size;
 }
 
 uint32_t TGColorHexCode(UIColor *color)
