@@ -795,7 +795,9 @@ final class InteractiveDiamondLayer: MetalEngineSubjectLayer, MetalEngineSubject
     func update(context: MetalEngineSubjectContext) {
         let canvasSize = self.renderSize ?? self.bounds.size
         guard self.isInHierarchy, self.isApplicationInForeground, self.isRenderingEnabled, canvasSize.width > 0.0, canvasSize.height > 0.0 else { return }
-        let pixelsPerPoint = UIScreen.main.scale
+        // Both diamond views attach this layer directly to their backing layer.
+        let host = self.superlayer?.delegate as? UIView
+        let pixelsPerPoint = host?.nanogramDisplayScale ?? mainWindowDisplayScale
         let size = RenderSize(width: Int(ceil(canvasSize.width * pixelsPerPoint)), height: Int(ceil(canvasSize.height * pixelsPerPoint)))
         let motion = self.motion
         let time = self.elapsed
@@ -808,13 +810,9 @@ final class InteractiveDiamondLayer: MetalEngineSubjectLayer, MetalEngineSubject
         let refractionSource = self.refractionSource
         let refractionStrength = self.refractionStrength
         let highlightBoost = reduceMotion ? self.highlightBoost * refractionStrength : self.appliedHighlightBoost
-        let highDynamicRange: Bool
-        if #available(iOS 17.0, *) {
-            highDynamicRange = UIScreen.main.potentialEDRHeadroom > 1.0
-                && (highlightBoost > 0.001 || self.highlightBoost * refractionStrength > 0.001)
-        } else {
-            highDynamicRange = false
-        }
+        let screen = host?.window?.windowScene?.screen ?? mainWindowScreen
+        let highDynamicRange = screen.potentialEDRHeadroom > 1.0
+            && (highlightBoost > 0.001 || self.highlightBoost * refractionStrength > 0.001)
         let pixelFormat: MTLPixelFormat = highDynamicRange ? .rgba16Float : .bgra8Unorm
         self.updateDynamicRange(highDynamicRange: highDynamicRange)
 

@@ -832,6 +832,10 @@ final class DemoViewController: UIViewController {
                     }
                     if status == .authorized || status == .limited {
                         let services = MediaGridPhotoLibraryServices.shared
+                        if let screen = self.view.window?.windowScene?.screen {
+                            let coverage = MediaGridLaunchCache.coverage(screenSize: screen.bounds.size, scale: screen.scale)
+                            services.configureLaunchCoverage { coverage }
+                        }
                         let fetchResult = DemoViewController.makePhotoFetchResult()
                         let launch = ProcessInfo.processInfo.arguments.contains("-noLaunchCache") ? nil : services.makeLaunchMatch(fetchResult: fetchResult, reversed: true)
                         services.filler.onLog = { message in

@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 @testable import CoreListDemo
 
 final class PhysicsScrollEngineRefreshRateTests: XCTestCase {
@@ -18,5 +19,15 @@ final class PhysicsScrollEngineRefreshRateTests: XCTestCase {
     func testSixtyHertzPanelsAndDisabledPinningDoNotPin() {
         XCTAssertNil(PhysicsScrollEngine.pinnedFrameRate(pinsMaximumRefreshRate: true, maximumFramesPerSecond: 60, isLowPowerMode: false))
         XCTAssertNil(PhysicsScrollEngine.pinnedFrameRate(pinsMaximumRefreshRate: false, maximumFramesPerSecond: 120, isLowPowerMode: false))
+    }
+
+    func testDetachedLayersDoNotRequestAVariableRefreshRate() {
+        let child = CALayer()
+        let parent = UIView()
+        parent.layer.addSublayer(child)
+        XCTAssertNil(child.coreListWindowScreen)
+        let animation = CABasicAnimation(keyPath: "position.y")
+        animation.preferHighRefreshRate(on: child)
+        XCTAssertEqual(animation.preferredFrameRateRange.minimum, CAFrameRateRange.default.minimum)
     }
 }

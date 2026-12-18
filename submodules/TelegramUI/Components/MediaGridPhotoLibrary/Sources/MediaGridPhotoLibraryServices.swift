@@ -179,7 +179,7 @@ public final class MediaGridPhotoLibraryServices {
     public let filler: MediaGridPhotoLibraryFiller
     public let snapshotURL: URL?
     private let launchDirectory: URL?
-    private var launchCoverage: () -> MediaGridLaunchCache.Coverage
+    private var launchCoverage: (() -> MediaGridLaunchCache.Coverage)?
     private var cachedLaunchCache: MediaGridLaunchCache?
 
     public init(directory: URL?, launchDirectory: URL?, retryRegistryURL: URL?, snapshotURL: URL?, launchCoverage: (() -> MediaGridLaunchCache.Coverage)? = nil) {
@@ -187,10 +187,7 @@ public final class MediaGridPhotoLibraryServices {
         self.filler = MediaGridPhotoLibraryFiller(store: self.store, retryRegistryURL: retryRegistryURL)
         self.snapshotURL = snapshotURL
         self.launchDirectory = launchDirectory
-        self.launchCoverage = launchCoverage ?? {
-            let screen = UIScreen.main
-            return MediaGridLaunchCache.coverage(screenSize: screen.bounds.size, scale: screen.scale)
-        }
+        self.launchCoverage = launchCoverage
         self.filler.onLastPickerReleased = { [weak self] in
             self?.releaseMemoryAfterLastPicker(completion: nil)
         }
@@ -210,11 +207,13 @@ public final class MediaGridPhotoLibraryServices {
         })
     }
 
-    public var launchCache: MediaGridLaunchCache {
+    /// The picker supplies coverage for its own display. An early lookup must not
+    /// freeze an unrelated screen's dimensions into this process-wide cache.
+    public var launchCache: MediaGridLaunchCache? {
         if let cache = self.cachedLaunchCache {
             return cache
         }
-        let coverage = self.launchCoverage()
+        guard let coverage = self.launchCoverage?() else { return nil }
         let cache = MediaGridLaunchCache(directory: self.launchDirectory, capacity: coverage.capacity, pixelSize: coverage.pixelSize)
         self.cachedLaunchCache = cache
         return cache
@@ -258,11 +257,12 @@ public final class MediaGridPhotoLibraryServices {
     }
 
     public func startLaunchLoading() {
-        self.launchCache.startLoading()
+        self.launchCache?.startLoading()
     }
 
-    public func makeLaunchMatch(fetchResult: PHFetchResult<PHAsset>, reversed: Bool) -> MediaGridLaunchMatch {
-        return MediaGridPhotoLibraryDataSource.launchMatch(cache: self.launchCache, fetchResult: fetchResult, reversed: reversed)
+    public func makeLaunchMatch(fetchResult: PHFetchResult<PHAsset>, reversed: Bool) -> MediaGridLaunchMatch? {
+        guard let cache = self.launchCache else { return nil }
+        return MediaGridPhotoLibraryDataSource.launchMatch(cache: cache, fetchResult: fetchResult, reversed: reversed)
     }
 
     public func makeDataSource(fetchResult: PHFetchResult<PHAsset>, reversed: Bool, isLibrary: Bool) -> MediaGridPhotoLibraryDataSource {

@@ -38,10 +38,12 @@ final class WidgetHarnessStressTests: XCTestCase {
     /// CLIENTS.md measures frames against `UIScreen.maximumFramesPerSecond`, so the display link must run at it: on a
     /// ProMotion iPhone a link left at its default, or an app without `CADisableMinimumFrameDurationOnPhone`, runs at
     /// 60 Hz, and every interval would count as a dropped frame at 120.
-    func testTheFramesAreTakenAtTheDisplaysRate() {
+    func testTheFramesAreTakenAtTheDisplaysRate() throws {
         XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "CADisableMinimumFrameDurationOnPhone") as? Bool, true)
-        let rate = Float(UIScreen.main.maximumFramesPerSecond)
-        let range = MessageWidgetStressRunner.frameRateRange(screen: UIScreen.main)
+        let root = try XCTUnwrap(AppDelegate.widgetHarnessRootViewController)
+        let screen = try XCTUnwrap(root.view.window?.windowScene?.screen)
+        let rate = Float(screen.maximumFramesPerSecond)
+        let range = MessageWidgetStressRunner.frameRateRange(screen: screen)
         XCTAssertEqual(range.minimum, rate)
         XCTAssertEqual(range.maximum, rate)
         XCTAssertEqual(range.preferred, rate)

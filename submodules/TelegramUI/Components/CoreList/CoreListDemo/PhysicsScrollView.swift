@@ -200,7 +200,7 @@ final class PhysicsScrollView: UIView {
 
         // disablingImplicitActions: false — this site never disabled them.
         let flightAnim = traj.positionKeyframeAnimation(beginTime: now)
-        flightAnim.preferHighRefreshRate()
+        flightAnim.preferHighRefreshRate(on: contentView.layer)
         flightAnim.setCoreListCompletion { [weak self] _ in
             guard let self, self.flightGeneration == generation else { return } // ignore stale completions
             self.finalizeFlight()
