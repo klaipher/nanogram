@@ -86,10 +86,7 @@
     }
     
     if (action == @selector(paste:)) {
-        NSArray *items = [UIMenuController sharedMenuController].menuItems;
-        if (((UIMenuItem *)items.firstObject).action == @selector(toggleBoldface:)) {
-            return false;
-        }
+        // The delegate handles rich text and media that UIKit may not offer as plain text.
         return true;
     }
     

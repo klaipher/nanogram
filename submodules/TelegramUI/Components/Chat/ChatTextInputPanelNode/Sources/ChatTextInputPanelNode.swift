@@ -395,7 +395,6 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
     public var isMediaDeleted: Bool = false
     private var recordingPaused = false
     
-    private let inputMenu: TextInputMenu
     
     private var theme: PresentationTheme?
     private var strings: PresentationStrings?
@@ -796,14 +795,6 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         
         self.textInputViewInternalInsets = UIEdgeInsets(top: 5.0, left: 12.0, bottom: 4.0, right: 11.0)
 
-        var hasSpoilers = true
-        var hasQuotes = true
-        if presentationInterfaceState.chatLocation.peerId?.namespace == Namespaces.Peer.SecretChat {
-            hasSpoilers = false
-            hasQuotes = false
-        }
-        self.inputMenu = TextInputMenu(hasSpoilers: hasSpoilers, hasQuotes: hasQuotes)
-        
         self.glassBackgroundContainer = GlassBackgroundContainerView()
         self.glassBackgroundContainer.listsShownContentForAccessibility = true
         
@@ -2524,7 +2515,6 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
             } else {
                 if self.strings !== interfaceState.strings {
                     self.strings = interfaceState.strings
-                    self.inputMenu.updateStrings(interfaceState.strings)
                     
                     for (_, button) in self.accessoryItemButtons {
                         button.updateThemeAndStrings(theme: interfaceState.theme, strings: interfaceState.strings)
@@ -5730,10 +5720,6 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         }
         
         if let richTextInputNode = self.richTextInputNode, let presentationInterfaceState = self.presentationInterfaceState {
-            if case .format = self.inputMenu.state {
-                self.inputMenu.hide()
-            }
-
             let baseFontSize = chatTextInputBaseFontSize(for: presentationInterfaceState.fontSize)
             richTextInputNode.refreshTextInputTypingAttributes(textColor: presentationInterfaceState.theme.chat.inputPanel.primaryTextColor, baseFontSize: baseFontSize)
 
@@ -5768,7 +5754,6 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
             }
         }
         
-        self.inputMenu.activate()
         
         if let touchDownGestureRecognizer = self.touchDownGestureRecognizer {
             self.richTextInputNode?.inputView.addGestureRecognizer(touchDownGestureRecognizer)
@@ -5788,7 +5773,6 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         }
 
         self.storedInputLanguage = richTextInputNode.primaryLanguage
-        self.inputMenu.deactivate()
         self.dismissedEmojiSuggestionPosition = nil
         
         if let presentationInterfaceState = self.presentationInterfaceState, !self.skipPresentationInterfaceStateUpdate {
@@ -5824,17 +5808,13 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
     
     public func editableTextNodeTarget(forAction action: Selector) -> ASEditableTextNodeTargetForAction? {
         if action == makeSelectorFromString("_accessibilitySpeak:") {
-            if case .format = self.inputMenu.state {
-                return ASEditableTextNodeTargetForAction(target: nil)
-            } else if let richTextInputNode = self.richTextInputNode, richTextInputNode.selectedRange.length > 0 {
+            if let richTextInputNode = self.richTextInputNode, richTextInputNode.selectedRange.length > 0 {
                 return ASEditableTextNodeTargetForAction(target: self)
             } else {
                 return ASEditableTextNodeTargetForAction(target: nil)
             }
         } else if action == makeSelectorFromString("_accessibilitySpeakSpellOut:") {
-            if case .format = self.inputMenu.state {
-                return ASEditableTextNodeTargetForAction(target: nil)
-            } else if let richTextInputNode = self.richTextInputNode, richTextInputNode.selectedRange.length > 0 {
+            if let richTextInputNode = self.richTextInputNode, richTextInputNode.selectedRange.length > 0 {
                 return nil
             } else {
                 return ASEditableTextNodeTargetForAction(target: nil)
@@ -5842,19 +5822,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         } else if action == makeSelectorFromString("_accessibilitySpeakLanguageSelection:") || action == makeSelectorFromString("_accessibilityPauseSpeaking:") || action == makeSelectorFromString("_accessibilitySpeakSentence:") {
             return ASEditableTextNodeTargetForAction(target: nil)
         } else if action == makeSelectorFromString("_showTextStyleOptions:") {
-            if #available(iOS 16.0, *) {
-                return ASEditableTextNodeTargetForAction(target: nil)
-            } else {
-                if case .general = self.inputMenu.state {
-                    let attributedText = self.richTextInputNode?.attributedText
-                    if let richTextInputNode = self.richTextInputNode, attributedText == nil || attributedText!.length == 0 || richTextInputNode.selectedRange.length == 0 {
-                        return ASEditableTextNodeTargetForAction(target: nil)
-                    }
-                    return ASEditableTextNodeTargetForAction(target: self)
-                } else {
-                    return ASEditableTextNodeTargetForAction(target: nil)
-                }
-            }
+            return ASEditableTextNodeTargetForAction(target: nil)
         } else if action == makeSelectorFromString("_translate:") {
             if let richTextInputNode = self.richTextInputNode, richTextInputNode.selectedRange.length > 0 {
                 return ASEditableTextNodeTargetForAction(target: self)
@@ -5862,45 +5830,6 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
                 return ASEditableTextNodeTargetForAction(target: nil)
             }
         } else if action == #selector(self.formatAttributesBold(_:)) || action == #selector(self.formatAttributesItalic(_:)) || action == #selector(self.formatAttributesMonospace(_:)) || action == #selector(self.formatAttributesLink(_:)) || action == #selector(self.formatAttributesStrikethrough(_:)) || action == #selector(self.formatAttributesUnderline(_:)) || action == #selector(self.formatAttributesSpoiler(_:)) || action == #selector(self.formatAttributesQuote(_:)) || action == #selector(self.formatAttributesCodeBlock(_:)) {
-            if case .format = self.inputMenu.state {
-                if action == #selector(self.formatAttributesSpoiler(_:)), let selectedRange = self.richTextInputNode?.selectedRange {
-                    var intersectsMonospace = false
-                    self.inputTextState.inputText.enumerateAttributes(in: selectedRange, options: [], using: { attributes, _, _ in
-                        if let _ = attributes[ChatTextInputAttributes.monospace] {
-                            intersectsMonospace = true
-                        }
-                    })
-                    if !intersectsMonospace {
-                        return ASEditableTextNodeTargetForAction(target: self)
-                    } else {
-                        return ASEditableTextNodeTargetForAction(target: nil)
-                    }
-                } else if action == #selector(self.formatAttributesQuote(_:)), let selectedRange = self.richTextInputNode?.selectedRange {
-                    let _ = selectedRange
-                    return ASEditableTextNodeTargetForAction(target: self)
-                } else if action == #selector(self.formatAttributesCodeBlock(_:)), let selectedRange = self.richTextInputNode?.selectedRange {
-                    let _ = selectedRange
-                    return ASEditableTextNodeTargetForAction(target: self)
-                } else if action == #selector(self.formatAttributesMonospace(_:)), let selectedRange = self.richTextInputNode?.selectedRange {
-                    var intersectsSpoiler = false
-                    self.inputTextState.inputText.enumerateAttributes(in: selectedRange, options: [], using: { attributes, _, _ in
-                        if let _ = attributes[ChatTextInputAttributes.spoiler] {
-                            intersectsSpoiler = true
-                        }
-                    })
-                    if !intersectsSpoiler {
-                        return ASEditableTextNodeTargetForAction(target: self)
-                    } else {
-                        return ASEditableTextNodeTargetForAction(target: nil)
-                    }
-                } else {
-                    return ASEditableTextNodeTargetForAction(target: self)
-                }
-            } else {
-                return ASEditableTextNodeTargetForAction(target: nil)
-            }
-        }
-        if case .format = self.inputMenu.state {
             return ASEditableTextNodeTargetForAction(target: nil)
         }
         return nil
@@ -5926,8 +5855,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
             }
         }
         
-        if richTextInputNode.attributedText == nil || richTextInputNode.attributedText!.length == 0 || richTextInputNode.selectedRange.length == 0 {
-        } else {
+        if (richTextInputNode.attributedText?.length ?? 0) > 0, richTextInputNode.selectedRange.length > 0 {
             var children: [UIAction] = []
             
             var hasSpoilers = true
@@ -6002,7 +5930,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
             })
             
             let formatMenu = UIMenu(title: self.strings?.TextFormat_Format ?? "Format", image: nil, children: children)
-            actions.insert(formatMenu, at: 1)
+            return UIMenu(children: TextInputMenu.inserting(formatMenu, into: actions, at: 1))
         }
         return UIMenu(children: actions)
     }
@@ -6095,6 +6023,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
     }
     
     private var currentSpeechHolder: SpeechSynthesizerHolder?
+    @MainActor
     @objc public func _accessibilitySpeak(_ sender: Any) {
         var text = ""
         self.interfaceInteraction?.updateTextInputStateAndMode { current, inputMode in
@@ -6109,12 +6038,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
             }
             self.currentSpeechHolder = speechHolder
         }
-        if #available(iOS 13.0, *) {
-            UIMenuController.shared.hideMenu()
-        } else {
-            UIMenuController.shared.isMenuVisible = false
-            UIMenuController.shared.update()
-        }
+        TextInputMenu.dismiss(in: self.richTextInputNode?.inputView)
     }
     
     @objc public func _translate(_ sender: Any) {
@@ -6139,12 +6063,6 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
                 }
             }
         })
-    }
-    
-    @objc public func _showTextStyleOptions(_ sender: Any) {
-        if let richTextInputNode = self.richTextInputNode {
-            self.inputMenu.format(view: richTextInputNode.inputView, rect: richTextInputNode.selectionRect.offsetBy(dx: 0.0, dy: -richTextInputNode.inputContentOffset.y).insetBy(dx: 0.0, dy: -1.0))
-        }
     }
     
     /// The chat's hardware-keyboard format shortcuts (⌘B, ⌘I, ⌘U, ⇧⌘M, ⇧⌘X, ⇧⌘P, and ⇧⌘N as
@@ -6203,55 +6121,42 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
     }
     
     @objc public func formatAttributesBold(_ sender: Any) {
-        self.inputMenu.back()
         self.applyFormattingAttribute(ChatTextInputAttributes.bold, value: nil)
     }
     
     @objc public func formatAttributesItalic(_ sender: Any) {
-        self.inputMenu.back()
         self.applyFormattingAttribute(ChatTextInputAttributes.italic, value: nil)
     }
     
     @objc public func formatAttributesMonospace(_ sender: Any) {
-        self.inputMenu.back()
         self.applyFormattingAttribute(ChatTextInputAttributes.monospace, value: nil)
     }
     
     @objc public func formatAttributesLink(_ sender: Any) {
-        self.inputMenu.back()
         self.interfaceInteraction?.openLinkEditing()
     }
     
     @objc public func formatAttributesDate(_ sender: Any) {
-        self.inputMenu.back()
         self.interfaceInteraction?.openDateEditing()
     }
     
     @objc public func formatAttributesStrikethrough(_ sender: Any) {
-        self.inputMenu.back()
         self.applyFormattingAttribute(ChatTextInputAttributes.strikethrough, value: nil)
     }
     
     @objc public func formatAttributesUnderline(_ sender: Any) {
-        self.inputMenu.back()
         self.applyFormattingAttribute(ChatTextInputAttributes.underline, value: nil)
     }
     
     @objc public func formatAttributesQuote(_ sender: Any) {
-        self.inputMenu.back()
-        
         self.applyFormattingAttribute(ChatTextInputAttributes.block, value: ChatTextInputTextQuoteAttribute(kind: .quote, isCollapsed: false))
     }
     
     @objc public func formatAttributesCodeBlock(_ sender: Any) {
-        self.inputMenu.back()
-        
         self.applyFormattingAttribute(ChatTextInputAttributes.block, value: ChatTextInputTextQuoteAttribute(kind: .code(language: nil), isCollapsed: false))
     }
     
     @objc public func formatAttributesSpoiler(_ sender: Any) {
-        self.inputMenu.back()
-        
         var animated = false
         if let attributedText = self.richTextInputNode?.attributedText {
             attributedText.enumerateAttributes(in: NSMakeRange(0, attributedText.length), options: [], using: { attributes, _, _ in

@@ -316,7 +316,6 @@ public class AttachmentTextInputPanelNode: ASDisplayNode, TGCaptionPanelView, AS
     private var presentationInterfaceState: ChatPresentationInterfaceState?
     private var initializedPlaceholder = false
 
-    private let inputMenu: TextInputMenu
 
     private var theme: PresentationTheme?
     private var strings: PresentationStrings?
@@ -433,12 +432,6 @@ public class AttachmentTextInputPanelNode: ASDisplayNode, TGCaptionPanelView, AS
 
         self.animationCache = context.animationCache
         self.animationRenderer = context.animationRenderer
-
-        var hasSpoilers = true
-        if presentationInterfaceState.chatLocation.peerId?.isSecretChat == true {
-            hasSpoilers = false
-        }
-        self.inputMenu = TextInputMenu(hasSpoilers: hasSpoilers)
 
         self.textInputContainerBackgroundNode = ASImageNode()
         self.textInputContainerBackgroundNode.isUserInteractionEnabled = false
@@ -966,7 +959,6 @@ public class AttachmentTextInputPanelNode: ASDisplayNode, TGCaptionPanelView, AS
                 self.textInputContainerBackgroundNode.image = generateStretchableFilledCircleImage(diameter: minimalInputHeight, color: interfaceState.theme.chat.inputPanel.inputBackgroundColor)
             } else if self.strings !== interfaceState.strings {
                 self.strings = interfaceState.strings
-                self.inputMenu.updateStrings(interfaceState.strings)
             }
 
             if themeUpdated || !self.initializedPlaceholder {
@@ -1958,10 +1950,6 @@ public class AttachmentTextInputPanelNode: ASDisplayNode, TGCaptionPanelView, AS
         }
 
         if let textInputNode = self.textInputNode, let presentationInterfaceState = self.presentationInterfaceState {
-            if case .format = self.inputMenu.state {
-                self.inputMenu.hide()
-            }
-
             let baseFontSize = max(minInputFontSize, presentationInterfaceState.fontSize.baseDisplaySize)
             refreshChatTextInputTypingAttributes(textInputNode.textView, theme: presentationInterfaceState.theme, baseFontSize: baseFontSize)
 
@@ -1977,7 +1965,6 @@ public class AttachmentTextInputPanelNode: ASDisplayNode, TGCaptionPanelView, AS
         self.interfaceInteraction?.updateInputModeAndDismissedButtonKeyboardMessageId({ state in
             return (.text, state.keyboardButtonsMessage?.id)
         })
-        self.inputMenu.activate()
 
         self.focusUpdated?(true)
 
@@ -1996,7 +1983,6 @@ public class AttachmentTextInputPanelNode: ASDisplayNode, TGCaptionPanelView, AS
         }
         let shouldUpdateLayout = self.isCaption || self.currentInputMode != .text
         self.storedInputLanguage = editableTextNode.textInputMode?.primaryLanguage
-        self.inputMenu.deactivate()
 
         self.focusUpdated?(false)
 
@@ -2015,45 +2001,22 @@ public class AttachmentTextInputPanelNode: ASDisplayNode, TGCaptionPanelView, AS
 
     public func editableTextNodeTarget(forAction action: Selector) -> ASEditableTextNodeTargetForAction? {
         if action == makeSelectorFromString("_accessibilitySpeak:") {
-            if case .format = self.inputMenu.state {
-                return ASEditableTextNodeTargetForAction(target: nil)
-            } else if let textInputNode = self.textInputNode, textInputNode.selectedRange.length > 0 {
+            if let textInputNode = self.textInputNode, textInputNode.selectedRange.length > 0 {
                 return ASEditableTextNodeTargetForAction(target: self)
             } else {
                 return ASEditableTextNodeTargetForAction(target: nil)
             }
         } else if action == makeSelectorFromString("_accessibilitySpeakSpellOut:") {
-            if case .format = self.inputMenu.state {
-                return ASEditableTextNodeTargetForAction(target: nil)
-            } else if let textInputNode = self.textInputNode, textInputNode.selectedRange.length > 0 {
+            if let textInputNode = self.textInputNode, textInputNode.selectedRange.length > 0 {
                 return nil
             } else {
                 return ASEditableTextNodeTargetForAction(target: nil)
             }
-        }
-        else if action == makeSelectorFromString("_accessibilitySpeakLanguageSelection:") || action == makeSelectorFromString("_accessibilityPauseSpeaking:") || action == makeSelectorFromString("_accessibilitySpeakSentence:") {
+        } else if action == makeSelectorFromString("_accessibilitySpeakLanguageSelection:") || action == makeSelectorFromString("_accessibilityPauseSpeaking:") || action == makeSelectorFromString("_accessibilitySpeakSentence:") {
             return ASEditableTextNodeTargetForAction(target: nil)
         } else if action == makeSelectorFromString("_showTextStyleOptions:") {
-            if #available(iOS 16.0, *) {
-                return ASEditableTextNodeTargetForAction(target: nil)
-            } else {
-                if case .general = self.inputMenu.state {
-                    if let textInputNode = self.textInputNode, textInputNode.attributedText == nil || textInputNode.attributedText!.length == 0 || textInputNode.selectedRange.length == 0 {
-                        return ASEditableTextNodeTargetForAction(target: nil)
-                    }
-                    return ASEditableTextNodeTargetForAction(target: self)
-                } else {
-                    return ASEditableTextNodeTargetForAction(target: nil)
-                }
-            }
+            return ASEditableTextNodeTargetForAction(target: nil)
         } else if action == #selector(self.formatAttributesBold(_:)) || action == #selector(self.formatAttributesItalic(_:)) || action == #selector(self.formatAttributesMonospace(_:)) || action == #selector(self.formatAttributesLink(_:)) || action == #selector(self.formatAttributesStrikethrough(_:)) || action == #selector(self.formatAttributesUnderline(_:)) || action == #selector(self.formatAttributesSpoiler(_:)) || action == #selector(self.formatAttributesQuote(_:)) || action == #selector(self.formatAttributesCodeBlock(_:)) {
-            if case .format = self.inputMenu.state {
-                return ASEditableTextNodeTargetForAction(target: self)
-            } else {
-                return ASEditableTextNodeTargetForAction(target: nil)
-            }
-        }
-        if case .format = self.inputMenu.state {
             return ASEditableTextNodeTargetForAction(target: nil)
         }
         return nil
@@ -2065,11 +2028,7 @@ public class AttachmentTextInputPanelNode: ASDisplayNode, TGCaptionPanelView, AS
             return UIMenu(children: suggestedActions)
         }
 
-        var actions = suggestedActions
-
-        if editableTextNode.attributedText == nil || editableTextNode.attributedText!.length == 0 || editableTextNode.selectedRange.length == 0 {
-
-        } else {
+        if (editableTextNode.attributedText?.length ?? 0) > 0, editableTextNode.selectedRange.length > 0 {
             var children: [UIAction] = [
                 UIAction(title: self.strings?.TextFormat_Bold ?? "Bold", image: nil) { [weak self] (action) in
                     if let strongSelf = self {
@@ -2127,9 +2086,9 @@ public class AttachmentTextInputPanelNode: ASDisplayNode, TGCaptionPanelView, AS
             }
 
             let formatMenu = UIMenu(title: self.strings?.TextFormat_Format ?? "Format", image: nil, children: children)
-            actions.insert(formatMenu, at: 3)
+            return UIMenu(children: TextInputMenu.inserting(formatMenu, into: suggestedActions, at: 3))
         }
-        return UIMenu(children: actions)
+        return UIMenu(children: suggestedActions)
     }
 
     @available(iOS 16.0, *)
@@ -2138,6 +2097,7 @@ public class AttachmentTextInputPanelNode: ASDisplayNode, TGCaptionPanelView, AS
     }
 
     private var currentSpeechHolder: SpeechSynthesizerHolder?
+    @MainActor
     @objc func _accessibilitySpeak(_ sender: Any) {
         var text = ""
         self.interfaceInteraction?.updateTextInputStateAndMode { current, inputMode in
@@ -2152,36 +2112,22 @@ public class AttachmentTextInputPanelNode: ASDisplayNode, TGCaptionPanelView, AS
             }
             self.currentSpeechHolder = speechHolder
         }
-        if #available(iOS 13.0, *) {
-            UIMenuController.shared.hideMenu()
-        } else {
-            UIMenuController.shared.isMenuVisible = false
-            UIMenuController.shared.update()
-        }
-    }
-
-    @objc func _showTextStyleOptions(_ sender: Any) {
-        if let textInputNode = self.textInputNode {
-            self.inputMenu.format(view: textInputNode.view, rect: textInputNode.selectionRect.offsetBy(dx: 0.0, dy: -textInputNode.textView.contentOffset.y).insetBy(dx: 0.0, dy: -1.0))
-        }
+        TextInputMenu.dismiss(in: self.textInputNode?.textView)
     }
 
     @objc func formatAttributesBold(_ sender: Any) {
-        self.inputMenu.back()
         self.interfaceInteraction?.updateTextInputStateAndMode { current, inputMode in
             return (chatTextInputAddFormattingAttribute(current, attribute: ChatTextInputAttributes.bold, value: nil), inputMode)
         }
     }
 
     @objc func formatAttributesItalic(_ sender: Any) {
-        self.inputMenu.back()
         self.interfaceInteraction?.updateTextInputStateAndMode { current, inputMode in
             return (chatTextInputAddFormattingAttribute(current, attribute: ChatTextInputAttributes.italic, value: nil), inputMode)
         }
     }
 
     @objc func formatAttributesMonospace(_ sender: Any) {
-        self.inputMenu.back()
         self.interfaceInteraction?.updateTextInputStateAndMode { current, inputMode in
             return (chatTextInputAddFormattingAttribute(current, attribute: ChatTextInputAttributes.monospace, value: nil), inputMode)
         }
@@ -2189,7 +2135,6 @@ public class AttachmentTextInputPanelNode: ASDisplayNode, TGCaptionPanelView, AS
 
     private var imitateFocus = false
     @objc func formatAttributesLink(_ sender: Any) {
-        self.inputMenu.back()
         if self.isCaption {
             self.imitateFocus = true
         }
@@ -2197,22 +2142,18 @@ public class AttachmentTextInputPanelNode: ASDisplayNode, TGCaptionPanelView, AS
     }
 
     @objc func formatAttributesStrikethrough(_ sender: Any) {
-        self.inputMenu.back()
         self.interfaceInteraction?.updateTextInputStateAndMode { current, inputMode in
             return (chatTextInputAddFormattingAttribute(current, attribute: ChatTextInputAttributes.strikethrough, value: nil), inputMode)
         }
     }
 
     @objc func formatAttributesUnderline(_ sender: Any) {
-        self.inputMenu.back()
         self.interfaceInteraction?.updateTextInputStateAndMode { current, inputMode in
             return (chatTextInputAddFormattingAttribute(current, attribute: ChatTextInputAttributes.underline, value: nil), inputMode)
         }
     }
 
     @objc func formatAttributesSpoiler(_ sender: Any) {
-        self.inputMenu.back()
-
         var animated = false
         if let attributedText = self.textInputNode?.attributedText {
             attributedText.enumerateAttributes(in: NSMakeRange(0, attributedText.length), options: [], using: { attributes, _, _ in
@@ -2230,16 +2171,12 @@ public class AttachmentTextInputPanelNode: ASDisplayNode, TGCaptionPanelView, AS
     }
 
     @objc func formatAttributesQuote(_ sender: Any) {
-        self.inputMenu.back()
-
         self.interfaceInteraction?.updateTextInputStateAndMode { current, inputMode in
             return (chatTextInputAddFormattingAttribute(current, attribute: ChatTextInputAttributes.block, value: ChatTextInputTextQuoteAttribute(kind: .quote, isCollapsed: false)), inputMode)
         }
     }
 
     @objc func formatAttributesCodeBlock(_ sender: Any) {
-        self.inputMenu.back()
-
         self.interfaceInteraction?.updateTextInputStateAndMode { current, inputMode in
             return (chatTextInputAddFormattingAttribute(current, attribute: ChatTextInputAttributes.block, value: ChatTextInputTextQuoteAttribute(kind: .code(language: nil), isCollapsed: false)), inputMode)
         }

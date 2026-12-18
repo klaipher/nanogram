@@ -42,6 +42,8 @@ swift_library(
         ":ChatInputTextNode",
         "//submodules/Display",
         "//submodules/TextFormat",
+        "//submodules/TextInputMenu",
+        "//submodules/TelegramUI/Components/Chat/ChatInputTextNode/ChatInputTextViewImpl",
     ],
 )
 

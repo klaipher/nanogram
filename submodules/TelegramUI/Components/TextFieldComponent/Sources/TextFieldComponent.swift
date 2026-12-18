@@ -353,7 +353,6 @@ public final class TextFieldComponent: Component {
         private var prefix: ComponentView<Empty>?
         private var suffix: ComponentView<Empty>?
         private let textView: ChatInputTextView
-        private let inputMenu: TextInputMenu
         
         private var spoilerView: InvisibleInkDustView?
         private var customEmojiContainerView: CustomEmojiContainerView?
@@ -382,8 +381,6 @@ public final class TextFieldComponent: Component {
             self.textView.indicatorStyle = .white
             self.textView.scrollIndicatorInsets = UIEdgeInsets(top: 9.0, left: 0.0, bottom: 9.0, right: 0.0)
             self.textView.showsHorizontalScrollIndicator = false
-            
-            self.inputMenu = TextInputMenu(hasSpoilers: true, hasQuotes: true)
             
             super.init(frame: frame)
             
@@ -710,14 +707,12 @@ public final class TextFieldComponent: Component {
             }
             
             if case .locked = component.formatMenuAvailability {
-                var updatedActions = suggestedActions
                 let formatAction = UIAction(title: strings.TextFormat_Format, image: nil) { [weak self] action in
                     if let self {
                         self.component?.lockedFormatAction()
                     }
                 }
-                updatedActions.insert(formatAction, at: 1)
-                return UIMenu(children: updatedActions)
+                return UIMenu(children: TextInputMenu.inserting(formatAction, into: suggestedActions, at: 1))
             }
             
             guard case let .available(availableActions) = component.formatMenuAvailability else {
@@ -819,11 +814,8 @@ public final class TextFieldComponent: Component {
                 })
             }
             
-            var updatedActions = suggestedActions
             let formatMenu = UIMenu(title: strings.TextFormat_Format, image: nil, children: actions)
-            updatedActions.insert(formatMenu, at: 1)
-            
-            return UIMenu(children: updatedActions)
+            return UIMenu(children: TextInputMenu.inserting(formatMenu, into: suggestedActions, at: 1))
         }
         
         public func chatInputTextNode(shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
@@ -922,6 +914,7 @@ public final class TextFieldComponent: Component {
             }
         }
         
+        @MainActor
         @objc public func _accessibilitySpeak(_ sender: Any) {
             let selectionRange = self.inputState.selectionRange
             let text = self.inputState.inputText.attributedSubstring(from: NSRange(location: selectionRange.startIndex, length: selectionRange.count))
@@ -933,134 +926,30 @@ public final class TextFieldComponent: Component {
                 }
                 self.currentSpeechHolder = speechHolder
             }
-            if #available(iOS 13.0, *) {
-                UIMenuController.shared.hideMenu()
-            } else {
-                UIMenuController.shared.isMenuVisible = false
-                UIMenuController.shared.update()
-            }
+            TextInputMenu.dismiss(in: self.textView)
         }
         
         public func chatInputTextNodeTargetForAction(action: Selector) -> ChatInputTextNode.TargetForAction? {
             if action == makeSelectorFromString("_accessibilitySpeak:") {
-                if case .format = self.inputMenu.state {
-                    return ChatInputTextNode.TargetForAction(target: nil)
-                } else if self.textView.selectedRange.length > 0 {
+                if self.textView.selectedRange.length > 0 {
                     return ChatInputTextNode.TargetForAction(target: self)
                 } else {
                     return ChatInputTextNode.TargetForAction(target: nil)
                 }
             } else if action == makeSelectorFromString("_accessibilitySpeakSpellOut:") {
-                if case .format = self.inputMenu.state {
-                    return ChatInputTextNode.TargetForAction(target: nil)
-                } else if self.textView.selectedRange.length > 0 {
+                if self.textView.selectedRange.length > 0 {
                     return nil
                 } else {
                     return ChatInputTextNode.TargetForAction(target: nil)
                 }
-            }
-            else if action == makeSelectorFromString("_accessibilitySpeakLanguageSelection:") || action == makeSelectorFromString("_accessibilityPauseSpeaking:") || action == makeSelectorFromString("_accessibilitySpeakSentence:") {
+            } else if action == makeSelectorFromString("_accessibilitySpeakLanguageSelection:") || action == makeSelectorFromString("_accessibilityPauseSpeaking:") || action == makeSelectorFromString("_accessibilitySpeakSentence:") {
                 return ChatInputTextNode.TargetForAction(target: nil)
             } else if action == makeSelectorFromString("_showTextStyleOptions:") {
-                if #available(iOS 16.0, *) {
-                    return ChatInputTextNode.TargetForAction(target: nil)
-                } else {
-                    if case .general = self.inputMenu.state {
-                        if self.textView.attributedText == nil || self.textView.attributedText!.length == 0 {
-                            return ChatInputTextNode.TargetForAction(target: nil)
-                        }
-                        return ChatInputTextNode.TargetForAction(target: self)
-                    } else {
-                        return ChatInputTextNode.TargetForAction(target: nil)
-                    }
-                }
-            } else if action == #selector(self.formatAttributesBold(_:)) || action == #selector(self.formatAttributesItalic(_:)) || action == #selector(self.formatAttributesMonospace(_:)) || action == #selector(self.formatAttributesStrikethrough(_:)) || action == #selector(self.formatAttributesUnderline(_:)) || action == #selector(self.formatAttributesSpoiler(_:)) || action == #selector(self.formatAttributesQuote(_:)) || action == #selector(self.formatAttributesCodeBlock(_:)) {
-                if case .format = self.inputMenu.state {
-                    if action == #selector(self.formatAttributesSpoiler(_:)) {
-                        let selectedRange = self.textView.selectedRange
-                        var intersectsMonospace = false
-                        self.inputState.inputText.enumerateAttributes(in: selectedRange, options: [], using: { attributes, _, _ in
-                            if let _ = attributes[ChatTextInputAttributes.monospace] {
-                                intersectsMonospace = true
-                            }
-                        })
-                        if !intersectsMonospace {
-                            return ChatInputTextNode.TargetForAction(target: self)
-                        } else {
-                            return ChatInputTextNode.TargetForAction(target: nil)
-                        }
-                    } else if action == #selector(self.formatAttributesQuote(_:)) {
-                        return ChatInputTextNode.TargetForAction(target: self)
-                    } else if action == #selector(self.formatAttributesCodeBlock(_:)) {
-                        return ChatInputTextNode.TargetForAction(target: self)
-                    } else if action == #selector(self.formatAttributesMonospace(_:)) {
-                        var intersectsSpoiler = false
-                        self.inputState.inputText.enumerateAttributes(in: self.textView.selectedRange, options: [], using: { attributes, _, _ in
-                            if let _ = attributes[ChatTextInputAttributes.spoiler] {
-                                intersectsSpoiler = true
-                            }
-                        })
-                        if !intersectsSpoiler {
-                            return ChatInputTextNode.TargetForAction(target: self)
-                        } else {
-                            return ChatInputTextNode.TargetForAction(target: nil)
-                        }
-                    } else {
-                        return ChatInputTextNode.TargetForAction(target: self)
-                    }
-                } else {
-                    return ChatInputTextNode.TargetForAction(target: nil)
-                }
-            }
-            if case .format = self.inputMenu.state {
                 return ChatInputTextNode.TargetForAction(target: nil)
             }
             return nil
         }
-        
-        @objc func _showTextStyleOptions(_ sender: Any) {
-            let selectionRect: CGRect
-            if let selectedTextRange = self.textView.selectedTextRange {
-                selectionRect = self.textView.firstRect(for: selectedTextRange)
-            } else {
-                selectionRect = self.textView.bounds
-            }
-            
-            self.inputMenu.format(view: self.textView, rect: selectionRect.offsetBy(dx: 0.0, dy: -self.textView.contentOffset.y).insetBy(dx: 0.0, dy: -1.0))
-        }
-        
-        @objc func formatAttributesBold(_ sender: Any) {
-            self.inputMenu.back()
-        }
-        
-        @objc func formatAttributesItalic(_ sender: Any) {
-            self.inputMenu.back()
-        }
-        
-        @objc func formatAttributesMonospace(_ sender: Any) {
-            self.inputMenu.back()
-        }
-        
-        @objc func formatAttributesStrikethrough(_ sender: Any) {
-            self.inputMenu.back()
-        }
-        
-        @objc func formatAttributesUnderline(_ sender: Any) {
-            self.inputMenu.back()
-        }
-        
-        @objc func formatAttributesQuote(_ sender: Any) {
-            self.inputMenu.back()
-        }
-        
-        @objc func formatAttributesCodeBlock(_ sender: Any) {
-            self.inputMenu.back()
-        }
-        
-        @objc func formatAttributesSpoiler(_ sender: Any) {
-            self.inputMenu.back()
-        }
-        
+
         private func toggleAttribute(key: NSAttributedString.Key, value: Any? = nil) {
             self.updateInputState { state in
                 return state.addFormattingAttribute(attribute: key, value: value)
