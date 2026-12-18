@@ -166,12 +166,11 @@ struct RecordingPainter : lhx::Painter
         asked++;
         if(![url isEqualToString:@"asset:block"])
             return nil;
-        NSImage *image = [[NSImage alloc] initWithSize:NSMakeSize(50, 120)];
-        [image lockFocus];
-        [[NSColor redColor] setFill];
-        NSRectFill(NSMakeRect(0, 0, 50, 120));
-        [image unlockFocus];
-        return image;
+        return [NSImage imageWithSize:NSMakeSize(50, 120) flipped:NO drawingHandler:^BOOL(NSRect rect) {
+            [NSColor.redColor setFill];
+            NSRectFill(rect);
+            return YES;
+        }];
     }];
     LHDocument *document = [[LHDocument alloc] initWithHTML:@"<div style=\"line-height:0\"><img src=\"asset:block\"></div>" css:nil];
     RecordingPainter painter;
