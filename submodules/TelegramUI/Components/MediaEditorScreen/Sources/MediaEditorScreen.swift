@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 import UIKit
 import CoreServices
 import Display
@@ -5238,7 +5239,7 @@ public final class MediaEditorScreenImpl: ViewController, MediaEditorScreen, UID
             self.audioImport.set((EditorAudioImport.prepare(source: source, destination: destination, coordinate: coordinate)
             |> deliverOnMainQueue).start(next: { [weak self, weak editor] result in
                 guard let self, let editor, self.mediaEditor === editor else { return }
-                guard let result, rename(result.url.path, destination.path) == 0 else {
+                guard let result, Darwin.rename(result.url.path, destination.path) == 0 else {
                     editor.play()
                     return
                 }

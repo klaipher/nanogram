@@ -28,7 +28,14 @@ enum NotificationSoundImport {
         return data
     }
 
-    static func read(url: URL, limit: Int, coordinator: NSFileCoordinator, cancelled: () -> Bool,
+    static func coordinate(_ coordinator: NSFileCoordinator, url: URL, read: (URL) -> Void) throws {
+        var error: NSError?
+        coordinator.coordinate(readingItemAt: url, options: .withoutChanges, error: &error, byAccessor: read)
+        if let error { throw error }
+    }
+
+    static func read(url: URL, limit: Int, coordinator: NSFileCoordinator, cancelled: @escaping () -> Bool,
+                     coordinateRead: (NSFileCoordinator, URL, (URL) -> Void) throws -> Void = coordinate,
                      begin: (URL) -> Bool = { $0.startAccessingSecurityScopedResource() },
                      end: (URL) -> Void = { $0.stopAccessingSecurityScopedResource() }) throws -> Data {
         if cancelled() { throw CancellationError() }
@@ -39,9 +46,8 @@ enum NotificationSoundImport {
             throw NotificationSoundImportError.tooLarge
         }
         if cancelled() { throw CancellationError() }
-        var error: NSError?
         var result: Result<Data, Error> = .failure(NotificationSoundImportError.invalid)
-        coordinator.coordinate(readingItemAt: url, options: .withoutChanges, error: &error) { readable in
+        try coordinateRead(coordinator, url) { readable in
             result = Result {
                 if cancelled() { throw CancellationError() }
                 let values = try readable.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
@@ -52,7 +58,6 @@ enum NotificationSoundImport {
                 return try boundedRead(limit: limit, cancelled: cancelled, read: { try input.read(upToCount: $0) })
             }
         }
-        if let error { throw error }
         return try result.get()
     }
 

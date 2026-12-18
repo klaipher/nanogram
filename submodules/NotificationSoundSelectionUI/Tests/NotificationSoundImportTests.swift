@@ -5,9 +5,12 @@ import SwiftSignalKit
 
 final class NotificationSoundImportTests: XCTestCase {
     private func source(_ bytes: Data) throws -> URL {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+        let directory = try XCTUnwrap(folder).appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        self.addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("fixture.mp3")
         try bytes.write(to: url)
-        self.addTeardownBlock { try? FileManager.default.removeItem(at: url) }
         return url
     }
 
@@ -42,7 +45,7 @@ final class NotificationSoundImportTests: XCTestCase {
         let url = try self.source(Data([1, 2, 3]))
         var closed: [URL] = []
         func load(limit: Int) throws -> Data {
-            return try NotificationSoundImport.read(url: url, limit: limit, coordinator: NSFileCoordinator(filePresenter: nil), cancelled: { false }, begin: { $0 == url }, end: { closed.append($0) })
+            return try NotificationSoundImport.read(url: url, limit: limit, coordinator: NSFileCoordinator(filePresenter: nil), cancelled: { false }, coordinateRead: { _, file, read in read(file) }, begin: { $0 == url }, end: { closed.append($0) })
         }
         XCTAssertEqual(try load(limit: 3), Data([1, 2, 3]))
         XCTAssertThrowsError(try load(limit: 2)) { error in
@@ -51,6 +54,27 @@ final class NotificationSoundImportTests: XCTestCase {
         try FileManager.default.removeItem(at: url)
         XCTAssertThrowsError(try load(limit: 3))
         XCTAssertEqual(closed, [url, url, url])
+    }
+
+    func testProviderRewritesURLAndFailureStillEndsOnlyTheOriginalScope() throws {
+        let original = try self.source(Data([9]))
+        let replacement = try self.source(Data([1, 2]))
+        var ended: [URL] = []
+        for fails in [false, true] {
+            let result = Result {
+                try NotificationSoundImport.read(url: original, limit: 2, coordinator: NSFileCoordinator(filePresenter: nil), cancelled: { false }, coordinateRead: { _, url, read in
+                    XCTAssertEqual(url, original)
+                    if fails { throw CocoaError(.fileReadUnknown) }
+                    read(replacement)
+                }, begin: { $0 == original }, end: { ended.append($0) })
+            }
+            if fails {
+                XCTAssertThrowsError(try result.get())
+            } else {
+                XCTAssertEqual(try result.get(), Data([1, 2]))
+            }
+        }
+        XCTAssertEqual(ended, [original, original])
     }
 
     func testDeniedAccessDoesNotReleaseAnUnownedScope() throws {
