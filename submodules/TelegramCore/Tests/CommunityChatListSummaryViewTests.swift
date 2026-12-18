@@ -14,15 +14,11 @@ import SwiftSignalKit
 /// Written 2026-12-03 (P6 done again); not run by the agent (TelegramCore tests run only under Bazel). The Postbox side,
 /// with fixture types, ran: `LinkedChatsSummaryViewTests`, `LinkedChatsSummaryPairingTests`.
 final class CommunityChatListSummaryViewTests: XCTestCase {
-    // Set in setUp, cleared in tearDown (one test class instance per test).
-    // swiftlint:disable:next implicitly_unwrapped_optional
-    private var postbox: Postbox!
-    // swiftlint:disable:next implicitly_unwrapped_optional
-    private var directory: URL!
+    private var postbox: Postbox?
+    private let directory = FileManager.default.temporaryDirectory.appendingPathComponent("community-summary-view-" + UUID().uuidString)
 
     override func setUpWithError() throws {
         initializeAccountManagement()
-        self.directory = FileManager.default.temporaryDirectory.appendingPathComponent("community-summary-view-" + UUID().uuidString)
         let encryption = ValueBoxEncryptionParameters(forceEncryptionIfNoSet: false, key: try XCTUnwrap(.init(data: Data(count: 32))), salt: try XCTUnwrap(.init(data: Data(count: 16))))
         let opened = try self.value(openPostbox(basePath: self.directory.path, seedConfiguration: telegramPostboxSeedConfiguration, encryptionParameters: encryption, timestampForAbsoluteTimeBasedOperations: 1_800_000_000, isMainProcess: true, isTemporary: false, isReadOnly: false, useCopy: false, useCaches: true, removeDatabaseOnError: false)
             |> filter { result in
@@ -38,16 +34,16 @@ final class CommunityChatListSummaryViewTests: XCTestCase {
     }
 
     override func tearDownWithError() throws {
+        defer {
+            self.postbox = nil
+            Postbox.sharedQueue.sync {}
+            try? FileManager.default.removeItem(at: self.directory)
+        }
         if let postbox = self.postbox {
             let _ = try self.value(postbox.transaction { _ in })
             let _ = try self.value(postbox.mediaBox.storageBox.all())
             let _ = try self.value(postbox.mediaBox.cacheStorageBox.all())
             postbox.mediaBox.dataQueue.sync {}
-        }
-        self.postbox = nil
-        Postbox.sharedQueue.sync {}
-        if let directory = self.directory {
-            try? FileManager.default.removeItem(at: directory)
         }
     }
 
@@ -114,18 +110,20 @@ final class CommunityChatListSummaryViewTests: XCTestCase {
 
     /// What the old views made now give, and what one view read now gives, for the same communities.
     private func assertSummariesAgree(_ ids: [PeerId], _ message: String, file: StaticString = #filePath, line: UInt = #line) throws {
-        let old = try self.value(communityChatListItemSummaries(postbox: self.postbox, communityIds: ids), file: file, line: line)
-        let new = try self.value(self.postbox.transaction { transaction -> [PeerId: CommunityChatListItemSummary] in
+        let postbox = try XCTUnwrap(self.postbox)
+        let old = try self.value(communityChatListItemSummaries(postbox: postbox, communityIds: ids), file: file, line: line)
+        let new = try self.value(postbox.transaction { transaction -> [PeerId: CommunityChatListItemSummary] in
             return communityChatListItemSummaries(view: transaction.linkedChatsSummary(peerIds: ids), communityIds: ids)
         }, file: file, line: line)
         XCTAssertEqual(new, old, message, file: file, line: line)
     }
 
     func testOneViewGivesWhatTheThreeViewsGave() throws {
+        let postbox = try XCTUnwrap(self.postbox)
         for seed in [UInt64(5), 17, 101] {
             var random = CommunitySummarySplitMix(seed: seed)
             var nextId: [PeerId: Int32] = [:]
-            let _ = try self.value(self.postbox.transaction { transaction -> Void in
+            let _ = try self.value(postbox.transaction { transaction -> Void in
                 var peers: [Peer] = [self.community(0, collapsed: true), self.community(1, collapsed: true), self.community(2, collapsed: false), self.community(3, collapsed: true), self.forum]
                 peers.append(contentsOf: (0 ..< 5).map { self.group($0) })
                 peers.append(contentsOf: (0 ..< 3).map { self.user($0, name: "User \($0)") })
@@ -138,7 +136,7 @@ final class CommunityChatListSummaryViewTests: XCTestCase {
             for step in 0 ..< 60 {
                 let linked = self.linkedPool[random.int(self.linkedPool.count)]
                 let kind = random.int(7)
-                let _ = try self.value(self.postbox.transaction { transaction -> Void in
+                let _ = try self.value(postbox.transaction { transaction -> Void in
                     switch kind {
                     case 0, 1:
                         let id = (nextId[linked] ?? 0) + 1
@@ -174,12 +172,13 @@ final class CommunityChatListSummaryViewTests: XCTestCase {
 
     /// No community has a linked chat: every summary says so, collapsed or not (the old code's own branch).
     func testWithoutLinkedChatsNoSummaryHasThem() throws {
-        let _ = try self.value(self.postbox.transaction { transaction -> Void in
+        let postbox = try XCTUnwrap(self.postbox)
+        let _ = try self.value(postbox.transaction { transaction -> Void in
             transaction.updatePeersInternal([self.community(0, collapsed: true), self.community(1, collapsed: false)], update: { _, updated in updated })
             transaction.updatePeerCachedData(peerIds: [self.communityId(0)], update: { _, _ in self.cachedData(links: [self.communityId(0)]) })
         })
         try self.assertSummariesAgree([self.communityId(0), self.communityId(1)], "no links")
-        let summaries = try self.value(self.postbox.transaction { transaction -> [PeerId: CommunityChatListItemSummary] in
+        let summaries = try self.value(postbox.transaction { transaction -> [PeerId: CommunityChatListItemSummary] in
             return communityChatListItemSummaries(view: transaction.linkedChatsSummary(peerIds: [self.communityId(0)]), communityIds: [self.communityId(0)])
         })
         XCTAssertEqual(summaries[self.communityId(0)]?.hasLinkedPeers, false)
@@ -189,7 +188,8 @@ final class CommunityChatListSummaryViewTests: XCTestCase {
     /// A chat linked to two communities whose newest message is the other community's: each community takes the newest
     /// of its own chats.
     func testAChatLinkedToTwoCommunities() throws {
-        let _ = try self.value(self.postbox.transaction { transaction -> Void in
+        let postbox = try XCTUnwrap(self.postbox)
+        let _ = try self.value(postbox.transaction { transaction -> Void in
             transaction.updatePeersInternal([self.community(0, collapsed: true), self.community(1, collapsed: true), self.group(0), self.group(1), self.group(2), self.user(0, name: "User")], update: { _, updated in updated })
             transaction.updatePeerCachedData(peerIds: [self.communityId(0)], update: { _, _ in self.cachedData(links: [self.linkedId(0), self.linkedId(1)]) })
             transaction.updatePeerCachedData(peerIds: [self.communityId(1)], update: { _, _ in self.cachedData(links: [self.linkedId(1), self.linkedId(2)]) })
@@ -201,7 +201,7 @@ final class CommunityChatListSummaryViewTests: XCTestCase {
         })
         let ids = [self.communityId(0), self.communityId(1)]
         try self.assertSummariesAgree(ids, "shared chat")
-        let summaries = try self.value(self.postbox.transaction { transaction -> [PeerId: CommunityChatListItemSummary] in
+        let summaries = try self.value(postbox.transaction { transaction -> [PeerId: CommunityChatListItemSummary] in
             return communityChatListItemSummaries(view: transaction.linkedChatsSummary(peerIds: ids), communityIds: ids)
         })
         XCTAssertEqual(summaries[self.communityId(0)]?.topMessage?.id.peerId, self.linkedId(1))

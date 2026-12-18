@@ -12,9 +12,7 @@ import SwiftSignalKit
 /// list and a summary, one that changes the list and a community's links, another process's writes, and a rename the kept
 /// top message view would not have followed.
 final class LinkedChatsSummaryPairingTests: XCTestCase {
-    // Set in setUp, cleared in tearDown (one test class instance per test).
-    // swiftlint:disable:next implicitly_unwrapped_optional
-    private var world: LinkedChatsSummaryFixture!
+    private var world: LinkedChatsSummaryFixture?
 
     override func setUp() {
         super.setUp()
@@ -34,25 +32,29 @@ final class LinkedChatsSummaryPairingTests: XCTestCase {
         let newCounters: LinkedChatsSummaryFixture.Counters
     }
 
-    private func start(communities: Set<PeerId>) -> Session {
+    private func start(_ world: LinkedChatsSummaryFixture, communities: Set<PeerId>) -> Session {
         let oldCounters = LinkedChatsSummaryFixture.Counters()
         let newCounters = LinkedChatsSummaryFixture.Counters()
-        let old = self.world.fixture.observe(self.world.oldPipeline(self.world.listUpdates(communities: communities), counters: oldCounters))
-        let new = self.world.fixture.observe(self.world.newPipeline(self.world.listUpdates(communities: communities), counters: newCounters))
-        self.world.settle()
+        let old = world.fixture.observe(world.oldPipeline(world.listUpdates(communities: communities), counters: oldCounters))
+        let new = world.fixture.observe(world.newPipeline(world.listUpdates(communities: communities), counters: newCounters))
+        world.settle()
         return Session(old: old, new: new, oldCounters: oldCounters, newCounters: newCounters)
     }
 
     /// What a list and summary views made now show.
     private func expected(communities: Set<PeerId>) -> LinkedChatsSummaryFixture.Output? {
-        let list = self.world.fixture.observe(self.world.listUpdates(communities: communities) |> take(1))
+        guard let world = self.world else {
+            XCTFail("Missing test fixture")
+            return nil
+        }
+        let list = world.fixture.observe(world.listUpdates(communities: communities) |> take(1))
         guard let update = list.waitForValues(count: 1).first else {
             return nil
         }
         if update.communityIds.isEmpty {
             return LinkedChatsSummaryFixture.Output(rows: update.rows, summaries: nil, isFirst: true)
         }
-        return LinkedChatsSummaryFixture.Output(rows: update.rows, summaries: self.world.freshOldSummaries(communityIds: update.communityIds), isFirst: true)
+        return LinkedChatsSummaryFixture.Output(rows: update.rows, summaries: world.freshOldSummaries(communityIds: update.communityIds), isFirst: true)
     }
 
     private func assertSame(_ session: Session, communities: Set<PeerId>, _ message: String, file: StaticString = #file, line: UInt = #line) {
@@ -70,23 +72,24 @@ final class LinkedChatsSummaryPairingTests: XCTestCase {
     }
 
     private var communities: Set<PeerId> {
-        return [self.world.community(0), self.world.community(1)]
+        guard let world = self.world else {
+            XCTFail("Missing test fixture")
+            return []
+        }
+        return [world.community(0), world.community(1)]
     }
 
     // MARK: - One transaction, the list and a summary
 
     /// A getDifference batch: a message in a root chat (the list changes) and one in a linked chat (the summary changes).
     /// The first P6 sent the new list with the old summary, then a correction; both compositions send one output.
-    func testAListAndASummaryChangedInOneTransactionGoOutTogether() {
-        self.world.seed(communityCount: 1, linkedCount: 2, rootCount: 2, links: [0: [0, 1]])
-        guard let world = self.world else {
-            XCTFail("no store")
-            return
-        }
+    func testAListAndASummaryChangedInOneTransactionGoOutTogether() throws {
+        let world = try XCTUnwrap(self.world)
+        world.seed(communityCount: 1, linkedCount: 2, rootCount: 2, links: [0: [0, 1]])
         world.fixture.transaction { transaction in
             world.addMessage(transaction, peerId: world.linked(0), id: 1, timestamp: 1000, text: "L1")
         }
-        let session = self.start(communities: self.communities)
+        let session = self.start(world, communities: self.communities)
         self.assertSame(session, communities: self.communities, "start")
         let oldCount = session.old.values.count
         let newCount = session.new.values.count
@@ -106,18 +109,15 @@ final class LinkedChatsSummaryPairingTests: XCTestCase {
 
     /// The list changes in the transaction that changes a community's links (the second half of CL-64): the new links'
     /// newest message goes out with the new list.
-    func testLinksChangedWithTheListInOneTransaction() {
-        self.world.seed(communityCount: 1, linkedCount: 4, rootCount: 2, links: [0: [0, 1]])
-        guard let world = self.world else {
-            XCTFail("no store")
-            return
-        }
+    func testLinksChangedWithTheListInOneTransaction() throws {
+        let world = try XCTUnwrap(self.world)
+        world.seed(communityCount: 1, linkedCount: 4, rootCount: 2, links: [0: [0, 1]])
         world.fixture.transaction { transaction in
             world.addMessage(transaction, peerId: world.linked(0), id: 1, timestamp: 1000, text: "L0")
             world.addMessage(transaction, peerId: world.linked(2), id: 1, timestamp: 3000, text: "L2")
             world.setUnread(transaction, peerId: world.linked(2), count: 5)
         }
-        let session = self.start(communities: self.communities)
+        let session = self.start(world, communities: self.communities)
         let newCount = session.new.values.count
 
         world.fixture.transaction { transaction in
@@ -135,16 +135,13 @@ final class LinkedChatsSummaryPairingTests: XCTestCase {
     /// The list changes in the transaction that renames the author of a community's newest message. Kept, the top chat
     /// message view would still hold the message with the old name (it re-reads a chat only on that chat's history
     /// operations); the views made for the update read the new name, and so does the new composition.
-    func testARenameWithTheListShowsTheNewName() {
-        self.world.seed(communityCount: 1, linkedCount: 2, rootCount: 2, links: [0: [0, 1]])
-        guard let world = self.world else {
-            XCTFail("no store")
-            return
-        }
+    func testARenameWithTheListShowsTheNewName() throws {
+        let world = try XCTUnwrap(self.world)
+        world.seed(communityCount: 1, linkedCount: 2, rootCount: 2, links: [0: [0, 1]])
         world.fixture.transaction { transaction in
             world.addMessage(transaction, peerId: world.linked(0), id: 1, timestamp: 1000, author: 0, text: "hi")
         }
-        let session = self.start(communities: self.communities)
+        let session = self.start(world, communities: self.communities)
         XCTAssertEqual(session.new.values.last?.summaries?[world.community(0)]?.topAuthor, "author 0")
 
         world.fixture.transaction { transaction in
@@ -158,16 +155,13 @@ final class LinkedChatsSummaryPairingTests: XCTestCase {
 
     /// A rename alone changes neither the list nor what the old views followed: neither composition sends anything, as
     /// before, and the next update of the list shows the new name in both.
-    func testARenameAloneWaitsForTheListAsBefore() {
-        self.world.seed(communityCount: 1, linkedCount: 2, rootCount: 2, links: [0: [0, 1]])
-        guard let world = self.world else {
-            XCTFail("no store")
-            return
-        }
+    func testARenameAloneWaitsForTheListAsBefore() throws {
+        let world = try XCTUnwrap(self.world)
+        world.seed(communityCount: 1, linkedCount: 2, rootCount: 2, links: [0: [0, 1]])
         world.fixture.transaction { transaction in
             world.addMessage(transaction, peerId: world.linked(0), id: 1, timestamp: 1000, author: 0, text: "hi")
         }
-        let session = self.start(communities: self.communities)
+        let session = self.start(world, communities: self.communities)
         let oldCount = session.old.values.count
         let newCount = session.new.values.count
 
@@ -190,16 +184,13 @@ final class LinkedChatsSummaryPairingTests: XCTestCase {
 
     /// A read or a message in a linked chat changes no row of the list: both compositions send the new summary with the
     /// same list, as a later output.
-    func testChangesOfALinkedChatAloneUpdateTheRowAsBefore() {
-        self.world.seed(communityCount: 1, linkedCount: 3, rootCount: 2, links: [0: [0, 1, 2]])
-        guard let world = self.world else {
-            XCTFail("no store")
-            return
-        }
+    func testChangesOfALinkedChatAloneUpdateTheRowAsBefore() throws {
+        let world = try XCTUnwrap(self.world)
+        world.seed(communityCount: 1, linkedCount: 3, rootCount: 2, links: [0: [0, 1, 2]])
         world.fixture.transaction { transaction in
             world.addMessage(transaction, peerId: world.linked(2), id: 1, timestamp: 900, text: "topic", threadId: 1)
         }
-        let session = self.start(communities: self.communities)
+        let session = self.start(world, communities: self.communities)
 
         let changes: [(String, (Transaction) -> Void)] = [
             ("a message", { world.addMessage($0, peerId: world.linked(1), id: 1, timestamp: 1500, text: "m") }),
@@ -222,17 +213,14 @@ final class LinkedChatsSummaryPairingTests: XCTestCase {
     /// record changes, an older message comes into a linked chat) and sends that value: equal to the one shown, it adds no
     /// output, as the old composition's `distinctUntilChanged` sent none (an extra one would be a `.Generic` update of
     /// the whole list for nothing).
-    func testTheKeptViewsUnchangedValueAddsNoOutput() {
-        self.world.seed(communityCount: 1, linkedCount: 2, rootCount: 2, links: [0: [0, 1]])
-        guard let world = self.world else {
-            XCTFail("no store")
-            return
-        }
+    func testTheKeptViewsUnchangedValueAddsNoOutput() throws {
+        let world = try XCTUnwrap(self.world)
+        world.seed(communityCount: 1, linkedCount: 2, rootCount: 2, links: [0: [0, 1]])
         world.fixture.transaction { transaction in
             world.addMessage(transaction, peerId: world.linked(0), id: 5, timestamp: 1000, author: 0, text: "hi")
             world.setUnread(transaction, peerId: world.linked(1), count: 2)
         }
-        let session = self.start(communities: self.communities)
+        let session = self.start(world, communities: self.communities)
         XCTAssertEqual(session.new.values.last?.summaries?[world.community(0)]?.topText, "hi")
 
         let changes: [(String, (Transaction) -> Void)] = [
@@ -257,16 +245,13 @@ final class LinkedChatsSummaryPairingTests: XCTestCase {
 
     /// The notification service writes a message in a linked chat; the share extension sends to a root chat. At the app's
     /// next transaction its chat list view is refreshed (it always sends then) and both compositions read what was written.
-    func testAnotherProcessesWritesAreShownAtTheAppsNextTransaction() {
-        self.world.seed(communityCount: 1, linkedCount: 4, rootCount: 2, links: [0: [0, 1]])
-        guard let world = self.world else {
-            XCTFail("no store")
-            return
-        }
+    func testAnotherProcessesWritesAreShownAtTheAppsNextTransaction() throws {
+        let world = try XCTUnwrap(self.world)
+        world.seed(communityCount: 1, linkedCount: 4, rootCount: 2, links: [0: [0, 1]])
         world.fixture.transaction { transaction in
             world.addMessage(transaction, peerId: world.linked(2), id: 1, timestamp: 3000, text: "not linked yet")
         }
-        let session = self.start(communities: self.communities)
+        let session = self.start(world, communities: self.communities)
         guard let other = world.fixture.openAnotherProcess() else {
             XCTFail("no value box")
             return
@@ -307,17 +292,14 @@ final class LinkedChatsSummaryPairingTests: XCTestCase {
     // MARK: - The communities shown
 
     /// Communities come into the list and leave it; with none left the list goes out at once without summaries.
-    func testCommunitiesComingAndGoing() {
-        self.world.seed(communityCount: 2, linkedCount: 3, rootCount: 2, links: [0: [0], 1: [1, 2]])
-        guard let world = self.world else {
-            XCTFail("no store")
-            return
-        }
+    func testCommunitiesComingAndGoing() throws {
+        let world = try XCTUnwrap(self.world)
+        world.seed(communityCount: 2, linkedCount: 3, rootCount: 2, links: [0: [0], 1: [1, 2]])
         world.fixture.transaction { transaction in
             world.addMessage(transaction, peerId: world.linked(1), id: 1, timestamp: 1000, text: "B's")
             transaction.updatePeerChatListInclusion(world.community(1), inclusion: .notIncluded)
         }
-        let session = self.start(communities: self.communities)
+        let session = self.start(world, communities: self.communities)
         self.assertSame(session, communities: self.communities, "one community")
 
         world.fixture.transaction { transaction in
@@ -347,19 +329,16 @@ final class LinkedChatsSummaryPairingTests: XCTestCase {
     /// hops (`impl.with`, then `justDispatch`). Without the hold, the queue can run the first transaction's second hop,
     /// and then the transaction, before the second one is queued; the first update's read then runs ahead of the second
     /// transaction, and the order this test is about does not happen.
-    func testTwoUpdatesQueuedBackToBackTheSecondBringingACommunity() {
-        self.world.seed(communityCount: 2, linkedCount: 3, rootCount: 2, links: [0: [0], 1: [1, 2]])
-        guard let world = self.world else {
-            XCTFail("no store")
-            return
-        }
+    func testTwoUpdatesQueuedBackToBackTheSecondBringingACommunity() throws {
+        let world = try XCTUnwrap(self.world)
+        world.seed(communityCount: 2, linkedCount: 3, rootCount: 2, links: [0: [0], 1: [1, 2]])
         world.fixture.transaction { transaction in
             world.addMessage(transaction, peerId: world.linked(0), id: 1, timestamp: 1000, text: "A's")
             world.addMessage(transaction, peerId: world.linked(2), id: 1, timestamp: 1100, text: "B's")
             world.setUnread(transaction, peerId: world.linked(1), count: 3)
             transaction.updatePeerChatListInclusion(world.community(1), inclusion: .notIncluded)
         }
-        let session = self.start(communities: self.communities)
+        let session = self.start(world, communities: self.communities)
         XCTAssertEqual(session.new.values.last?.rows.contains(world.community(1)), false)
         let newCount = session.new.values.count
 
@@ -401,13 +380,10 @@ final class LinkedChatsSummaryPairingTests: XCTestCase {
 
     /// Updates sent in a burst: a read for an update a newer one replaced is dropped, and what is shown at the end is the
     /// last list with its summary.
-    func testABurstEndsWithTheLastListAndItsSummary() {
-        self.world.seed(communityCount: 1, linkedCount: 2, rootCount: 3, links: [0: [0, 1]])
-        guard let world = self.world else {
-            XCTFail("no store")
-            return
-        }
-        let session = self.start(communities: self.communities)
+    func testABurstEndsWithTheLastListAndItsSummary() throws {
+        let world = try XCTUnwrap(self.world)
+        world.seed(communityCount: 1, linkedCount: 2, rootCount: 3, links: [0: [0, 1]])
+        let session = self.start(world, communities: self.communities)
         let postbox = world.postbox
         var disposables: [Disposable] = []
         let done = DispatchSemaphore(value: 0)
@@ -434,16 +410,13 @@ final class LinkedChatsSummaryPairingTests: XCTestCase {
 
     /// The old composition made a peer view, a top chat message view and an unread counts view for every update of the
     /// list; the new one keeps one view while the list shows the same communities and reads once per update.
-    func testNoViewIsMadeForAnUpdateThatShowsTheSameCommunities() {
-        self.world.seed(communityCount: 1, linkedCount: 2, rootCount: 2, links: [0: [0, 1]])
-        guard let world = self.world else {
-            XCTFail("no store")
-            return
-        }
+    func testNoViewIsMadeForAnUpdateThatShowsTheSameCommunities() throws {
+        let world = try XCTUnwrap(self.world)
+        world.seed(communityCount: 1, linkedCount: 2, rootCount: 2, links: [0: [0, 1]])
         world.fixture.transaction { transaction in
             world.addMessage(transaction, peerId: world.linked(0), id: 1, timestamp: 1000)
         }
-        let session = self.start(communities: self.communities)
+        let session = self.start(world, communities: self.communities)
         XCTAssertEqual(session.newCounters.value("live"), 1)
         XCTAssertEqual(session.newCounters.value("read"), 1)
         let oldPeerViews = session.oldCounters.value("peer")
@@ -468,15 +441,12 @@ final class LinkedChatsSummaryPairingTests: XCTestCase {
     /// the list and the summaries views made now show.
     func testRandomSessionsShowWhatViewsMadeNowShow() {
         for seed in [UInt64(3), 11, 29] {
-            self.world.close()
-            self.world = LinkedChatsSummaryFixture(name: "LinkedChatsSummaryPairingTests")
-            guard let world = self.world else {
-            XCTFail("no store")
-            return
-        }
+            self.world?.close()
+            let world = LinkedChatsSummaryFixture(name: "LinkedChatsSummaryPairingTests")
+            self.world = world
             var random = LinkedChatsSummaryRandom(seed: seed)
             world.seed(communityCount: 2, linkedCount: 5, rootCount: 3, links: [0: [0, 1, 2], 1: [2, 3, 4]])
-            let session = self.start(communities: self.communities)
+            let session = self.start(world, communities: self.communities)
             guard let other = world.fixture.openAnotherProcess() else {
                 XCTFail("no value box")
                 return

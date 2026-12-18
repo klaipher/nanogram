@@ -9,9 +9,7 @@ import SwiftSignalKit
 /// the same moment, show; it must change when a transaction changes what they followed, and only then; and it must follow
 /// another process's writes, which they read when they were made again.
 final class LinkedChatsSummaryViewTests: XCTestCase {
-    // Set in setUp, cleared in tearDown (one test class instance per test).
-    // swiftlint:disable:next implicitly_unwrapped_optional
-    private var world: LinkedChatsSummaryFixture!
+    private var world: LinkedChatsSummaryFixture?
 
     override func setUp() {
         super.setUp()
@@ -25,11 +23,15 @@ final class LinkedChatsSummaryViewTests: XCTestCase {
     }
 
     private var communityIds: [PeerId] {
-        return [self.world.community(0), self.world.community(1), self.world.community(2)]
+        guard let world = self.world else {
+            XCTFail("Missing test fixture")
+            return []
+        }
+        return [world.community(0), world.community(1), world.community(2)]
     }
 
     private func assertViewIsWhatTheOldViewsShow(_ message: String, file: StaticString = #file, line: UInt = #line) {
-        guard let view = self.world.readView(communityIds: self.communityIds), let old = self.world.freshOldSummaries(communityIds: self.communityIds) else {
+        guard let world = self.world, let view = world.readView(communityIds: self.communityIds), let old = world.freshOldSummaries(communityIds: self.communityIds) else {
             XCTFail("no value", file: file, line: line)
             return
         }
@@ -41,16 +43,13 @@ final class LinkedChatsSummaryViewTests: XCTestCase {
     /// now shows each community's newest linked message and unread sum as the three old views made now do.
     func testAViewMadeNowShowsWhatTheOldViewsShow() {
         for seed in [UInt64(1), 7, 42, 1234] {
-            self.world.close()
-            self.world = LinkedChatsSummaryFixture(name: "LinkedChatsSummaryViewTests")
+            self.world?.close()
+            let world = LinkedChatsSummaryFixture(name: "LinkedChatsSummaryViewTests")
+            self.world = world
             var random = LinkedChatsSummaryRandom(seed: seed)
-            self.world.seed(communityCount: 3, linkedCount: 7, rootCount: 3, links: [0: [0, 1, 2], 1: [2, 3, 6], 2: []])
+            world.seed(communityCount: 3, linkedCount: 7, rootCount: 3, links: [0: [0, 1, 2], 1: [2, 3, 6], 2: []])
             var nextId: [PeerId: Int32] = [:]
             for step in 0 ..< 40 {
-                guard let world = self.world else {
-            XCTFail("no store")
-            return
-        }
                 world.fixture.transaction { transaction in
                     let linked = world.linked(random.next(7))
                     switch random.next(7) {
@@ -80,12 +79,9 @@ final class LinkedChatsSummaryViewTests: XCTestCase {
     /// A draft moves a linked chat's chat list index past its top message: the top message is still the newest stored
     /// one (the old view rendered each chat's message and took the highest message index), and a chat with only a draft
     /// has none.
-    func testTheNewestStoredMessageWinsOverADraftsTimestamp() {
-        self.world.seed(communityCount: 1, linkedCount: 3, rootCount: 1, links: [0: [0, 1, 2]])
-        guard let world = self.world else {
-            XCTFail("no store")
-            return
-        }
+    func testTheNewestStoredMessageWinsOverADraftsTimestamp() throws {
+        let world = try XCTUnwrap(self.world)
+        world.seed(communityCount: 1, linkedCount: 3, rootCount: 1, links: [0: [0, 1, 2]])
         world.fixture.transaction { transaction in
             world.addMessage(transaction, peerId: world.linked(0), id: 1, timestamp: 1000, text: "older")
             world.addMessage(transaction, peerId: world.linked(1), id: 1, timestamp: 2000, text: "newer")
@@ -98,12 +94,9 @@ final class LinkedChatsSummaryViewTests: XCTestCase {
     }
 
     /// Each kind of change the old views followed reaches the view, which then shows what views made now show.
-    func testEveryChangeTheOldViewsFollowedReachesTheView() {
-        self.world.seed(communityCount: 2, linkedCount: 4, rootCount: 1, links: [0: [0, 1], 1: [1, 3]])
-        guard let world = self.world else {
-            XCTFail("no store")
-            return
-        }
+    func testEveryChangeTheOldViewsFollowedReachesTheView() throws {
+        let world = try XCTUnwrap(self.world)
+        world.seed(communityCount: 2, linkedCount: 4, rootCount: 1, links: [0: [0, 1], 1: [1, 3]])
         let recorder = world.fixture.observe(.linkedChatsSummary(peerIds: self.communityIds), as: LinkedChatsSummaryView.self)
         recorder.waitForValues(count: 1)
 
@@ -143,12 +136,9 @@ final class LinkedChatsSummaryViewTests: XCTestCase {
 
     /// The old views did not follow a rename of a message's author (the top chat message view re-reads a chat only on its
     /// history operations), and neither does this one: what the list shows between its updates stays the same.
-    func testWhatTheOldViewsDidNotFollowDoesNotReachIt() {
-        self.world.seed(communityCount: 1, linkedCount: 2, rootCount: 1, links: [0: [0, 1]])
-        guard let world = self.world else {
-            XCTFail("no store")
-            return
-        }
+    func testWhatTheOldViewsDidNotFollowDoesNotReachIt() throws {
+        let world = try XCTUnwrap(self.world)
+        world.seed(communityCount: 1, linkedCount: 2, rootCount: 1, links: [0: [0, 1]])
         world.fixture.transaction { transaction in
             world.addMessage(transaction, peerId: world.linked(0), id: 1, timestamp: 1000, author: 0)
         }
@@ -171,12 +161,9 @@ final class LinkedChatsSummaryViewTests: XCTestCase {
     /// Another process (the notification service, the share extension) writes a linked chat's message, its read state and
     /// the community's links: at the app's next transaction the view reads them all, where kept old views would not have
     /// (only views made again did).
-    func testAnotherProcessesWritesReachTheViewAtTheAppsNextTransaction() {
-        self.world.seed(communityCount: 1, linkedCount: 4, rootCount: 1, links: [0: [0, 1]])
-        guard let world = self.world else {
-            XCTFail("no store")
-            return
-        }
+    func testAnotherProcessesWritesReachTheViewAtTheAppsNextTransaction() throws {
+        let world = try XCTUnwrap(self.world)
+        world.seed(communityCount: 1, linkedCount: 4, rootCount: 1, links: [0: [0, 1]])
         world.fixture.transaction { transaction in
             world.addMessage(transaction, peerId: world.linked(2), id: 1, timestamp: 3000, text: "not linked yet")
         }
@@ -214,12 +201,9 @@ final class LinkedChatsSummaryViewTests: XCTestCase {
     /// The kept top chat message view named the linked chats among the chats open views hold
     /// (`Transaction.openViewReferences`: the stored feed post cleanup keeps those chats' posts); this view names them too,
     /// as its links change, and nothing once it is closed.
-    func testTheLinkedChatsAreAmongTheChatsOpenViewsHold() {
-        self.world.seed(communityCount: 2, linkedCount: 4, rootCount: 1, links: [0: [0, 1], 1: [1, 2]])
-        guard let world = self.world else {
-            XCTFail("no store")
-            return
-        }
+    func testTheLinkedChatsAreAmongTheChatsOpenViewsHold() throws {
+        let world = try XCTUnwrap(self.world)
+        world.seed(communityCount: 2, linkedCount: 4, rootCount: 1, links: [0: [0, 1], 1: [1, 2]])
         func openPeerIds() -> Set<PeerId>? {
             return world.fixture.transaction { transaction in
                 return transaction.openViewReferences().peerIds

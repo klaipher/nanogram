@@ -20,13 +20,17 @@ final class HistoryRulingsM5bTests: StateSyncTestCase {
 
     private let chats = [StateSyncApi.broadcastChannel(id: 301, title: "C301")]
 
+    private func postDate(_ id: Int32) -> Int32 {
+        return Int32(clamping: Int64(self.baseDate) + Int64(id) - 10)
+    }
+
     /// A channel with posts 10 and 11 stored, both below its `invalidatedPts`, and no hole.
     private func seedStaleChannel(threadId: Int64? = nil, tags: MessageTags = []) -> PeerId {
         let channel = self.seedChannel(301, pts: 60, storedMessageId: nil)
         self.fixture.transaction { transaction -> Void in
             transaction.setPeerChatState(channel, state: ChannelState(pts: 60, invalidatedPts: 60, synchronizedUntilMessageId: nil))
-            let messages = [10, 11].map { id -> StoreMessage in
-                return StoreMessage(id: MessageId(peerId: channel, namespace: Namespaces.Message.Cloud, id: Int32(id)), customStableId: nil, globallyUniqueId: nil, groupingKey: nil, threadId: threadId, timestamp: self.baseDate + Int32(id) - 10, flags: [.Incoming], tags: tags, globalTags: [], localTags: [], forwardInfo: nil, authorId: nil, text: "post", attributes: [], media: []) // swiftlint:disable:this int32_timestamp_arithmetic (fixed test date far below Int32.max)
+            let messages = [Int32(10), 11].map { id -> StoreMessage in
+                return StoreMessage(id: MessageId(peerId: channel, namespace: Namespaces.Message.Cloud, id: id), customStableId: nil, globallyUniqueId: nil, groupingKey: nil, threadId: threadId, timestamp: self.postDate(id), flags: [.Incoming], tags: tags, globalTags: [], localTags: [], forwardInfo: nil, authorId: nil, text: "post", attributes: [], media: [])
             }
             let _ = transaction.addMessages(messages, location: .UpperHistoryBlock)
         }
@@ -40,7 +44,7 @@ final class HistoryRulingsM5bTests: StateSyncTestCase {
     }
 
     private func post(_ id: Int32) -> Api.Message {
-        return StateSyncApi.channelPost(id: id, channelId: 301, date: self.baseDate + id - 10)
+        return StateSyncApi.channelPost(id: id, channelId: 301, date: self.postDate(id))
     }
 
     private func isCurrent(_ id: MessageId) -> Bool {
@@ -52,7 +56,7 @@ final class HistoryRulingsM5bTests: StateSyncTestCase {
 
     /// Views of the channel (or its thread), each validated as `AccountViewTracker` validates it on this target, kept until
     /// `until` holds or `timeout` passes.
-    private func validate(_ peerId: PeerId, threadId: Int64? = nil, tag: MessageTags? = nil, views: Int = 1, timeout: Double = 5.0, until: () -> Bool) {
+    private func validate(_ peerId: PeerId, threadId: Int64? = nil, tag: MessageTags? = nil, views: Int32 = 1, timeout: Double = 5.0, until: () -> Bool) {
         let queue = Queue(name: "HistoryRulingsM5bTests")
         let contexts = HistoryViewStateValidationContexts(queue: queue, postbox: self.fixture.postbox, network: self.network, accountPeerId: StateSyncFixture.accountPeerId, stateManager: self.stateManager)
         let location = ChatLocationInput.peer(peerId: peerId, threadId: threadId)
@@ -60,7 +64,7 @@ final class HistoryRulingsM5bTests: StateSyncTestCase {
         for viewId in 1 ... views {
             disposables.append(self.fixture.postbox.aroundMessageHistoryViewForLocation(location, anchor: .upperBound, ignoreMessagesInTimestampRange: nil, ignoreMessageIds: Set(), count: 50, fixedCombinedReadStates: nil, topTaggedMessageIdNamespaces: [], tag: tag.map { .tag($0) }, appendMessagesFromTheSameGroup: false, namespaces: .not(Namespaces.Message.allNonRegular), orderStatistics: [], additionalData: [.peerChatState(peerId)]).start(next: { view, _, _ in
                 queue.async {
-                    contexts.updateView(id: Int32(viewId), view: view, location: location)
+                    contexts.updateView(id: viewId, view: view, location: location)
                 }
             }))
         }
@@ -74,7 +78,7 @@ final class HistoryRulingsM5bTests: StateSyncTestCase {
         }
         queue.sync {
             for viewId in 1 ... views {
-                contexts.updateView(id: Int32(viewId), view: nil, location: location)
+                contexts.updateView(id: viewId, view: nil, location: location)
             }
         }
     }
@@ -175,7 +179,7 @@ final class HistoryRulingsM5bTests: StateSyncTestCase {
         let channel = self.seedStaleChannel(tags: [.pinned])
         self.launchIdle()
         self.server.on("messages.search", .hold)
-        self.server.always(Name.channelsGetMessages, { _ in .result(StateSyncApi.channelMessages(pts: 60, [StateSyncApi.channelPost(id: 11, channelId: 301, date: self.baseDate + 1)], chats: self.chats)) }) // swiftlint:disable:this int32_timestamp_arithmetic (fixed test date far below Int32.max)
+        self.server.always(Name.channelsGetMessages, { _ in .result(StateSyncApi.channelMessages(pts: 60, [self.post(11)], chats: self.chats)) })
         let id = self.messageId(channel, 11)
 
         var released = false

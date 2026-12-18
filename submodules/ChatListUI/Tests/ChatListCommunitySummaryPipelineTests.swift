@@ -15,17 +15,13 @@ import TelegramCore
 /// Written, not run by the agent (ChatListUI tests run only under Bazel). The same comparison with fixture types ran in
 /// Postbox's `LinkedChatsSummaryPairingTests` (another process's writes included, which this file leaves out).
 final class ChatListCommunitySummaryPipelineTests: XCTestCase {
-    // Set in setUp, cleared in tearDown (one test class instance per test).
-    // swiftlint:disable:next implicitly_unwrapped_optional
-    private var postbox: Postbox!
-    // swiftlint:disable:next implicitly_unwrapped_optional
-    private var directory: URL!
+    private var postbox: Postbox?
+    private let directory = FileManager.default.temporaryDirectory.appendingPathComponent("chat-list-community-pipeline-" + UUID().uuidString)
     private var disposables: [Disposable] = []
     private let accountPeerId = PeerId(namespace: Namespaces.Peer.CloudUser, id: PeerId.Id._internalFromInt64Value(1))
 
     override func setUpWithError() throws {
         initializeAccountManagement()
-        self.directory = FileManager.default.temporaryDirectory.appendingPathComponent("chat-list-community-pipeline-" + UUID().uuidString)
         let encryption = ValueBoxEncryptionParameters(forceEncryptionIfNoSet: false, key: try XCTUnwrap(.init(data: Data(count: 32))), salt: try XCTUnwrap(.init(data: Data(count: 16))))
         let opened = try self.value(openPostbox(basePath: self.directory.path, seedConfiguration: telegramPostboxSeedConfiguration, encryptionParameters: encryption, timestampForAbsoluteTimeBasedOperations: 1_800_000_000, isMainProcess: true, isTemporary: false, isReadOnly: false, useCopy: false, useCaches: true, removeDatabaseOnError: false)
             |> filter { result in
@@ -45,16 +41,16 @@ final class ChatListCommunitySummaryPipelineTests: XCTestCase {
             disposable.dispose()
         }
         self.disposables = []
+        defer {
+            self.postbox = nil
+            Postbox.sharedQueue.sync {}
+            try? FileManager.default.removeItem(at: self.directory)
+        }
         if let postbox = self.postbox {
             let _ = try self.value(postbox.transaction { _ in })
             let _ = try self.value(postbox.mediaBox.storageBox.all())
             let _ = try self.value(postbox.mediaBox.cacheStorageBox.all())
             postbox.mediaBox.dataQueue.sync {}
-        }
-        self.postbox = nil
-        Postbox.sharedQueue.sync {}
-        if let directory = self.directory {
-            try? FileManager.default.removeItem(at: directory)
         }
     }
 
@@ -74,7 +70,8 @@ final class ChatListCommunitySummaryPipelineTests: XCTestCase {
     }
 
     private func write(_ f: @escaping (Transaction) -> Void, file: StaticString = #filePath, line: UInt = #line) throws {
-        let _ = try self.value(self.postbox.transaction { transaction -> Void in
+        let postbox = try XCTUnwrap(self.postbox)
+        let _ = try self.value(postbox.transaction { transaction -> Void in
             f(transaction)
         }, file: file, line: line)
     }
@@ -128,8 +125,9 @@ final class ChatListCommunitySummaryPipelineTests: XCTestCase {
     /// Two collapsed communities (0 links chats 0 and 1, 1 links chats 2 and 3, not in the list), three root chats with
     /// a message each; the seed's hole at the top of the list removed.
     private func seed() throws {
+        let postbox = try XCTUnwrap(self.postbox)
         try self.write { transaction in
-            if let hole = self.postbox.seedConfiguration.initializeChatListWithHole.topLevel {
+            if let hole = postbox.seedConfiguration.initializeChatListWithHole.topLevel {
                 transaction.replaceChatListHole(groupId: .root, index: hole.index, hole: nil)
             }
             var peers: [Peer] = [self.community(0), self.community(1)]
@@ -173,19 +171,16 @@ final class ChatListCommunitySummaryPipelineTests: XCTestCase {
         return Digest(rows: rows, type: update.type, hasScrollPosition: update.scrollPosition != nil)
     }
 
-    private func listUpdates() -> Signal<ChatListNodeViewUpdate, NoError> {
+    private func listUpdates(postbox: Postbox) -> Signal<ChatListNodeViewUpdate, NoError> {
         let accountPeerId = self.accountPeerId
-        return self.postbox.tailChatListView(groupId: .root, count: 20, summaryComponents: ChatListEntrySummaryComponents())
+        return postbox.tailChatListView(groupId: .root, count: 20, summaryComponents: ChatListEntrySummaryComponents())
         |> map { view, type -> ChatListNodeViewUpdate in
             return ChatListNodeViewUpdate(list: EngineChatList(view, accountPeerId: accountPeerId), type: type, scrollPosition: nil)
         }
     }
 
     /// ChatListNodeLocation before 2026-12-03: three views made again for every update.
-    private func oldComposition(_ updates: Signal<ChatListNodeViewUpdate, NoError>) -> Signal<ChatListNodeViewUpdate, NoError> {
-        guard let postbox = self.postbox else {
-            return .never()
-        }
+    private func oldComposition(postbox: Postbox, _ updates: Signal<ChatListNodeViewUpdate, NoError>) -> Signal<ChatListNodeViewUpdate, NoError> {
         return updates
         |> mapToSignal { update -> Signal<ChatListNodeViewUpdate, NoError> in
             let base = chatListNodeViewUpdateBase(update)
@@ -230,9 +225,10 @@ final class ChatListCommunitySummaryPipelineTests: XCTestCase {
         return recorder
     }
 
-    private func start() -> (old: Recorder, new: Recorder) {
-        let old = self.observe(self.oldComposition(self.listUpdates()))
-        let new = self.observe(chatListNodeViewUpdatesWithCommunitySummaries(postbox: self.postbox, updates: self.listUpdates()))
+    private func start() throws -> (old: Recorder, new: Recorder) {
+        let postbox = try XCTUnwrap(self.postbox)
+        let old = self.observe(self.oldComposition(postbox: postbox, self.listUpdates(postbox: postbox)))
+        let new = self.observe(chatListNodeViewUpdatesWithCommunitySummaries(postbox: postbox, updates: self.listUpdates(postbox: postbox)))
         self.settle()
         return (old, new)
     }
@@ -246,7 +242,7 @@ final class ChatListCommunitySummaryPipelineTests: XCTestCase {
 
     func testTheStartShowsTheSameRows() throws {
         try self.seed()
-        let recorders = self.start()
+        let recorders = try self.start()
         self.assertSame(recorders, "start")
         XCTAssertTrue(recorders.new.values.last?.rows.contains(where: { $0.contains("L0") }) ?? false, "community 0 shows its linked chat's message")
     }
@@ -254,7 +250,7 @@ final class ChatListCommunitySummaryPipelineTests: XCTestCase {
     /// A getDifference batch: a root chat and a linked chat get messages in one transaction. One output each, with both.
     func testAListAndASummaryChangedInOneTransactionGoOutOnce() throws {
         try self.seed()
-        let recorders = self.start()
+        let recorders = try self.start()
         let newCount = recorders.new.values.count
         let oldCount = recorders.old.values.count
         try self.write { transaction in
@@ -274,7 +270,7 @@ final class ChatListCommunitySummaryPipelineTests: XCTestCase {
     /// The list changes with a community's links in one transaction: the new links' message goes out with the list.
     func testLinksChangedWithTheList() throws {
         try self.seed()
-        let recorders = self.start()
+        let recorders = try self.start()
         try self.write { transaction in
             transaction.updatePeerCachedData(peerIds: [self.communityId(0)], update: { _, _ in self.links([self.linkedId(0), self.linkedId(2)]) })
             let _ = transaction.addMessages([self.message(self.rootId(1), id: 2, timestamp: 100_200, author: self.rootId(1), text: "root again")], location: .Random)
@@ -286,7 +282,7 @@ final class ChatListCommunitySummaryPipelineTests: XCTestCase {
     /// The list changes with a rename of the author of a community's message: both show the new name.
     func testARenameWithTheListShowsTheNewName() throws {
         try self.seed()
-        let recorders = self.start()
+        let recorders = try self.start()
         try self.write { transaction in
             transaction.updatePeersInternal([self.user(0, name: "Renamed")], update: { _, updated in updated })
             let _ = transaction.addMessages([self.message(self.rootId(1), id: 2, timestamp: 100_300, author: self.rootId(1), text: "root again")], location: .Random)
@@ -299,7 +295,7 @@ final class ChatListCommunitySummaryPipelineTests: XCTestCase {
     /// A read in a linked chat changes no row: both send the new count with the same list, as `.Generic`.
     func testAReadInALinkedChatAlone() throws {
         try self.seed()
-        let recorders = self.start()
+        let recorders = try self.start()
         try self.write { transaction in
             self.setUnread(transaction, self.linkedId(2), 4)
         }
@@ -313,7 +309,7 @@ final class ChatListCommunitySummaryPipelineTests: XCTestCase {
     /// expanded and collapsed again.
     func testRandomSessionsMatchTheOldComposition() throws {
         try self.seed()
-        let recorders = self.start()
+        let recorders = try self.start()
         var random = PipelineSplitMix(seed: 23)
         var nextId: [PeerId: Int32] = [:]
         for step in 0 ..< 60 {

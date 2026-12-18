@@ -103,18 +103,19 @@ final class FFMpegStreamInfoProbeTests: XCTestCase {
     // bitstream_restriction with num_reorder_frames 2) and the POC type 2 SPS were checked against
     // FFmpeg's own parser, as was the parser itself on 50,000 random SPSs.
     func testAvcCReorderDelaySignalling() throws {
-        func data(_ hex: String) -> Data {
+        func data(_ hex: String) throws -> Data {
             var bytes: [UInt8] = []
             var index = hex.startIndex
             while index < hex.endIndex {
-                let next = hex.index(index, offsetBy: 2)
-                bytes.append(UInt8(hex[index ..< next], radix: 16) ?? 0) // swiftlint:disable:this narrowing_integer_conversion
+                let next = try XCTUnwrap(hex.index(index, offsetBy: 2, limitedBy: hex.endIndex))
+                let byte: UInt8 = try XCTUnwrap(.init(hex[index ..< next], radix: 16))
+                bytes.append(byte)
                 index = next
             }
             return Data(bytes)
         }
-        let x264 = data("0164001effe100196764001eacd940a02ff9610000030001000003003c0f162d9601000668ebe3cb22c0")
-        let pocType2 = data("0142c01effe100086742c01eda0404e401000668ebe3cb22c0")
+        let x264 = try data("0164001effe100196764001eacd940a02ff9610000030001000003003c0f162d9601000668ebe3cb22c0")
+        let pocType2 = try data("0142c01effe100086742c01eda0404e401000668ebe3cb22c0")
         XCTAssertTrue(FFMpegAVFormatContext.avcCSignalsReorderDelay(x264))
         XCTAssertTrue(FFMpegAVFormatContext.avcCSignalsReorderDelay(pocType2))
 

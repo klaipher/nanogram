@@ -60,11 +60,8 @@ final class MessagesReferencedFromOtherChatsTests: XCTestCase {
 
     private let chat: Int64 = 700
     private let otherChat: Int64 = 701
-    // Set in setUp, cleared in tearDown (one test class instance per test).
-    // swiftlint:disable:next implicitly_unwrapped_optional
-    private var calls: Calls!
-    // swiftlint:disable:next implicitly_unwrapped_optional
-    private var fixture: PostboxFixture!
+    private var calls: Calls?
+    private var fixture: PostboxFixture?
 
     override func setUp() {
         super.setUp()
@@ -80,7 +77,7 @@ final class MessagesReferencedFromOtherChatsTests: XCTestCase {
     }
 
     override func tearDown() {
-        self.fixture.close()
+        self.fixture?.close()
         self.fixture = nil
         self.calls = nil
         super.tearDown()
@@ -97,58 +94,64 @@ final class MessagesReferencedFromOtherChatsTests: XCTestCase {
 
     /// An added message that replies to a message of another chat names it, once per transaction; a reply within its own
     /// chat names nothing, and a transaction that names nothing does not call the hook.
-    func testAnAddedReplyToAnotherChatIsNamed() {
+    func testAnAddedReplyToAnotherChatIsNamed() throws {
+        let fixture = try XCTUnwrap(self.fixture)
+        let calls = try XCTUnwrap(self.calls)
         let target = self.id(1, peer: self.otherChat)
         let local = self.id(1, peer: self.chat)
-        self.fixture.transaction { transaction -> Void in
+        fixture.transaction { transaction -> Void in
             let _ = transaction.addMessages([self.message(local), self.message(self.id(2, peer: self.chat), replyTo: local)], location: .Random)
         }
-        XCTAssertEqual(self.calls.take(), [])
+        XCTAssertEqual(calls.take(), [])
 
-        self.fixture.transaction { transaction -> Void in
+        fixture.transaction { transaction -> Void in
             let _ = transaction.addMessages([self.message(self.id(3, peer: self.chat), replyTo: target)], location: .Random)
             let _ = transaction.addMessages([self.message(self.id(4, peer: self.chat), replyTo: target), self.message(self.id(5, peer: self.chat), replyTo: local)], location: .Random)
         }
-        XCTAssertEqual(self.calls.take(), [[target]])
-        let written = self.fixture.transaction { transaction -> Data? in
+        XCTAssertEqual(calls.take(), [[target]])
+        let written = fixture.transaction { transaction -> Data? in
             return transaction.retrieveItemCacheEntry(id: ItemCacheEntryId(collectionId: 1, key: MessagesReferencedFromOtherChatsTests.hookWriteKey))?.data
         }
         XCTAssertEqual(written ?? nil, Data([1]), "the hook's write did not commit with the transaction")
     }
 
     /// A message rewritten into a reply to another chat (an edit, a sent message taking its cloud id) names it.
-    func testARewrittenMessageNamesItsNewReplyTarget() {
+    func testARewrittenMessageNamesItsNewReplyTarget() throws {
+        let fixture = try XCTUnwrap(self.fixture)
+        let calls = try XCTUnwrap(self.calls)
         let target = self.id(1, peer: self.otherChat)
         let message = self.id(6, peer: self.chat)
-        self.fixture.transaction { transaction -> Void in
+        fixture.transaction { transaction -> Void in
             let _ = transaction.addMessages([self.message(message)], location: .Random)
         }
-        XCTAssertEqual(self.calls.take(), [])
-        self.fixture.transaction { transaction -> Void in
+        XCTAssertEqual(calls.take(), [])
+        fixture.transaction { transaction -> Void in
             transaction.updateMessage(message, update: { _ in
                 return .update(self.message(message, replyTo: target))
             })
         }
-        XCTAssertEqual(self.calls.take(), [[target]])
+        XCTAssertEqual(calls.take(), [[target]])
     }
 
     /// A chat's or a thread's draft that replies to a message of another chat names it; one replying within its chat
     /// names nothing.
-    func testADraftReplyingToAnotherChatIsNamed() {
+    func testADraftReplyingToAnotherChatIsNamed() throws {
+        let fixture = try XCTUnwrap(self.fixture)
+        let calls = try XCTUnwrap(self.calls)
         let chatId = MessageHistoryTableFixture.peerId(self.chat)
         let target = self.id(1, peer: self.otherChat)
         let threadTarget = self.id(2, peer: self.otherChat)
         func state(_ ids: [MessageId]) -> StoredPeerChatInterfaceState {
             return StoredPeerChatInterfaceState(overrideChatTimestamp: nil, historyScrollMessageIndex: nil, associatedMessageIds: ids, data: nil)
         }
-        self.fixture.transaction { transaction -> Void in
+        fixture.transaction { transaction -> Void in
             transaction.setPeerChatInterfaceState(chatId, state: state([self.id(1, peer: self.chat)]))
         }
-        XCTAssertEqual(self.calls.take(), [])
-        self.fixture.transaction { transaction -> Void in
+        XCTAssertEqual(calls.take(), [])
+        fixture.transaction { transaction -> Void in
             transaction.setPeerChatInterfaceState(chatId, state: state([target]))
             transaction.setPeerChatThreadInterfaceState(chatId, threadId: 9, state: state([threadTarget]))
         }
-        XCTAssertEqual(self.calls.take(), [[target, threadTarget]])
+        XCTAssertEqual(calls.take(), [[target, threadTarget]])
     }
 }
