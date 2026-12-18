@@ -74,7 +74,17 @@ private func rootPathForBasePath(_ appGroupPath: String) -> String {
 /// Set up once per widget-extension process; every timeline used to repeat it (a new TempBox, which deletes the
 /// previous one's directory, the passcode environment, the key-file reads).
 final class WidgetExtensionEnvironment {
-    static let shared: WidgetExtensionEnvironment? = WidgetExtensionEnvironment()
+    private static let environmentLock = NSLock()
+    private static var cached: WidgetExtensionEnvironment?
+
+    static var shared: WidgetExtensionEnvironment? {
+        self.environmentLock.lock()
+        defer { self.environmentLock.unlock() }
+        if self.cached == nil {
+            self.cached = WidgetExtensionEnvironment()
+        }
+        return self.cached
+    }
     
     let rootPath: String
     let encryptionParameters: EngineValueBoxEncryptionParameters
@@ -102,8 +112,10 @@ final class WidgetExtensionEnvironment {
         
         initializeAccountManagement()
         
-        let deviceSpecificEncryptionParameters = BuildConfig.deviceSpecificEncryptionParameters(rootPath, baseAppBundleId: baseAppBundleId)
-        self.encryptionParameters = EngineValueBoxEncryptionParameters(forceEncryptionIfNoSet: false, key: EngineValueBoxEncryptionParameters.Key(data: deviceSpecificEncryptionParameters.key)!, salt: EngineValueBoxEncryptionParameters.Salt(data: deviceSpecificEncryptionParameters.salt)!)
+        guard let parameters = try? SessionStorage.open(rootPath: rootPath, appGroup: appGroupName, owner: false) else {
+            return nil
+        }
+        self.encryptionParameters = parameters
     }
 }
 

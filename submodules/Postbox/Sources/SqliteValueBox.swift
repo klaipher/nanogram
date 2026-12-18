@@ -379,6 +379,7 @@ public final class SqliteValueBox: ValueBox {
     private let useCaches: Bool
     private let inMemory: Bool
     private let encryptionParameters: ValueBoxEncryptionParameters?
+    var sessionRows: KeychainTable.Protection?
     /// Page cache size for this connection; nil keeps the default (32 pages without caches).
     private let cacheSizePages: Int?
     private let databasePath: String
@@ -646,6 +647,9 @@ public final class SqliteValueBox: ValueBox {
         case let .failure(openError):
             postboxLog("Couldn't open DB: sqlite \(openError.code), errno \(openError.systemErrno)")
             
+            if encryptionParameters?.sessionProtection != nil {
+                return nil
+            }
             if isReadOnly {
                 postboxLog("Readonly, exiting")
                 return nil
@@ -693,7 +697,7 @@ public final class SqliteValueBox: ValueBox {
             // sqlite3_open_v2 reads at most the file header, so its failure says nothing
             // about the content. The owner leaves the files untouched unless the same
             // (deletion-fixable) failure has now repeated openFailureWipeThreshold times.
-            if self.removeDatabaseOnError && !self.inMemory && SqliteValueBox.shouldWipeAfterOpenFailure(databasePath: path, systemErrno: openError.systemErrno) {
+            if encryptionParameters?.sessionProtection == nil && self.removeDatabaseOnError && !self.inMemory && SqliteValueBox.shouldWipeAfterOpenFailure(databasePath: path, systemErrno: openError.systemErrno) {
                 postboxLog("Couldn't open database \(SqliteValueBox.openFailureWipeThreshold) times in a row, dropping")
                 SqliteValueBox.removeDatabaseFiles(databasePath: path)
             }
@@ -815,6 +819,11 @@ public final class SqliteValueBox: ValueBox {
                     }
 
                     if !openedWithPreviousKey {
+                        // A locked or mismatched vault is never evidence of database corruption.
+                        if encryptionParameters.sessionProtection != nil {
+                            postboxLog("Protected database could not be authenticated; preserving files")
+                            return nil
+                        }
                         // removeDatabaseOnError already folds in isReadOnly / isTemporary.
                         if !self.removeDatabaseOnError {
                             return nil
@@ -908,7 +917,7 @@ public final class SqliteValueBox: ValueBox {
                     postboxLog("Encryption setup failed")
                     //assert(false)
 
-                    if !self.removeDatabaseOnError {
+                    if !self.removeDatabaseOnError || encryptionParameters.sessionProtection != nil {
                         return nil
                     }
 
@@ -995,7 +1004,7 @@ public final class SqliteValueBox: ValueBox {
         // A non-owner (an extension) that cannot take the write lock while opening reports no database, as for every
         // other open failure it sees: nothing has been written yet, and the app or another extension holds the lock.
         // It waits once more, briefly, in case the lock was just released. Every later BEGIN still traps.
-        let mayFailOpen = self.isDisposable || !self.removeDatabaseOnError
+        let mayFailOpen = self.isDisposable || !self.removeDatabaseOnError || encryptionParameters?.sessionProtection != nil
         if !self.beginInternal(database: database, mayTrapOverride: mayFailOpen ? false : nil) && mayFailOpen {
             postboxLog("Could not begin the opening transaction, retrying once")
             sqlite3_busy_timeout(database.handle, SqliteValueBox.openRetryBusyTimeoutMilliseconds)
@@ -1313,7 +1322,7 @@ public final class SqliteValueBox: ValueBox {
     /// never-finishing open); a non-owning connection simply reports no database.
     private func failForUnavailableDatabase(code: Int32) -> Database? {
         postboxLog("Database unavailable (sqlite result \(code)), files left untouched [\(self.databasePath)]")
-        if self.removeDatabaseOnError && !self.isDisposable {
+        if self.removeDatabaseOnError && !self.isDisposable && self.encryptionParameters?.sessionProtection == nil {
             postboxLogSync()
             preconditionFailure("Database unavailable (sqlite result \(code))")
         }
@@ -1321,7 +1330,7 @@ public final class SqliteValueBox: ValueBox {
     }
 
     private var pathToRemoveOnError: String? {
-        return self.removeDatabaseOnError ? self.databasePath : nil
+        return self.removeDatabaseOnError && self.encryptionParameters?.sessionProtection == nil ? self.databasePath : nil
     }
     
     private func getUserVersion(_ database: Database) -> Int64? {

@@ -75,8 +75,10 @@ class ShareRootController: UIViewController {
             
             let rootPath = appGroupUrl.path + "/telegram-data"
             
-            let deviceSpecificEncryptionParameters = BuildConfig.deviceSpecificEncryptionParameters(rootPath, baseAppBundleId: baseAppBundleId)
-            let encryptionParameters: (Data, Data) = (deviceSpecificEncryptionParameters.key, deviceSpecificEncryptionParameters.salt)
+            guard let encryptionParameters = try? SessionStorage.open(rootPath: rootPath, appGroup: appGroupName, owner: false) else {
+                self.extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
+                return
+            }
             
             let appVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "unknown"
             
@@ -87,11 +89,7 @@ class ShareRootController: UIViewController {
                     appGroupPath: appGroupUrl.path,
                     accountManager: accountManager,
                     appLockContext: appLockContext,
-                    encryptionParameters: EngineValueBoxEncryptionParameters(
-                        forceEncryptionIfNoSet: false,
-                        key: EngineValueBoxEncryptionParameters.Key(data: encryptionParameters.0)!,
-                        salt: EngineValueBoxEncryptionParameters.Salt(data: encryptionParameters.1)!
-                    ),
+                    encryptionParameters: encryptionParameters,
                     applicationBindings: applicationBindings,
                     initialPresentationDataAndSettings: InitialPresentationDataAndSettings,
                     networkArguments: networkArguments,

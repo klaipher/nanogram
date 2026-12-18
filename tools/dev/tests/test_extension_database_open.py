@@ -5,7 +5,7 @@ import unittest
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..'))
 
 # Spec I-26: an extension opens the account manager with the failable open and answers without an account when
-# it returns nil; only the app itself (AppDelegate) keeps the crash-and-relaunch policy.
+# it returns nil. The app also uses a failable open, with protected storage and retry.
 EXTENSIONS = {
     'NotificationService': 'Telegram/NotificationService/Sources/NotificationService.swift',
     'Share': 'submodules/TelegramUI/Components/ShareExtensionContext/Sources/ShareExtensionContext.swift',
@@ -47,7 +47,7 @@ class ExtensionDatabaseOpenTests(unittest.TestCase):
         self.assertIn('completeRequest', failure.group(1))
         self.assertIn('return', failure.group(1))
 
-    def test_only_the_app_keeps_the_trapping_open(self):
+    def test_no_production_process_keeps_the_trapping_open(self):
         found = []
         for base in ('Telegram', 'submodules'):
             for dirpath, _, files in os.walk(os.path.join(ROOT, base)):
@@ -57,7 +57,8 @@ class ExtensionDatabaseOpenTests(unittest.TestCase):
                         with open(path, encoding='utf-8', errors='ignore') as f:
                             if re.search(r'= setupAccountManager\(', f.read()):
                                 found.append(os.path.relpath(path, ROOT))
-        self.assertEqual(['submodules/TelegramUI/Sources/AppDelegate.swift'], found)
+        self.assertEqual([], found)
+        self.assertIn('setupProtectedAccountManager(', read('submodules/TelegramUI/Sources/AppDelegate.swift'))
 
 
 if __name__ == '__main__':

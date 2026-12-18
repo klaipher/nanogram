@@ -101,6 +101,7 @@ private func isFileNotFoundError(_ error: Error) -> Bool {
 final class AccountManagerImpl<Types: AccountManagerTypes> {
     private let queue: Queue
     private let basePath: String
+    private let stateFiles: AccountStateFiles
     private let atomicStatePath: String
     private let loginTokensPath: String
     private let temporarySessionId: Int64
@@ -145,10 +146,10 @@ final class AccountManagerImpl<Types: AccountManagerTypes> {
     /// nil as no accounts. This used to `preconditionFailure()`, crashing the extension
     /// (Nanogram 13.1.1 (202611020509), MetricKit SIGTRAP in `WidgetIntentHandler.init`); upstream
     /// 13.5 fixed the same crash with this optional result, which replaced our `([], nil)`.
-    static func getCurrentRecords(basePath: String) -> (records: [AccountRecord<Types.Attribute>], currentId: AccountRecordId?)? {
+    static func getCurrentRecords(basePath: String, encryptionParameters: ValueBoxEncryptionParameters? = nil) -> (records: [AccountRecord<Types.Attribute>], currentId: AccountRecordId?)? {
         let atomicStatePath = "\(basePath)/atomic-state"
         do {
-            let data = try Data(contentsOf: URL(fileURLWithPath: atomicStatePath))
+            let data = try AccountStateFiles(protection: encryptionParameters?.sessionProtection).read(atomicStatePath)
             let atomicState = try JSONDecoder().decode(AccountManagerAtomicState<Types>.self, from: data)
             return (atomicState.records.sorted(by: { $0.key.int64 < $1.key.int64 }).map({ $1 }), atomicState.currentRecordId)
         } catch let e {
@@ -195,6 +196,7 @@ final class AccountManagerImpl<Types: AccountManagerTypes> {
         
         self.queue = queue
         self.basePath = basePath
+        self.stateFiles = AccountStateFiles(protection: encryptionParameters?.sessionProtection)
         self.atomicStatePath = "\(basePath)/atomic-state"
         self.loginTokensPath = "\(basePath)/login-tokens"
         self.temporarySessionId = temporarySessionId
@@ -274,7 +276,7 @@ final class AccountManagerImpl<Types: AccountManagerTypes> {
             return AccountManagerAtomicState(records: legacyRecordDict, currentRecordId: legacyMetadataTable.getCurrentAccountId(), currentAuthRecord: legacyMetadataTable.getCurrentAuthAccount(), accessChallengeData: legacyMetadataTable.getAccessChallengeData())
         }
         do {
-            let data = try Data(contentsOf: URL(fileURLWithPath: self.atomicStatePath))
+            let data = try self.stateFiles.read(self.atomicStatePath)
             do {
                 let atomicState = try JSONDecoder().decode(AccountManagerAtomicState<Types>.self, from: data)
                 self.currentAtomicState = atomicState
@@ -282,12 +284,12 @@ final class AccountManagerImpl<Types: AccountManagerTypes> {
                 postboxLog("decode atomic state error: \(e)")
                 postboxLogSync()
 
-                if failGracefully {
+                if failGracefully || encryptionParameters?.sessionProtection != nil {
                     return nil
                 }
                 if removeDatabaseOnError {
                     if !isReadOnly {
-                        let _ = try? FileManager.default.removeItem(atPath: self.atomicStatePath)
+                        try? FileManager.default.removeItem(at: URL(fileURLWithPath: self.atomicStatePath))
                     }
                     preconditionFailure()
                 } else {
@@ -301,7 +303,12 @@ final class AccountManagerImpl<Types: AccountManagerTypes> {
             postboxLog("load atomic state error: \(e)")
             postboxLogSync()
 
-            if failGracefully {
+            // A wrong key or a damaged tag must never rebuild from stale accounts.
+            if encryptionParameters?.sessionProtection != nil {
+                guard isFileNotFoundError(e), removeDatabaseOnError else {
+                    return nil
+                }
+            } else if failGracefully {
                 return nil
             }
             if removeDatabaseOnError {
@@ -573,7 +580,7 @@ final class AccountManagerImpl<Types: AccountManagerTypes> {
             } catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == NSFileNoSuchFileError {
             }
 
-            try atomicStateData.write(to: URL(fileURLWithPath: self.atomicStatePath), options: .atomic)
+            try self.stateFiles.write(atomicStateData, path: self.atomicStatePath)
             self.legacyMetadataTable.setAccessChallengeData(legacy)
             self.currentAtomicState = atomicState
             self.valueBox.commit()
@@ -608,8 +615,14 @@ final class AccountManagerImpl<Types: AccountManagerTypes> {
             return
         }
         if let data = try? JSONEncoder().encode(self.currentAtomicState) {
-            if let _ = try? data.write(to: URL(fileURLWithPath: self.atomicStatePath), options: [.atomic]) {
-            } else {
+            do {
+                try self.stateFiles.write(data, path: self.atomicStatePath)
+            } catch {
+                if self.stateFiles.protection != nil {
+                    postboxLog("AccountManager: failed to persist protected state, retaining last snapshot")
+                    self.currentAtomicStateUpdated = true
+                    return
+                }
                 postboxLogSync()
                 preconditionFailure()
             }
@@ -620,7 +633,7 @@ final class AccountManagerImpl<Types: AccountManagerTypes> {
     }
     
     private func getLoginTokens() -> [Data] {
-        guard let data = try? Data(contentsOf: URL(fileURLWithPath: self.loginTokensPath)) else {
+        guard let data = try? self.stateFiles.read(self.loginTokensPath) else {
             return []
         }
         guard let list = try? JSONDecoder().decode([Data].self, from: data) else {
@@ -630,14 +643,16 @@ final class AccountManagerImpl<Types: AccountManagerTypes> {
     }
     
     private func setLoginTokens(list: [Data]) {
-        if let data = try? JSONEncoder().encode(list) {
-            if let _ = try? data.write(to: URL(fileURLWithPath: self.loginTokensPath), options: [.atomic]) {
-            }
+        do {
+            try self.stateFiles.write(JSONEncoder().encode(list), path: self.loginTokensPath)
+        } catch {
+            postboxLog("AccountManager: could not persist login tokens")
         }
     }
     
     private func beforeCommit() {
         if self.currentAtomicStateUpdated {
+            self.currentAtomicStateUpdated = false
             self.syncAtomicStateToFile()
         }
         
@@ -678,7 +693,6 @@ final class AccountManagerImpl<Types: AccountManagerTypes> {
         self.currentUpdatedSharedDataKeys.removeAll()
         self.currentUpdatedNoticeEntryKeys.removeAll()
         self.currentUpdatedAccessChallengeData = nil
-        self.currentAtomicStateUpdated = false
         
         for table in self.tables {
             table.beforeCommit()
@@ -915,8 +929,8 @@ public final class AccountManager<Types: AccountManagerTypes> {
     }
     
     /// The app's account records, or nil when they cannot be read (see the implementation).
-    public static func getCurrentRecords(basePath: String) -> (records: [AccountRecord<Types.Attribute>], currentId: AccountRecordId?)? {
-        return AccountManagerImpl<Types>.getCurrentRecords(basePath: basePath)
+    public static func getCurrentRecords(basePath: String, encryptionParameters: ValueBoxEncryptionParameters? = nil) -> (records: [AccountRecord<Types.Attribute>], currentId: AccountRecordId?)? {
+        return AccountManagerImpl<Types>.getCurrentRecords(basePath: basePath, encryptionParameters: encryptionParameters)
     }
     
     public init(basePath: String, isTemporary: Bool, isReadOnly: Bool, useCaches: Bool, removeDatabaseOnError: Bool, accessChallenge: AccountManagerAccessChallenge, encryptionParameters: ValueBoxEncryptionParameters? = nil) {
@@ -951,14 +965,25 @@ public final class AccountManager<Types: AccountManagerTypes> {
     /// with no account ("open the app"). Opens synchronously on the account manager's queue. With upstream 13.5's
     /// `encryptionParameters` it reads an existing media encryption key and never creates one.
     public static func openForExtension(basePath: String, isTemporary: Bool, isReadOnly: Bool, useCaches: Bool, accessChallenge: AccountManagerAccessChallenge, encryptionParameters: ValueBoxEncryptionParameters? = nil) -> AccountManager<Types>? {
+        return self.openIfAvailable(basePath: basePath, isTemporary: isTemporary, isReadOnly: isReadOnly, useCaches: useCaches, accessChallenge: accessChallenge, encryptionParameters: encryptionParameters, owner: false)
+    }
+
+    public static func openProtected(basePath: String, accessChallenge: AccountManagerAccessChallenge, encryptionParameters: ValueBoxEncryptionParameters) -> AccountManager<Types>? {
+        guard encryptionParameters.sessionProtection != nil else {
+            return nil
+        }
+        return self.openIfAvailable(basePath: basePath, isTemporary: false, isReadOnly: false, useCaches: true, accessChallenge: accessChallenge, encryptionParameters: encryptionParameters, owner: true)
+    }
+
+    private static func openIfAvailable(basePath: String, isTemporary: Bool, isReadOnly: Bool, useCaches: Bool, accessChallenge: AccountManagerAccessChallenge, encryptionParameters: ValueBoxEncryptionParameters?, owner: Bool) -> AccountManager<Types>? {
         let queue = sharedQueue
         var temporarySessionId: Int64 = 0
         arc4random_buf(&temporarySessionId, 8)
         var impl: AccountManagerImpl<Types>?
         var mediaEncryptionKey: MediaBoxEncryptionKey?
         let open: () -> Void = {
-            impl = AccountManagerImpl<Types>(queue: queue, basePath: basePath, isTemporary: isTemporary, isReadOnly: isReadOnly, useCaches: useCaches, removeDatabaseOnError: false, temporarySessionId: temporarySessionId, accessChallenge: accessChallenge, encryptionParameters: encryptionParameters)
-            mediaEncryptionKey = impl?.mediaEncryptionKey(canCreate: false)
+            impl = AccountManagerImpl<Types>(queue: queue, basePath: basePath, isTemporary: isTemporary, isReadOnly: isReadOnly, useCaches: useCaches, removeDatabaseOnError: owner, temporarySessionId: temporarySessionId, accessChallenge: accessChallenge, encryptionParameters: encryptionParameters, failGracefully: owner)
+            mediaEncryptionKey = impl?.mediaEncryptionKey(canCreate: owner)
         }
         if queue.isCurrent() {
             open()
@@ -966,10 +991,10 @@ public final class AccountManager<Types: AccountManagerTypes> {
             queue.sync(open)
         }
         guard let impl else {
-            postboxLog("AccountManager: extension could not open \(basePath)")
+            postboxLog("AccountManager: could not open \(basePath)")
             return nil
         }
-        return AccountManager<Types>(basePath: basePath, queue: queue, temporarySessionId: temporarySessionId, removeDatabaseOnError: false, impl: impl, mediaEncryptionKey: mediaEncryptionKey)
+        return AccountManager<Types>(basePath: basePath, queue: queue, temporarySessionId: temporarySessionId, removeDatabaseOnError: owner, impl: impl, mediaEncryptionKey: mediaEncryptionKey)
     }
     
     /// Stops new transactions from beginning (they wait) or lets them begin again, and calls

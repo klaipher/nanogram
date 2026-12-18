@@ -2144,6 +2144,13 @@ public func openPostbox(basePath: String, seedConfiguration: SeedConfiguration, 
                 let endTime = CFAbsoluteTimeGetCurrent()
                 postboxLog("Postbox load took \((endTime - startTime) * 1000.0) ms")
                 
+                if let protection = encryptionParameters.sessionProtection {
+                    let account = URL(fileURLWithPath: basePath).deletingLastPathComponent().lastPathComponent
+                    guard KeychainTable.prepareProtection(valueBox: valueBox, account: account, protection: protection, readOnly: isReadOnly) else {
+                        subscriber.putNext(.error)
+                        return
+                    }
+                }
                 let mediaEncryptionKey = postboxMediaEncryptionKey(metadataTable: metadataTable, valueBox: valueBox, canCreate: isMainProcess && !isReadOnly && !isTemporary && !useCopy)
                 
                 subscriber.putNext(.postbox(Postbox(queue: queue, basePath: basePath, seedConfiguration: seedConfiguration, valueBox: valueBox, timestampForAbsoluteTimeBasedOperations: timestampForAbsoluteTimeBasedOperations, isMainProcess: isMainProcess, isTemporary: isTemporary, tempDir: tempDir, useCaches: useCaches, mediaEncryptionKey: mediaEncryptionKey)))

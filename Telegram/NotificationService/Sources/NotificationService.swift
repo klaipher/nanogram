@@ -1203,7 +1203,12 @@ private final class NotificationServiceHandler {
             defaultLoggingSettings = LoggingSettings(logToFile: true, logToConsole: false, redactSensitiveData: true)
         }
 
-        guard let accountManager: AccountManager<TelegramAccountManagerTypes> = setupExtensionAccountManager(basePath: rootPath + "/accounts-metadata", isTemporary: true, isReadOnly: false, useCaches: false) else {
+        guard let parameters = try? SessionStorage.open(rootPath: rootPath, appGroup: appGroupName, owner: false) else {
+            applyLoggingSettings(defaultLoggingSettings)
+            queue.async { completed() }
+            return nil
+        }
+        guard let accountManager: AccountManager<TelegramAccountManagerTypes> = setupExtensionAccountManager(basePath: rootPath + "/accounts-metadata", isTemporary: true, isReadOnly: false, useCaches: false, encryptionParameters: parameters) else {
             // The app holds the databases, or protected data is unavailable: hand back the server's own alert now
             // instead of waiting for the system to expire the request.
             nseFailureLog(episode, "The account databases cannot be opened")
@@ -1216,8 +1221,7 @@ private final class NotificationServiceHandler {
         }
         self.accountManager = accountManager
 
-        let deviceSpecificEncryptionParameters = BuildConfig.deviceSpecificEncryptionParameters(rootPath, baseAppBundleId: baseAppBundleId)
-        self.encryptionParameters = ValueBoxEncryptionParameters(forceEncryptionIfNoSet: false, key: ValueBoxEncryptionParameters.Key(data: deviceSpecificEncryptionParameters.key)!, salt: ValueBoxEncryptionParameters.Salt(data: deviceSpecificEncryptionParameters.salt)!)
+        self.encryptionParameters = parameters
         
         let semaphore = DispatchSemaphore(value: 0)
         var loggingSettings = defaultLoggingSettings

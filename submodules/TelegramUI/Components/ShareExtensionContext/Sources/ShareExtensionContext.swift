@@ -103,13 +103,13 @@ public struct ShareRootControllerInitializationData {
     public let apiId: Int32
     public let apiHash: String
     public let languagesCategory: String
-    public let encryptionParameters: (Data, Data)
+    public let encryptionParameters: EngineValueBoxEncryptionParameters
     public let appVersion: String
     public let bundleData: Data?
     public let useBetaFeatures: Bool
     public let makeTempContext: (AccountManager<TelegramAccountManagerTypes>, AppLockContext, TelegramApplicationBindings, InitialPresentationDataAndSettings, NetworkInitializationArguments) -> Signal<AccountContext, NoError>
     
-    public init(appBundleId: String, appBuildType: TelegramAppBuildType, appGroupPath: String, apiId: Int32, apiHash: String, languagesCategory: String, encryptionParameters: (Data, Data), appVersion: String, bundleData: Data?, useBetaFeatures: Bool, makeTempContext: @escaping (AccountManager<TelegramAccountManagerTypes>, AppLockContext, TelegramApplicationBindings, InitialPresentationDataAndSettings, NetworkInitializationArguments) -> Signal<AccountContext, NoError>) {
+    public init(appBundleId: String, appBuildType: TelegramAppBuildType, appGroupPath: String, apiId: Int32, apiHash: String, languagesCategory: String, encryptionParameters: EngineValueBoxEncryptionParameters, appVersion: String, bundleData: Data?, useBetaFeatures: Bool, makeTempContext: @escaping (AccountManager<TelegramAccountManagerTypes>, AppLockContext, TelegramApplicationBindings, InitialPresentationDataAndSettings, NetworkInitializationArguments) -> Signal<AccountContext, NoError>) {
         self.appBundleId = appBundleId
         self.appBuildType = appBuildType
         self.appGroupPath = appGroupPath
@@ -287,7 +287,7 @@ public class ShareRootControllerImpl {
             }
             
             initializeAccountManagement()
-            guard let accountManager: AccountManager<TelegramAccountManagerTypes> = setupExtensionAccountManager(basePath: rootPath + "/accounts-metadata", isTemporary: true, isReadOnly: false, useCaches: false) else {
+            guard let accountManager: AccountManager<TelegramAccountManagerTypes> = setupExtensionAccountManager(basePath: rootPath + "/accounts-metadata", isTemporary: true, isReadOnly: false, useCaches: false, encryptionParameters: self.initializationData.encryptionParameters) else {
                 // The app holds the databases, or protected data is unavailable: the same alert as without an
                 // account (I-5) instead of a crash. The presentation data cannot be read without them.
                 Logger.shared.log("ShareExtension", "The account databases cannot be opened")

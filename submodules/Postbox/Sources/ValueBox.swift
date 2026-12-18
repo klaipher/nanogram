@@ -21,6 +21,13 @@ public struct ValueBoxFullTextTable {
     let id: Int32
 }
 
+/// Supplied by the application that owns the database. The associated data identifies
+/// a file or account and row. A failed authentication must never fall back to plaintext.
+public protocol SessionDataProtection: AnyObject {
+    func seal(_ data: Data, context: Data) throws -> Data
+    func open(_ data: Data, context: Data) throws -> Data
+}
+
 public struct ValueBoxEncryptionParameters {
     public struct Key {
         public let data: Data
@@ -60,16 +67,18 @@ public struct ValueBoxEncryptionParameters {
     public let key: Key
     public let salt: Salt
     public let previous: Previous?
+    public let sessionProtection: SessionDataProtection?
 
-    public init(forceEncryptionIfNoSet: Bool, key: Key, salt: Salt, previous: Previous? = nil) {
+    public init(forceEncryptionIfNoSet: Bool, key: Key, salt: Salt, previous: Previous? = nil, sessionProtection: SessionDataProtection? = nil) {
         self.forceEncryptionIfNoSet = forceEncryptionIfNoSet
         self.key = key
         self.salt = salt
         self.previous = previous
+        self.sessionProtection = sessionProtection
     }
 
     public func withForceEncryptionIfNoSet(_ forceEncryptionIfNoSet: Bool) -> ValueBoxEncryptionParameters {
-        return ValueBoxEncryptionParameters(forceEncryptionIfNoSet: forceEncryptionIfNoSet, key: self.key, salt: self.salt, previous: self.previous)
+        return ValueBoxEncryptionParameters(forceEncryptionIfNoSet: forceEncryptionIfNoSet, key: self.key, salt: self.salt, previous: self.previous, sessionProtection: self.sessionProtection)
     }
 }
 

@@ -102,7 +102,17 @@ private func completing<T, E>(_ signal: Signal<Never, E>, with value: T) -> Sign
 /// shared logger. Upstream 13.5 fixed the same race with its own `extensionEnvironment` global; this one is kept
 /// because it also shares the account manager and opens it failably.
 private final class SiriExtensionEnvironment {
-    static let shared: SiriExtensionEnvironment? = SiriExtensionEnvironment()
+    private static let environmentLock = NSLock()
+    private static var cached: SiriExtensionEnvironment?
+
+    static var shared: SiriExtensionEnvironment? {
+        self.environmentLock.lock()
+        defer { self.environmentLock.unlock() }
+        if self.cached == nil {
+            self.cached = SiriExtensionEnvironment()
+        }
+        return self.cached
+    }
     
     let buildConfig: BuildConfig
     let appGroupUrl: URL
@@ -141,8 +151,10 @@ private final class SiriExtensionEnvironment {
         
         initializeAccountManagement()
         
-        let deviceSpecificEncryptionParameters = BuildConfig.deviceSpecificEncryptionParameters(rootPath, baseAppBundleId: baseAppBundleId)
-        self.encryptionParameters = ValueBoxEncryptionParameters(forceEncryptionIfNoSet: false, key: ValueBoxEncryptionParameters.Key(data: deviceSpecificEncryptionParameters.key)!, salt: ValueBoxEncryptionParameters.Salt(data: deviceSpecificEncryptionParameters.salt)!)
+        guard let parameters = try? SessionStorage.open(rootPath: rootPath, appGroup: appGroupName, owner: false) else {
+            return nil
+        }
+        self.encryptionParameters = parameters
     }
     
     /// Opened by the first request that needs it and kept for the process. Nil while it cannot be opened (the app
@@ -155,7 +167,7 @@ private final class SiriExtensionEnvironment {
         if let accountManagerValue = self.accountManagerValue {
             return accountManagerValue
         }
-        let accountManager: AccountManager<TelegramAccountManagerTypes>? = setupExtensionAccountManager(basePath: self.rootPath + "/accounts-metadata", isTemporary: true, isReadOnly: false, useCaches: false)
+        let accountManager: AccountManager<TelegramAccountManagerTypes>? = setupExtensionAccountManager(basePath: self.rootPath + "/accounts-metadata", isTemporary: true, isReadOnly: false, useCaches: false, encryptionParameters: self.encryptionParameters)
         self.accountManagerValue = accountManager
         return accountManager
     }
@@ -1028,7 +1040,7 @@ private final class WidgetIntentHandler {
         // no shared state, so handlers made at the same time may each do it.
         // Nil (no account yet, or the file is still protected before the first unlock) is
         // answered as no accounts.
-        guard let view = AccountManager<TelegramAccountManagerTypes>.getCurrentRecords(basePath: rootPath + "/accounts-metadata") else {
+        guard let view = AccountManager<TelegramAccountManagerTypes>.getCurrentRecords(basePath: rootPath + "/accounts-metadata", encryptionParameters: environment.encryptionParameters) else {
             self.allAccounts.set(.single([]))
             return
         }
