@@ -821,7 +821,7 @@ public final class MediaEditorVideoExport {
             ]
             if let mainVideoTrack {
                 let videoOutput = AVAssetReaderTrackOutput(track: mainVideoTrack, outputSettings: outputSettings)
-                videoOutput.alwaysCopiesSampleData = true
+                videoOutput.alwaysCopiesSampleData = false
                 if reader.canAdd(videoOutput) {
                     reader.add(videoOutput)
                 } else {
@@ -847,7 +847,7 @@ public final class MediaEditorVideoExport {
                     )
                 case let .video(track, rect, scale, offset, rotation, duration, frameRate, startTime):
                     let videoOutput = AVAssetReaderTrackOutput(track: track, outputSettings: outputSettings)
-                    videoOutput.alwaysCopiesSampleData = true
+                    videoOutput.alwaysCopiesSampleData = false
                     if reader.canAdd(videoOutput) {
                         reader.add(videoOutput)
                     } else {

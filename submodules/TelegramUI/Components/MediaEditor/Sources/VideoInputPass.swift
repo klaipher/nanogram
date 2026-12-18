@@ -20,6 +20,9 @@ final class VideoInputPass: DefaultRenderPass {
             var textureRef : CVMetalTexture?
             let status = CVMetalTextureCacheCreateTextureFromImage(nil, textureCache, pixelBuffer, nil, pixelFormat, width, height, plane, &textureRef)
             if status == kCVReturnSuccess, let textureRef {
+                commandBuffer.addCompletedHandler { _ in
+                    withExtendedLifetime((textureRef, pixelBuffer)) {}
+                }
                 return CVMetalTextureGetTexture(textureRef)
             }
             return nil
@@ -28,7 +31,7 @@ final class VideoInputPass: DefaultRenderPass {
         let width = CVPixelBufferGetWidth(pixelBuffer.pixelBuffer)
         let height = CVPixelBufferGetHeight(pixelBuffer.pixelBuffer)
         guard let inputYTexture = textureFromPixelBuffer(pixelBuffer.pixelBuffer, pixelFormat: .r8Unorm, width: width, height: height, plane: 0),
-              let inputCbCrTexture = textureFromPixelBuffer(pixelBuffer.pixelBuffer, pixelFormat: .rg8Unorm, width: width >> 1, height: height >> 1, plane: 1) else {
+              let inputCbCrTexture = textureFromPixelBuffer(pixelBuffer.pixelBuffer, pixelFormat: .rg8Unorm, width: CVPixelBufferGetWidthOfPlane(pixelBuffer.pixelBuffer, 1), height: CVPixelBufferGetHeightOfPlane(pixelBuffer.pixelBuffer, 1), plane: 1) else {
             return nil
         }
         return self.process(yTexture: inputYTexture, cbcrTexture: inputCbCrTexture, width: width, height: height, rotation: pixelBuffer.rotation, device: device, commandBuffer: commandBuffer)

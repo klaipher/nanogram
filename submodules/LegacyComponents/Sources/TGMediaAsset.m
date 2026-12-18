@@ -67,8 +67,8 @@
 - (NSInteger)fileSize {
     if (self.backingAsset != nil) {
         PHAssetResource *resource = [PHAssetResource assetResourcesForAsset:self.backingAsset].firstObject;
-        if (resource != nil) {
-            return [[resource valueForKey:@"fileSize"] integerValue];
+        if (@available(iOS 27.0, *)) {
+            return MAX(0, resource.dataSize.integerValue);
         }
     }
     return 0;

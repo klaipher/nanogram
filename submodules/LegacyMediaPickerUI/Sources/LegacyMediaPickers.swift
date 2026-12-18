@@ -855,12 +855,10 @@ public func legacyAssetPickerEnqueueMessages(
                                     fileAttributes.append(.hintFileIsLarge)
                                 }
                             } else {
-                                if case let .asset(asset) = data, let phAsset = asset.backingAsset, let resource = PHAssetResource.assetResources(for: phAsset).last, let sizeValue = resource.value(forKey: "fileSize") as? CLong, sizeValue > 0 {
-                                    let size = Int64(bitPattern: UInt64(sizeValue))
-                                    
-                                    if size > 10 * 1024 * 1024 {
-                                        fileAttributes.append(.hintFileIsLarge)
-                                    }
+                                if #available(iOS 27.0, *), case let .asset(asset) = data, let phAsset = asset.backingAsset,
+                                   let resource = PHAssetResource.assetResources(for: phAsset).last, let size = resource.dataSize,
+                                   size > 10 * 1024 * 1024 {
+                                    fileAttributes.append(.hintFileIsLarge)
                                 }
                             }
                             

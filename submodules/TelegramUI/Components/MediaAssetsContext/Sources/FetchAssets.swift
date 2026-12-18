@@ -254,8 +254,38 @@ public final class AssetDownloadManager {
 }
 
 public func checkIfAssetIsLocal(_ asset: PHAsset) -> Signal<Bool, NoError> {
-    if asset.isLocallyAvailable == true {
-        return .single(true)
+    // A thumbnail can still be present after iCloud has evicted the original.
+    // Only probe a single, unedited photo resource. Keep Photos' current-version
+    // request for composite, adjusted and paired assets.
+    if asset.mediaType == .image {
+        let resources = PHAssetResource.assetResources(for: asset)
+        if resources.count == 1, let resource = resources.first, resource.type == .photo {
+            return Signal { subscriber in
+                let manager = PHAssetResourceManager.default()
+                let options = PHAssetResourceRequestOptions()
+                options.isNetworkAccessAllowed = false
+                let pending = DeferredAssetRequest<PHAssetResourceDataRequestID>()
+                let resolved = Atomic<Bool>(value: false)
+                let cancel: (PHAssetResourceDataRequestID) -> Void = { manager.cancelDataRequest($0) }
+                let finish: (Bool) -> Void = { local in
+                    guard !resolved.swap(true) else { return }
+                    pending.cancel(cancelRequest: cancel)
+                    subscriber.putNext(local)
+                    subscriber.putCompletion()
+                }
+                pending.start(request: {
+                    return manager.requestData(for: resource, options: options, dataReceivedHandler: { data in
+                        if !data.isEmpty { finish(true) }
+                    }, completionHandler: { error in
+                        finish(error == nil)
+                    })
+                }, cancelRequest: cancel)
+                return ActionDisposable {
+                    let _ = resolved.swap(true)
+                    pending.cancel(cancelRequest: cancel)
+                }
+            }
+        }
     }
     return Signal { subscriber in
         let requestId: PHImageRequestID
@@ -591,12 +621,5 @@ public func assetFullImage(_ asset: PHAsset, targetSize: CGSize = PHImageManager
         return ActionDisposable {
             imageManager.cancelImageRequest(requestId)
         }
-    }
-}
-
-extension PHAsset {
-    var isLocallyAvailable: Bool? {
-        let resourceArray = PHAssetResource.assetResources(for: self)
-        return resourceArray.first?.value(forKey: "locallyAvailable") as? Bool
     }
 }
