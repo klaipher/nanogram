@@ -129,3 +129,10 @@ attachment, and the tall formula is a `matrix` of 8,000 rows, since 8,000 bare `
 `InstantPageMathFuzzTests` parses, typesets and draws 3,000 seeded generated and mutated formulas; it finds change 10's trap without the change. `InstantPageMath.swift`
 also refuses, before SwiftMath sees it, a source over 16 Ki UTF-16 units or with a cluster of more than 32 scalars
 (`InstantPageMathSourceGuardTests`).
+
+### Direct font loading for the math renderer
+
+MathFont passes the bundled file to CGDataProvider and CTFontCreateWithGraphicsFont.
+MTFontV2 uses these handles directly, so the renderer needs no process-wide font registration.
+The cache reads a sized font only while synchronized. Check the bundled face, the number of
+glyphs, two point sizes and cache identity with tools/dev/source-guards/test_math_font_cache.py.

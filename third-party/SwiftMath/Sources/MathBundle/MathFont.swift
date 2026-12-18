@@ -109,31 +109,19 @@ private class BundleManager {
                                                 attributes: .concurrent)
 
     private func registerCGFont(mathFont: MathFont) throws {
-        guard let resourceBundleURL = swiftMathFontsBundle()?.path(forResource: mathFont.rawValue, ofType: "otf") else {
+        // Telegram change, VENDOR.md. The renderer passes this font directly to Core Text.
+        guard let url = swiftMathFontsBundle()?.url(forResource: mathFont.rawValue, withExtension: "otf") else {
             throw FontError.fontPathNotFound
         }
-        guard let fontData = NSData(contentsOfFile: resourceBundleURL), let dataProvider = CGDataProvider(data: fontData) else {
+        guard let provider = CGDataProvider(url: url as CFURL) else {
             throw FontError.invalidFontFile
         }
-        guard let defaultCGFont = CGFont(dataProvider) else {
+        guard let font = CGFont(provider) else {
             throw FontError.initFontError
         }
-        
-        cgFonts[mathFont] = defaultCGFont
-        
-        /// This does not load the complete math font, it only has about half the glyphs of the full math font.
-        /// In particular it does not have the math italic characters which breaks our variable rendering.
-        /// So we first load a CGFont from the file and then convert it to a CTFont.
-        var errorRef: Unmanaged<CFError>? = nil
-        guard CTFontManagerRegisterGraphicsFont(defaultCGFont, &errorRef) else {
-            throw FontError.registerFailed
-        }
-        let postsript  = (defaultCGFont.postScriptName as? String) ?? ""
-        let cgfontName = (defaultCGFont.fullName as? String) ?? ""
-        let threadName = Thread.isMainThread ? "main" : "global"
-        debugPrint("mathFonts bundle resource: \(mathFont.rawValue), font: \(cgfontName), ps: \(postsript) registered on \(threadName).")
+        cgFonts[mathFont] = font
     }
-    
+
     private func registerMathTable(mathFont: MathFont) throws {
         guard let mathTablePlist = swiftMathFontsBundle()?.url(forResource: mathFont.rawValue, withExtension:"plist") else {
             throw FontError.fontPathNotFound
@@ -174,15 +162,11 @@ private class BundleManager {
     }
     
     fileprivate func obtainCTFont(font: MathFont, withSize size: CGFloat) -> CTFont {
-        onDemandRegistration(mathFont: font)
         let fontSizePair = CTFontSizePair(font: font, size: size)
-        let ctFont = threadSafeQueue.sync(execute: { ctFonts[fontSizePair] })
-        guard ctFont == nil else { return ctFont! }
-        guard let cgFont = threadSafeQueue.sync(execute: { cgFonts[font] }) else {
-            fatalError("\(#function) unable to locate CGFont \(font.fontName) to create CTFont")
+        if let cached = threadSafeQueue.sync(execute: { ctFonts[fontSizePair] }) {
+            return cached
         }
-        //Note: ctfont creation and caching is now threadsafe.
-        guard threadSafeQueue.sync(execute: { ctFonts[fontSizePair] }) == nil else { return ctFonts[fontSizePair]! }
+        let cgFont = obtainCGFont(font: font)
         return threadSafeQueue.sync(flags: .barrier, execute: {
             if let ctfont = ctFonts[fontSizePair] {
                 return ctfont
@@ -200,19 +184,10 @@ private class BundleManager {
         }
         return mathTable
     }
-    deinit {
-        ctFonts.removeAll()
-        var errorRef: Unmanaged<CFError>? = nil
-        cgFonts.values.forEach { cgFont in
-            CTFontManagerUnregisterGraphicsFont(cgFont, &errorRef)
-        }
-        cgFonts.removeAll()
-    }
     public enum FontError: Error {
         case invalidFontFile
         case fontPathNotFound
         case initFontError
-        case registerFailed
         case invalidMathTable
     }
     
