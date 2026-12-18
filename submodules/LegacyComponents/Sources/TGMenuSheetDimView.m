@@ -1,3 +1,4 @@
+#import "TGImageRenderer.h"
 #import "TGMenuSheetDimView.h"
 #import <LegacyComponents/TGMenuSheetView.h>
 
@@ -20,20 +21,15 @@
         {
             CGRect rect = CGRectMake(0, 0, TGMenuSheetCornerRadius * 2, TGMenuSheetCornerRadius * 2);
             
-            UIGraphicsBeginImageContextWithOptions(rect.size, false, 0);
-            CGContextRef context = UIGraphicsGetCurrentContext();
-            
-            CGContextSetFillColorWithColor(context, [TGMenuSheetDimView backgroundColor].CGColor);
-            CGContextFillRect(context, rect);
-            
-            CGContextSetBlendMode(context, kCGBlendModeClear);
-            
-            CGContextSetFillColorWithColor(context, [UIColor clearColor].CGColor);
-            CGContextFillEllipseInRect(context, rect);
-            
-            image = [UIGraphicsGetImageFromCurrentImageContext() resizableImageWithCapInsets:UIEdgeInsetsMake(TGMenuSheetCornerRadius, TGMenuSheetCornerRadius, TGMenuSheetCornerRadius, TGMenuSheetCornerRadius)];
-            
-            UIGraphicsEndImageContext();
+            image = [TGRenderImage(rect.size, false, 0, ^(CGContextRef context) {
+                CGContextSetFillColorWithColor(context, [TGMenuSheetDimView backgroundColor].CGColor);
+                CGContextFillRect(context, rect);
+
+                CGContextSetBlendMode(context, kCGBlendModeClear);
+
+                CGContextSetFillColorWithColor(context, [UIColor clearColor].CGColor);
+                CGContextFillEllipseInRect(context, rect);
+            }) resizableImageWithCapInsets:UIEdgeInsetsMake(TGMenuSheetCornerRadius, TGMenuSheetCornerRadius, TGMenuSheetCornerRadius, TGMenuSheetCornerRadius)];
         });
         
         self.image = image;

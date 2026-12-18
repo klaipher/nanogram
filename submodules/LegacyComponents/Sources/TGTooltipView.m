@@ -176,7 +176,7 @@
     
     self.transform = transform;
     
-    self.layer.rasterizationScale = [[UIScreen mainScreen] scale];
+    self.layer.rasterizationScale = (self.traitCollection.displayScale > 0 ? self.traitCollection.displayScale : TGScreenScaling());
     self.layer.shouldRasterize = true;
     
     self.alpha = 1.0f;
