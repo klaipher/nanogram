@@ -4,6 +4,8 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+## 13.5 (202612181440) — 2026-12-18 — 33ab63218 (TestFlight, since 202612172215 / 6a11f0250)
+
 - Experiments (319f32c7f). Hide inactive Metal, camera and account controls while keeping their
   persisted settings. Three tests exercise mode changes and account presence.
 - Video (15f6fc9e2). Share the immediate frame receiver between GIFs and call PiP. Test both
