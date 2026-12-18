@@ -122,11 +122,11 @@ public func animationCacheFetchFile(postbox: Postbox, userLocation: MediaResourc
     return { options in
         let source = AnimatedStickerResourceSource(postbox: postbox, resource: resource.resource, fitzModifier: nil, isVideo: false)
         
-        let dataDisposable = source.directDataPath(attemptSynchronously: false).start(next: { result in
-            guard let result = result else {
-                return
-            }
-            
+        return fetchAnimationCacheResource(
+            paths: source.directDataPath(attemptSynchronously: false),
+            fetch: fetchedMediaResource(mediaBox: postbox.mediaBox, userLocation: userLocation, userContentType: userContentType, reference: resource),
+            writer: options.writer
+        ) { result in
             switch type {
             case let .video(isVP9):
                 cacheVideoAnimation(path: result, hintVP9: isVP9, width: Int(options.size.width), height: Int(options.size.height), writer: options.writer, firstFrameOnly: options.firstFrameOnly, customColor: customColor)
@@ -139,13 +139,6 @@ public func animationCacheFetchFile(postbox: Postbox, userLocation: MediaResourc
             case .still:
                 cacheStillSticker(path: result, width: Int(options.size.width), height: Int(options.size.height), writer: options.writer, customColor: customColor)
             }
-        })
-        
-        let fetchDisposable = fetchedMediaResource(mediaBox: postbox.mediaBox, userLocation: userLocation, userContentType: userContentType, reference: resource).start()
-        
-        return ActionDisposable {
-            dataDisposable.dispose()
-            fetchDisposable.dispose()
         }
     }
 }

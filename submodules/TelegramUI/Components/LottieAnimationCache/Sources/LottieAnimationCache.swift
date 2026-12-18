@@ -7,10 +7,9 @@ import GZip
 import WebPBinding
 
 public func cacheLottieAnimation(data: Data, width: Int, height: Int, keyframeOnly: Bool, writer: AnimationCacheItemWriter, firstFrameOnly: Bool, customColor: UIColor?, frameSkip: Int = LottieCacheQuality.standard.frameSkip) {
-    let work: () -> Void = {
+    writer.scheduleConversion {
         let decompressedData = TGGUnzipData(data, 2 * 1024 * 1024) ?? data
         guard let animation = makeLottieInstance(data: decompressedData, fitzModifier: .none, colorReplacements: nil) else {
-            writer.finish()
             return
         }
         
@@ -44,15 +43,11 @@ public func cacheLottieAnimation(data: Data, width: Int, height: Int, keyframeOn
                 break
             }
         }
-        
-        writer.finish()
     }
-    
-    writer.queue.async(work)
 }
 
 public func cacheStillSticker(path: String, width: Int, height: Int, writer: AnimationCacheItemWriter, customColor: UIColor?) {
-    let work: () -> Void = {
+    writer.scheduleConversion {
         if let data = try? Data(contentsOf: URL(fileURLWithPath: path)), let image = WebP.convert(fromWebP: data) {
             writer.add(with: { surface in
                 guard let context = DrawingContext(size: CGSize(width: CGFloat(surface.width), height: CGFloat(surface.height)), scale: 1.0, opaque: false, clear: true, bytesPerRow: surface.bytesPerRow) else {
@@ -74,9 +69,5 @@ public func cacheStillSticker(path: String, width: Int, height: Int, writer: Ani
                 return 1.0
             }, proposedWidth: width, proposedHeight: height, insertKeyframe: true)
         }
-        
-        writer.finish()
     }
-    
-    writer.queue.async(work)
 }

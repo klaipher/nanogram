@@ -253,16 +253,21 @@ private final class AnimationCacheItemWriterImpl: AnimationCacheItemWriter {
         return self.innerQueue
     }
     let innerQueue: Queue
-    private var isCancelledValue: Bool = false
-    // A failed writer drops every further frame, so producers can stop decoding them.
-    var isCancelled: Bool {
-        get {
-            return self.isCancelledValue || self.isFailed
-        } set {
-            self.isCancelledValue = newValue
-        }
+    enum State {
+        case active
+        case failed
+        case cancelled
     }
-    
+
+    private let state: Atomic<State>
+    var isCancelled: Bool {
+        return self.state.with { $0 != .active }
+    }
+
+    func cancel() {
+        let _ = self.state.swap(.cancelled)
+    }
+
     private let compressedPath: String
     private var file: ManagedFile?
     private var compressedWriter: FrameStreamWriter?
@@ -280,7 +285,13 @@ private final class AnimationCacheItemWriterImpl: AnimationCacheItemWriter {
     private var differenceCoefficients: DctCoefficientsYUVA420?
     private var currentDctCoefficients: DctCoefficientsYUVA420?
     private var contentLengthOffset: Int?
-    private var isFailed: Bool = false
+    private var isFailed: Bool = false {
+        didSet {
+            if self.isFailed {
+                let _ = self.state.modify { $0 == .active ? .failed : $0 }
+            }
+        }
+    }
     private var isFinished: Bool = false
     
     private var frames: [FrameMetadata] = []
@@ -294,7 +305,8 @@ private final class AnimationCacheItemWriterImpl: AnimationCacheItemWriter {
     
     private let lock = Lock()
     
-    init?(queue: Queue, allocateTempFile: @escaping () -> String, completion: @escaping (CompressedResult?) -> Void) {
+    init?(queue: Queue, allocateTempFile: @escaping () -> String, state: Atomic<State> = Atomic(value: .active), completion: @escaping (CompressedResult?) -> Void) {
+        self.state = state
         self.dctQualityLuma = 70
         self.dctQualityChroma = 88
         self.dctQualityDelta = 22
@@ -318,11 +330,23 @@ private final class AnimationCacheItemWriterImpl: AnimationCacheItemWriter {
     
     deinit {
         self.sparseBuffer?.deallocate()
+        // A fetch disposed before the first byte may never call finish(). Only a
+        // finished writer can have handed its path to a pending store operation.
+        if !self.isFinished {
+            let path = self.compressedPath
+            let cleanupQueue = self.innerQueue === Queue.mainQueue() ? Queue.concurrentBackgroundQueue() : self.innerQueue
+            cleanupQueue.justDispatch {
+                try? FileManager.default.removeItem(atPath: path)
+            }
+        }
     }
     
     func add(with drawingBlock: (AnimationCacheItemDrawingSurface) -> Double?, proposedWidth: Int, proposedHeight: Int, insertKeyframe: Bool) {
         do {
             try self.lock.throwingLocked {
+                guard !self.isFinished, !self.isCancelled else {
+                    return
+                }
                 let width = roundUp(proposedWidth, multiple: 16)
                 let height = roundUp(proposedHeight, multiple: 16)
                 
@@ -615,7 +639,7 @@ private final class AnimationCacheItemWriterImpl: AnimationCacheItemWriter {
                 
                 // The subscribers are gone: this partial item is dropped, not finished, and its temporary file is removed
                 // below (it was left behind before).
-                if self.isCancelledValue {
+                if self.isCancelled {
                     self.isFailed = true
                     return
                 }
@@ -1994,7 +2018,7 @@ public final class DCTAnimationCacheImpl: AnimationCache {
                 
                 itemContext.disposable.set(ActionDisposable { [weak writer] in
                     if let writer = writer {
-                        writer.isCancelled = true
+                        writer.cancel()
                     }
                     
                     fetchDisposable.dispose()
@@ -2036,7 +2060,7 @@ public final class DCTAnimationCacheImpl: AnimationCache {
             return nil
         }
         
-        static func getFirstFrame(queue: Queue, basePath: String, sourceId: String, size: CGSize, allocateTempFile: @escaping () -> String, updateStorageStats: @escaping (String, Int64) -> Void, fetch: ((AnimationCacheFetchOptions) -> Disposable)?, completion: @escaping (AnimationCacheItemResult) -> Void) -> Disposable {
+        static func getFirstFrame(queue: Queue, state: Atomic<AnimationCacheItemWriterImpl.State>, basePath: String, sourceId: String, size: CGSize, allocateTempFile: @escaping () -> String, updateStorageStats: @escaping (String, Int64) -> Void, fetch: ((AnimationCacheFetchOptions) -> Disposable)?, completion: @escaping (AnimationCacheItemResult) -> Void) -> Disposable {
             let hashString = md5Hash(sourceId)
             let sourceIdPath = itemSubpath(hashString: hashString, width: Int(size.width), height: Int(size.height))
             let itemDirectoryPath = "\(basePath)/\(sourceIdPath.directory)"
@@ -2056,9 +2080,18 @@ public final class DCTAnimationCacheImpl: AnimationCache {
             
             if let fetch = fetch {
                 completion(AnimationCacheItemResult(item: nil, isFinal: false))
-                
-                guard let writer = AnimationCacheItemWriterImpl(queue: queue, allocateTempFile: allocateTempFile, completion: { result in
+                guard state.with({ $0 != .cancelled }) else {
+                    return EmptyDisposable
+                }
+
+                guard let writer = AnimationCacheItemWriterImpl(queue: queue, allocateTempFile: allocateTempFile, state: state, completion: { result in
                     queue.async {
+                        guard state.with({ $0 != .cancelled }) else {
+                            if let result {
+                                try? FileManager.default.removeItem(atPath: result.animationPath)
+                            }
+                            return
+                        }
                         guard let result = result else {
                             completion(AnimationCacheItemResult(item: nil, isFinal: true))
                             return
@@ -2089,8 +2122,10 @@ public final class DCTAnimationCacheImpl: AnimationCache {
                     return EmptyDisposable
                 }
                 
-                let fetchDisposable = fetch(AnimationCacheFetchOptions(size: size, writer: writer, firstFrameOnly: true))
-                return fetchDisposable
+                guard state.with({ $0 != .cancelled }) else {
+                    return EmptyDisposable
+                }
+                return fetch(AnimationCacheFetchOptions(size: size, writer: writer, firstFrameOnly: true))
             } else {
                 completion(AnimationCacheItemResult(item: nil, isFinal: true))
                 return EmptyDisposable
@@ -2139,14 +2174,25 @@ public final class DCTAnimationCacheImpl: AnimationCache {
     
     public func getFirstFrame(queue: Queue, sourceId: String, size: CGSize, fetch: ((AnimationCacheFetchOptions) -> Disposable)?, completion: @escaping (AnimationCacheItemResult) -> Void) -> Disposable {
         let disposable = MetaDisposable()
+        let state = Atomic<AnimationCacheItemWriterImpl.State>(value: .active)
         
         let basePath = self.basePath
         let allocateTempFile = self.allocateTempFile
         let updateStorageStats = self.updateStorageStats
         queue.async {
-            disposable.set(Impl.getFirstFrame(queue: queue, basePath: basePath, sourceId: sourceId, size: size, allocateTempFile: allocateTempFile, updateStorageStats: updateStorageStats, fetch: fetch, completion: completion))
+            guard state.with({ $0 != .cancelled }) else {
+                return
+            }
+            disposable.set(Impl.getFirstFrame(queue: queue, state: state, basePath: basePath, sourceId: sourceId, size: size, allocateTempFile: allocateTempFile, updateStorageStats: updateStorageStats, fetch: fetch, completion: { result in
+                if state.with({ $0 != .cancelled }) {
+                    completion(result)
+                }
+            }))
         }
         
-        return disposable
+        return ActionDisposable {
+            let _ = state.swap(.cancelled)
+            disposable.dispose()
+        }
     }
 }

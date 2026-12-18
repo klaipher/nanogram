@@ -101,6 +101,20 @@ public protocol AnimationCacheItemWriter: AnyObject {
     func finish()
 }
 
+public extension AnimationCacheItemWriter {
+    func scheduleConversion(_ convert: @escaping () -> Void) {
+        self.queue.async {
+            defer {
+                self.finish()
+            }
+            guard !self.isCancelled else {
+                return
+            }
+            convert()
+        }
+    }
+}
+
 public final class AnimationCacheItemResult {
     public let item: AnimationCacheItem?
     public let isFinal: Bool
