@@ -1,4 +1,4 @@
-load("@build_bazel_rules_swift//swift:swift.bzl", "swift_library")
+load("@build_bazel_rules_swift//swift:swift.bzl", "swift_library", "swift_test")
 
 swift_library(
     name = "FetchVideoMediaResource",
@@ -23,4 +23,13 @@ swift_library(
     visibility = [
         "//visibility:public",
     ],
+)
+
+swift_test(
+    name = "VideoSourceTests",
+    srcs = [
+        "Sources/VideoSource.swift",
+        "Tests/VideoSourceTests.swift",
+    ],
+    copts = ["-warnings-as-errors"],
 )

@@ -379,6 +379,7 @@ public func fetchVideoLibraryMediaResource(postbox: Postbox, resource: VideoLibr
                         return
                     }
                     guard let avAsset else {
+                        subscriber.putError(.generic)
                         return
                     }
                     
@@ -413,63 +414,15 @@ public func fetchVideoLibraryMediaResource(postbox: Postbox, resource: VideoLibr
 //                            }
                         }
                     }
-                    let tempFile = EngineTempBox.shared.tempFile(fileName: "video.mp4")
-                    let updatedSize = Atomic<Int64>(value: 0)
                     if let mediaEditorValues {
-                        let duration: Double = avAsset.duration.seconds
-                        var configuration = recommendedVideoExportConfiguration(values: mediaEditorValues, duration: duration, frameRate: 30.0)
-                        configuration.useStreamingWriter = isStory ? useStreamingStoryVideoWriter : useStreamingChatVideoWriter
-                        let videoExport = MediaEditorVideoExport(postbox: postbox, subject: .video(asset: avAsset, isStory: isStory), configuration: configuration, outputPath: tempFile.path)
-                        let streamingHeaderEnd = Atomic<Int64>(value: 0)
-                        let streamingMinimumSize = streamingVideoMinimumSize(isStory: isStory, configuration: configuration, duration: duration, isVideo: true)
-                        videoExport.streamingFileGrowth = { fileSize, headerEnd in
-                            emitStreamingVideoGrowth(path: tempFile.path, resourceId: resource.id.stringRepresentation, fileSize: fileSize, headerEnd: headerEnd, minimumSize: streamingMinimumSize, updatedSize: updatedSize, streamingHeaderEnd: streamingHeaderEnd, subscriber: subscriber)
+                        let conversion = prepareVideo { try await VideoSource.load(avAsset) }
+                        |> mapToSignal { source in
+                            return exportPreparedVideo(postbox: postbox, subject: .video(asset: source.asset, isStory: isStory), values: mediaEditorValues, duration: source.duration, resourceId: resource.id.stringRepresentation, isStory: isStory, isVideo: true, useStreamingWriter: isStory ? useStreamingStoryVideoWriter : useStreamingChatVideoWriter)
                         }
-                        
-                        let statusDisposable = videoExport.status.start(next: { status in
-                            switch status {
-                            case .completed:
-                                var value = stat()
-                                if stat(tempFile.path, &value) == 0 {
-                                    let remuxedTempFile = TempBox.shared.tempFile(fileName: "video.mp4")
-                                    if !"".isEmpty, let size = fileSize(tempFile.path), size <= 32 * 1024 * 1024, FFMpegRemuxer.remux(tempFile.path, to: remuxedTempFile.path) {
-                                        TempBox.shared.dispose(tempFile)
-                                        subscriber.putNext(.moveTempFile(file: remuxedTempFile))
-                                    } else {
-                                        TempBox.shared.dispose(remuxedTempFile)
-                                        if let data = try? Data(contentsOf: URL(fileURLWithPath: tempFile.path), options: [.mappedRead]) {
-                                            var range: Range<Int64>?
-                                            let _ = updatedSize.modify { updatedSize in
-                                                range = updatedSize ..< value.st_size
-                                                return value.st_size
-                                            }
-                                            //print("finish size = \(Int(value.st_size)), range: \(range!)")
-                                            subscriber.putNext(.dataPart(resourceOffset: range!.lowerBound, data: data, range: range!, complete: false))
-                                            subscriber.putNext(.replaceHeader(data: data, range: 0 ..< streamingVideoHeaderLength(dataCount: data.count, streamingHeaderEnd: streamingHeaderEnd)))
-                                            subscriber.putNext(.dataPart(resourceOffset: Int64(data.count), data: Data(), range: 0 ..< 0, complete: true))
-                                        }
-                                    }
-                                } else {
-                                    subscriber.putError(.generic)
-                                }
-                                subscriber.putCompletion()
-                                
-                                EngineTempBox.shared.dispose(tempFile)
-                            case let .failed(error):
-                                Logger.shared.log("FetchVideoResource", "Video export failed for \(resource.localIdentifier): \(error)")
-                                subscriber.putError(.generic)
-                            case let .progress(progress):
-                                subscriber.putNext(.progressUpdated(progress))
-                            default:
-                                break
-                            }
-                        })
-                        
-                        disposable.set(ActionDisposable {
-                            statusDisposable.dispose()
-                            videoExport.cancel()
-                        })
+                        disposable.set(conversion.start(next: subscriber.putNext, error: subscriber.putError, completed: subscriber.putCompletion))
                     } else {
+                        let tempFile = EngineTempBox.shared.tempFile(fileName: "video.mp4")
+                        let updatedSize = Atomic<Int64>(value: 0)
                         let entityRenderer: LegacyPaintEntityRenderer? = adjustments.flatMap { adjustments in
                             if let paintingData = adjustments.paintingData, paintingData.hasAnimation {
                                 return LegacyPaintEntityRenderer(postbox: postbox, adjustments: adjustments)
@@ -561,34 +514,26 @@ public func fetchLocalFileVideoMediaResource(postbox: Postbox, resource: LocalFi
         let defaultPreset = TGMediaVideoConversionPreset(rawValue: UInt32(UserDefaults.standard.integer(forKey: "TG_preferredVideoPreset_v0")))
         let qualityPreset = MediaQualityPreset(preset: defaultPreset)
         
-        let isImage = filteredPath.contains(".jpg")
-        var isStory = false
-        let avAsset: AVAsset?
-        
-        if isImage {
-            avAsset = nil
-        } else if filteredPaths.count > 1 {
-            let composition = AVMutableComposition()
-            var currentTime = CMTime.zero
-            
-            for path in filteredPaths {
-                let asset = AVURLAsset(url: URL(fileURLWithPath: path))
-                let duration = asset.duration
-                do {
-                    try composition.insertTimeRange(
-                        CMTimeRangeMake(start: .zero, duration: duration),
-                        of: asset,
-                        at: currentTime
-                    )
-                    currentTime = CMTimeAdd(currentTime, duration)
-                } catch {
-                }
-            }
-            avAsset = composition
+        let prepared: Signal<VideoSource?, MediaResourceDataFetchError>
+        if filteredPath.contains(".jpg") {
+            prepared = .single(nil)
         } else {
-            avAsset = AVURLAsset(url: URL(fileURLWithPath: filteredPath))
+            prepared = prepareVideo { try await VideoSource.local(paths: filteredPaths) } |> map { Optional($0) }
         }
-        
+        let conversion = prepared
+        |> mapToSignal { source in
+            return convertLocalVideo(postbox: postbox, resource: resource, source: source, filteredPath: filteredPath, qualityPreset: qualityPreset, alwaysUseModernPipeline: alwaysUseModernPipeline, useStreamingStoryVideoWriter: useStreamingStoryVideoWriter, useStreamingChatVideoWriter: useStreamingChatVideoWriter)
+        }
+        return conversion.start(next: subscriber.putNext, error: subscriber.putError, completed: subscriber.putCompletion)
+    }
+    return throttlingContext.wrap(priority: .default, signal: signal)
+}
+
+private func convertLocalVideo(postbox: Postbox, resource: LocalFileVideoMediaResource, source: VideoSource?, filteredPath: String, qualityPreset: MediaQualityPreset, alwaysUseModernPipeline: Bool, useStreamingStoryVideoWriter: Bool, useStreamingChatVideoWriter: Bool) -> Signal<MediaResourceDataFetchResult, MediaResourceDataFetchError> {
+    return Signal { subscriber in
+        let isImage = source == nil
+        let avAsset = source?.asset
+        var isStory = false
         var adjustments: TGVideoEditAdjustments?
         var mediaEditorValues: MediaEditorValues?
         if let videoAdjustments = resource.adjustments {
@@ -597,79 +542,24 @@ public func fetchLocalFileVideoMediaResource(postbox: Postbox, resource: LocalFi
             mediaEditorValues = decoded.values
             adjustments = decoded.legacy
         }
-        let tempFile = EngineTempBox.shared.tempFile(fileName: "video.mp4")
-        let updatedSize = Atomic<Int64>(value: 0)
         if let mediaEditorValues {
             let duration: Double
             let subject: MediaEditorVideoExport.Subject
-            if isImage, let data = try? Data(contentsOf: URL(fileURLWithPath: filteredPath), options: [.mappedRead]), let image = UIImage(data: data) {
+            if let source {
+                duration = source.duration
+                subject = .video(asset: source.asset, isStory: isStory)
+            } else if let data = try? Data(contentsOf: URL(fileURLWithPath: filteredPath), options: [.mappedRead]), let image = UIImage(data: data) {
                 duration = mediaEditorImageExportDuration(values: mediaEditorValues)
                 subject = .image(image: image)
-            } else if let avAsset {
-                duration = avAsset.duration.seconds
-                subject = .video(asset: avAsset, isStory: isStory)
             } else {
+                subscriber.putError(.generic)
                 return EmptyDisposable
             }
-            
-            var configuration = recommendedVideoExportConfiguration(values: mediaEditorValues, duration: duration, frameRate: 30.0)
-            configuration.useStreamingWriter = isStory ? useStreamingStoryVideoWriter : useStreamingChatVideoWriter
-            let videoExport = MediaEditorVideoExport(postbox: postbox, subject: subject, configuration: configuration, outputPath: tempFile.path)
-            let streamingHeaderEnd = Atomic<Int64>(value: 0)
-            let streamingMinimumSize = streamingVideoMinimumSize(isStory: isStory, configuration: configuration, duration: duration, isVideo: !isImage)
-            videoExport.streamingFileGrowth = { fileSize, headerEnd in
-                emitStreamingVideoGrowth(path: tempFile.path, resourceId: resource.id.stringRepresentation, fileSize: fileSize, headerEnd: headerEnd, minimumSize: streamingMinimumSize, updatedSize: updatedSize, streamingHeaderEnd: streamingHeaderEnd, subscriber: subscriber)
-            }
-            
-            let statusDisposable = videoExport.status.start(next: { status in
-                switch status {
-                case .completed:
-                    var value = stat()
-                    if stat(tempFile.path, &value) == 0 {
-                        let remuxedTempFile = TempBox.shared.tempFile(fileName: "video.mp4")
-                        if !"".isEmpty, let size = fileSize(tempFile.path), size <= 32 * 1024 * 1024, FFMpegRemuxer.remux(tempFile.path, to: remuxedTempFile.path) {
-                            TempBox.shared.dispose(tempFile)
-                            subscriber.putNext(.moveTempFile(file: remuxedTempFile))
-                        } else {
-                            TempBox.shared.dispose(remuxedTempFile)
-                            if let data = try? Data(contentsOf: URL(fileURLWithPath: tempFile.path), options: [.mappedRead]) {
-                                var range: Range<Int64>?
-                                let _ = updatedSize.modify { updatedSize in
-                                    range = updatedSize ..< value.st_size
-                                    return value.st_size
-                                }
-                                //print("finish size = \(Int(value.st_size)), range: \(range!)")
-                                subscriber.putNext(.dataPart(resourceOffset: range!.lowerBound, data: data, range: range!, complete: false))
-                                subscriber.putNext(.replaceHeader(data: data, range: 0 ..< streamingVideoHeaderLength(dataCount: data.count, streamingHeaderEnd: streamingHeaderEnd)))
-                                subscriber.putNext(.dataPart(resourceOffset: Int64(data.count), data: Data(), range: 0 ..< 0, complete: true))
-                            }
-                        }
-                    } else {
-                        subscriber.putError(.generic)
-                    }
-                    subscriber.putCompletion()
-                    
-                    EngineTempBox.shared.dispose(tempFile)
-                case let .failed(error):
-                    Logger.shared.log("FetchVideoResource", "Video export failed for local file: \(error)")
-                    subscriber.putError(.generic)
-                case let .progress(progress):
-                    subscriber.putNext(.progressUpdated(progress))
-                default:
-                    break
-                }
-            })
-            
-            let disposable = MetaDisposable()
-            disposable.set(ActionDisposable {
-                statusDisposable.dispose()
-                videoExport.cancel()
-            })
-            
-            return ActionDisposable {
-                disposable.dispose()
-            }
+            let conversion = exportPreparedVideo(postbox: postbox, subject: subject, values: mediaEditorValues, duration: duration, resourceId: resource.id.stringRepresentation, isStory: isStory, isVideo: !isImage, useStreamingWriter: isStory ? useStreamingStoryVideoWriter : useStreamingChatVideoWriter)
+            return conversion.start(next: subscriber.putNext, error: subscriber.putError, completed: subscriber.putCompletion)
         } else {
+            let tempFile = EngineTempBox.shared.tempFile(fileName: "video.mp4")
+            let updatedSize = Atomic<Int64>(value: 0)
             let entityRenderer: LegacyPaintEntityRenderer? = adjustments.flatMap { adjustments in
                 if let paintingData = adjustments.paintingData, paintingData.hasAnimation {
                     return LegacyPaintEntityRenderer(postbox: postbox, adjustments: adjustments)
@@ -776,7 +666,71 @@ public func fetchLocalFileVideoMediaResource(postbox: Postbox, resource: LocalFi
             }
         }
     }
-    return throttlingContext.wrap(priority: .default, signal: signal)
+}
+
+private func prepareVideo(_ load: @escaping () async throws -> VideoSource) -> Signal<VideoSource, MediaResourceDataFetchError> {
+    return Signal { subscriber in
+        let task = Task.detached(priority: .userInitiated) {
+            do {
+                let source = try await load()
+                try Task.checkCancellation()
+                subscriber.putNext(source)
+                subscriber.putCompletion()
+            } catch {
+                if !Task.isCancelled { subscriber.putError(.generic) }
+            }
+        }
+        return ActionDisposable { task.cancel() }
+    }
+}
+
+private func exportPreparedVideo(postbox: Postbox, subject: MediaEditorVideoExport.Subject, values: MediaEditorValues, duration: Double, resourceId: String, isStory: Bool, isVideo: Bool, useStreamingWriter: Bool) -> Signal<MediaResourceDataFetchResult, MediaResourceDataFetchError> {
+    return Signal { subscriber in
+        let tempFile = EngineTempBox.shared.tempFile(fileName: "video.mp4")
+        let updatedSize = Atomic<Int64>(value: 0)
+        var configuration = recommendedVideoExportConfiguration(values: values, duration: duration, frameRate: 30.0)
+        configuration.useStreamingWriter = useStreamingWriter
+        let videoExport = MediaEditorVideoExport(postbox: postbox, subject: subject, configuration: configuration, outputPath: tempFile.path)
+        let streamingHeaderEnd = Atomic<Int64>(value: 0)
+        let streamingMinimumSize = streamingVideoMinimumSize(isStory: isStory, configuration: configuration, duration: duration, isVideo: isVideo)
+        videoExport.streamingFileGrowth = { fileSize, headerEnd in
+            emitStreamingVideoGrowth(path: tempFile.path, resourceId: resourceId, fileSize: fileSize, headerEnd: headerEnd, minimumSize: streamingMinimumSize, updatedSize: updatedSize, streamingHeaderEnd: streamingHeaderEnd, subscriber: subscriber)
+        }
+
+        let statusDisposable = videoExport.status.start(next: { status in
+            switch status {
+            case .completed:
+                defer { EngineTempBox.shared.dispose(tempFile) }
+                guard let data = try? Data(contentsOf: URL(fileURLWithPath: tempFile.path), options: [.mappedRead]) else {
+                    subscriber.putError(.generic)
+                    return
+                }
+                let size = Int64(data.count)
+                let offset = updatedSize.swap(size)
+                guard offset <= size else {
+                    subscriber.putError(.generic)
+                    return
+                }
+                subscriber.putNext(.dataPart(resourceOffset: offset, data: data, range: offset ..< size, complete: false))
+                subscriber.putNext(.replaceHeader(data: data, range: 0 ..< streamingVideoHeaderLength(dataCount: data.count, streamingHeaderEnd: streamingHeaderEnd)))
+                subscriber.putNext(.dataPart(resourceOffset: size, data: Data(), range: 0 ..< 0, complete: true))
+                subscriber.putCompletion()
+            case let .failed(error):
+                Logger.shared.log("FetchVideoResource", "Video export failed: \(error)")
+                EngineTempBox.shared.dispose(tempFile)
+                subscriber.putError(.generic)
+            case let .progress(progress):
+                subscriber.putNext(.progressUpdated(progress))
+            default:
+                break
+            }
+        })
+
+        return ActionDisposable {
+            statusDisposable.dispose()
+            videoExport.cancel()
+        }
+    }
 }
 
 public func videoLibraryMediaResourceHashSalt(conversion: VideoLibraryMediaResourceConversion) -> Data? {
