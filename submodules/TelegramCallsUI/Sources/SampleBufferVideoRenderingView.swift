@@ -6,69 +6,7 @@ import SwiftSignalKit
 import AccountContext
 import TelegramVoip
 import AVFoundation
-import LibYuvBinding
-
-private func copyI420BufferToNV12Buffer(buffer: OngoingGroupCallContext.VideoFrameData.I420Buffer, pixelBuffer: CVPixelBuffer) -> Bool {
-    guard CVPixelBufferGetPixelFormatType(pixelBuffer) == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange else {
-        return false
-    }
-    guard CVPixelBufferGetWidthOfPlane(pixelBuffer, 0) == buffer.width else {
-        return false
-    }
-    guard CVPixelBufferGetHeightOfPlane(pixelBuffer, 0) == buffer.height else {
-        return false
-    }
-
-    let cvRet = CVPixelBufferLockBaseAddress(pixelBuffer, [])
-    if cvRet != kCVReturnSuccess {
-        return false
-    }
-    defer {
-        CVPixelBufferUnlockBaseAddress(pixelBuffer, [])
-    }
-
-    guard let dstY = CVPixelBufferGetBaseAddressOfPlane(pixelBuffer, 0) else {
-        return false
-    }
-    let dstStrideY = CVPixelBufferGetBytesPerRowOfPlane(pixelBuffer, 0)
-
-    guard let dstUV = CVPixelBufferGetBaseAddressOfPlane(pixelBuffer, 1) else {
-        return false
-    }
-    let dstStrideUV = CVPixelBufferGetBytesPerRowOfPlane(pixelBuffer, 1)
-
-    buffer.y.withUnsafeBytes { srcYBuffer in
-        guard let srcY = srcYBuffer.baseAddress else {
-            return
-        }
-        buffer.u.withUnsafeBytes { srcUBuffer in
-            guard let srcU = srcUBuffer.baseAddress else {
-                return
-            }
-            buffer.v.withUnsafeBytes { srcVBuffer in
-                guard let srcV = srcVBuffer.baseAddress else {
-                    return
-                }
-                libyuv_I420ToNV12(
-                    srcY.assumingMemoryBound(to: UInt8.self),
-                    Int32(buffer.strideY),
-                    srcU.assumingMemoryBound(to: UInt8.self),
-                    Int32(buffer.strideU),
-                    srcV.assumingMemoryBound(to: UInt8.self),
-                    Int32(buffer.strideV),
-                    dstY.assumingMemoryBound(to: UInt8.self),
-                    Int32(dstStrideY),
-                    dstUV.assumingMemoryBound(to: UInt8.self),
-                    Int32(dstStrideUV),
-                    Int32(buffer.width),
-                    Int32(buffer.height)
-                )
-            }
-        }
-    }
-
-    return true
-}
+import ImmediateVideoRendering
 
 final class SampleBufferVideoRenderingView: UIView, VideoRenderingView {
     static override var layerClass: AnyClass {
@@ -89,14 +27,19 @@ final class SampleBufferVideoRenderingView: UIView, VideoRenderingView {
     private var currentOrientation: PresentationCallVideoView.Orientation = .rotation0
     private var currentAspect: CGFloat = 1.0
 
+    private let pendingFrames = LatestCallFrame<OngoingGroupCallContext.VideoFrameData>()
+    private let pool = CallVideoBufferPool()
+    private lazy var renderer = ImmediateVideoRenderer(renderer: self.sampleBufferLayer.sampleBufferRenderer)
     private var disposable: Disposable?
 
     init(input: Signal<OngoingGroupCallContext.VideoFrameData, NoError>) {
         super.init(frame: CGRect())
 
-        self.disposable = input.start(next: { [weak self] videoFrameData in
-            Queue.mainQueue().async {
-                self?.addFrame(videoFrameData)
+        self.disposable = input.start(next: { [weak self, weak pendingFrames = self.pendingFrames] frame in
+            guard pendingFrames?.submit(frame) == true else { return }
+            Queue.mainQueue().async { [weak self] in
+                guard let self, let frame = self.pendingFrames.take() else { return }
+                self.addFrame(frame)
             }
         })
 
@@ -112,6 +55,7 @@ final class SampleBufferVideoRenderingView: UIView, VideoRenderingView {
     }
 
     private func addFrame(_ videoFrameData: OngoingGroupCallContext.VideoFrameData) {
+        guard videoFrameData.width > 0, videoFrameData.height > 0 else { return }
         let aspect = CGFloat(videoFrameData.width) / CGFloat(videoFrameData.height)
         var isAspectUpdated = false
         if self.currentAspect != aspect {
@@ -135,37 +79,15 @@ final class SampleBufferVideoRenderingView: UIView, VideoRenderingView {
             self.onFirstFrameReceived?(Float(self.currentAspect))
         }
 
-        if self.isEnabled {
-            switch videoFrameData.buffer {
-            case let .native(buffer):
-                if let sampleBuffer = sampleBufferFromPixelBuffer(pixelBuffer: buffer.pixelBuffer) {
-                    self.sampleBufferLayer.enqueue(sampleBuffer)
-                }
-            case let .i420(buffer):
-                let ioSurfaceProperties = NSMutableDictionary()
-                let options = NSMutableDictionary()
-                options.setObject(ioSurfaceProperties, forKey: kCVPixelBufferIOSurfacePropertiesKey as NSString)
-
-                var pixelBuffer: CVPixelBuffer?
-                CVPixelBufferCreate(
-                    kCFAllocatorDefault,
-                    buffer.width,
-                    buffer.height,
-                    kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
-                    options,
-                    &pixelBuffer
-                )
-
-                if let pixelBuffer = pixelBuffer {
-                    if copyI420BufferToNV12Buffer(buffer: buffer, pixelBuffer: pixelBuffer) {
-                        if let sampleBuffer = sampleBufferFromPixelBuffer(pixelBuffer: pixelBuffer) {
-                            self.sampleBufferLayer.enqueue(sampleBuffer)
-                        }
-                    }
-                }
-            default:
-                break
-            }
+        guard self.isEnabled else { return }
+        switch videoFrameData.buffer {
+        case let .native(buffer):
+            self.renderer.enqueue(buffer.pixelBuffer)
+        case let .i420(buffer):
+            guard let frame = CallI420Frame(buffer), let pixels = self.pool.convert(frame) else { return }
+            self.renderer.enqueue(pixels)
+        default:
+            break
         }
     }
 

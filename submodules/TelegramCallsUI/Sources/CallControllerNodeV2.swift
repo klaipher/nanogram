@@ -17,7 +17,6 @@ import ImageBlur
 import TelegramVoip
 import MetalEngine
 import DeviceAccess
-import LibYuvBinding
 import TelegramUIPreferences
 
 final class CallControllerNodeV2: ViewControllerTracingNode, CallControllerNodeProtocol, ASGestureRecognizerDelegate {
@@ -1049,144 +1048,19 @@ self.callScreen.update(
     }
 }
 
-private func copyI420BufferToNV12Buffer(buffer: OngoingGroupCallContext.VideoFrameData.I420Buffer, pixelBuffer: CVPixelBuffer) -> Bool {
-    guard CVPixelBufferGetPixelFormatType(pixelBuffer) == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange else {
-        return false
-    }
-    guard CVPixelBufferGetWidthOfPlane(pixelBuffer, 0) == buffer.width else {
-        return false
-    }
-    guard CVPixelBufferGetHeightOfPlane(pixelBuffer, 0) == buffer.height else {
-        return false
-    }
-
-    let cvRet = CVPixelBufferLockBaseAddress(pixelBuffer, [])
-    if cvRet != kCVReturnSuccess {
-        return false
-    }
-    defer {
-        CVPixelBufferUnlockBaseAddress(pixelBuffer, [])
-    }
-
-    guard let dstY = CVPixelBufferGetBaseAddressOfPlane(pixelBuffer, 0) else {
-        return false
-    }
-    let dstStrideY = CVPixelBufferGetBytesPerRowOfPlane(pixelBuffer, 0)
-
-    guard let dstUV = CVPixelBufferGetBaseAddressOfPlane(pixelBuffer, 1) else {
-        return false
-    }
-    let dstStrideUV = CVPixelBufferGetBytesPerRowOfPlane(pixelBuffer, 1)
-
-    buffer.y.withUnsafeBytes { srcYBuffer in
-        guard let srcY = srcYBuffer.baseAddress else {
-            return
-        }
-        buffer.u.withUnsafeBytes { srcUBuffer in
-            guard let srcU = srcUBuffer.baseAddress else {
-                return
-            }
-            buffer.v.withUnsafeBytes { srcVBuffer in
-                guard let srcV = srcVBuffer.baseAddress else {
-                    return
-                }
-                libyuv_I420ToNV12(
-                    srcY.assumingMemoryBound(to: UInt8.self),
-                    Int32(buffer.strideY),
-                    srcU.assumingMemoryBound(to: UInt8.self),
-                    Int32(buffer.strideU),
-                    srcV.assumingMemoryBound(to: UInt8.self),
-                    Int32(buffer.strideV),
-                    dstY.assumingMemoryBound(to: UInt8.self),
-                    Int32(dstStrideY),
-                    dstUV.assumingMemoryBound(to: UInt8.self),
-                    Int32(dstStrideUV),
-                    Int32(buffer.width),
-                    Int32(buffer.height)
-                )
-            }
-        }
-    }
-
-    return true
-}
-
 final class AdaptedCallVideoSource: VideoSource {
-    final class I420DataBuffer: Output.DataBuffer {
-        private let buffer: OngoingGroupCallContext.VideoFrameData.I420Buffer
-        
-        override var pixelBuffer: CVPixelBuffer? {
-            let ioSurfaceProperties = NSMutableDictionary()
-            let options = NSMutableDictionary()
-            options.setObject(ioSurfaceProperties, forKey: kCVPixelBufferIOSurfacePropertiesKey as NSString)
-            
-            var pixelBuffer: CVPixelBuffer?
-            CVPixelBufferCreate(
-                kCFAllocatorDefault,
-                self.buffer.width,
-                self.buffer.height,
-                kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
-                options,
-                &pixelBuffer
-            )
-            if let pixelBuffer, copyI420BufferToNV12Buffer(buffer: buffer, pixelBuffer: pixelBuffer) {
-                return pixelBuffer
-            } else {
-                return nil
-            }
-        }
-        
-        init(buffer: OngoingGroupCallContext.VideoFrameData.I420Buffer) {
-            self.buffer = buffer
-            
-            super.init()
-        }
-    }
-    
-    final class PixelBufferPool {
-        let width: Int
-        let height: Int
-        let pool: CVPixelBufferPool
-        
-        init?(width: Int, height: Int) {
-            self.width = width
-            self.height = height
-            
-            let bufferOptions: [String: Any] = [
-                kCVPixelBufferPoolMinimumBufferCountKey as String: 4 as NSNumber
-            ]
-            let pixelBufferOptions: [String: Any] = [
-                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange as NSNumber,
-                kCVPixelBufferWidthKey as String: width as NSNumber,
-                kCVPixelBufferHeightKey as String: height as NSNumber,
-                kCVPixelBufferIOSurfacePropertiesKey as String: [:] as NSDictionary
-            ]
-            
-            var pool: CVPixelBufferPool?
-            CVPixelBufferPoolCreate(nil, bufferOptions as CFDictionary, pixelBufferOptions as CFDictionary, &pool)
-            guard let pool else {
-                return nil
-            }
-            self.pool = pool
-        }
-    }
-    
-    final class PixelBufferPoolState {
-        var pool: PixelBufferPool?
-    }
-    
     private static let queue = Queue(name: "AdaptedCallVideoSource")
     private var onUpdatedListeners = Bag<() -> Void>()
     private(set) var currentOutput: Output?
     
     private var textureCache: CVMetalTextureCache?
-    private var pixelBufferPoolState: QueueLocalObject<PixelBufferPoolState>
+    private var pixelBufferPoolState: QueueLocalObject<CallVideoBufferPool>
     
     private var videoFrameDisposable: Disposable?
     
     init(videoStreamSignal: Signal<OngoingGroupCallContext.VideoFrameData, NoError>) {
         let pixelBufferPoolState = QueueLocalObject(queue: AdaptedCallVideoSource.queue, generate: {
-            return PixelBufferPoolState()
+            return CallVideoBufferPool()
         })
         self.pixelBufferPoolState = pixelBufferPoolState
         
@@ -1285,39 +1159,14 @@ final class AdaptedCallVideoSource: VideoSource {
                         sourceId: sourceId
                     )
                 case let .i420(i420Buffer):
-                    guard let pixelBufferPoolState = pixelBufferPoolState.unsafeGet() else {
+                    guard let pool = pixelBufferPoolState.unsafeGet(),
+                          let frame = CallI420Frame(i420Buffer),
+                          let pixelBuffer = pool.convert(frame) else {
                         return
                     }
-                    
-                    let width = i420Buffer.width
-                    let height = i420Buffer.height
-                    
-                    let pool: PixelBufferPool?
-                    if let current = pixelBufferPoolState.pool, current.width == width, current.height == height {
-                        pool = current
-                    } else {
-                        pool = PixelBufferPool(width: width, height: height)
-                        pixelBufferPoolState.pool = pool
-                    }
-                    guard let pool else {
-                        return
-                    }
-                    
-                    let auxAttributes: [String: Any] = [kCVPixelBufferPoolAllocationThresholdKey as String: 5 as NSNumber]
-                    var pixelBuffer: CVPixelBuffer?
-                    let result = CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(kCFAllocatorDefault, pool.pool, auxAttributes as CFDictionary, &pixelBuffer)
-                    if result == kCVReturnWouldExceedAllocationThreshold {
-                        print("kCVReturnWouldExceedAllocationThreshold, dropping frame")
-                        return
-                    }
-                    guard let pixelBuffer else {
-                        return
-                    }
-                    
-                    if !copyI420BufferToNV12Buffer(buffer: i420Buffer, pixelBuffer: pixelBuffer) {
-                        return
-                    }
-                    
+                    let width = frame.width
+                    let height = frame.height
+
                     var cvMetalTextureY: CVMetalTexture?
                     var status = CVMetalTextureCacheCreateTextureFromImage(nil, textureCache, pixelBuffer, nil, .r8Unorm, width, height, 0, &cvMetalTextureY)
                     guard status == kCVReturnSuccess, let cvMetalTextureY, let yTexture = CVMetalTextureGetTexture(cvMetalTextureY) else {
