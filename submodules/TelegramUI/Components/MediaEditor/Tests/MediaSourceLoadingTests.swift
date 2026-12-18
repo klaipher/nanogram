@@ -194,3 +194,54 @@ extension EditorWaveformTests {
         wait(for: [cancelled], timeout: 0.1)
     }
 }
+
+extension MediaSourceLoadingTests {
+    func testPreviewUsesFirstVideoTransformAfterAudio() async throws {
+        let composition = AVMutableComposition()
+        _ = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)
+        let track = try XCTUnwrap(composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid))
+        track.preferredTransform = CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: 1080, ty: 0)
+        let rotation = await mediaEditorPreviewRotation(composition)
+        XCTAssertEqual(rotation, .rotate90Degrees)
+    }
+
+    func testPreviewWithoutVideoUsesIdentity() async {
+        let empty = await mediaEditorPreviewRotation(AVMutableComposition())
+        let missing = await mediaEditorPreviewRotation(self.missing)
+        XCTAssertEqual(empty, .rotate0Degrees)
+        XCTAssertEqual(missing, .rotate0Degrees)
+    }
+
+    func testUnreadableVideoStickerRepliesToEveryFrame() {
+        let frames = StickerVideoFrames(url: self.missing.url)
+        let replied = expectation(description: "all frames completed")
+        replied.expectedFulfillmentCount = 3
+        for index in 0 ..< 3 {
+            frames.frame(at: Double(index)) { frame in
+                XCTAssertNil(frame)
+                replied.fulfill()
+            }
+        }
+        withExtendedLifetime(frames) {
+            wait(for: [replied], timeout: 5)
+        }
+    }
+
+    func testReleasingVideoStickerCompletesPendingFrames() {
+        let replied = expectation(description: "drain pending frames")
+        replied.expectedFulfillmentCount = 3
+        weak var released: StickerVideoFrames?
+        do {
+            let frames = StickerVideoFrames(url: self.missing.url)
+            released = frames
+            for index in 0 ..< 3 {
+                frames.frame(at: Double(index)) { frame in
+                    XCTAssertNil(frame)
+                    replied.fulfill()
+                }
+            }
+        }
+        XCTAssertNil(released)
+        wait(for: [replied], timeout: 5)
+    }
+}

@@ -272,8 +272,7 @@ final class MediaEditorComposerStickerEntity: MediaEditorComposerEntity {
     var videoFrameSource = Promise<QueueLocalObject<VideoStickerDirectFrameSource>?>()
     var isVideoSticker = false
     
-    var assetReader: AVAssetReader?
-    var videoOutput: AVAssetReaderTrackOutput?
+    private var videoFrames: StickerVideoFrames?
     
     var frameCount: Int?
     var frameRate: Int?
@@ -397,34 +396,7 @@ final class MediaEditorComposerStickerEntity: MediaEditorComposerEntity {
         self.disposables.dispose()
     }
     
-    private func setupVideoOutput() {
-        if case let .video(file) = self.content {
-            if let path = self.postbox.mediaBox.completedResourcePath(file.resource, pathExtension: "mp4") {
-                let url = URL(fileURLWithPath: path)
-                let asset = AVURLAsset(url: url)
-                
-                if let assetReader = try? AVAssetReader(asset: asset), let videoTrack = asset.tracks(withMediaType: .video).first {
-                    self.videoFrameRate = videoTrack.nominalFrameRate
-                    let outputSettings: [String: Any]  = [
-                        kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
-                        kCVPixelBufferMetalCompatibilityKey as String: true
-                    ]
-                    let videoOutput = AVAssetReaderTrackOutput(track: videoTrack, outputSettings: outputSettings)
-                    videoOutput.alwaysCopiesSampleData = true
-                    if assetReader.canAdd(videoOutput) {
-                        assetReader.add(videoOutput)
-                    }
-                    
-                    assetReader.startReading()
-                    self.assetReader = assetReader
-                    self.videoOutput = videoOutput
-                }
-            }
-        }
-    }
-    
     private var videoFrameRate: Float?
-    private var videoAlphaMask: CGImage?
     func frame(for time: CMTime, frameRate: Float, completion: @escaping (MediaEditorComposerEntityFrame?) -> Void) {
         let currentTime = CMTimeGetSeconds(time)
         
@@ -462,65 +434,15 @@ final class MediaEditorComposerStickerEntity: MediaEditorComposerEntity {
             // The caller counts completions to finish the frame, so it has to hear about this.
             completion(self.frame)
             return
-        } else if case .video = self.content {
-            if self.videoOutput == nil {
-                self.setupVideoOutput()
+        } else if case let .video(file) = self.content {
+            if self.videoFrames == nil, let path = self.postbox.mediaBox.completedResourcePath(file.resource, pathExtension: "mp4") {
+                self.videoFrames = StickerVideoFrames(url: URL(fileURLWithPath: path))
             }
-            if let videoOutput = self.videoOutput {
-                var frameAdvancement: Int = 0
-                if let frameRate = self.videoFrameRate, frameRate > 0 {
-                    let frameTime = 1.0 / Double(frameRate)
-                    let frameIndex = Int(floor(currentTime / frameTime))
-                    
-                    let currentFrameIndex = self.currentFrameIndex
-                    if currentFrameIndex != frameIndex {
-                        let previousFrameIndex = currentFrameIndex
-                        self.currentFrameIndex = frameIndex
-                        
-                        var delta = 1
-                        if let previousFrameIndex = previousFrameIndex {
-                            delta = max(1, frameIndex - previousFrameIndex)
-                        }
-                        frameAdvancement = delta
-                    }
-                }
-                
-                if frameAdvancement == 0, let frame = self.frame {
-                    completion(frame)
-                    return
-                } else {
-                    var sampleBuffer = videoOutput.copyNextSampleBuffer()
-                    if sampleBuffer == nil && self.assetReader?.status == .completed {
-                        self.setupVideoOutput()
-                        sampleBuffer = self.videoOutput?.copyNextSampleBuffer()
-                    }
-                    
-                    if let sampleBuffer, let imageBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) {
-                        if self.videoAlphaMask == nil {
-                            let size = CGSize(width: CVPixelBufferGetWidth(imageBuffer), height: CVPixelBufferGetHeight(imageBuffer))
-                            let circleImage = generateImage(size, scale: 1.0, rotatedContext: { size, context in
-                                context.clear(CGRect(origin: .zero, size: size))
-                                context.setFillColor(UIColor.white.cgColor)
-                                
-                                let path = UIBezierPath(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: floor(size.width * 0.03))
-                                context.addPath(path.cgPath)
-                                context.fillPath()
-                            })!
-                            self.videoAlphaMask = circleImage.cgImage
-                        }
-                        
-                        let frame = MediaEditorComposerEntityFrame(content: .pixelBuffer(imageBuffer), alphaMask: self.videoAlphaMask)
-                        self.frame = frame
-                        completion(frame)
-                    } else {
-                        // Reader produced nothing and is not simply at its end. Reuse the last
-                        // frame rather than dropping the entity, matching `processFrame` below.
-                        completion(self.frame)
-                    }
-                }
-            } else {
+            guard let videoFrames = self.videoFrames else {
                 completion(nil)
+                return
             }
+            videoFrames.frame(at: currentTime, completion: completion)
         } else if self.isAnimated {
             var tintColor: UIColor?
             if let file = self.content.file, file.isCustomTemplateEmoji {

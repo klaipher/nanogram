@@ -113,3 +113,35 @@ final class MediaEditorExportColorTests: XCTestCase {
         XCTAssertNil(settings[AVVideoColorPropertiesKey])
     }
 }
+
+extension MediaEditorExportColorTests {
+    func testStickerReusesRepeatedFrameAndLoopsAtEnd() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension("mp4")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let settings = self.settings(width: 128, height: 128, codec: .h264, tag: true)
+        try self.writeSolidVideo(url: url, width: 128, height: 128, settings: settings, bgra: (0, 0, 255))
+        let frames = StickerVideoFrames(url: url)
+        // The fixture contains ten frames. Request the first twice and one beyond EOF.
+        let times = [0.0] + (0 ... 10).map { (Double($0) + 0.5) / 30.0 }
+        let done = expectation(description: "sticker frames")
+        done.expectedFulfillmentCount = times.count
+        var previous: CVPixelBuffer?
+        for (index, time) in times.enumerated() {
+            frames.frame(at: time) { frame in
+                defer { done.fulfill() }
+                guard let frame, case let .pixelBuffer(buffer) = frame.content else {
+                    XCTFail("Missing sticker frame at request \(index)")
+                    return
+                }
+                XCTAssertNotNil(frame.alphaMask)
+                if let previous {
+                    XCTAssertEqual(buffer === previous, index == 1)
+                }
+                previous = buffer
+            }
+        }
+        withExtendedLifetime(frames) {
+            wait(for: [done], timeout: 5)
+        }
+    }
+}

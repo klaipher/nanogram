@@ -46,13 +46,12 @@ extension AVPlayer {
     }
 }
 
-func textureRotatonForAVAsset(_ asset: AVAsset, mirror: Bool = false) -> TextureRotation {
-    for track in asset.tracks {
-        if track.mediaType == .video {
-            return mediaTextureRotation(for: track.preferredTransform, mirror: mirror)
-        }
+func mediaEditorPreviewRotation(_ asset: AVAsset) async -> TextureRotation {
+    guard !Task.isCancelled, let track = try? await asset.loadTracks(withMediaType: .video).first,
+          !Task.isCancelled, let transform = try? await track.load(.preferredTransform) else {
+        return .rotate0Degrees
     }
-    return .rotate0Degrees
+    return mediaTextureRotation(for: transform)
 }
 
 func mediaTextureRotation(for t: CGAffineTransform, mirror: Bool = false) -> TextureRotation {

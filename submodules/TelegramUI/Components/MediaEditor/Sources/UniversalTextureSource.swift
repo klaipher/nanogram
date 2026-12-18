@@ -11,21 +11,20 @@ final class UniversalTextureSource: TextureSource {
         case video(AVPlayerItem, CGRect?, CGFloat, CGPoint)
         case entity(MediaEditorComposerEntity)
         
-        fileprivate func createContext(renderTarget: RenderTarget, queue: DispatchQueue, additional: Bool) -> InputContext {
+        fileprivate func createContext(renderTarget: RenderTarget, ready: @escaping () -> Void) -> InputContext {
             switch self {
             case .image:
-                return ImageInputContext(input: self, renderTarget: renderTarget, queue: queue)
+                return ImageInputContext(input: self, renderTarget: renderTarget)
             case .video:
-                return VideoInputContext(input: self, renderTarget: renderTarget, queue: queue, additional: additional)
+                return VideoInputContext(input: self, ready: ready)
             case .entity:
-                return EntityInputContext(input: self, renderTarget: renderTarget, queue: queue)
+                return EntityInputContext(input: self)
             }
         }
     }
     
     private weak var renderTarget: RenderTarget?
     private var displayLink: CADisplayLink?
-    private let queue: DispatchQueue
     
     private var mainInputContext: InputContext?
     private var additionalInputContexts: [InputContext] = []
@@ -41,14 +40,6 @@ final class UniversalTextureSource: TextureSource {
     
     init(renderTarget: RenderTarget) {
         self.renderTarget = renderTarget
-        
-        self.queue = DispatchQueue(
-            label: "UniversalTextureSource Queue",
-            qos: .userInteractive,
-            attributes: [],
-            autoreleaseFrequency: .workItem,
-            target: nil
-        )
     }
     
     deinit {
@@ -67,7 +58,10 @@ final class UniversalTextureSource: TextureSource {
         guard let renderTarget = self.renderTarget else {
             return
         }
-        self.mainInputContext = input.createContext(renderTarget: renderTarget, queue: self.queue, additional: false)
+        self.mainInputContext?.invalidate()
+        self.mainInputContext = input.createContext(renderTarget: renderTarget, ready: { [weak self] in
+            self?.update(forced: true)
+        })
         self.update(forced: true)
     }
     
@@ -75,7 +69,13 @@ final class UniversalTextureSource: TextureSource {
         guard let renderTarget = self.renderTarget else {
             return
         }
-        self.additionalInputContexts = inputs.map { $0.createContext(renderTarget: renderTarget, queue: self.queue, additional: true) }
+        self.additionalInputContexts.forEach { $0.invalidate() }
+        self.previousAdditionalOutput.removeAll()
+        self.additionalInputContexts = inputs.map { input in
+            input.createContext(renderTarget: renderTarget, ready: { [weak self] in
+                self?.update(forced: true)
+            })
+        }
         self.update(forced: true)
     }
     
@@ -132,6 +132,12 @@ final class UniversalTextureSource: TextureSource {
             return
         }
                 
+        // Pull all inputs together. Consuming a paused main frame before a collage
+        // track has its transform would leave that track out of the first render.
+        guard self.mainInputContext?.isReady == true, self.additionalInputContexts.allSatisfy({ $0.isReady }) else {
+            return
+        }
+
         if let mainInputContext = self.mainInputContext, mainInputContext.useAsyncOutput {
             guard self.readyForMoreData.with({ $0 }) else {
                 return
@@ -200,6 +206,7 @@ protocol InputContext {
     
     var rect: CGRect? { get }
     
+    var isReady: Bool { get }
     var useAsyncOutput: Bool { get }
     func output(time: Double) -> Output?
     func asyncOutput(time: Double, completion: @escaping (Output?) -> Void)
@@ -210,6 +217,8 @@ protocol InputContext {
 }
 
 extension InputContext {
+    var isReady: Bool { true }
+
     var useAsyncOutput: Bool {
         return false
     }
@@ -227,7 +236,7 @@ private class ImageInputContext: InputContext {
     fileprivate var scale: CGFloat
     fileprivate var offset: CGPoint
     
-    init(input: Input, renderTarget: RenderTarget, queue: DispatchQueue) {
+    init(input: Input, renderTarget: RenderTarget) {
         guard case let .image(image, rect, scale, offset) = input else {
             fatalError()
         }
@@ -254,10 +263,12 @@ private class ImageInputContext: InputContext {
     }
 }
 
-private class VideoInputContext: NSObject, InputContext, AVPlayerItemOutputPullDelegate {
+private final class VideoInputContext: InputContext {
     fileprivate var input: Input
     private var videoOutput: AVPlayerItemVideoOutput?
-    private var textureRotation: TextureRotation = .rotate0Degrees
+    private var rotationTask: Task<Void, Never>?
+    private var textureRotation: TextureRotation?
+    var isReady: Bool { self.textureRotation != nil }
     fileprivate var rect: CGRect?
     fileprivate var scale: CGFloat
     fileprivate var offset: CGPoint
@@ -269,7 +280,7 @@ private class VideoInputContext: NSObject, InputContext, AVPlayerItemOutputPullD
         return playerItem
     }
     
-    init(input: Input, renderTarget: RenderTarget, queue: DispatchQueue, additional: Bool) {
+    init(input: Input, ready: @escaping () -> Void) {
         guard case let .video(_, rect, scale, offset) = input else {
             fatalError()
         }
@@ -277,18 +288,27 @@ private class VideoInputContext: NSObject, InputContext, AVPlayerItemOutputPullD
         self.rect = rect
         self.scale = scale
         self.offset = offset
+
+        // Only the main actor consumes the one-shot callback, just like display link ticks.
+        let callback = Atomic<((TextureRotation) -> Void)?>(value: { [weak self] rotation in
+            guard let self else { return }
+            self.textureRotation = rotation
+            ready()
+        })
+        self.rotationTask = Task { @MainActor [weak item = self.playerItem] in
+            guard let item else { return }
+            let rotation = await mediaEditorPreviewRotation(item.asset)
+            guard !Task.isCancelled else { return }
+            callback.swap(nil)?(rotation)
+        }
         
-        super.init()
-        
-        self.textureRotation = textureRotatonForAVAsset(self.playerItem.asset, mirror: false)
-        
-        let colorProperties: [String: Any] = [
+        let colorProperties: [String: String] = [
             AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
             AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
             AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2
         ]
         
-        let outputSettings: [String: Any] = [
+        let outputSettings: [String: any Sendable] = [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
             kCVPixelBufferMetalCompatibilityKey as String: true,
             AVVideoColorPropertiesKey: colorProperties
@@ -296,13 +316,12 @@ private class VideoInputContext: NSObject, InputContext, AVPlayerItemOutputPullD
         
         let videoOutput = AVPlayerItemVideoOutput(outputSettings: outputSettings)
         videoOutput.suppressesPlayerRendering = true
-        videoOutput.setDelegate(self, queue: queue)
         self.playerItem.add(videoOutput)
         self.videoOutput = videoOutput
     }
     
     func output(time: Double) -> Output? {
-        guard let videoOutput = self.videoOutput else {
+        guard let videoOutput = self.videoOutput, let textureRotation = self.textureRotation else {
             return nil
         }
         let requestTime = videoOutput.itemTime(forHostTime: time)
@@ -312,16 +331,21 @@ private class VideoInputContext: NSObject, InputContext, AVPlayerItemOutputPullD
         var presentationTime: CMTime = .zero
         var videoPixelBuffer: VideoPixelBuffer?
         if let pixelBuffer = videoOutput.copyPixelBuffer(forItemTime: requestTime, itemTimeForDisplay: &presentationTime) {
-            videoPixelBuffer = VideoPixelBuffer(pixelBuffer: pixelBuffer, rotation: self.textureRotation, timestamp: presentationTime)
+            videoPixelBuffer = VideoPixelBuffer(pixelBuffer: pixelBuffer, rotation: textureRotation, timestamp: presentationTime)
         }
         return videoPixelBuffer.flatMap { .videoBuffer($0, self.rect, self.scale, self.offset) }
     }
     
+    deinit {
+        self.invalidate()
+    }
+
     func invalidate() {
+        self.rotationTask?.cancel()
+        self.rotationTask = nil
         if let videoOutput = self.videoOutput {
             self.videoOutput = nil
             self.playerItem.remove(videoOutput)
-            videoOutput.setDelegate(nil, queue: nil)
         }
     }
     
@@ -330,7 +354,7 @@ private class VideoInputContext: NSObject, InputContext, AVPlayerItemOutputPullD
     }
 }
 
-final class EntityInputContext: NSObject, InputContext, AVPlayerItemOutputPullDelegate {
+final class EntityInputContext: InputContext {
     internal var input: Input
     private var textureRotation: TextureRotation = .rotate0Degrees
     
@@ -346,13 +370,12 @@ final class EntityInputContext: NSObject, InputContext, AVPlayerItemOutputPullDe
     private let colorSpace = CGColorSpaceCreateDeviceRGB()
     private let startTime: Double
     
-    init(input: Input, renderTarget: RenderTarget, queue: DispatchQueue) {
+    init(input: Input) {
         guard case .entity = input else {
             fatalError()
         }
         self.input = input
         self.startTime = CACurrentMediaTime()
-        super.init()
         
         self.textureRotation = .rotate0Degrees
     }
@@ -394,10 +417,7 @@ func mediaEditorEntityFrameCIImage(_ frame: MediaEditorComposerEntityFrame, colo
     switch frame.content {
     case let .pixelBuffer(pixelBuffer):
         if CVPixelBufferGetPixelFormatType(pixelBuffer) == kCVPixelFormatType_32BGRA {
-            var imageColorSpace = colorSpace
-            if let attachment = CVBufferCopyAttachment(pixelBuffer, kCVImageBufferCGColorSpaceKey, nil), CFGetTypeID(attachment) == CGColorSpace.typeID {
-                imageColorSpace = unsafeBitCast(attachment, to: CGColorSpace.self)
-            }
+            let imageColorSpace = CVImageBufferGetColorSpace(pixelBuffer)?.takeUnretainedValue() ?? colorSpace
             image = CIImage(cvPixelBuffer: pixelBuffer, options: [.colorSpace: imageColorSpace])
         } else {
             image = CIImage(cvPixelBuffer: pixelBuffer)
