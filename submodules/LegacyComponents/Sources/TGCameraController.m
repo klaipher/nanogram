@@ -1,3 +1,5 @@
+#import <LegacyComponents/TGImageUtils.h>
+#import "TGImageRenderer.h"
 #import <LegacyComponents/LegacyComponents.h>
 #import <LegacyComponents/TGCameraController.h>
 
@@ -101,7 +103,7 @@ static bool TGCameraControllerIsOnIPhoneDuoInnerScreen(void)
 {
     if ([UIDevice currentDevice].userInterfaceIdiom != UIUserInterfaceIdiomPhone)
         return false;
-    CGSize mainScreenSize = [UIScreen mainScreen].bounds.size;
+    CGSize mainScreenSize = TGDeviceDisplay().bounds.size;
     if ((int)MIN(mainScreenSize.width, mainScreenSize.height) != 466 || (int)MAX(mainScreenSize.width, mainScreenSize.height) != 678)
         return false;
     return (int)TGScreenSize().width != 466;
@@ -1729,14 +1731,11 @@ static UIImage *TGCameraControllerTurnedOverImage(UIImage *image)
                 
                 CGSize size = TGScaleToFillSize(image.size, fillSize);
                 
-                UIGraphicsBeginImageContextWithOptions(size, true, 0.0f);
-                CGContextRef context = UIGraphicsGetCurrentContext();
-                CGContextSetInterpolationQuality(context, kCGInterpolationMedium);
-                
-                [image drawInRect:CGRectMake(0, 0, size.width, size.height)];
-                
-                UIImage *thumbnailImage = UIGraphicsGetImageFromCurrentImageContext();
-                UIGraphicsEndImageContext();
+                UIImage *thumbnailImage = TGRenderImage(size, true, 0.0f, ^(CGContextRef context) {
+                    CGContextSetInterpolationQuality(context, kCGInterpolationMedium);
+
+                    [image drawInRect:CGRectMake(0, 0, size.width, size.height)];
+                });
                 
                 [editingContext setAdjustments:values forItem:photo];
                 [editingContext setImage:image thumbnailImage:thumbnailImage forItem:photo synchronous:true];
@@ -3214,20 +3213,6 @@ static UIImage *TGCameraControllerTurnedOverImage(UIImage *image)
             }
         }] startWithNext:nil];
     }
-    
-    static dispatch_once_t onceToken;
-    __unused static UIImage *blankImage;
-    dispatch_once(&onceToken, ^
-    {
-        UIGraphicsBeginImageContextWithOptions(CGSizeMake(1, 1), true, 0.0f);
-        
-        CGContextRef context = UIGraphicsGetCurrentContext();
-        CGContextSetFillColorWithColor(context, [UIColor blackColor].CGColor);
-        CGContextFillRect(context, CGRectMake(0, 0, 1, 1));
-        
-        blankImage = UIGraphicsGetImageFromCurrentImageContext();
-        UIGraphicsEndImageContext();
-    });
     
     SSignal *(^inlineThumbnailSignal)(id<TGMediaEditableItem>) = ^SSignal *(id<TGMediaEditableItem> item)
     {

@@ -67,8 +67,8 @@
 #if TARGET_OS_MACCATALYST
     // Catalyst: OpenGL ES is unavailable on Mac Catalyst; this GL code path is compiled out.
 #else
-    if ([self respondsToSelector:@selector(setContentScaleFactor:)])
-        self.contentScaleFactor = [[UIScreen mainScreen] scale];
+    CGFloat displayScale = self.traitCollection.displayScale;
+    self.contentScaleFactor = displayScale > 0 ? displayScale : UIGraphicsImageRendererFormat.preferredFormat.scale;
     
     self.enabled = true;
     

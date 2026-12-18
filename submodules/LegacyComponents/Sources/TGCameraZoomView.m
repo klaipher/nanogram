@@ -1,3 +1,4 @@
+#import "TGImageRenderer.h"
 #import <LegacyComponents/TGCameraZoomView.h>
 #import <LegacyComponents/TGCameraInterfaceAssets.h>
 
@@ -50,15 +51,11 @@
         static dispatch_once_t onceToken;
         dispatch_once(&onceToken, ^
         {
-            UIGraphicsBeginImageContextWithOptions(CGSizeMake(12.5f, 12.5f), false, 0.0f);
-            CGContextRef context = UIGraphicsGetCurrentContext();
-
-            CGContextSetStrokeColorWithColor(context, [TGCameraInterfaceAssets accentColor].CGColor);
-            CGContextSetLineWidth(context, 1.0f);
-            CGContextStrokeEllipseInRect(context, CGRectMake(0.75f, 0.75f, 12.5f - 1.5f, 12.5f - 1.5f));
-
-            knobImage = UIGraphicsGetImageFromCurrentImageContext();
-            UIGraphicsEndImageContext();
+            knobImage = TGRenderImage(CGSizeMake(12.5f, 12.5f), false, 0.0f, ^(CGContextRef context) {
+                CGContextSetStrokeColorWithColor(context, [TGCameraInterfaceAssets accentColor].CGColor);
+                CGContextSetLineWidth(context, 1.0f);
+                CGContextStrokeEllipseInRect(context, CGRectMake(0.75f, 0.75f, 12.5f - 1.5f, 12.5f - 1.5f));
+            });
         });
         
         _knobView = [[UIImageView alloc] initWithFrame:CGRectMake(0, 0, 12.5f, 12.5f)];
@@ -663,66 +660,58 @@
         _backgroundView.frame = CGRectMake(TGScreenPixelFloor((frame.size.width - side) / 2.0), 0.0, side, side);
         [self addSubview:_backgroundView];
 
-        UIGraphicsBeginImageContextWithOptions(CGSizeMake(side, side), false, 0.0f);
-        CGContextRef context = UIGraphicsGetCurrentContext();
-        
-        NSArray *ultraLines = [self ultraLines];
-        NSArray *lines = [self lines];
-        
-        if (_hasUltrawideCamera) {
-            for (NSArray *values in ultraLines) {
+        UIImage *scaleImage = [TGRenderImage(CGSizeMake(side, side), false, 0.0f, ^(CGContextRef context) {
+            NSArray *ultraLines = [self ultraLines];
+            NSArray *lines = [self lines];
+
+            if (_hasUltrawideCamera) {
+                for (NSArray *values in ultraLines) {
+                    CGFloat angle = [values[1] floatValue];
+                    CGFloat width = [values[2] intValue];
+
+                    CGFloat lineWidth = smallWidth;
+                    if (width == 2) {
+                        lineWidth = mediumWidth;
+                    } else if (width == 3) {
+                        lineWidth = bigWidth;
+                    }
+                    [self _drawLineInContext:context side:side atAngle:TGDegreesToRadians(angle) lineLength:length lineWidth:lineWidth opaque:width > 1];
+                }
+            }
+            for (NSArray *values in lines) {
                 CGFloat angle = [values[1] floatValue];
                 CGFloat width = [values[2] intValue];
-                
+
                 CGFloat lineWidth = smallWidth;
                 if (width == 2) {
                     lineWidth = mediumWidth;
                 } else if (width == 3) {
                     lineWidth = bigWidth;
                 }
+
                 [self _drawLineInContext:context side:side atAngle:TGDegreesToRadians(angle) lineLength:length lineWidth:lineWidth opaque:width > 1];
             }
-        }
-        for (NSArray *values in lines) {
-            CGFloat angle = [values[1] floatValue];
-            CGFloat width = [values[2] intValue];
-            
-            CGFloat lineWidth = smallWidth;
-            if (width == 2) {
-                lineWidth = mediumWidth;
-            } else if (width == 3) {
-                lineWidth = bigWidth;
-            }
-            
-            [self _drawLineInContext:context side:side atAngle:TGDegreesToRadians(angle) lineLength:length lineWidth:lineWidth opaque:width > 1];
-        }
-       
-        UIImage *scaleImage = [UIGraphicsGetImageFromCurrentImageContext() stretchableImageWithLeftCapWidth:25 topCapHeight:25];
-        UIGraphicsEndImageContext();
+        }) stretchableImageWithLeftCapWidth:25 topCapHeight:25];
         
         _containerView = [[UIView alloc] initWithFrame:CGRectMake(TGScreenPixelFloor((frame.size.width - side) / 2.0), 0.0, side, frame.size.height)];
         _containerView.userInteractionEnabled = false;
         [self addSubview:_containerView];
         
-        UIGraphicsBeginImageContextWithOptions(CGSizeMake(side, frame.size.height), false, 0.0f);
-        context = UIGraphicsGetCurrentContext();
+        UIImage *maskImage = [TGRenderImage(CGSizeMake(side, frame.size.height), false, 0.0f, ^(CGContextRef context) {
+            CGContextSetFillColorWithColor(context, [UIColor whiteColor].CGColor);
+            CGContextFillEllipseInRect(context, CGRectMake(0, 0, side, side));
 
-        CGContextSetFillColorWithColor(context, [UIColor whiteColor].CGColor);
-        CGContextFillEllipseInRect(context, CGRectMake(0, 0, side, side));
-        
-        CGContextSetBlendMode(context, kCGBlendModeClear);
-        CGContextMoveToPoint(context, side / 2.0 - 7.0, 0);
-        CGContextAddLineToPoint(context, side / 2.0 + 7.0, 0);
-        CGContextAddLineToPoint(context, side / 2.0 + 2.0, 22);
-        CGContextAddLineToPoint(context, side / 2.0 - 2.0, 22);
-        CGContextClosePath(context);
-        CGContextFillPath(context);
-        
-        CGContextFillRect(context, CGRectMake(side / 2.0 - 1.0, 20, 2.0, 7.0));
-        CGContextFillEllipseInRect(context, CGRectMake(side / 2.0 - 17.0, 21.0, 34.0, 34.0));
-        
-        UIImage *maskImage = [UIGraphicsGetImageFromCurrentImageContext() stretchableImageWithLeftCapWidth:25 topCapHeight:25];
-        UIGraphicsEndImageContext();
+            CGContextSetBlendMode(context, kCGBlendModeClear);
+            CGContextMoveToPoint(context, side / 2.0 - 7.0, 0);
+            CGContextAddLineToPoint(context, side / 2.0 + 7.0, 0);
+            CGContextAddLineToPoint(context, side / 2.0 + 2.0, 22);
+            CGContextAddLineToPoint(context, side / 2.0 - 2.0, 22);
+            CGContextClosePath(context);
+            CGContextFillPath(context);
+
+            CGContextFillRect(context, CGRectMake(side / 2.0 - 1.0, 20, 2.0, 7.0));
+            CGContextFillEllipseInRect(context, CGRectMake(side / 2.0 - 17.0, 21.0, 34.0, 34.0));
+        }) stretchableImageWithLeftCapWidth:25 topCapHeight:25];
         
         _maskView = [[UIImageView alloc] initWithFrame:CGRectMake(0.0, 0.0, side, frame.size.height)];
         _maskView.image = maskImage;
@@ -732,19 +721,15 @@
         _scaleView.image = scaleImage;
         [_containerView addSubview:_scaleView];
         
-        UIGraphicsBeginImageContextWithOptions(CGSizeMake(4, 10), false, 0.0f);
-        context = UIGraphicsGetCurrentContext();
-
-        CGContextSetFillColorWithColor(context, [TGCameraInterfaceAssets accentColor].CGColor);
-        CGContextMoveToPoint(context, 0, 0);
-        CGContextAddLineToPoint(context, 4, 0);
-        CGContextAddLineToPoint(context, 2 + TGScreenPixel, 10);
-        CGContextAddLineToPoint(context, 2 - TGScreenPixel, 10);
-        CGContextClosePath(context);
-        CGContextFillPath(context);
-        
-        UIImage *arrowImage = UIGraphicsGetImageFromCurrentImageContext();
-        UIGraphicsEndImageContext();
+        UIImage *arrowImage = TGRenderImage(CGSizeMake(4, 10), false, 0.0f, ^(CGContextRef context) {
+            CGContextSetFillColorWithColor(context, [TGCameraInterfaceAssets accentColor].CGColor);
+            CGContextMoveToPoint(context, 0, 0);
+            CGContextAddLineToPoint(context, 4, 0);
+            CGContextAddLineToPoint(context, 2 + TGScreenPixel, 10);
+            CGContextAddLineToPoint(context, 2 - TGScreenPixel, 10);
+            CGContextClosePath(context);
+            CGContextFillPath(context);
+        });
         
         _arrowView = [[UIImageView alloc] initWithFrame:CGRectMake(floor((frame.size.width - 4) / 2.0), 4, 4, 10)];
         _arrowView.image = arrowImage;
