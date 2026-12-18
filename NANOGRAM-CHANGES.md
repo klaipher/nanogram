@@ -8,6 +8,19 @@ History of builds: [CHANGELOG.md](CHANGELOG.md). Last checked against `git diff 
 This file is a first version assembled from docs/local-development.md, CHANGELOG.md and the former CLAUDE.md. Entries
 marked (check) were not re-verified against the code; correct them on the next change in that area.
 
+### Order of pinned dialogs, media presentation and cache failures
+- What: check pinned operation ownership at commit time. Keep original URL escapes. Propagate empty
+  preview results and retry on the next request. Preserve GIF timing, separate chroma planes and the
+  lifetime of temporary animation files. Select the AVFoundation receiver on iOS 27 with a 26 fallback.
+- Why: stale replies could undo a drag. Re-encoding broke signed URLs. An empty result could leave
+  waiters hanging. The old video path discarded a chroma component or shortened the last GIF frame.
+- Where: TelegramCore and Postbox (1d9713767, d9a499145), PhotoResources and TelegramUI (37fbb99ae,
+  ee8f9af8b), LegacyComponents, ChatMediaSend and GifVideoLayer (98816474c), CallScreen (25e0cf16d).
+- Upstream: partly. The sync loop and deployment floor differ. The GIF duration and Metal fixes are portable.
+- Sync: run OutboxFixesTests, HttpMediaResponseTests, TGGifConverterTests, GifFrameRendererTests,
+  DCTAnimationCacheFailureTests, CachedMediaPreviewTests and the call shader checks. Keep the per-site
+  lint reviews tied to the pushed revision (bc5da1d31).
+
 ### Preview preparation and quality gates
 
 - PhotoResources and TelegramUI (a4c9e265b) downsample before drawing and allow first-frame

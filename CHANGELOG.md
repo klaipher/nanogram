@@ -4,6 +4,21 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- Pinned chats (1d9713767). Check the original operation index inside the final transaction. A late
+  getPinnedDialogs can no longer revert a newer drag or consume its pending server update. Reproduced
+  with a held response after TruthFlip seed 9. The test checks the local order and one server write.
+- GIFs and Live Photos (98816474c). Load cached video metadata asynchronously, preserve the last
+  frame's duration, use even encoder dimensions and handle failed conversion, disposal and sharing.
+  Use the iOS 27 video receiver with a video renderer on 26. Copy only a selected sample, leave
+  timing unchanged and recover from decoder flush requests. Move photo previews off the MediaBox queue.
+- Calls and live streams (25e0cf16d). Read both chroma components in Metal for separate Y/U/V planes
+  and invalidate stream backdrop frames when seeking across an unreadable segment.
+- Downloads and caches (d9a499145, ee8f9af8b, 37fbb99ae). Preserve encoded URL components, count
+  only delivered range bytes and terminate empty cache requests so later subscribers can retry.
+  Keep earlier animation files until replacement succeeds. Finish failed video and wallpaper previews.
+- Tooling (bc5da1d31, 1d9713767). Prefer the newest applicable stable public API. Include deletions and
+  Metal sources in checks, read reviewed findings from the pushed revision and support tg test --filter.
+
 - Previews and contacts (a4c9e265b). Decode 320 px photo thumbnails with ImageIO while keeping oriented
   dimensions. Generate the first video frame asynchronously, cancel obsolete requests and clean up
   file links on failure. Sort online contacts by presence with an id tie-break. Make search cancellation
