@@ -58,6 +58,12 @@ public final class EmojiKeyboardItemLayer: MultiAnimationRenderTarget {
     private let size: CGSize
     private var disposable: Disposable?
     private var fetchDisposable: Disposable?
+    private var animationLoad: EmojiAnimationLoad?
+
+    func requireAnimation() {
+        self.animationLoad?.requireAnimation()
+    }
+
     private var premiumBadgeView: PremiumBadgeView?
     
     private var iconLayer: SimpleLayer?
@@ -74,6 +80,7 @@ public final class EmojiKeyboardItemLayer: MultiAnimationRenderTarget {
         didSet {
             if self.isVisibleForAnimations != oldValue {
                 self.updatePlayback()
+                self.animationLoad?.playbackAllowed = self.isVisibleForAnimations
             }
         }
     }
@@ -185,6 +192,7 @@ public final class EmojiKeyboardItemLayer: MultiAnimationRenderTarget {
         item: EmojiPagerContentComponent.Item,
         context: AccountContext,
         attemptSynchronousLoad: Bool,
+        deferFullAnimation: Bool = false,
         content: EmojiPagerContentComponent.ItemContent,
         cache: AnimationCache,
         renderer: MultiAnimationRenderer,
@@ -222,68 +230,44 @@ public final class EmojiKeyboardItemLayer: MultiAnimationRenderTarget {
                 strongSelf.disposable = renderer.add(target: strongSelf, cache: cache, itemId: animationDataResource.resource.id.stringRepresentation, unique: false, size: pixelSize, fetch: animationCacheFetchFile(context: context, userLocation: .other, userContentType: .sticker, resource: animationDataResource, type: animationData.type.animationCacheAnimationType, keyframeOnly: pixelSize.width >= 120.0, customColor: animationData.isTemplate ? .white : nil))
             }
             
-            if attemptSynchronousLoad {
-                if !renderer.loadFirstFrameSynchronously(target: self, cache: cache, itemId: animationDataResource.resource.id.stringRepresentation, size: pixelSize) {
-                    self.updateDisplayPlaceholder(displayPlaceholder: true)
-                    
-                    self.fetchDisposable = renderer.loadFirstFrame(target: self, cache: cache, itemId: animationDataResource.resource.id.stringRepresentation, size: pixelSize, fetch: animationCacheFetchFile(context: context, userLocation: .other, userContentType: .sticker, resource: animationDataResource, type: animationData.type.animationCacheAnimationType, keyframeOnly: true, customColor: animationData.isTemplate ? .white : nil), completion: { [weak self] success, isFinal in
-                        if !isFinal {
-                            if !success {
-                                Queue.mainQueue().async {
-                                    guard let strongSelf = self else {
-                                        return
-                                    }
-                                    
-                                    strongSelf.updateDisplayPlaceholder(displayPlaceholder: true)
-                                }
-                            }
-                            return
-                        }
-                        
-                        Queue.mainQueue().async {
-                            loadAnimation()
-                            
-                            if !success {
-                                guard let strongSelf = self else {
-                                    return
-                                }
-                                
-                                strongSelf.updateDisplayPlaceholder(displayPlaceholder: true)
-                            }
-                        }
-                    })
-                } else {
-                    loadAnimation()
+            // A template can change from colour to mask without playing. Keep the renderer
+            // attached for those changes and for callers outside the pager.
+            let load = EmojiAnimationLoad()
+            self.animationLoad = load
+            if !deferFullAnimation || animationData.isTemplate {
+                load.requireAnimation()
+            }
+
+            let previewFinished: (Bool) -> Void = { [weak self] success in
+                guard let self else {
+                    return
                 }
+                if !success || self.contents == nil {
+                    self.updateDisplayPlaceholder(displayPlaceholder: true)
+                    load.requireAnimation()
+                } else if self.displayPlaceholder {
+                    self.updateDisplayPlaceholder(displayPlaceholder: false)
+                }
+                load.prepare(loadAnimation)
+            }
+
+            if attemptSynchronousLoad && renderer.loadFirstFrameSynchronously(target: self, cache: cache, itemId: animationDataResource.resource.id.stringRepresentation, size: pixelSize) {
+                previewFinished(true)
             } else {
+                if attemptSynchronousLoad {
+                    self.updateDisplayPlaceholder(displayPlaceholder: true)
+                }
                 self.fetchDisposable = renderer.loadFirstFrame(target: self, cache: cache, itemId: animationDataResource.resource.id.stringRepresentation, size: pixelSize, fetch: animationCacheFetchFile(context: context, userLocation: .other, userContentType: .sticker, resource: animationDataResource, type: animationData.type.animationCacheAnimationType, keyframeOnly: true, customColor: animationData.isTemplate ? .white : nil), completion: { [weak self] success, isFinal in
-                    if !isFinal {
-                        if !success {
-                            Queue.mainQueue().async {
-                                guard let strongSelf = self else {
-                                    return
-                                }
-                                
-                                strongSelf.updateDisplayPlaceholder(displayPlaceholder: true)
-                            }
-                        }
-                        return
-                    }
-                    
                     Queue.mainQueue().async {
-                        loadAnimation()
-                        
-                        if !success {
-                            guard let strongSelf = self else {
-                                return
-                            }
-                            
-                            strongSelf.updateDisplayPlaceholder(displayPlaceholder: true)
+                        if isFinal {
+                            previewFinished(success)
+                        } else if !success {
+                            self?.updateDisplayPlaceholder(displayPlaceholder: true)
                         }
                     }
                 })
             }
-            
+
             if let particleColor = animationData.particleColor {
                 let underlyingContentLayer = SimpleLayer()
                 self.underlyingContentLayer = underlyingContentLayer
@@ -528,6 +512,7 @@ public final class EmojiKeyboardItemLayer: MultiAnimationRenderTarget {
                 
                 self.blurredRepresentationBackgroundColor = blurredBadgeBackgroundColor
                 self.blurredRepresentationTarget = premiumBadgeView.contentLayer
+                self.requireAnimation()
             } else {
                 if let premiumBadgeView = self.premiumBadgeView {
                     self.premiumBadgeView = nil

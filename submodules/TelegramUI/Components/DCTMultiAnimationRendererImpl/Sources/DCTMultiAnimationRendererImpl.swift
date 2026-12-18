@@ -240,7 +240,7 @@ let yuvaMinimumPixelSize: CGFloat = 128.0
 /// How many animated items the renderer holds, for the memory log. Readable from any thread.
 public enum DCTMultiAnimationRendererDiagnostics {
     private static let live = Atomic<Int>(value: 0)
-    private static let liveFrameCount = Atomic<Int>(value: 0)
+    private static let frames = Atomic<DCTFrameCounts>(value: DCTFrameCounts())
 
     public static var liveItemContexts: Int {
         return live.with({ $0 })
@@ -249,36 +249,40 @@ public enum DCTMultiAnimationRendererDiagnostics {
     /// Decoded frames alive now (`ItemAnimationContext.Frame`: each holds one bitmap or pixel buffer), wherever they are
     /// held: a context's current frame, a load in flight, a first-frame load. Readable from any thread.
     public static var liveFrames: Int {
-        return liveFrameCount.with({ $0 })
+        return frames.with { $0.live }
     }
 
-    private static let madeFrameCount = Atomic<Int>(value: 0)
-
-    /// Decoded frames made since launch: against the bitmap site's "made", the share of that site's buffers that are
-    /// renderer frames, and (between two log lines) how fast frames are made.
     public static var madeFrames: Int {
-        return madeFrameCount.with({ $0 })
+        return frames.with { $0.made }
     }
 
-    static func frameMade() {
-        let _ = liveFrameCount.modify({ $0 + 1 })
-        let _ = madeFrameCount.modify({ $0 &+ 1 })
+    /// Keep the original BGRA series comparable with older device reports.
+    public static var madeSurfaceFrames: Int {
+        return frames.with { $0.rgbaSurfaces }
+    }
+
+    public static var madeYuvaFrames: Int {
+        return frames.with { $0.yuva }
+    }
+
+    public static var madeImageOnlyFrames: Int {
+        return frames.with { $0.imageOnly }
+    }
+
+    static func frameMade(_ storage: DCTFrameCounts.Storage) {
+        let _ = frames.modify { counts in
+            var counts = counts
+            counts.add(storage)
+            return counts
+        }
     }
 
     static func frameFreed() {
-        let _ = liveFrameCount.modify({ $0 - 1 })
-    }
-
-    private static let madeSurfaceFrameCount = Atomic<Int>(value: 0)
-
-    /// RGBA frames made as pooled surfaces (DCTFrameSurfaces.swift) since launch; the rest of `madeFrames` are images
-    /// or YUVA surfaces.
-    public static var madeSurfaceFrames: Int {
-        return madeSurfaceFrameCount.with({ $0 })
-    }
-
-    static func surfaceFrameMade() {
-        let _ = madeSurfaceFrameCount.modify({ $0 &+ 1 })
+        let _ = frames.modify { counts in
+            var counts = counts
+            counts.remove()
+            return counts
+        }
     }
 
     private static let renderers = Atomic<[Weak<DCTMultiAnimationRendererImpl>]>(value: [])
@@ -364,6 +368,7 @@ final class ItemAnimationContext {
             self.origin = origin
             self.itemIdForDiagnostics = itemId
 
+            let storage: DCTFrameCounts.Storage
             switch frame.format {
             case let .rgba(data, width, height, bytesPerRow):
                 // Targets that take pixel buffers get pooled surfaces: Core Animation held the data providers of small
@@ -386,9 +391,7 @@ final class ItemAnimationContext {
                 self.maskSurfaceValue = maskSurface
                 self.size = CGSize(width: CGFloat(width), height: CGFloat(height))
                 self.bytesAddress = bytesAddress
-                if surface != nil || maskSurface != nil {
-                    DCTMultiAnimationRendererDiagnostics.surfaceFrameMade()
-                }
+                storage = surface != nil || maskSurface != nil ? .rgbaSurface : .imageOnly
             case let .yuva(y, u, v, a):
                 guard let pixelBuffer = makeVideoRangeYuvaPixelBuffer(y: y, u: u, v: v, a: a) else {
                     return nil
@@ -399,9 +402,10 @@ final class ItemAnimationContext {
                 self.isRgbaSurface = false
                 self.maskSurfaceValue = outputs.maskSurface ? makeBgraMaskSurface(alpha: a) : nil
                 self.size = CGSize(width: CGFloat(y.width), height: CGFloat(y.height))
+                storage = .yuva
             }
             self.isCounted = true
-            DCTMultiAnimationRendererDiagnostics.frameMade()
+            DCTMultiAnimationRendererDiagnostics.frameMade(storage)
         }
 
         // An RGBA cache frame as a CGImage over an ASCGImageBuffer (upstream's frame image).

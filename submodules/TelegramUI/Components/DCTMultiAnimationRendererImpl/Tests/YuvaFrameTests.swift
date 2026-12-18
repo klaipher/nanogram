@@ -98,7 +98,9 @@ private func rgbaFromVideoRangeBuffer(_ pixelBuffer: CVPixelBuffer) -> [UInt8] {
 final class YuvaFrameTests: XCTestCase {
     func testYuvaFrameIsVideoRangeWithTheBT709Matrix() throws {
         let planes = makePlanes(width: 96, height: 64, seed: 3)
+        let before = DCTMultiAnimationRendererDiagnostics.madeYuvaFrames
         let frame = try XCTUnwrap(ItemAnimationContext.Frame(frame: AnimationCacheItemFrame(format: .yuva(y: planes.y, u: planes.u, v: planes.v, a: planes.a), duration: 1.0 / 30.0)))
+        XCTAssertGreaterThan(DCTMultiAnimationRendererDiagnostics.madeYuvaFrames, before)
         let pixelBuffer = try XCTUnwrap(frame.contentsAsCVPixelBuffer)
         XCTAssertEqual(CVPixelBufferGetPixelFormatType(pixelBuffer), kCVPixelFormatType_420YpCbCr8VideoRange_8A_TriPlanar)
         XCTAssertNotNil(CVPixelBufferGetIOSurface(pixelBuffer))

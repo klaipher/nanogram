@@ -423,6 +423,7 @@ final class DCTFrameSurfaceTests: XCTestCase {
         disposable.dispose()
 
         // The image the caller asked for stays an image.
+        let beforeImages = DCTMultiAnimationRendererDiagnostics.madeImageOnlyFrames
         var image: CGImage?
         var imageDone = false
         let imageDisposable = renderer.loadFirstFrameAsImage(cache: cache, itemId: "first", size: CGSize(width: 64.0, height: 64.0), fetch: nil, completion: { value in
@@ -431,6 +432,7 @@ final class DCTFrameSurfaceTests: XCTestCase {
         })
         self.spin(until: { imageDone })
         XCTAssertEqual(image?.width, 64)
+        XCTAssertGreaterThan(DCTMultiAnimationRendererDiagnostics.madeImageOnlyFrames, beforeImages)
         imageDisposable.dispose()
     }
 

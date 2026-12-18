@@ -2134,6 +2134,7 @@ public final class EmojiPagerContentComponent: Component {
                     }
                     
                     if let resource = animationData.resource._parse() {
+                        itemLayer.requireAnimation()
                         component.animationRenderer.setFrameIndex(itemId: resource.resource.id.stringRepresentation, size: itemLayer.pixelSize, frameIndex: sourceItem.frameIndex, placeholder: sourceItem.placeholder)
                     }
                 } else {
@@ -3879,6 +3880,7 @@ public final class EmojiPagerContentComponent: Component {
                                 item: item,
                                 context: component.context,
                                 attemptSynchronousLoad: attemptSynchronousLoads,
+                                deferFullAnimation: true,
                                 content: item.content,
                                 cache: component.animationCache,
                                 renderer: component.animationRenderer,

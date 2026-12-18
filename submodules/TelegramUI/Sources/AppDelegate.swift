@@ -2539,6 +2539,12 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         self.memoryProbeRegistrations.append(registry.register(name: "emoji frames made as surfaces", read: {
             return MemoryProbeRegistry.Reading(count: DCTMultiAnimationRendererDiagnostics.madeSurfaceFrames)
         }))
+        self.memoryProbeRegistrations.append(registry.register(name: "emoji frames made as YUVA", read: {
+            return MemoryProbeRegistry.Reading(count: DCTMultiAnimationRendererDiagnostics.madeYuvaFrames)
+        }))
+        self.memoryProbeRegistrations.append(registry.register(name: "emoji frames made as images only", read: {
+            return MemoryProbeRegistry.Reading(count: DCTMultiAnimationRendererDiagnostics.madeImageOnlyFrames)
+        }))
         // Who holds the 12-28 KB bitmaps that grow with every chat open (the 2026-12 logs): live DrawingContext buffers by
         // size, and live chat-level objects. A count that stays up after the chat controllers are gone is the owner.
         for bucket in 0 ..< ASCGImageBufferBucketCount() {
@@ -2579,9 +2585,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             Logger.shared.log("App \(episodeId)", report.logLine)
             // The CPU stickers' pooled surfaces (SoftwareAnimationSurfaces.swift), next to the emoji's.
             Logger.shared.log("App \(episodeId)", "Memory CPU sticker surfaces: \(SoftwareAnimationSurfaceDiagnostics.summary)")
-            // Where the live 12-28 KB bitmaps were made, once a site holds ~500 of them (64 sampled): the r1215 leak of
-            // 80x80 px buffers in one chat that the animation renderer does not hold.
-            let sites = ASCGImageBufferTopSites(3, 64)
+            // The 2215 report had 345 live 24–28 KiB buffers but no stack at the old ~512 threshold.
+            let sites = ASCGImageBufferTopSites(3, DCTBitmapSampleThreshold.log)
             if !sites.isEmpty {
                 Logger.shared.log("App \(episodeId)", "Memory bitmap sites: \(sites)")
                 // Who holds them, for the two sites holding the most: the animation renderer, the windows' layer trees,
@@ -2592,7 +2597,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 for rank in 0 ..< 2 {
                     var siteLength: Int = 0
                     var siteSampledLive: Int64 = 0
-                    if ASCGImageBufferTopSiteAtRank(rank, &siteLength, &siteSampledLive, nil) {
+                    if ASCGImageBufferTopSiteAtRank(rank, &siteLength, &siteSampledLive, nil), DCTBitmapSampleThreshold.shouldInspectHolders(sampledLive: siteSampledLive) {
                         bitmapSites.append(DCTBitmapSite(length: siteLength, liveEstimate: siteSampledLive * ASCGImageBufferSiteSampleEvery()))
                     }
                 }

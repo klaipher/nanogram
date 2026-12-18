@@ -1,4 +1,4 @@
-load("@build_bazel_rules_swift//swift:swift.bzl", "swift_library")
+load("@build_bazel_rules_swift//swift:swift.bzl", "swift_library", "swift_test")
 
 swift_library(
     name = "TelegramUniversalVideoContent",
@@ -29,4 +29,15 @@ swift_library(
     visibility = [
         "//visibility:public",
     ],
+)
+
+# Exercise the two player callbacks with a deterministic clock on the host.
+swift_test(
+    name = "HLSNativePlaybackMetricsTests",
+    srcs = [
+        "Sources/HLSNative/HLSNativePlaybackMetrics.swift",
+        "Tests/HLSNativePlaybackMetricsTests.swift",
+    ],
+    copts = ["-warnings-as-errors"],
+    deps = ["//submodules/HLSPlayback:HLSPlayback"],
 )

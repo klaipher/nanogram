@@ -115,8 +115,7 @@ final class HLSVideoNativeContentNode: ASDisplayNode, UniversalVideoContentNode 
     private let controllerInitTime = CACurrentMediaTime()
     private var startPlayTime: Double?
     private var didLogStart = false
-    private let stats = HLSPlaybackStats()
-    private var isEffectivelyPlaying = false
+    private let metrics = HLSNativePlaybackMetrics()
     private var isPlayRequested = false
     // Latched: the node has played with sound once, so it is not a muted inline autoplay any more.
     private var hasHadSound = false
@@ -197,7 +196,7 @@ final class HLSVideoNativeContentNode: ASDisplayNode, UniversalVideoContentNode 
             }
             didProcessFramesToDisplay = true
             self.playerNode.isHidden = false
-            self.stats.noteFirstFrame(now: CACurrentMediaTime())
+            self.metrics.stats.noteFirstFrame(now: CACurrentMediaTime())
             self.logStartIfNeeded()
         }
         
@@ -234,7 +233,7 @@ final class HLSVideoNativeContentNode: ASDisplayNode, UniversalVideoContentNode 
                 return
             }
             self._status.set(status)
-            self.noteStatus(status.status)
+            self.noteStatus(status)
         })
         
         let fileId = fileReference.media.fileId.id
@@ -270,7 +269,7 @@ final class HLSVideoNativeContentNode: ASDisplayNode, UniversalVideoContentNode 
             }
             self.lastPosition = position
             self.controller.updatePlayback(position: position, isPlaying: isPlaying, rate: self.requestedBaseRate)
-            self.stats.notePlayhead(level: self.controller.level(at: position), isPlaying: self.isEffectivelyPlaying, now: CACurrentMediaTime())
+            self.metrics.noteSource(level: self.controller.level(at: position), isPlaying: isPlaying, now: CACurrentMediaTime())
             self.updateVideoQualityState()
             self.updateDownloadPriority()
         }
@@ -405,23 +404,26 @@ final class HLSVideoNativeContentNode: ASDisplayNode, UniversalVideoContentNode 
 
     // MARK: Metrics
     
-    private func noteStatus(_ status: MediaPlayerPlaybackStatus) {
-        let now = CACurrentMediaTime()
-        switch status {
+    private func noteStatus(_ status: MediaPlayerStatus) {
+        let isBuffering: Bool
+        switch status.status {
         case let .buffering(_, whilePlaying, _, _):
-            self.isEffectivelyPlaying = false
+            isBuffering = true
             self.isPlayRequested = whilePlaying
-            self.stats.noteStatus(isBuffering: true, isPlayRequested: whilePlaying, now: now)
         case .playing:
-            self.isEffectivelyPlaying = true
+            isBuffering = false
             self.isPlayRequested = true
-            self.stats.noteStatus(isBuffering: false, isPlayRequested: true, now: now)
         case .paused:
-            self.isEffectivelyPlaying = false
+            isBuffering = false
             self.isPlayRequested = false
-            self.stats.noteStatus(isBuffering: false, isPlayRequested: false, now: now)
         }
-        self.stats.notePlayhead(level: self.controller.level(at: self.lastPosition), isPlaying: self.isEffectivelyPlaying, now: now)
+        self.metrics.noteStatus(
+            level: self.controller.level(at: self.lastPosition),
+            isBuffering: isBuffering,
+            playRequested: self.isPlayRequested,
+            clockEnabled: status.generationTimestamp != 0.0,
+            now: CACurrentMediaTime()
+        )
         self.updateDownloadPriority()
     }
     
@@ -431,7 +433,7 @@ final class HLSVideoNativeContentNode: ASDisplayNode, UniversalVideoContentNode 
     }
     
     private func logSession() {
-        let summary = self.stats.summary
+        let summary = self.metrics.stats.summary
         let levels = summary.secondsPerLevel.sorted(by: { $0.key < $1.key }).compactMap { level, seconds -> String? in
             guard level >= 0 && level < self.levels.count else {
                 return nil
@@ -530,7 +532,7 @@ final class HLSVideoNativeContentNode: ASDisplayNode, UniversalVideoContentNode 
     
     func seek(_ timestamp: Double) {
         assert(Queue.mainQueue().isCurrent())
-        self.stats.noteSeek(now: CACurrentMediaTime())
+        self.metrics.stats.noteSeek(now: CACurrentMediaTime())
         self.seekId += 1
         self.player.seek(timestamp: timestamp, play: nil)
     }
@@ -573,7 +575,7 @@ final class HLSVideoNativeContentNode: ASDisplayNode, UniversalVideoContentNode 
         
         if case .none = seek {
         } else {
-            self.stats.noteSeek(now: CACurrentMediaTime())
+            self.metrics.stats.noteSeek(now: CACurrentMediaTime())
         }
         self.player.playOnceWithSound(playAndRecord: playAndRecord, seek: seek)
         self.applyCap()
