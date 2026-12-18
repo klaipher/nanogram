@@ -170,7 +170,7 @@ final class MotionBakeRecording {
     /// it in its own time, which differs from the clock's under any superlayer's `speed`, `timeOffset` or `beginTime`.
     func install(clock: CALayer?) {
         let duration = self.timeline.duration
-        let maxFps = Float(UIScreen.main.maximumFramesPerSecond)
+        let clockScreen = clock?.coreListWindowScreen
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         // A layer's entries are adjacent: its begin time is converted once.
@@ -193,7 +193,8 @@ final class MotionBakeRecording {
                     converted = (layer, beginTime)
                     animation.beginTime = beginTime
                 }
-                if maxFps > 61.0, #available(iOS 15.0, *) {
+                if let screen = clockScreen ?? layer.coreListWindowScreen, screen.maximumFramesPerSecond > 61 {
+                    let maxFps = Float(screen.maximumFramesPerSecond)
                     animation.preferredFrameRateRange = CAFrameRateRange(minimum: 30.0, maximum: maxFps, preferred: maxFps)
                 }
                 layer.add(animation, forKey: key)

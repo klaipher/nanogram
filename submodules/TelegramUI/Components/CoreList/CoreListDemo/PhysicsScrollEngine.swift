@@ -1611,7 +1611,7 @@ public final class PhysicsScrollEngine: NSObject, ScrollEngine {
         // `engine.offset` feeds the list's own geometry and must describe the screen, not lead it.
         let releaseState = (offset: core.offset, velocity: core.decelerationVelocity, vScale: core.decelerationVelocityScale)
         if Self.appliesReleaseHandOff {
-            core.applyDecelerationHandOff(frameMs: Self.displayFrameMs * Self.releaseHandOffFrames)
+            core.applyDecelerationHandOff(frameMs: self.displayFrameMs * Self.releaseHandOffFrames)
         }
         // A probe that reached a stopping edge ended the deceleration there, but the release still travels to it:
         // that is a flight (with its stop arrival), not a settle.
@@ -1649,7 +1649,7 @@ public final class PhysicsScrollEngine: NSObject, ScrollEngine {
         // disablingImplicitActions: false — this site never disabled them, and doing so now would
         // change what the flight install does.
         let flightAnim = f.trajectory.boundsOriginKeyframeAnimation(beginTime: now)
-        flightAnim.preferHighRefreshRate()
+        flightAnim.preferHighRefreshRate(on: host.layer)
         if #available(iOS 15.0, *), let r = maxRefreshRange() { flightAnim.preferredFrameRateRange = r }   // pin the floor: hold the rate
         flightAnim.setCoreListCompletion { [weak self] _ in
             guard let self, self.flightGeneration == g else { return }   // ignore stale completions
@@ -1759,7 +1759,7 @@ public final class PhysicsScrollEngine: NSObject, ScrollEngine {
         flightGeneration &+= 1
         let g = flightGeneration
         let flightAnim = f.trajectory.boundsOriginKeyframeAnimation(beginTime: f.startTime)
-        flightAnim.preferHighRefreshRate()
+        flightAnim.preferHighRefreshRate(on: host.layer)
         if #available(iOS 15.0, *), let r = maxRefreshRange() { flightAnim.preferredFrameRateRange = r }   // pin the floor: hold the rate
         flightAnim.setCoreListCompletion { [weak self] _ in
             guard let self, self.flightGeneration == g else { return }
@@ -1808,7 +1808,7 @@ public final class PhysicsScrollEngine: NSObject, ScrollEngine {
             // completion: there is no flight left to finalize, and the generation bump above has already
             // disarmed the animation this one displaces.
             let brakeAnim = brake.trajectory.boundsOriginKeyframeAnimation(beginTime: f.startTime)
-            brakeAnim.preferHighRefreshRate()
+            brakeAnim.preferHighRefreshRate(on: host.layer)
             if #available(iOS 15.0, *), let r = maxRefreshRange() { brakeAnim.preferredFrameRateRange = r }
             host.layer.add(brakeAnim, forKey: Self.flightKey)
             onFlightBraked?(ScrollFlight(trajectory: brake.trajectory, beginTime: f.startTime,
@@ -1833,7 +1833,7 @@ public final class PhysicsScrollEngine: NSObject, ScrollEngine {
         // `timestamp == 0` means the sampling link has not fired yet (a catch in the same turn as the
         // launch), so its window is meaningless — fall back to the display's nominal frame.
         guard let link = displayLink, link.timestamp > 0 else {
-            let frame = 1.0 / Double(Swift.max(UIScreen.main.maximumFramesPerSecond, 60))
+            let frame = 1.0 / Double(Swift.max(host.window?.windowScene?.screen.maximumFramesPerSecond ?? 60, 60))
             return now + 2 * frame
         }
         let lastFrame = host.layer.convertTime(link.timestamp, from: nil)
@@ -1957,7 +1957,8 @@ public final class PhysicsScrollEngine: NSObject, ScrollEngine {
     /// display link keeps CoreAnimation's default.
     @available(iOS 15.0, *)
     private func maxRefreshRange() -> CAFrameRateRange? {
-        guard let maxFps = Self.pinnedFrameRate(pinsMaximumRefreshRate: Self.pinsMaximumRefreshRate, maximumFramesPerSecond: UIScreen.main.maximumFramesPerSecond, isLowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled) else { return nil }
+        guard let screen = host.window?.windowScene?.screen else { return nil }
+        guard let maxFps = Self.pinnedFrameRate(pinsMaximumRefreshRate: Self.pinsMaximumRefreshRate, maximumFramesPerSecond: screen.maximumFramesPerSecond, isLowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled) else { return nil }
         return CAFrameRateRange(minimum: maxFps, maximum: maxFps, preferred: maxFps)
     }
 
@@ -1972,8 +1973,8 @@ public final class PhysicsScrollEngine: NSObject, ScrollEngine {
     }
 
     /// One display frame in ms, for the release hand-off. Falls back to 60Hz.
-    private static var displayFrameMs: CGFloat {
-        1000.0 / CGFloat(Swift.max(UIScreen.main.maximumFramesPerSecond, 60))
+    private var displayFrameMs: CGFloat {
+        1000.0 / CGFloat(Swift.max(host.window?.windowScene?.screen.maximumFramesPerSecond ?? 60, 60))
     }
 
     private func stopDisplayLink() {

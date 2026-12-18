@@ -53,9 +53,6 @@ final class CoreAnimationCompiler {
         // stress oracle keep an EXACT model↔CA clock check with no commit and no test-only path.
         animation.setValue(track.startTime, forKey: "CoreListAnimation.startTime")
         animation.setValue(preservesPhase, forKey: "CoreListAnimation.preservesPhase")
-        if property == .viewportOffset || property == .positionX || property == .positionY {
-            animation.preferHighRefreshRate()
-        }
         return animation
     }
 
@@ -83,6 +80,9 @@ final class CoreAnimationCompiler {
                  completion: (() -> Void)? = nil) {
         guard emitsAnimations else { return }
         let animation = animation(for: track, property: property, origin: origin)
+        if property == .viewportOffset || property == .positionX || property == .positionY {
+            animation.preferHighRefreshRate(on: layer)
+        }
         if let completion {
             animation.setCoreListCompletion { _ in completion() }
         }

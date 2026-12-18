@@ -39,7 +39,7 @@ extension CALayer {
             animation.beginTime = convertTime(CACurrentMediaTime(), from: nil) + delay * factor
             animation.fillMode = .both
         }
-        animation.preferHighRefreshRate()
+        animation.preferHighRefreshRate(on: self)
         if let completion {
             animation.setCoreListCompletion(completion)
         }

@@ -43,6 +43,7 @@ public final class MessageWidgetStressRunner {
 
     private let kit: MessageWidgetStressKit
     private weak var host: UIView?
+    private var initialScreen: UIScreen?
     private let options: Options
     private let entries: [MessageWidgetStressKit.Entry]
     private var runs: [[String: Any]] = []
@@ -64,6 +65,7 @@ public final class MessageWidgetStressRunner {
 
     /// Runs every entry on the main run loop, never blocking it, then hands over the run file.
     public func start(completion: @escaping (Data) -> Void) {
+        self.initialScreen = self.host?.window?.windowScene?.screen
         self.completion = completion
         self.next()
     }
@@ -108,7 +110,12 @@ public final class MessageWidgetStressRunner {
     }
 
     private func finish() {
-        let file = self.runFile()
+        guard let screen = self.initialScreen else {
+            self.completion?(Data())
+            self.completion = nil
+            return
+        }
+        let file = self.runFile(screen: screen)
         let data = (try? JSONSerialization.data(withJSONObject: file, options: [.prettyPrinted, .sortedKeys])) ?? Data()
         self.completion?(data)
         self.completion = nil
@@ -133,7 +140,7 @@ public final class MessageWidgetStressRunner {
         return .product
     }
 
-    private func runFile() -> [String: Any] {
+    private func runFile(screen: UIScreen) -> [String: Any] {
         let info = Bundle.main.infoDictionary
         let version = (info?["CFBundleShortVersionString"] as? String) ?? "?"
         let build = (info?["CFBundleVersion"] as? String) ?? "?"
@@ -142,7 +149,6 @@ public final class MessageWidgetStressRunner {
         #else
         let configuration = "release"
         #endif
-        let screen = UIScreen.main
         let strict = self.policy == .strict
         let requested: [String: Any] = [
             "policy": strict ? "strict" : "compat",
@@ -338,7 +344,7 @@ public final class MessageWidgetStressRunner {
             self.startStats = self.instance?.stressStats()
             self.startWidget = self.stress()
             self.windowStart = CACurrentMediaTime()
-            self.frames.start()
+            self.frames.start(scene: self.runner.host?.window?.windowScene)
             self.sample()
         }
 
@@ -377,7 +383,7 @@ public final class MessageWidgetStressRunner {
                 "bootMs": self.bootMs.map { round2($0) as Any } ?? NSNull(),
                 "dead": self.instance?.deadReason as Any? ?? NSNull(),
                 "diedAtMs": self.diedAtMs.map { round2($0) as Any } ?? NSNull(),
-                "frames": self.frames.summary(refreshHz: Double(UIScreen.main.maximumFramesPerSecond)),
+                "frames": self.frames.summary(),
                 "thermal": MessageWidgetStressRunner.thermal(),
             ]
             if let first = self.startStats, let last = endStats {

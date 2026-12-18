@@ -288,7 +288,7 @@ final class MediaGridPhotoLibraryDataSourceTests: XCTestCase {
         let services = MediaGridPhotoLibraryServices(directory: directory, launchDirectory: launchDirectory, retryRegistryURL: nil, snapshotURL: nil, launchCoverage: {
             return MediaGridLaunchCache.Coverage(capacity: 3, pixelSize: 64)
         })
-        XCTAssertEqual(services.launchCache.capacity, 3)
+        XCTAssertEqual(services.launchCache?.capacity, 3)
         XCTAssertTrue(services.launchCache === services.launchCache)
         let library = services.makeDataSource(fetchResult: PHFetchResult<PHAsset>(), reversed: true, isLibrary: true)
         XCTAssertTrue(library.filler === services.filler)
@@ -304,14 +304,15 @@ final class MediaGridPhotoLibraryDataSourceTests: XCTestCase {
     func testLaunchCoverageIsInjectableUntilTheCacheExists() {
         let directory = self.makeDirectory()
         let services = MediaGridPhotoLibraryServices(directory: directory, launchDirectory: directory.appendingPathComponent("launch", isDirectory: true), retryRegistryURL: nil, snapshotURL: nil)
+        XCTAssertNil(services.launchCache)
         XCTAssertTrue(services.configureLaunchCoverage {
             return MediaGridLaunchCache.Coverage(capacity: 5, pixelSize: 80)
         })
-        XCTAssertEqual(services.launchCache.capacity, 5)
+        XCTAssertEqual(services.launchCache?.capacity, 5)
         XCTAssertFalse(services.configureLaunchCoverage {
             return MediaGridLaunchCache.Coverage(capacity: 7, pixelSize: 80)
         })
-        XCTAssertEqual(services.launchCache.capacity, 5)
+        XCTAssertEqual(services.launchCache?.capacity, 5)
     }
 
     func testDefaultFileNamesAreNeutral() {

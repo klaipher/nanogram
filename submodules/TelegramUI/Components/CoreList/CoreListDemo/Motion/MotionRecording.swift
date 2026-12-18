@@ -94,7 +94,7 @@ public final class MotionRecording {
                     beginTimes[key.layer] = beginTime
                 }
                 animation.beginTime = beginTime
-                animation.preferHighRefreshRate()
+                animation.preferHighRefreshRate(on: layer)
                 layer.add(animation, forKey: animationKey)
             } else {
                 layer.removeAnimation(forKey: animationKey)

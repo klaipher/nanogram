@@ -38,10 +38,11 @@ final class WidgetHarnessStressTests: XCTestCase {
     /// CLIENTS.md measures frames against `UIScreen.maximumFramesPerSecond`, so the display link must run at it: on a
     /// ProMotion iPhone a link left at its default, or an app without `CADisableMinimumFrameDurationOnPhone`, runs at
     /// 60 Hz, and every interval would count as a dropped frame at 120.
-    func testTheFramesAreTakenAtTheDisplaysRate() {
+    func testTheFramesAreTakenAtTheDisplaysRate() throws {
         XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "CADisableMinimumFrameDurationOnPhone") as? Bool, true)
-        let rate = Float(UIScreen.main.maximumFramesPerSecond)
-        let range = MessageWidgetStressRunner.frameRateRange(screen: UIScreen.main)
+        let screen = try XCTUnwrap(AppDelegate.widgetHarnessRootViewController?.view.window?.windowScene?.screen)
+        let rate = Float(screen.maximumFramesPerSecond)
+        let range = MessageWidgetStressRunner.frameRateRange(screen: screen)
         XCTAssertEqual(range.minimum, rate)
         XCTAssertEqual(range.maximum, rate)
         XCTAssertEqual(range.preferred, rate)
@@ -53,7 +54,10 @@ final class WidgetHarnessStressTests: XCTestCase {
         XCTAssertEqual(file["rendererKind"] as? String, "own")
         XCTAssertEqual(file["pass"] as? String, "measure")
         XCTAssertEqual(file["framework"] as? String, "v0.6.5")
-        XCTAssertNotNil(file["device"] as? [String: Any])
+        let screen = try XCTUnwrap(AppDelegate.widgetHarnessRootViewController?.view.window?.windowScene?.screen)
+        let device = try XCTUnwrap(file["device"] as? [String: Any])
+        XCTAssertEqual((device["refreshHz"] as? NSNumber)?.intValue, screen.maximumFramesPerSecond)
+        XCTAssertEqual((device["dpr"] as? NSNumber)?.doubleValue, Double(screen.scale))
         let applied = (file["config"] as? [String: Any])?["applied"] as? [String: Any]
         XCTAssertEqual(applied?["policy"] as? String, "compat")
         // CLIENTS.md's measure pass: the quotas out of the way, as requested.

@@ -86,7 +86,7 @@ public final class MotionFollowerSet {
                 animation.keyTimes = keyTimes
                 animation.duration = timeline.duration
                 animation.beginTime = layer.convertTime(timeline.beginTime, from: clock)
-                animation.preferHighRefreshRate()
+                animation.preferHighRefreshRate(on: layer)
                 layer.setValue(follower.value(timeline.finalState).objectValue, forKeyPath: follower.keyPath)
                 layer.add(animation, forKey: Self.key(for: follower.keyPath))
             }

@@ -8,12 +8,24 @@ final class MessageWidgetStressFrames: NSObject {
     private var last: CFTimeInterval?
     private(set) var intervals: [Double] = []
 
-    func start() {
+    private var refreshHz: Double?
+
+    func start(scene: UIWindowScene?) {
         self.stop()
         self.intervals.removeAll()
         self.last = nil
-        let link = CADisplayLink(target: self, selector: #selector(self.tick(_:)))
-        link.preferredFrameRateRange = MessageWidgetStressRunner.frameRateRange(screen: UIScreen.main)
+        self.refreshHz = nil
+        guard let scene else { return }
+        let screen = scene.screen
+        let link: CADisplayLink?
+        if #available(iOS 27.0, *) {
+            link = scene.displayLink(target: self, selector: #selector(self.tick(_:)))
+        } else {
+            link = screen.displayLink(withTarget: self, selector: #selector(self.tick(_:)))
+        }
+        guard let link else { return }
+        self.refreshHz = Double(screen.maximumFramesPerSecond)
+        link.preferredFrameRateRange = MessageWidgetStressRunner.frameRateRange(screen: screen)
         link.add(to: .main, forMode: .common)
         self.link = link
     }
@@ -32,7 +44,7 @@ final class MessageWidgetStressFrames: NSObject {
 
     /// The run file's `frames`: count, p50, p95 and max of the intervals (ms), and the share of display frames missed at
     /// `refreshHz`: Σ(round(interval / period) − 1) / Σ round(interval / period).
-    func summary(refreshHz: Double) -> [String: Any] {
+    func summary() -> [String: Any] {
         let sorted = self.intervals.sorted()
         func percentile(_ p: Double) -> Any {
             guard !sorted.isEmpty else {
@@ -41,13 +53,15 @@ final class MessageWidgetStressFrames: NSObject {
             let index = min(sorted.count - 1, Int((p * Double(sorted.count - 1)).rounded()))
             return round2(sorted[index])
         }
-        let period = 1000.0 / max(refreshHz, 1.0)
         var missed = 0.0
         var total = 0.0
-        for interval in sorted {
-            let frames = max(1.0, (interval / period).rounded())
-            missed += frames - 1.0
-            total += frames
+        if let refreshHz = self.refreshHz, refreshHz > 0 {
+            let period = 1000.0 / refreshHz
+            for interval in sorted {
+                let frames = max(1.0, (interval / period).rounded())
+                missed += frames - 1.0
+                total += frames
+            }
         }
         return [
             "count": self.intervals.count,

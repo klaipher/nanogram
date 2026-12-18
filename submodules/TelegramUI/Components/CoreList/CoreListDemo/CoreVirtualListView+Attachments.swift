@@ -412,7 +412,7 @@ extension CoreVirtualListView {
             animation.keyTimes = keyTimes.boxed
             animation.duration = flight.trajectory.duration
             animation.beginTime = flight.beginTime
-            animation.preferHighRefreshRate()
+            animation.preferHighRefreshRate(on: layer)
             layer.add(animation, forKey: Self.attachmentFlightKey)
             let record = AttachmentFlightTrackRecord(
                 values: composed.values, keyTimes: composed.keyTimes,
