@@ -53,7 +53,8 @@ struct CallI420Frame {
               CVPixelBufferLockBaseAddress(pixelBuffer, []) == kCVReturnSuccess else { return false }
         defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, []) }
 
-        guard let dstY = CVPixelBufferGetBaseAddressOfPlane(pixelBuffer, 0),
+        guard let width = Int32(exactly: self.width), let height = Int32(exactly: self.height),
+              let dstY = CVPixelBufferGetBaseAddressOfPlane(pixelBuffer, 0),
               let dstUV = CVPixelBufferGetBaseAddressOfPlane(pixelBuffer, 1),
               let dstStrideY = Int32(exactly: CVPixelBufferGetBytesPerRowOfPlane(pixelBuffer, 0)),
               let dstStrideUV = Int32(exactly: CVPixelBufferGetBytesPerRowOfPlane(pixelBuffer, 1)),
@@ -69,7 +70,7 @@ struct CallI420Frame {
                         v.assumingMemoryBound(to: UInt8.self), self.strideV,
                         dstY.assumingMemoryBound(to: UInt8.self), dstStrideY,
                         dstUV.assumingMemoryBound(to: UInt8.self), dstStrideUV,
-                        Int32(self.width), Int32(self.height)
+                        width, height
                     )
                 }
             }
