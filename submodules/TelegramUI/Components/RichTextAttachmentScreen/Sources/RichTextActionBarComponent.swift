@@ -389,19 +389,15 @@ class ActionItemComponent: Component {
             let imagePadding: CGFloat = 3.0
             let baseImageSize = baseImage.size
             let imageSize = CGSize(width: baseImageSize.width + imagePadding * 2.0, height: baseImageSize.height + imagePadding * 2.0)
-            UIGraphicsBeginImageContextWithOptions(imageSize, false, baseImage.scale)
+            let resultImage = renderStandardImage(size: imageSize, scale: baseImage.scale) { _ in
+                let imageFrame = CGRect(origin: CGPoint(x: imagePadding, y: imagePadding), size: baseImageSize)
+                baseImage.draw(in: imageFrame)
 
-            let imageFrame = CGRect(origin: CGPoint(x: imagePadding, y: imagePadding), size: baseImageSize)
-            baseImage.draw(in: imageFrame)
-
-            let badgeOffset = CGPoint(x: 1.0 + UIScreenPixel, y: -5.0)
-            let maskOffset = CGPoint(x: badgeOffset.x + 2.0 - UIScreenPixel, y: badgeOffset.y + 2.0 - UIScreenPixel)
-            let maskFrame = CGRect(origin: CGPoint(x: imagePadding + baseImageSize.width - starMaskImage.size.width + maskOffset.x, y: imagePadding + baseImageSize.height - starMaskImage.size.height + maskOffset.y), size: starMaskImage.size)
-            starMaskImage.draw(in: maskFrame, blendMode: .destinationOut, alpha: 1.0)
-
-            let resultImage = UIGraphicsGetImageFromCurrentImageContext()
-            UIGraphicsEndImageContext()
-
+                let badgeOffset = CGPoint(x: 1.0 + UIScreenPixel, y: -5.0)
+                let maskOffset = CGPoint(x: badgeOffset.x + 2.0 - UIScreenPixel, y: badgeOffset.y + 2.0 - UIScreenPixel)
+                let maskFrame = CGRect(origin: CGPoint(x: imagePadding + baseImageSize.width - starMaskImage.size.width + maskOffset.x, y: imagePadding + baseImageSize.height - starMaskImage.size.height + maskOffset.y), size: starMaskImage.size)
+                starMaskImage.draw(in: maskFrame, blendMode: .destinationOut, alpha: 1.0)
+            }
             return resultImage?.withRenderingMode(.alwaysTemplate)
         }
 

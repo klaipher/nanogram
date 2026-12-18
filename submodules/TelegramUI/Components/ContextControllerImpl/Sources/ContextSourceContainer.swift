@@ -16,13 +16,9 @@ import ContextUI
 
 // A 1x1 fully transparent image, used as layer contents purely so that the layer renders and therefore
 // takes part in touch delivery. Stretched by the layer's default `contentsGravity`, and invisible.
-private let transparentHitTestImage: UIImage = {
-    let size = CGSize(width: 1.0, height: 1.0)
-    UIGraphicsBeginImageContextWithOptions(size, false, 1.0)
-    let image = UIGraphicsGetImageFromCurrentImageContext()
-    UIGraphicsEndImageContext()
-    return image ?? UIImage()
-}()
+private let transparentHitTestImage = renderStandardImage(size: CGSize(width: 1, height: 1), scale: 1) { context in
+    context.clear(CGRect(x: 0, y: 0, width: 1, height: 1))
+} ?? UIImage()
 
 final class ContextSourceContainer: ASDisplayNode {
     final class Source {

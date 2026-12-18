@@ -14,7 +14,7 @@ private extension CGRect {
     }
 }
 
-private let separatorHeight: CGFloat = 1.0 / UIScreen.main.scale
+private let separatorHeight: CGFloat = UIScreenPixel
 private func tabBarItemImage(_ image: UIImage?, title: String, backgroundColor: UIColor, tintColor: UIColor, horizontal: Bool, imageMode: Bool, centered: Bool = false) -> (UIImage, CGFloat) {
     let font = horizontal ? Font.regular(13.0) : Font.medium(10.0)
     let titleSize = (title as NSString).boundingRect(with: CGSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude), options: [.usesLineFragmentOrigin], attributes: [NSAttributedString.Key.font: font], context: nil).size
@@ -45,12 +45,11 @@ private func tabBarItemImage(_ image: UIImage?, title: String, backgroundColor: 
         contentWidth = imageSize.width
     }
     
-    UIGraphicsBeginImageContextWithOptions(size, false, 0.0)
-    if let context = UIGraphicsGetCurrentContext() {
+    let resultImage = renderStandardImage(size: size) { context in
         context.setFillColor(backgroundColor.cgColor)
         context.fill(CGRect(origin: CGPoint(), size: size))
         
-        if let image = image, imageMode {
+        if let image, imageMode, let bitmap = image.cgImage {
             let imageRect: CGRect
             if horizontal {
                 imageRect = CGRect(origin: CGPoint(x: 0.0, y: floor((size.height - imageSize.height) / 2.0)), size: imageSize)
@@ -62,28 +61,23 @@ private func tabBarItemImage(_ image: UIImage?, title: String, backgroundColor: 
             context.scaleBy(x: 1.0, y: -1.0)
             context.translateBy(x: -imageRect.midX, y: -imageRect.midY)
             if image.renderingMode == .alwaysOriginal {
-                context.draw(image.cgImage!, in: imageRect)
+                context.draw(bitmap, in: imageRect)
             } else {
-                context.clip(to: imageRect, mask: image.cgImage!)
+                context.clip(to: imageRect, mask: bitmap)
                 context.setFillColor(tintColor.cgColor)
                 context.fill(imageRect)
             }
             context.restoreGState()
         }
-    }
-    
-    if !imageMode {
-        if horizontal {
-            (title as NSString).draw(at: CGPoint(x: imageSize.width + horizontalSpacing, y: floor((size.height - titleSize.height) / 2.0)), withAttributes: [NSAttributedString.Key.font: font, NSAttributedString.Key.foregroundColor: tintColor])
-        } else {
-            (title as NSString).draw(at: CGPoint(x: floorToScreenPixels((size.width - titleSize.width) / 2.0), y: size.height - titleSize.height - 1.0), withAttributes: [NSAttributedString.Key.font: font, NSAttributedString.Key.foregroundColor: tintColor])
+        if !imageMode {
+            if horizontal {
+                (title as NSString).draw(at: CGPoint(x: imageSize.width + horizontalSpacing, y: floor((size.height - titleSize.height) / 2.0)), withAttributes: [NSAttributedString.Key.font: font, NSAttributedString.Key.foregroundColor: tintColor])
+            } else {
+                (title as NSString).draw(at: CGPoint(x: floorToScreenPixels((size.width - titleSize.width) / 2.0), y: size.height - titleSize.height - 1.0), withAttributes: [NSAttributedString.Key.font: font, NSAttributedString.Key.foregroundColor: tintColor])
+            }
         }
     }
-    
-    let resultImage = UIGraphicsGetImageFromCurrentImageContext()
-    UIGraphicsEndImageContext()
-    
-    return (resultImage!, contentWidth)
+    return (resultImage ?? UIImage(), contentWidth)
 }
 
 private let badgeFont = Font.regular(13.0)
@@ -487,7 +481,7 @@ class TabBarNode: ASDisplayNode, ASGestureRecognizerDelegate {
                     (image, imageContentWidth) = (UIImage(), 0.0)
                     
                     node.animationNode.isHidden = false
-                    let animationSize: Int = Int(51.0 * UIScreen.main.scale)
+                    let animationSize: Int = Int(51.0 * (self.isNodeLoaded ? self.view.nanogramDisplayScale : mainWindowDisplayScale))
                     node.animationNode.visibility = true
                     if !node.isSelected {
                         node.animationNode.setup(source: AnimatedStickerNodeLocalFileSource(name: item.item.animationName ?? ""), width: animationSize, height: animationSize, playbackMode: .once, mode: .direct(cachePathPrefix: nil))
@@ -562,7 +556,7 @@ class TabBarNode: ASDisplayNode, ASGestureRecognizerDelegate {
                     (image, imageContentWidth) = (UIImage(), 0.0)
                     
                     node.animationNode.isHidden = false
-                    let animationSize: Int = Int(51.0 * UIScreen.main.scale)
+                    let animationSize: Int = Int(51.0 * (self.isNodeLoaded ? self.view.nanogramDisplayScale : mainWindowDisplayScale))
                     node.animationNode.visibility = true
                     if !node.isSelected {
                         node.animationNode.setup(source: AnimatedStickerNodeLocalFileSource(name: item.item.animationName ?? ""), width: animationSize, height: animationSize, playbackMode: .once, mode: .direct(cachePathPrefix: nil))

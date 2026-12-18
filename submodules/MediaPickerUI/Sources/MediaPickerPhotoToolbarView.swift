@@ -106,93 +106,77 @@ public func mediaPickerPhotoToolbarQualityIcon(isPhoto: Bool, highQuality: Bool,
     let lineWidth = 2.0 - UIScreenPixel
     let rect = CGRect(origin: .zero, size: size).insetBy(dx: lineWidth / 2.0, dy: lineWidth / 2.0)
 
-    UIGraphicsBeginImageContextWithOptions(size, false, 0.0)
-    guard let context = UIGraphicsGetCurrentContext() else {
-        UIGraphicsEndImageContext()
-        return nil
-    }
-
-    context.setStrokeColor(color.cgColor)
-    context.setLineWidth(lineWidth)
-    context.addPath(UIBezierPath(roundedRect: rect, cornerRadius: 7.0).cgPath)
-    context.strokePath()
-
-    let font = Font.with(size: 11.0, design: .round, weight: .bold)
-    let attributes: [NSAttributedString.Key: Any] = [
-        .font: font,
-        .foregroundColor: color,
-        .kern: -0.7
-    ]
-    let textSize = label.size(withAttributes: attributes)
-    label.draw(
-        in: CGRect(
-            x: floorToScreenPixels((size.width - textSize.width) / 2.0) + UIScreenPixel,
-            y: 5.0,
-            width: textSize.width,
-            height: textSize.height
-        ),
-        withAttributes: attributes
-    )
-
-    let image = UIGraphicsGetImageFromCurrentImageContext()
-    UIGraphicsEndImageContext()
-    return image
-}
-
-private func generateTimerIcon(value: Int, color: UIColor) -> UIImage? {
-    let size = CGSize(width: 24.0, height: 24.0)
-    let lineWidth = 2.0 - UIScreenPixel
-
-    UIGraphicsBeginImageContextWithOptions(size, false, 0.0)
-    guard let context = UIGraphicsGetCurrentContext() else {
-        UIGraphicsEndImageContext()
-        return nil
-    }
-
-    context.setStrokeColor(color.cgColor)
-    context.setLineWidth(lineWidth)
-    context.setLineCap(.round)
-    context.setLineJoin(.round)
-
-    let bodyRect = CGRect(x: 4.0, y: 5.0, width: 16.0, height: 16.0).insetBy(dx: lineWidth / 2.0, dy: lineWidth / 2.0)
-    context.strokeEllipse(in: bodyRect)
-
-    context.move(to: CGPoint(x: 9.0, y: 2.5))
-    context.addLine(to: CGPoint(x: 15.0, y: 2.5))
-    context.strokePath()
-
-    context.move(to: CGPoint(x: 12.0, y: 5.0))
-    context.addLine(to: CGPoint(x: 12.0, y: 8.0))
-    context.strokePath()
-
-    if value == 0 {
-        context.move(to: CGPoint(x: 12.0, y: 13.0))
-        context.addLine(to: CGPoint(x: 12.0, y: 9.0))
-        context.move(to: CGPoint(x: 12.0, y: 13.0))
-        context.addLine(to: CGPoint(x: 15.0, y: 13.0))
+    return renderStandardImage(size: size) { context in
+        context.setStrokeColor(color.cgColor)
+        context.setLineWidth(lineWidth)
+        context.addPath(UIBezierPath(roundedRect: rect, cornerRadius: 7.0).cgPath)
         context.strokePath()
-    } else {
-        let label = "\(value)"
-        let font = Font.with(size: 10.0, design: .round, weight: .semibold)
+
+        let font = Font.with(size: 11.0, design: .round, weight: .bold)
         let attributes: [NSAttributedString.Key: Any] = [
             .font: font,
-            .foregroundColor: color
+            .foregroundColor: color,
+            .kern: -0.7
         ]
         let textSize = label.size(withAttributes: attributes)
         label.draw(
             in: CGRect(
-                x: floorToScreenPixels((size.width - textSize.width) / 2.0),
-                y: 9.0,
+                x: floorToScreenPixels((size.width - textSize.width) / 2.0) + UIScreenPixel,
+                y: 5.0,
                 width: textSize.width,
                 height: textSize.height
             ),
             withAttributes: attributes
         )
     }
+}
 
-    let image = UIGraphicsGetImageFromCurrentImageContext()
-    UIGraphicsEndImageContext()
-    return image
+private func generateTimerIcon(value: Int, color: UIColor) -> UIImage? {
+    let size = CGSize(width: 24.0, height: 24.0)
+    let lineWidth = 2.0 - UIScreenPixel
+
+    return renderStandardImage(size: size) { context in
+        context.setStrokeColor(color.cgColor)
+        context.setLineWidth(lineWidth)
+        context.setLineCap(.round)
+        context.setLineJoin(.round)
+
+        let bodyRect = CGRect(x: 4.0, y: 5.0, width: 16.0, height: 16.0).insetBy(dx: lineWidth / 2.0, dy: lineWidth / 2.0)
+        context.strokeEllipse(in: bodyRect)
+
+        context.move(to: CGPoint(x: 9.0, y: 2.5))
+        context.addLine(to: CGPoint(x: 15.0, y: 2.5))
+        context.strokePath()
+
+        context.move(to: CGPoint(x: 12.0, y: 5.0))
+        context.addLine(to: CGPoint(x: 12.0, y: 8.0))
+        context.strokePath()
+
+        if value == 0 {
+            context.move(to: CGPoint(x: 12.0, y: 13.0))
+            context.addLine(to: CGPoint(x: 12.0, y: 9.0))
+            context.move(to: CGPoint(x: 12.0, y: 13.0))
+            context.addLine(to: CGPoint(x: 15.0, y: 13.0))
+            context.strokePath()
+        } else {
+            let label = "\(value)"
+            let font = Font.with(size: 10.0, design: .round, weight: .semibold)
+            let attributes: [NSAttributedString.Key: Any] = [
+                .font: font,
+                .foregroundColor: color
+            ]
+            let textSize = label.size(withAttributes: attributes)
+            label.draw(
+                in: CGRect(
+                    x: floorToScreenPixels((size.width - textSize.width) / 2.0),
+                    y: 9.0,
+                    width: textSize.width,
+                    height: textSize.height
+                ),
+                withAttributes: attributes
+            )
+        }
+    }
 }
 
 public func mediaPickerPhotoToolbarTabIconName(_ tab: TGPhotoEditorTab) -> String {

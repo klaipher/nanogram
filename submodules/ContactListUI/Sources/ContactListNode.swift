@@ -24,19 +24,14 @@ import PhoneNumberFormat
 import LocalizedPeerData
 import ContextUI
 
-private let dropDownIcon = { () -> UIImage in
-    UIGraphicsBeginImageContextWithOptions(CGSize(width: 12.0, height: 12.0), false, 0.0)
-    let context = UIGraphicsGetCurrentContext()!
+private let dropDownIcon = renderStandardImage(size: CGSize(width: 12, height: 12)) { context in
     context.setBlendMode(.copy)
     context.setFillColor(UIColor.black.cgColor)
-    context.move(to: CGPoint(x: 0.0, y: 3.0))
-    context.addLine(to: CGPoint(x: 12.0, y: 3.0))
-    context.addLine(to: CGPoint(x: 6.0, y: 9.0))
+    context.move(to: CGPoint(x: 0, y: 3))
+    context.addLine(to: CGPoint(x: 12, y: 3))
+    context.addLine(to: CGPoint(x: 6, y: 9))
     context.fillPath()
-    let image = UIGraphicsGetImageFromCurrentImageContext()!
-    UIGraphicsEndImageContext()
-    return image
-}()
+} ?? UIImage()
 
 private enum ContactListNodeEntrySection: Int {
     case stories = 0

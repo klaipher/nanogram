@@ -150,13 +150,11 @@ public final class AudioWaveformComponent: Component {
                     return
                 }
                 
-                UIGraphicsBeginImageContextWithOptions(self.bounds.size, false, 0.0)
-                if let view = self.delegate as? View {
-                    view.draw(CGRect(origin: CGPoint(), size: self.bounds.size))
+                let host = self.delegate as? View
+                let image = renderStandardImage(size: self.bounds.size, scale: host?.nanogramDisplayScale ?? self.contentsScale) { _ in
+                    host?.draw(CGRect(origin: .zero, size: self.bounds.size))
                 }
-                let image = UIGraphicsGetImageFromCurrentImageContext()
-                UIGraphicsEndImageContext()
-                
+
                 if let image = image {
                     let previousContents = self.contents
                     
