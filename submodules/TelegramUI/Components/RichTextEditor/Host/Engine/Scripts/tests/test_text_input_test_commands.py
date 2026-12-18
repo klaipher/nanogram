@@ -2201,9 +2201,13 @@ class TextInputTestCommandTests(unittest.TestCase):
 
     def test_group_runner_provisions_english_us_outside_ime(self):
         source = (ROOT / "Scripts/run-text-input-group.sh").read_text()
-        self.assertIn('if [[ "$subsystem" == "ime" ]]', source)
-        self.assertIn("Scripts/provision-ime-keyboards.sh", source)
-        self.assertIn("Scripts/provision-english-us-keyboard.sh", source)
+        shell = " ".join(source.split())
+        branch = shell.split('if [[ "$subsystem" == "ime" ]]; then ', 1)[1]
+        ime, default = branch.split(" fi ", 1)[0].split(" else ")
+        self.assertIn("Scripts/provision-ime-keyboards.sh", ime)
+        self.assertNotIn("Scripts/provision-english-us-keyboard.sh", ime)
+        self.assertIn("Scripts/provision-english-us-keyboard.sh", default)
+        self.assertNotIn("Scripts/provision-ime-keyboards.sh", default)
         english = (ROOT / "Scripts/provision-english-us-keyboard.sh").read_text()
         self.assertIn("en_US@hw=Automatic", english)
         self.assertIn('"primaryLanguages": ["en-US"]', english)
@@ -2220,25 +2224,59 @@ class TextInputTestCommandTests(unittest.TestCase):
         inline = (
             ROOT / "UITests/IDInlinePredictionLifecycleTestSupport.m"
         ).read_text()
-        for class_name, body in (
-            ("IDDemoEnglishUSTextView", demo),
-            ("IDStockEnglishUSTextView", stock),
-        ):
-            self.assertIn(class_name, body)
-            self.assertIn("UITextInputMode.activeInputModes", body)
-            self.assertIn('isEqualToString:@"en-US"', body)
-            self.assertIn('NSClassFromString(@"UIKeyboardInputMode")', body)
-            self.assertIn('@"keyboardInputModeWithIdentifier:"', body)
-            self.assertIn('@"en_US@hw=Automatic"', body)
+        # The profile owns the simulator keyboard inventory. Both hosts must
+        # select an installed mode, without changing the system preference.
+        for host in (demo, stock):
+            for private_api in (
+                "UIKeyboardInputMode", "keyboardInputModeWithIdentifier:",
+                "sharedInputModeController", "setCurrentInputModeInPreference:",
+                "_setCurrentInputMode:force:",
+            ):
+                self.assertNotIn(private_api, host)
+            self.assertIn('@"IDForceEnglishUSInputMode"] isEqualToString:@"1"', host)
+            self.assertIn("editor.keyboardType = UIKeyboardTypeASCIICapable", host)
+
+        def input_mode(host, name):
+            body = host.split("@implementation " + name, 1)[1].split("@end", 1)[0]
+            self.assertIn("- (UITextInputMode *)textInputMode", body)
+            self.assertIn("super.textInputMode", body)
+            return body
+
+        demo_mode = demo.split("IDDemoEnglishUSInputMode(void)", 1)[1].split(
+            "\n}", 1
+        )[0]
+        self.assertIn("return nil;", demo_mode)
+        stock_mode = input_mode(stock, "IDStockEnglishUSTextView")
+        for selection in (demo_mode, stock_mode):
+            self.assertIn("UITextInputMode.activeInputModes", selection)
+            self.assertIn('[mode.primaryLanguage isEqualToString:@"en-US"]', selection)
+            self.assertIn("return mode;", selection)
+
+        for name in ("IDDemoEnglishUSTextView", "IDDemoEnglishUSBlockTextView"):
             self.assertIn(
-                'NSClassFromString(@"UIKeyboardInputModeController")', body
+                "IDDemoEnglishUSInputMode() ?: super.textInputMode",
+                input_mode(demo, name),
             )
-            self.assertIn('@"sharedInputModeController"', body)
-            self.assertIn('@"_setCurrentInputMode:force:"', body)
-            self.assertIn("reloadInputViews", body)
-            self.assertIn("UIKeyboardTypeASCIICapable", body)
-        self.assertEqual(autocorrection.count("IDForceEnglishUSInputMode"), 2)
-        self.assertEqual(inline.count("IDForceEnglishUSInputMode"), 2)
+        self.assertIn("[[IDDemoEnglishUSTextView alloc]", demo)
+        self.assertIn("? IDDemoEnglishUSBlockTextView.class : IDBlockTextView.class", demo)
+        self.assertIn("? IDStockEnglishUSTextView.class : UITextView.class", stock)
+        for host, editor in ((demo, "self.blockEditor"), (stock, "editor")):
+            focused = host.split(f"[{editor} becomeFirstResponder];", 1)[1]
+            self.assertIn(f"[{editor} reloadInputViews];", focused)
+
+        for driver, scenario in (
+            (autocorrection, "Autocorrection"),
+            (inline, "InlinePrediction"),
+        ):
+            for role in ("Stock", "Custom"):
+                launch = driver.split(f"IDLaunch{role}{scenario}Scenario(", 1)[1]
+                before_launch = launch[:launch.index("[application launch];")]
+                self.assertIn('@"IDForceEnglishUSInputMode": @"1"', before_launch)
+            capture = driver.split(f"IDCapture{scenario}Phase(", 1)[1].split("\n}", 1)[0]
+            self.assertIn(
+                'if (![status.keyboardState[@"locale"] isEqualToString:@"en-US"])',
+                capture,
+            )
 
     def test_group_runner_preserves_boot_for_inline_offer_readiness(self):
         source = (ROOT / "Scripts/run-text-input-group.sh").read_text()

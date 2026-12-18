@@ -771,6 +771,11 @@ static IDInlinePredictionPhaseSnapshot *IDCaptureInlinePredictionPhase(
             compactDescription:[NSString stringWithFormat:
                 @"Invalid inline-prediction status for %@: %@ raw=%@", phase,
                 parseError.localizedDescription, serialized]]];
+    } else if (![status.keyboardState[@"locale"] isEqualToString:@"en-US"]) {
+        [testCase recordIssue:[[XCTIssue alloc]
+            initWithType:XCTIssueTypeAssertionFailure
+            compactDescription:[NSString stringWithFormat:
+                @"Inline prediction requires the en-US input mode at phase %@", phase]]];
     }
     NSString *screenshotName =
         [NSString stringWithFormat:@"inline-prediction-%@", phase];
