@@ -2,6 +2,8 @@
 
 @class MTSignal;
 
+FOUNDATION_EXPORT NSString *TGShareLocationQueryValue(NSString *value);
+
 @interface TGShareLocationResult : NSObject
 
 @property (nonatomic, readonly) double latitude;

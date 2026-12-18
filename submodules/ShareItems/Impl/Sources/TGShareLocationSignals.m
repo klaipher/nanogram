@@ -58,21 +58,19 @@ NSString *const TGShareGoogleProvider = @"google";
 @property (readwrite, nonatomic, retain) id value;
 
 - (id)initWithKey:(id)key value:(id)value;
-- (NSString *)URLEncodedStringValueWithEncoding:(NSStringEncoding)stringEncoding;
+- (NSString *)URLEncodedStringValue;
 
 @end
 
-NSString * TGURLEncodedStringFromStringWithEncoding(NSString *string, NSStringEncoding encoding) {
-    static NSString * const kAFLegalCharactersToBeEscaped = @"?!@#$^&%*+=,:;'\"`<>()[]{}/\\|~ ";
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-    NSString *unescapedString = [string stringByReplacingPercentEscapesUsingEncoding:encoding];
-    if (unescapedString) {
-        string = unescapedString;
-    }
-    
-    return (__bridge NSString *)CFURLCreateStringByAddingPercentEscapes(kCFAllocatorDefault, (__bridge CFStringRef)string, NULL, (__bridge CFStringRef)kAFLegalCharactersToBeEscaped, CFStringConvertNSStringEncodingToEncoding(encoding));
-#pragma clang diagnostic pop
+NSString *TGShareLocationQueryValue(NSString *value) {
+    static NSCharacterSet *allowed;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        // Keep the historical query alphabet, including an escaped tilde.
+        allowed = [NSCharacterSet characterSetWithCharactersInString:@"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._"];
+    });
+    NSString *decoded = value.stringByRemovingPercentEncoding ?: value;
+    return [decoded stringByAddingPercentEncodingWithAllowedCharacters:allowed];
 }
 
 @implementation TGQueryStringComponent
@@ -91,21 +89,21 @@ NSString * TGURLEncodedStringFromStringWithEncoding(NSString *string, NSStringEn
     return self;
 }
 
-- (NSString *)URLEncodedStringValueWithEncoding:(NSStringEncoding)stringEncoding {
-    return [NSString stringWithFormat:@"%@=%@", self.key, TGURLEncodedStringFromStringWithEncoding([self.value description], stringEncoding)];
+- (NSString *)URLEncodedStringValue {
+    return [NSString stringWithFormat:@"%@=%@", self.key, TGShareLocationQueryValue([self.value description])];
 }
 
 @end
 
-static NSString * TGQueryStringFromParametersWithEncoding(NSDictionary *parameters, NSStringEncoding stringEncoding);
+static NSString * TGQueryStringFromParameters(NSDictionary *parameters);
 static NSArray * TGQueryStringComponentsFromKeyAndValue(NSString *key, id value);
 NSArray * TGQueryStringComponentsFromKeyAndDictionaryValue(NSString *key, NSDictionary *value);
 NSArray * TGQueryStringComponentsFromKeyAndArrayValue(NSString *key, NSArray *value);
 
-static NSString * TGQueryStringFromParametersWithEncoding(NSDictionary *parameters, NSStringEncoding stringEncoding) {
+static NSString * TGQueryStringFromParameters(NSDictionary *parameters) {
     NSMutableArray *mutableComponents = [NSMutableArray array];
     for (TGQueryStringComponent *component in TGQueryStringComponentsFromKeyAndValue(nil, parameters)) {
-        [mutableComponents addObject:[component URLEncodedStringValueWithEncoding:stringEncoding]];
+        [mutableComponents addObject:[component URLEncodedStringValue]];
     }
     
     return [mutableComponents componentsJoinedByString:@"&"];
@@ -216,7 +214,7 @@ NSArray * TGQueryStringComponentsFromKeyAndArrayValue(NSString *key, NSArray *va
     if (venueId == nil)
         return [MTSignal fail:nil];
     
-    NSString *urlString = [NSString stringWithFormat:@"%@?%@", [TGShareFoursquareVenueEndpointUrl stringByAppendingPathComponent:venueId], TGQueryStringFromParametersWithEncoding([self _defaultParametersForFoursquare], NSUTF8StringEncoding)];
+    NSString *urlString = [NSString stringWithFormat:@"%@?%@", [TGShareFoursquareVenueEndpointUrl stringByAppendingPathComponent:venueId], TGQueryStringFromParameters([self _defaultParametersForFoursquare])];
     
     return [[MTHttpRequestOperation dataForHttpUrl:[NSURL URLWithString:urlString]] mapToSignal:^id(MTHttpResponse *response)
     {
@@ -257,7 +255,7 @@ NSArray * TGQueryStringComponentsFromKeyAndArrayValue(NSString *key, NSArray *va
 
 + (MTSignal *)_googleMapsLocationForURL:(NSURL *)url
 {
-    NSString *shortenerUrl = [NSString stringWithFormat:@"%@?fields=longUrl,status&shortUrl=%@&key=%@", TGShareGoogleShortenerEndpointUrl, TGURLEncodedStringFromStringWithEncoding(url.absoluteString, NSUTF8StringEncoding), TGShareGoogleAPIKey];
+    NSString *shortenerUrl = [NSString stringWithFormat:@"%@?fields=longUrl,status&shortUrl=%@&key=%@", TGShareGoogleShortenerEndpointUrl, TGShareLocationQueryValue(url.absoluteString), TGShareGoogleAPIKey];
     
     MTSignal *shortenerSignal = [[MTHttpRequestOperation dataForHttpUrl:[NSURL URLWithString:shortenerUrl]] mapToSignal:^MTSignal *(MTHttpResponse *response)
         {
