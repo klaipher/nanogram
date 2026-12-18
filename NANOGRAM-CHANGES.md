@@ -8,6 +8,16 @@ History of builds: [CHANGELOG.md](CHANGELOG.md). Last checked against `git diff 
 This file is a first version assembled from docs/local-development.md, CHANGELOG.md and the former CLAUDE.md. Entries
 marked (check) were not re-verified against the code; correct them on the next change in that area.
 
+### Shared HTTP completion ownership
+- What: one owner takes the subscriber for each HTTP data or download task. Disposing a signal
+  clears the pending recipient before cancelling its task.
+- Why: URLSession replies can race disposal. Sending the subscriber to several concurrent contexts
+  leaves callback lifetime implicit and triggers Swift concurrency diagnostics.
+- Where: TelegramCore/Sources/Network/FetchHttpResource.swift (90e43999d).
+- Upstream: partly. The staged direct download and response checks are fork-specific.
+- Sync: run HttpMediaResponseTests, including the 128-way handoff test, and check strict concurrency
+  diagnostics for the URLSession closures.
+
 ### Effective debug controls and immediate video presentation
 - What: show only active camera, renderer and account overrides. Use a shared video receiver for
   immediate PiP and GIF samples and load share metadata asynchronously.
