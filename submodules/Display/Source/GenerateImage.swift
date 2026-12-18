@@ -558,21 +558,20 @@ public struct DeviceGraphicsContextSettings {
 
 private let standardRGBColorSpace: CGColorSpace? = CGColorSpace(name: CGColorSpace.sRGB)
 
-/// The colour space to draw `image` into: sRGB when the image has no wide-gamut colours (server
-/// JPEGs, avatars), so CoreGraphics does not convert every pixel to Display P3 on the CPU. Nil
-/// means the device default; wide-gamut images (camera P3) keep it.
+/// Preserve wide-gamut photos in Display P3 even when UIKit uses sRGB for SDR images.
+/// Ordinary JPEGs and avatars stay in sRGB to avoid converting every pixel.
 public func drawingColorSpace(forSourceImage image: CGImage?) -> CGColorSpace? {
     guard let image, let space = image.colorSpace else {
         return nil
     }
-    if #available(iOS 14.0, *), CGColorSpaceUsesExtendedRange(space) {
+    if space.model == .rgb && space.isWideGamutRGB {
+        return deviceColorSpace
+    }
+    if CGColorSpaceUsesExtendedRange(space) {
         return nil
     }
     switch space.model {
     case .rgb:
-        if space.isWideGamutRGB {
-            return nil
-        }
         return standardRGBColorSpace
     case .monochrome:
         return standardRGBColorSpace

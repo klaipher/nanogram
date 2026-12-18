@@ -4,7 +4,7 @@ import ImageIO
 import UniformTypeIdentifiers
 @testable import Display
 
-/// On a P3 phone every DrawingContext is Display P3, so drawing an sRGB photo or avatar into it runs
+/// Using Display P3 for an sRGB photo or avatar runs
 /// a ColorSync conversion per pixel on the CPU (1.1 s in a 10.9 min device session).
 /// `drawingColorSpace(forSourceImage:)` picks sRGB for sources that have no wide-gamut colours.
 final class DrawingContextColorSpaceTests: XCTestCase {
@@ -83,7 +83,11 @@ final class DrawingContextColorSpaceTests: XCTestCase {
         let p3Jpeg = try XCTUnwrap(self.makeJpeg(width: 64, height: 48, space: DrawingContextColorSpaceTests.p3))
         print("[DCColor] decoded sRGB jpeg space \(srgbJpeg.colorSpace?.name.map { $0 as String } ?? "-"), P3 jpeg space \(p3Jpeg.colorSpace?.name.map { $0 as String } ?? "-")")
         XCTAssertEqual(drawingColorSpace(forSourceImage: srgbJpeg)?.name, CGColorSpace.sRGB)
-        XCTAssertNil(drawingColorSpace(forSourceImage: p3Jpeg))
+        let selected = try XCTUnwrap(drawingColorSpace(forSourceImage: p3Jpeg))
+        XCTAssertEqual(selected.name, CGColorSpace.displayP3)
+        let output = try XCTUnwrap(self.draw(p3Jpeg, size: CGSize(width: 64, height: 48), colorSpace: selected)?.cgImage)
+        XCTAssertEqual(output.colorSpace?.name, CGColorSpace.displayP3)
+        XCTAssertLessThanOrEqual(self.maxDifferenceInP3(p3Jpeg, output), 2)
         XCTAssertNil(drawingColorSpace(forSourceImage: nil))
         if let gray = CGColorSpace(name: CGColorSpace.genericGrayGamma2_2), let context = CGContext(data: nil, width: 4, height: 4, bitsPerComponent: 8, bytesPerRow: 0, space: gray, bitmapInfo: CGImageAlphaInfo.none.rawValue), let image = context.makeImage() {
             XCTAssertEqual(drawingColorSpace(forSourceImage: image)?.name, CGColorSpace.sRGB)
