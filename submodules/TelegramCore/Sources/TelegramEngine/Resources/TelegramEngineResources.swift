@@ -102,6 +102,16 @@ func bufferedFetch(_ signal: Signal<EngineMediaResource.Fetch.Result, EngineMedi
 }
 
 public final class EngineMediaResource: Equatable {
+    /// An open reader keeps its original contents available during cache migration.
+    public typealias FileReader = MediaBoxFileReader
+
+    public static func readFile(atPath path: String, complete: Bool) -> Data? {
+        if MediaBoxContent.isProtected(path: path) {
+            return MediaBoxContent.read(path: path)
+        }
+        return try? Data(contentsOf: URL(fileURLWithPath: path), options: complete ? .mappedIfSafe : [])
+    }
+
     public enum CacheTimeout {
         case `default`
         case shortLived
@@ -174,7 +184,7 @@ public final class EngineMediaResource: Equatable {
             return self.mediaResourceData.read()
         }
 
-        public func reader() -> MediaBoxFileReader? {
+        public func reader() -> EngineMediaResource.FileReader? {
             return self.mediaResourceData.reader()
         }
 

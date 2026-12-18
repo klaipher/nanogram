@@ -1,17 +1,14 @@
 import Foundation
-import Postbox
+import TelegramCore
 import ImageIO
 
 public func readMediaFileData(path: String, complete: Bool) -> Data? {
-    if MediaBoxContent.isProtected(path: path) {
-        return MediaBoxContent.read(path: path)
-    }
-    return try? Data(contentsOf: URL(fileURLWithPath: path), options: complete ? .mappedIfSafe : [])
+    return EngineMediaResource.readFile(atPath: path, complete: complete)
 }
 
 /// ImageIO may retain the provider for deferred decoding. Pin the open reader,
 /// so a concurrent cache migration cannot change the bytes between range reads.
-func mediaImageSource(_ reader: MediaBoxFileReader?) -> CGImageSource? {
+func mediaImageSource(_ reader: EngineMediaResource.FileReader?) -> CGImageSource? {
     guard let reader, reader.contentSize > 0 else {
         return nil
     }
@@ -23,7 +20,7 @@ func mediaImageSource(_ reader: MediaBoxFileReader?) -> CGImageSource? {
             guard let info, offset >= 0, requested > 0 else {
                 return 0
             }
-            let reader = Unmanaged<MediaBoxFileReader>.fromOpaque(info).takeUnretainedValue()
+            let reader = Unmanaged<EngineMediaResource.FileReader>.fromOpaque(info).takeUnretainedValue()
             guard offset < reader.contentSize else {
                 return 0
             }
@@ -32,7 +29,7 @@ func mediaImageSource(_ reader: MediaBoxFileReader?) -> CGImageSource? {
         },
         releaseInfo: { info in
             if let info {
-                Unmanaged<MediaBoxFileReader>.fromOpaque(info).release()
+                Unmanaged<EngineMediaResource.FileReader>.fromOpaque(info).release()
             }
         }
     )

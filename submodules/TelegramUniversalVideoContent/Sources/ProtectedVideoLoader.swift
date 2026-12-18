@@ -1,15 +1,15 @@
 import AVFoundation
 import Foundation
-import Postbox
+import TelegramCore
 import UniformTypeIdentifiers
 
 /// The asset retains its loader weakly. The video node owns this object for
 /// the lifetime of the player item, including seeks and background playback.
 final class ProtectedVideoLoader: NSObject, AVAssetResourceLoaderDelegate {
-    private let reader: MediaBoxFileReader
+    private let reader: EngineMediaResource.FileReader
     private let queue = DispatchQueue(label: "Nanogram.ProtectedVideo", qos: .userInitiated)
 
-    init(reader: MediaBoxFileReader) {
+    init(reader: EngineMediaResource.FileReader) {
         self.reader = reader
         super.init()
     }
