@@ -4,6 +4,12 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- Прокрутка списків використовує пасивну підказку UIKit замість руху майже прозорого елемента. Спільний драйвер підсумовує час обробки раз на хвилину (223364125).
+- Скло зберігає ефект під час зміни форми, статичні зображення мають обмежений кеш і фонове прогрівання, порожні поверхні Metal припиняють такти (3cb06797f).
+- Лічильники обмеження надсилання оновлюються за зміни цифри й призупиняються за приховування (fa5bc03ba).
+- Display малює тоновані зображення й градієнти через UIGraphicsImageRenderer. ComponentFlow повторно використовує фігури за однакових параметрів (d6ab0fae1).
+- Нові звіти MetricKit дають числові підсумки UIHitch. Додано локальний аналізатор UIClock та UIHitch (eea89df5c).
+
 - Protected account recovery (02e1b7920). Stop before resetting passcode and wallet credentials when
   the snapshot is inaccessible or missing alongside existing account directories. Check directories
   only on a candidate fresh install.

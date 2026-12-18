@@ -1402,3 +1402,11 @@ Entries below were in the code and CHANGELOG.md but not here; each was checked a
 - Sync. Keep every caller on the protected parameters, including the Siri snapshot read. Check
   tools/dev/tests/test_session_storage.py, SessionStorageTests and SessionRowTests. See docs/passcode.md for
   release checks. Do not run an older binary against a migrated container.
+
+### Кадри інтерфейсу та матеріали
+
+- `DisplayLinkAnimator`, `AnimationTickWindow` і `ListViewImpl` (223364125) використовують контекст сцени й пасивну підказку на час інерції. На iOS 26 такт створює дисплей сцени, бо `UIWindowScene.displayLink` доступний з 27. Звичайний CADisplayLink потрібен до появи сцени або коли система не повернула такт. CoreList зберігає власну фізику.
+- У `GlassBackgroundComponent` і `StaticGlassBackground` (3cb06797f) зміни радіуса не замінюють матеріал. Ключ враховує стиль, видимість і взаємодію. Кеші обмежено 3 і 4 МіБ за байтами пікселів. Перший непрогрітий ресурс читається синхронно для повного першого кадру. На iOS 26.0 для прихованого скла залишається попередня заміна ефекту, з 26.1 використовується nil.
+- `SlowmodeCountdown` (fa5bc03ba) зберігає обидва правила округлення у панелі введення. `GenerateImage` та `ComponentFlow` (d6ab0fae1) використовують SDR і враховують масштаб, стиль і контраст при повторному малюванні.
+- UIClock і UIHitch (223364125, eea89df5c) доповнюють наявну діагностику без додаткового такту. Аналізатор для обох клієнтів читає тільки числові поля.
+- Зміни локальні для Nanogram. Після синхронізації перевірити DisplayTests, GlassBackgroundComponentTests, StaticGlassBackgroundTests, ComponentFlowTests, ChatTextInputPanelNodeTests, CrashReportingTests, `tools/dev/tests/test_ui_timing.py` та сценарії з [профілювання](docs/profiling.md).
