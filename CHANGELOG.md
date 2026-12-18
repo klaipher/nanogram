@@ -4,6 +4,20 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- Follow-up to TestFlight 1440, local branch only. Limit full GIF downloads to the visible
+  intersection of both clips and the scroll view (7ba8e135f). Dispose cancelled placeholder
+  rendering, detach final portals and clear the mask when its owner dies (27972b4dc, f33b1eaf8).
+- Calls (48cd10ab8). Track the most recent 32 fulfilled incoming CallKit ends for at most
+  five minutes. After the normal ten-second pending action interval, reject a late handoff
+  for that UUID only. Keep the initial PushKit report and completion.
+- API follow-up (40a085ee8, 08ec6321d, 3e97931e1, e1b6d8b56). Prefer view traits and window
+  scale snapshots. Adopt current UI and locale APIs. Load media properties, thumbnails,
+  avatars, audio and subtitles asynchronously. Remove unused track reads on playback ticks.
+- State and input validation (7319767cd, 696c0cc5e, d5e8de2a2, 425d99f44). Read the current
+  biometric state on the authenticating context and require a valid matching state. Bound sound
+  imports, release the original security scope and clean temporary files. Handle missing images
+  from camera and editor generators.
+
 ## 13.5 (202612181440) — 2026-12-18 — 33ab63218 (TestFlight, since 202612172215 / 6a11f0250)
 
 - Experiments (319f32c7f). Hide inactive Metal, camera and account controls while keeping their

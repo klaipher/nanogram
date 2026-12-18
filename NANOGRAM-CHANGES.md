@@ -8,6 +8,20 @@ History of builds: [CHANGELOG.md](CHANGELOG.md). Last checked against `git diff 
 This file is a first version assembled from docs/local-development.md, CHANGELOG.md and the former CLAUDE.md. Entries
 marked (check) were not re-verified against the code; correct them on the next change in that area.
 
+### Local follow-up after 1440
+- What: use view or window scale, load media asynchronously, validate imported files, refresh
+  biometric state and handle missing camera frames. End obsolete placeholder work and only
+  request full GIFs in the viewport. Do not present a late handoff for an ended call.
+- Why: avoid blocking UI work, stale authentication data and retaining cancelled render output.
+  Device traces showed a delayed incoming update and 696 additional 25,600-byte bitmaps.
+- Where: Display, MediaEditor, LocalAuth and NotificationSoundSelectionUI (40a085ee8, 08ec6321d,
+  7319767cd, 696c0cc5e), LegacyComponents (d5e8de2a2), EntityKeyboard (7ba8e135f, 27972b4dc, f33b1eaf8)
+  and TelegramCallsUI (48cd10ab8).
+- Upstream: partly. OS floors, call management and the sticker pipeline differ.
+- Sync: run DisplayTests, MediaEditorTests, MediaEditorScreenTests, NotificationSoundSelectionUITests,
+  EntityKeyboardTests, TelegramCallsUITests and the source guards. Recheck biometric enrollment,
+  the first incoming call after a cold start and actual device memory after closing the emoji panel.
+
 ### Effective debug controls and immediate video presentation
 - What: show only active camera, renderer and account overrides. Use a shared video receiver for
   immediate PiP and GIF samples and load share metadata asynchronously.
