@@ -1,8 +1,10 @@
 import Foundation
 import SwiftSignalKit
 
-import LegacyReachability
 import Network
+
+#if canImport(LegacyReachability)
+import LegacyReachability
 
 private final class WrappedLegacyReachability: NSObject {
     @objc private static func threadImpl() {
@@ -83,6 +85,7 @@ private final class WrappedLegacyReachability: NSObject {
         }
     }
 }
+#endif
 
 @available(iOSApplicationExtension 12.0, iOS 12.0, macOS 14.0, *)
 private final class PathMonitor {
@@ -165,71 +168,74 @@ public enum Reachability {
     }
     
     public static var networkType: Signal<NetworkType, NoError> {
-        if #available(iOSApplicationExtension 12.0, iOS 12.0, macOS 14.0, *) {
+        #if canImport(LegacyReachability)
+        guard #available(iOSApplicationExtension 12.0, iOS 12.0, macOS 14.0, *) else {
             return Signal { subscriber in
                 let disposable = MetaDisposable()
 
-                SharedPathMonitor.impl.with { impl in
-                    disposable.set(impl.networkType.get().start(next: { value in
-                        subscriber.putNext(value)
-                    }))
-                }
-
-                return disposable
-            }
-            |> distinctUntilChanged
-        } else {
-            return Signal { subscriber in
-                let disposable = MetaDisposable()
-                
                 WrappedLegacyReachability.withInstance({ impl in
                     disposable.set(impl.value.get().start(next: { next in
                         subscriber.putNext(next)
                     }))
                 })
-                
+
                 return disposable
             }
             |> distinctUntilChanged
         }
+        #endif
+        return Signal { subscriber in
+            let disposable = MetaDisposable()
+
+            SharedPathMonitor.impl.with { impl in
+                disposable.set(impl.networkType.get().start(next: { value in
+                    subscriber.putNext(value)
+                }))
+            }
+
+            return disposable
+        }
+        |> distinctUntilChanged
     }
-    
+
     // True while the current path is in Low Data Mode.
     public static var isConstrained: Signal<Bool, NoError> {
-        if #available(iOSApplicationExtension 12.0, iOS 12.0, macOS 14.0, *) {
-            return Signal { subscriber in
-                let disposable = MetaDisposable()
-
-                SharedPathMonitor.impl.with { impl in
-                    disposable.set(impl.isConstrained.get().start(next: { value in
-                        subscriber.putNext(value)
-                    }))
-                }
-
-                return disposable
-            }
-            |> distinctUntilChanged
-        } else {
+        #if canImport(LegacyReachability)
+        guard #available(iOSApplicationExtension 12.0, iOS 12.0, macOS 14.0, *) else {
             return .single(false)
         }
+        #endif
+        return Signal { subscriber in
+            let disposable = MetaDisposable()
+
+            SharedPathMonitor.impl.with { impl in
+                disposable.set(impl.isConstrained.get().start(next: { value in
+                    subscriber.putNext(value)
+                }))
+            }
+
+            return disposable
+        }
+        |> distinctUntilChanged
     }
-    
+
     public static var isExpensive: Signal<Bool, NoError> {
-        if #available(iOSApplicationExtension 12.0, iOS 12.0, macOS 14.0, *) {
-            return Signal { subscriber in
-                let disposable = MetaDisposable()
-
-                SharedPathMonitor.impl.with { impl in
-                    disposable.set(impl.isExpensive.get().start(next: { value in
-                        subscriber.putNext(value)
-                    }))
-                }
-
-                return disposable
-            }
-            |> distinctUntilChanged
-        } else {
+        #if canImport(LegacyReachability)
+        guard #available(iOSApplicationExtension 12.0, iOS 12.0, macOS 14.0, *) else {
             return .single(false)
         }
+        #endif
+        return Signal { subscriber in
+            let disposable = MetaDisposable()
+
+            SharedPathMonitor.impl.with { impl in
+                disposable.set(impl.isExpensive.get().start(next: { value in
+                    subscriber.putNext(value)
+                }))
+            }
+
+            return disposable
+        }
+        |> distinctUntilChanged
     }
 }
