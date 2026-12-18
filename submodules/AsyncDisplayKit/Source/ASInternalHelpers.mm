@@ -160,9 +160,7 @@ CGFloat ASScreenScale()
   static CGFloat __scale = 0.0;
   static dispatch_once_t onceToken;
   dispatch_once(&onceToken, ^{
-    UIGraphicsBeginImageContextWithOptions(CGSizeMake(1, 1), YES, 0);
-    __scale = CGContextGetCTM(UIGraphicsGetCurrentContext()).a;
-    UIGraphicsEndImageContext();
+    __scale = [UIGraphicsImageRendererFormat preferredFormat].scale;
   });
   return __scale;
 }

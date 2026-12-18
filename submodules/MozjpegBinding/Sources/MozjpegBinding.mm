@@ -7,6 +7,27 @@
 
 #import <Accelerate/Accelerate.h>
 
+static UIImage *imageFromOpaqueBGRAPixels(CGDataProviderRef provider, size_t width, size_t height, size_t bytesPerRow) {
+    if (provider == NULL) {
+        return nil;
+    }
+    static CGColorSpaceRef colorSpace;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        colorSpace = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    });
+    const CGBitmapInfo bitmapInfo = (CGBitmapInfo)kCGBitmapByteOrder32Little | (CGBitmapInfo)kCGImageAlphaNoneSkipFirst;
+    CGImageRef image = colorSpace ? CGImageCreate(width, height, 8, 32, bytesPerRow, colorSpace, bitmapInfo, provider, NULL, true, kCGRenderingIntentDefault) : NULL;
+    CGDataProviderRelease(provider);
+    if (image == NULL) {
+        return nil;
+    }
+    UIImage *result = [[UIImage alloc] initWithCGImage:image];
+    CGImageRelease(image);
+    return result;
+}
+
+
 #ifdef USE_JPEGXL
 #include <jxl/encode.h>
 #include <jxl/encode_cxx.h>
@@ -248,25 +269,7 @@ UIImage * _Nullable decompressJPEGXLData(NSData * _Nonnull data) {
 
             CGDataProviderRef dataProvider = CGDataProviderCreateWithCFData((__bridge CFDataRef)resultData);
 
-            static CGColorSpaceRef imageColorSpace;
-            static CGBitmapInfo bitmapInfo;
-            static dispatch_once_t onceToken;
-            dispatch_once(&onceToken, ^{
-                UIGraphicsBeginImageContextWithOptions(CGSizeMake(1, 1), YES, 0);
-                UIImage *refImage = UIGraphicsGetImageFromCurrentImageContext();
-                imageColorSpace = CGColorSpaceRetain(CGImageGetColorSpace(refImage.CGImage));
-                bitmapInfo = CGImageGetBitmapInfo(refImage.CGImage);
-                UIGraphicsEndImageContext();
-            });
-
-            CGImageRef cgImg = CGImageCreate(width, height, 8, 32, targetBytesPerRow, imageColorSpace, bitmapInfo, dataProvider, NULL, true, kCGRenderingIntentDefault);
-
-            CGDataProviderRelease(dataProvider);
-
-            UIImage *resultImage = [[UIImage alloc] initWithCGImage:cgImg];
-            CGImageRelease(cgImg);
-
-            return resultImage;
+            return imageFromOpaqueBGRAPixels(dataProvider, width, height, targetBytesPerRow);
         } else {
             return nil;
         }
@@ -781,24 +784,6 @@ UIImage * _Nullable decompressImage(NSData * _Nonnull sourceData) {
 
     CGDataProviderRef dataProvider = CGDataProviderCreateWithCFData((__bridge CFDataRef)resultData);
 
-    static CGColorSpaceRef imageColorSpace;
-    static CGBitmapInfo bitmapInfo;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        UIGraphicsBeginImageContextWithOptions(CGSizeMake(1, 1), YES, 0);
-        UIImage *refImage = UIGraphicsGetImageFromCurrentImageContext();
-        imageColorSpace = CGColorSpaceRetain(CGImageGetColorSpace(refImage.CGImage));
-        bitmapInfo = CGImageGetBitmapInfo(refImage.CGImage);
-        UIGraphicsEndImageContext();
-    });
-
-    CGImageRef cgImg = CGImageCreate(width, height, 8, 32, targetBytesPerRow, imageColorSpace, bitmapInfo, dataProvider, NULL, true, kCGRenderingIntentDefault);
-
-    CGDataProviderRelease(dataProvider);
-
-    UIImage *resultImage = [[UIImage alloc] initWithCGImage:cgImg];
-    CGImageRelease(cgImg);
-
-    return resultImage;
+    return imageFromOpaqueBGRAPixels(dataProvider, width, height, targetBytesPerRow);
 }
 #endif
