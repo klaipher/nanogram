@@ -85,7 +85,7 @@ public struct LocalAuth {
     
     public static var biometricAuthentication: LocalAuthBiometricAuthentication? {
         let context = LAContext()
-        if context.canEvaluatePolicy(LAPolicy(rawValue: Int(kLAPolicyDeviceOwnerAuthenticationWithBiometrics))!, error: nil) {
+        if context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) {
             switch context.biometryType {
             case .faceID, .opticID:
                 return .faceId
@@ -101,31 +101,21 @@ public struct LocalAuth {
         }
     }
     
-    public static let evaluatedPolicyDomainState: Data? = {
+    public static var evaluatedPolicyDomainState: Data? {
         let context = LAContext()
-        if context.canEvaluatePolicy(LAPolicy(rawValue: Int(kLAPolicyDeviceOwnerAuthenticationWithBiometrics))!, error: nil) {
-            if #available(iOSApplicationExtension 9.0, iOS 9.0, *) {
-                return context.evaluatedPolicyDomainState
-            } else {
-                return Data()
-            }
+        if context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) {
+            return context.domainState.biometry.stateHash
         }
         return nil
-    }()
+    }
     
     public static func auth(reason: String) -> Signal<(Bool, Data?), NoError> {
         return Signal { subscriber in
             let context = LAContext()
             
-            if LAContext().canEvaluatePolicy(LAPolicy(rawValue: Int(kLAPolicyDeviceOwnerAuthenticationWithBiometrics))!, error: nil) {
-                context.evaluatePolicy(LAPolicy(rawValue: Int(kLAPolicyDeviceOwnerAuthenticationWithBiometrics))!, localizedReason: reason, reply: { result, _ in
-                    let evaluatedPolicyDomainState: Data?
-                    if #available(iOSApplicationExtension 9.0, iOS 9.0, *) {
-                        evaluatedPolicyDomainState = context.evaluatedPolicyDomainState
-                    } else {
-                        evaluatedPolicyDomainState = Data()
-                    }
-                    subscriber.putNext((result, evaluatedPolicyDomainState))
+            if context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) {
+                context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason, reply: { result, _ in
+                    subscriber.putNext((result, context.domainState.biometry.stateHash))
                     subscriber.putCompletion()
                 })
             } else {
@@ -134,9 +124,7 @@ public struct LocalAuth {
             }
             
             return ActionDisposable {
-                if #available(iOSApplicationExtension 9.0, iOS 9.0, *) {
-                    context.invalidate()
-                }
+                context.invalidate()
             }
         }
     }

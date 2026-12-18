@@ -264,6 +264,7 @@ public final class PasscodeEntryController: ViewController {
                         self.finishAuthentication(.success(session))
                     } else {
                         session.invalidate()
+                        let currentDomainState = LocalAuth.evaluatedPolicyDomainState
                         if self.completed != nil {
                             self.finishAuthentication(.success(nil))
                         } else {
@@ -271,7 +272,7 @@ public final class PasscodeEntryController: ViewController {
                         }
                         let isMainApp = self.applicationBindings.isMainApp
                         let _ = updatePresentationPasscodeSettingsInteractively(accountManager: self.accountManager, { settings in
-                            isMainApp ? settings.withUpdatedBiometricsDomainState(LocalAuth.evaluatedPolicyDomainState) : settings.withUpdatedShareBiometricsDomainState(LocalAuth.evaluatedPolicyDomainState)
+                            isMainApp ? settings.withUpdatedBiometricsDomainState(currentDomainState) : settings.withUpdatedShareBiometricsDomainState(currentDomainState)
                         }).start()
                     }
                 case let .failure(error):
@@ -425,19 +426,23 @@ public final class PasscodeEntryController: ViewController {
                 return
             }
             
-            if #available(iOSApplicationExtension 9.0, iOS 9.0, *) {
-                if case let .enabled(storedDomainState) = strongSelf.biometrics, evaluatedPolicyDomainState != nil {
-                    if !strongSelf.applicationBindings.isMainApp && storedDomainState == nil {
-                        let _ = updatePresentationPasscodeSettingsInteractively(accountManager: strongSelf.accountManager, { settings in
-                            return settings.withUpdatedShareBiometricsDomainState(LocalAuth.evaluatedPolicyDomainState)
-                        }).start()
-                    } else if storedDomainState != evaluatedPolicyDomainState {
-                        strongSelf.controllerNode.hideBiometrics()
-                        return
-                    }
+            if result, case let .enabled(storedDomainState) = strongSelf.biometrics {
+                guard let evaluatedPolicyDomainState else {
+                    strongSelf.hasOngoingBiometricsRequest = false
+                    strongSelf.controllerNode.hideBiometrics()
+                    return
+                }
+                if !strongSelf.applicationBindings.isMainApp && storedDomainState == nil {
+                    let _ = updatePresentationPasscodeSettingsInteractively(accountManager: strongSelf.accountManager, { settings in
+                        return settings.withUpdatedShareBiometricsDomainState(evaluatedPolicyDomainState)
+                    }).start()
+                } else if storedDomainState != evaluatedPolicyDomainState {
+                    strongSelf.hasOngoingBiometricsRequest = false
+                    strongSelf.controllerNode.hideBiometrics()
+                    return
                 }
             }
-            
+
             if result {
                 strongSelf.controllerNode.animateSuccess()
                 
