@@ -1,4 +1,5 @@
 #import "TGAttachmentVideoCell.h"
+#import "TGImageRenderer.h"
 
 #import "LegacyComponentsInternal.h"
 #import <LegacyComponents/TGFont.h>
@@ -149,9 +150,6 @@ NSString *const TGAttachmentVideoCellIdentifier = @"AttachmentVideoCell";
 
 - (UIImage *)transitionImageSquared
 {
-    UIGraphicsBeginImageContextWithOptions(self.bounds.size, false, 0.0f);
-    [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, self.frame.size.width, self.frame.size.height) cornerRadius:TGAttachmentMenuCellCornerRadius] addClip];
-    
     UIImage *image = self.imageView.image;
     
     CGSize originalSize = CGSizeZero;
@@ -175,30 +173,27 @@ NSString *const TGAttachmentVideoCellIdentifier = @"AttachmentVideoCell";
             image = editedImage;
     }
     
-    CGContextRef context = UIGraphicsGetCurrentContext();
-    CGContextSaveGState(context);
-    
-    CGSize fillSize = TGScaleToFillSize(image.size, self.bounds.size);
-    if (CGRectEqualToRect(cropRect, CGRectZero))
-    {
-        [image drawInRect:CGRectMake((self.bounds.size.width - fillSize.width) / 2, (self.bounds.size.height - fillSize.height) / 2, fillSize.width, fillSize.height)];
-    }
-    else
-    {
-        CGContextConcatCTM(context, TGVideoCropTransformForOrientation(cropOrientation, self.frame.size, false));
-        
-        CGFloat ratio = (cropRect.size.width > cropRect.size.height) ? self.frame.size.height / cropRect.size.height : self.frame.size.width / cropRect.size.width;
-        CGSize fillSize = CGSizeMake(cropRect.size.width * ratio, cropRect.size.height * ratio);
-        
-        [image drawInRect:CGRectMake(-cropRect.origin.x * ratio + (self.frame.size.width - fillSize.width) / 2, -cropRect.origin.y * ratio + (self.frame.size.height - fillSize.height) / 2, originalSize.width * ratio, originalSize.height * ratio)];
-    }
-    
-    CGContextRestoreGState(context);
-    
-    UIImage *transitionImage = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    
-    return transitionImage;
+    return TGRenderImage(self.bounds.size, NO, self.traitCollection.displayScale, ^(CGContextRef context) {
+        [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, self.frame.size.width, self.frame.size.height) cornerRadius:TGAttachmentMenuCellCornerRadius] addClip];
+        CGContextSaveGState(context);
+
+        CGSize fillSize = TGScaleToFillSize(image.size, self.bounds.size);
+        if (CGRectEqualToRect(cropRect, CGRectZero))
+        {
+            [image drawInRect:CGRectMake((self.bounds.size.width - fillSize.width) / 2, (self.bounds.size.height - fillSize.height) / 2, fillSize.width, fillSize.height)];
+        }
+        else
+        {
+            CGContextConcatCTM(context, TGVideoCropTransformForOrientation(cropOrientation, self.frame.size, false));
+
+            CGFloat ratio = (cropRect.size.width > cropRect.size.height) ? self.frame.size.height / cropRect.size.height : self.frame.size.width / cropRect.size.width;
+            CGSize fillSize = CGSizeMake(cropRect.size.width * ratio, cropRect.size.height * ratio);
+
+            [image drawInRect:CGRectMake(-cropRect.origin.x * ratio + (self.frame.size.width - fillSize.width) / 2, -cropRect.origin.y * ratio + (self.frame.size.height - fillSize.height) / 2, originalSize.width * ratio, originalSize.height * ratio)];
+        }
+
+        CGContextRestoreGState(context);
+    });
 }
 
 - (UIImage *)transitionImage
@@ -232,8 +227,6 @@ NSString *const TGAttachmentVideoCellIdentifier = @"AttachmentVideoCell";
     CGSize fillSize = TGScaleToFillSize(cropRect.size, self.bounds.size);
     UIImage *croppedImage = TGPhotoEditorVideoCrop(sourceImage, nil, cropOrientation, 0, cropRect, false, fillSize, originalSize, true, true);
 
-    UIGraphicsBeginImageContextWithOptions(self.bounds.size, false, 0.0f);
-    
     CGFloat scale = 1.0f;
     CGSize scaledBoundsSize = CGSizeZero;
     CGSize scaledImageSize = CGSizeZero;
@@ -266,21 +259,15 @@ NSString *const TGAttachmentVideoCellIdentifier = @"AttachmentVideoCell";
     }
 
     CGRect rect = self.bounds;
-    UIGraphicsBeginImageContextWithOptions(rect.size, false, 0.0f);
-    
-    CGContextRef context = UIGraphicsGetCurrentContext();
-    [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, self.frame.size.width, self.frame.size.height) cornerRadius:TGAttachmentMenuCellCornerRadius] addClip];
-    
-    CGContextScaleCTM(context, scale, scale);
-    [croppedImage drawInRect:CGRectMake((scaledBoundsSize.width - croppedImage.size.width) / 2,
-                                        (scaledBoundsSize.height - croppedImage.size.height) / 2,
-                                        croppedImage.size.width,
-                                        croppedImage.size.height)];
-    
-    UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    
-    return image;
+    return TGRenderImage(rect.size, NO, self.traitCollection.displayScale, ^(CGContextRef context) {
+        [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, self.frame.size.width, self.frame.size.height) cornerRadius:TGAttachmentMenuCellCornerRadius] addClip];
+
+        CGContextScaleCTM(context, scale, scale);
+        [croppedImage drawInRect:CGRectMake((scaledBoundsSize.width - croppedImage.size.width) / 2,
+                                            (scaledBoundsSize.height - croppedImage.size.height) / 2,
+                                            croppedImage.size.width,
+                                            croppedImage.size.height)];
+    });
 }
 
 @end
