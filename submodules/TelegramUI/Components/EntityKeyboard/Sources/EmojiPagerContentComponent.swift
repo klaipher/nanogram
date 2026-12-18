@@ -1246,8 +1246,18 @@ public final class EmojiPagerContentComponent: Component {
             private let placeholderMaskLayer: SimpleLayer
             private var thumbnailRender: EmojiPlaceholderRender<CGImage>?
             
-            public init(
+            public convenience init(
                 context: AccountContext,
+                dimensions: CGSize?,
+                content: Content?,
+                shimmerView: PortalSourceView?,
+                color: UIColor,
+                size: CGSize
+            ) {
+                self.init(dimensions: dimensions, content: content, shimmerView: shimmerView, color: color, size: size)
+            }
+
+            init(
                 dimensions: CGSize?,
                 content: Content?,
                 shimmerView: PortalSourceView?,
@@ -1301,6 +1311,12 @@ public final class EmojiPagerContentComponent: Component {
                 }
             }
             
+            isolated deinit {
+                // Tearing down the whole pager bypasses individual removal callbacks.
+                // A detached portal mask can outlive its owner in Core Animation.
+                self.placeholderMaskLayer.contents = nil
+            }
+
             required init?(coder: NSCoder) {
                 fatalError("init(coder:) has not been implemented")
             }

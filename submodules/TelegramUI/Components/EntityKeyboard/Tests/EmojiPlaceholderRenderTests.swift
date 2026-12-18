@@ -1,4 +1,6 @@
 import XCTest
+import UIKit
+import Display
 @testable import EntityKeyboard
 
 final class EmojiPlaceholderRenderTests: XCTestCase {
@@ -104,5 +106,32 @@ final class EmojiPlaceholderRenderTests: XCTestCase {
             XCTAssertEqual(delivered, 1)
             XCTAssertNil(probe.bitmap)
         }
+    }
+
+    @MainActor
+    func testClosingWholePanelClearsMaskRetainedByCompositor() throws {
+        typealias Placeholder = EmojiPagerContentComponent.View.ItemPlaceholderView
+        let size = CGSize(width: 40.0, height: 40.0)
+        let image = UIGraphicsImageRenderer(size: size).image { renderer in
+            UIColor.black.setFill()
+            renderer.fill(CGRect(origin: .zero, size: size))
+        }
+        let source = PortalSourceView(frame: .zero)
+        weak var released: Placeholder?
+        let mask = try autoreleasepool { () throws -> CALayer in
+            let view = Placeholder(dimensions: nil, content: .template(image), shimmerView: source, color: .black, size: size)
+            released = view
+            guard let mask = view.subviews.first?.layer.mask else {
+                throw XCTSkip("Shimmer portals unavailable on this runtime")
+            }
+            let container = UIView(frame: .zero)
+            container.addSubview(view)
+            view.removeFromSuperview()
+            container.addSubview(view)
+            XCTAssertNotNil(mask.contents)
+            return mask
+        }
+        XCTAssertNil(released)
+        XCTAssertNil(mask.contents)
     }
 }
