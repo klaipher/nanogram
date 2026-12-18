@@ -626,7 +626,7 @@ struct ContactAccessPickerHostingView: View {
     var body: some View {
         Spacer()
             .contactAccessPicker(isPresented: $presented, completionHandler: handler)
-            .onChange(of: presented) { newValue in
+            .onChange(of: presented) { _, newValue in
                 if newValue == false {
                     handler([])
                 }

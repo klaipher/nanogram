@@ -187,7 +187,7 @@ final class HashtagSearchControllerNode: ASDisplayNode, ASGestureRecognizerDeleg
         
         self.currentController?.isSelectingMessagesUpdated = { [weak self] isSelecting in
             if let strongSelf = self {
-                let button: UIBarButtonItem? = isSelecting ? UIBarButtonItem(title: presentationData.strings.Common_Cancel, style: .done, target: self, action: #selector(strongSelf.cancelPressed)) : nil
+                let button: UIBarButtonItem? = isSelecting ? UIBarButtonItem(title: presentationData.strings.Common_Cancel, style: .prominent, target: self, action: #selector(strongSelf.cancelPressed)) : nil
                 strongSelf.controller?.navigationItem.setRightBarButton(button, animated: true)
             }
         }

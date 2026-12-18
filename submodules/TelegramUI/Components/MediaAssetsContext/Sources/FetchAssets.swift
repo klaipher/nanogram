@@ -4,11 +4,7 @@ import AVFoundation
 import Photos
 import SwiftSignalKit
 
-private let imageManager: PHCachingImageManager = {
-    let imageManager = PHCachingImageManager()
-    imageManager.allowsCachingHighQualityImages = false
-    return imageManager
-}()
+private let imageManager = PHCachingImageManager()
 
 
 private let assetsQueue = Queue()

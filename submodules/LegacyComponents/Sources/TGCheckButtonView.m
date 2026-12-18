@@ -55,7 +55,7 @@
         TGCheckButtonDefaultTransform = CGAffineTransformMakeRotation(-M_PI_4);
         NSMutableDictionary *backgroundImages = [[NSMutableDictionary alloc] init];
         NSMutableDictionary *fillImages = [[NSMutableDictionary alloc] init];
-        screenScale = [UIScreen mainScreen].scale;
+        screenScale = TGScreenScaling();
         
         int32_t hex = 0x29c519;
         UIColor *greenColor = [[UIColor alloc] initWithRed:(((hex >> 16) & 0xff) / 255.0f) green:(((hex >> 8) & 0xff) / 255.0f) blue:(((hex) & 0xff) / 255.0f) alpha:1.0f];

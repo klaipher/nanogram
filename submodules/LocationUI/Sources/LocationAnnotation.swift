@@ -231,6 +231,9 @@ public class LocationPinAnnotationView: MKAnnotationView {
         }
         
         super.init(annotation: annotation, reuseIdentifier: locationPinReuseIdentifier)
+        self.registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: LocationPinAnnotationView, _: UITraitCollection) in
+            view.refreshLabelColors()
+        }
         
         self.addSubnode(self.dotNode)
         
@@ -572,18 +575,11 @@ public class LocationPinAnnotationView: MKAnnotationView {
         }
     }
     
-    override public func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
-        super.traitCollectionDidChange(previousTraitCollection)
-        
+    private func refreshLabelColors() {
         if let labelNode = self.labelNode {
-            var textColor = UIColor.black
-            var strokeTextColor = UIColor.white
-            if #available(iOS 13.0, *) {
-                if self.traitCollection.userInterfaceStyle == .dark {
-                    textColor = .white
-                    strokeTextColor = .black
-                }
-            }
+            let isDark = self.traitCollection.userInterfaceStyle == .dark
+            let textColor = isDark ? UIColor.white : UIColor.black
+            let strokeTextColor = isDark ? UIColor.black : UIColor.white
             labelNode.attributedText = NSAttributedString(string: labelNode.attributedText?.string ?? "", font: Font.medium(10), textColor: textColor)
             let _ = labelNode.updateLayout(CGSize(width: 120.0, height: CGFloat.greatestFiniteMagnitude))
             

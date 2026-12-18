@@ -2174,7 +2174,7 @@ final class ChatTextInputPanelLiveText: ChatInputDictationLiveCardText {
         guard rect.intersects(visible) else {
             return nil
         }
-        let scale = self.textView.window?.screen.scale ?? UIScreen.main.scale
+        let scale = self.textView.nanogramDisplayScale
         let padded = rect.insetBy(dx: -2.0, dy: 0.0)
         let minX = max(0.0, floor(padded.minX * scale) / scale)
         let minY = max(0.0, floor(padded.minY * scale) / scale)
@@ -2225,7 +2225,7 @@ final class ChatTextInputPanelLiveText: ChatInputDictationLiveCardText {
         let inset = textView.textContainerInset
         let format = UIGraphicsImageRendererFormat.preferred()
         format.opaque = false
-        format.scale = textView.window?.screen.scale ?? UIScreen.main.scale
+        format.scale = textView.nanogramDisplayScale
         return UIGraphicsImageRenderer(size: size, format: format).image { _ in
             layoutManager.drawGlyphs(forGlyphRange: glyphRange, at: CGPoint(x: inset.left, y: inset.top))
         }

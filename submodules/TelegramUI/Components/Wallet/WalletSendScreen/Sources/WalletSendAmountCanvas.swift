@@ -364,7 +364,7 @@ final class WalletSendAmountCanvas: UIView {
         guard self.glyphFonts != fonts || atlasKey == nil else { return }
         self.glyphFonts = fonts
         atlasKey = nil
-        updateAtlas(scale: window?.screen.scale ?? UIScreen.main.scale)
+        updateAtlas(scale: self.nanogramDisplayScale)
     }
 
     func glyphMask(for glyph: WalletSendAmountGlyph) -> WalletSendAmountGlyphAtlas.Mask? {
@@ -407,7 +407,7 @@ final class WalletSendAmountCanvas: UIView {
         guard metalLayer.isRenderingEnabled else { return }
         metalLayer.sprites = sprites
         metalLayer.frameDuration = frameDuration
-        metalLayer.displayScale = window?.screen.scale ?? UIScreen.main.scale
+        metalLayer.displayScale = self.nanogramDisplayScale
         updateAtlas(scale: metalLayer.displayScale)
         metalLayer.setNeedsUpdate()
     }

@@ -96,14 +96,14 @@ public final class EyedropperView: UIView {
         self.gridLayer.contents = generateGridImage(size: clipFrame.size, light: true)?.cgImage
         
         self.outerColorLayer = SimpleLayer()
-        self.outerColorLayer.rasterizationScale = UIScreen.main.scale
+        self.outerColorLayer.rasterizationScale = drawingView.nanogramDisplayScale
         self.outerColorLayer.shouldRasterize = true
         self.outerColorLayer.frame = bounds
         self.outerColorLayer.cornerRadius = self.outerColorLayer.frame.width / 2.0
         self.outerColorLayer.borderWidth = outerWidth
         
         self.ringLayer = SimpleLayer()
-        self.ringLayer.rasterizationScale = UIScreen.main.scale
+        self.ringLayer.rasterizationScale = drawingView.nanogramDisplayScale
         self.ringLayer.shouldRasterize = true
         self.ringLayer.borderColor = UIColor.white.cgColor
         self.ringLayer.frame = bounds.insetBy(dx: outerWidth, dy: outerWidth)

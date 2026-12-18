@@ -1,3 +1,4 @@
+#import <LegacyComponents/TGImageUtils.h>
 #import <LegacyComponents/TGVideoMessageControls.h>
 
 #import <LegacyComponents/LegacyComponents.h>
@@ -564,7 +565,7 @@ static CGRect viewFrame(UIView *view)
 }
     
 static CGFloat floorToScreenPixels(CGFloat value) {
-    return CGFloor(value * UIScreen.mainScreen.scale) / UIScreen.mainScreen.scale;
+    return TGScreenPixelFloor(value);
 }
 
 - (void)layoutSubviews

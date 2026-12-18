@@ -59,7 +59,7 @@ class CallListHoleItem: ListViewItem {
     }
 }
 
-private let separatorHeight = 1.0 / UIScreen.main.scale
+private let separatorHeight = UIScreenPixel
 
 class CallListHoleItemNode: ListViewItemNode {
     let separatorNode: ASDisplayNode

@@ -24,7 +24,7 @@ CGSize TGPhotoThumbnailSizeForCurrentScreen()
     CGSize screenSize = TGScreenSize();
     CGFloat widescreenWidth = MAX(screenSize.width, screenSize.height);
     
-    if ([UIScreen mainScreen].scale >= 2.0f - FLT_EPSILON)
+    if (TGScreenScaling() >= 2.0f - FLT_EPSILON)
     {
         if (widescreenWidth >= 956.0f - FLT_EPSILON)
         {

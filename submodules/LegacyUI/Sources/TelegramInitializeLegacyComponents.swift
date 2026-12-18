@@ -158,7 +158,7 @@ private final class LegacyComponentsGlobalsProviderImpl: NSObject, LegacyCompone
     }
     
     public func applicationStatusBarOrientation() -> UIInterfaceOrientation {
-        return legacyComponentsApplication?.delegate?.window??.windowScene?.interfaceOrientation ?? .portrait
+        return legacyComponentsApplication?.delegate?.window??.windowScene?.nanogramInterfaceOrientation() ?? .portrait
     }
     
     public func statusBarFrame() -> CGRect {

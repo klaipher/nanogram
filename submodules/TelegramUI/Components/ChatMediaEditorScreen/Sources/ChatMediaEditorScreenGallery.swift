@@ -353,7 +353,7 @@ extension ChatMediaEditorScreen.Node {
         }
         var targetSize = CGSize(width: chatMediaEditorThumbnailMaxSide, height: chatMediaEditorThumbnailMaxSide)
         if let layout = self.validLayout {
-            let scale = self.view.window?.screen.scale ?? UIScreen.main.scale
+            let scale = self.view.nanogramDisplayScale
             targetSize = CGSize(width: layout.size.width * scale, height: layout.size.height * scale)
         }
         switch item.source {

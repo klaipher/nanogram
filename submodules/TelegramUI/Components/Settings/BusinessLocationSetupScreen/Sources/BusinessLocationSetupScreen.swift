@@ -618,7 +618,7 @@ final class BusinessLocationSetupScreenComponent: Component {
                     if let current = self.applyButtonItem {
                         applyButtonItem = current
                     } else {
-                        applyButtonItem = UIBarButtonItem(title: "___done", style: .done, target: self, action: #selector(self.savePressed))
+                        applyButtonItem = UIBarButtonItem(title: "___done", style: .prominent, target: self, action: #selector(self.savePressed))
                     }
                     if controller.navigationItem.rightBarButtonItem !== applyButtonItem {
                         controller.navigationItem.setRightBarButton(applyButtonItem, animated: true)

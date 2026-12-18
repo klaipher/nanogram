@@ -24,7 +24,7 @@
     {
         self.title = TGLocalized(@"MessageTimer.Title");
         [self setLeftBarButtonItem:[[UIBarButtonItem alloc] initWithTitle:TGLocalized(@"Common.Cancel") style:UIBarButtonItemStylePlain target:self action:@selector(cancelPressed)]];
-        [self setRightBarButtonItem:[[UIBarButtonItem alloc] initWithTitle:TGLocalized(@"Common.Done") style:UIBarButtonItemStyleDone target:self action:@selector(donePressed)]];
+        [self setRightBarButtonItem:[[UIBarButtonItem alloc] initWithTitle:TGLocalized(@"Common.Done") style:UIBarButtonItemStyleProminent target:self action:@selector(donePressed)]];
         
         NSMutableArray *timerValues = [[NSMutableArray alloc] init];
         for (int i = 1; i < 60; i++)
@@ -74,7 +74,7 @@
     _backgroundView = [[UIView alloc] initWithFrame:CGRectMake(0.0f, 0.0f, self.view.frame.size.width, 264.0f)];
     _backgroundView.backgroundColor = [UIColor whiteColor];
     _backgroundView.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-    CGFloat separatorHeight = ([UIScreen mainScreen].scale >= 2.0f - FLT_EPSILON) ? 0.5f : 1.0f;
+    CGFloat separatorHeight = (UIGraphicsImageRendererFormat.preferredFormat.scale >= 2.0f - FLT_EPSILON) ? 0.5f : 1.0f;
     UIView *separatorView = [[UIView alloc] initWithFrame:CGRectMake(0.0f, _backgroundView.frame.size.height - separatorHeight, _backgroundView.frame.size.width, separatorHeight)];
     separatorView.backgroundColor = TGSeparatorColor();
     separatorView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleTopMargin;

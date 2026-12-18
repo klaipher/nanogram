@@ -3369,7 +3369,7 @@ public class DrawingScreen: ViewController, TGPhotoDrawingInterfaceController, U
         let layout = ContainerViewLayout(
             size: size,
             metrics: LayoutMetrics(widthClass: isRegular ? .regular : .compact, heightClass: isRegular ? .regular : .compact, orientation: nil),
-            deviceMetrics: DeviceMetrics(screenSize: size, scale: UIScreen.main.scale, statusBarHeight: statusBarHeight, onScreenNavigationHeight: nil),
+            deviceMetrics: DeviceMetrics(screenSize: size, scale: (self.isNodeLoaded ? self.view.nanogramDisplayScale : mainWindowDisplayScale), statusBarHeight: statusBarHeight, onScreenNavigationHeight: nil),
             intrinsicInsets: intrinsicInsets,
             safeInsets: safeInsets,
             // The host's screen corners (iPhone Duo's status corner or island; `.none` elsewhere), so the screen keeps its

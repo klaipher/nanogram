@@ -56,7 +56,8 @@ private func dumpLayers(_ layer: CALayer, indent: String = "") {
     }
 }
 
-public let UIScreenScale = UIScreen.main.scale
+/// Renderer default for code without a window or trait environment, including extensions.
+public let UIScreenScale = UIGraphicsImageRendererFormat.preferred().scale
 public func floorToScreenPixels(_ value: CGFloat) -> CGFloat {
     return floor(value * UIScreenScale) / UIScreenScale
 }

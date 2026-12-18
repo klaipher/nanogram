@@ -411,7 +411,7 @@ public final class FrameHitchMonitor {
             self?.tick(link)
         }), selector: #selector(FrameHitchLinkTarget.event(_:)))
         if #available(iOS 15.0, *) {
-            let maxRate = Float(UIScreen.main.maximumFramesPerSecond)
+            let maxRate = Float(mainWindowScreen.maximumFramesPerSecond)
             link.preferredFrameRateRange = CAFrameRateRange(minimum: maxRate, maximum: maxRate, preferred: maxRate)
         }
         link.add(to: .main, forMode: .common)

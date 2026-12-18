@@ -147,19 +147,19 @@ final class DrawingVectorEntitySelectionView: DrawingEntitySelectionView {
         self.startHandle.bounds = handleBounds
         self.startHandle.fillColor = UIColor(rgb: 0x0a60ff).cgColor
         self.startHandle.strokeColor = UIColor(rgb: 0xffffff).cgColor
-        self.startHandle.rasterizationScale = UIScreen.main.scale
+        self.startHandle.rasterizationScale = mainWindowDisplayScale
         self.startHandle.shouldRasterize = true
         
         self.midHandle.bounds = handleBounds
         self.midHandle.fillColor = UIColor(rgb: 0x00ff00).cgColor
         self.midHandle.strokeColor = UIColor(rgb: 0xffffff).cgColor
-        self.midHandle.rasterizationScale = UIScreen.main.scale
+        self.midHandle.rasterizationScale = mainWindowDisplayScale
         self.midHandle.shouldRasterize = true
         
         self.endHandle.bounds = handleBounds
         self.endHandle.fillColor = UIColor(rgb: 0x0a60ff).cgColor
         self.endHandle.strokeColor = UIColor(rgb: 0xffffff).cgColor
-        self.endHandle.rasterizationScale = UIScreen.main.scale
+        self.endHandle.rasterizationScale = mainWindowDisplayScale
         self.endHandle.shouldRasterize = true
         
         super.init(frame: frame)

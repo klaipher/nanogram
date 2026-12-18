@@ -690,7 +690,7 @@ public final class CallListController: TelegramBaseController {
     /// The Done of the Edit/Done toggle: the accent checkmark, kept in the bar's row where Edit is (on iPhone Duo it would
     /// otherwise move into the side column).
     private func editingDoneBarButtonItem() -> UIBarButtonItem {
-        let item = UIBarButtonItem(title: "___done", style: .done, target: self, action: #selector(self.donePressed))
+        let item = UIBarButtonItem(title: "___done", style: .prominent, target: self, action: #selector(self.donePressed))
         item.staysInRow = true
         return item
     }

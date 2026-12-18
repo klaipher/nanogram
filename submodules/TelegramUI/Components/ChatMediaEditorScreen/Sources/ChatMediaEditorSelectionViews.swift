@@ -8,7 +8,7 @@ import MediaCropComponent
 private let chatMediaEditorSelectionShadowColor = UIColor(white: 0.0, alpha: 0.22)
 
 private func chatMediaEditorSelectionRingLineWidth() -> CGFloat {
-    return UIScreen.main.scale == 3.0 ? 5.0 / 3.0 : 1.5
+    return mainWindowDisplayScale == 3.0 ? 5.0 / 3.0 : 1.5
 }
 
 private let chatMediaEditorSelectionPopSpring = mediaCropPopSpring(speed: 12.0, bounciness: 7.0)

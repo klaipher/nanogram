@@ -123,7 +123,7 @@ private func inputHeightOffsetForLayout(_ layout: WindowLayout) -> CGFloat {
 /// column: an 899x674 window on an iPhone 16 Pro-class device reads as "landscape" and takes 59pt
 /// of inset on each side, which leaves 202pt of content inside the 320pt chat list column.
 private func deviceSafeInsets(deviceMetrics: DeviceMetrics, windowSize: CGSize) -> UIEdgeInsets {
-    let screenSize = UIScreen.main.bounds.size
+    let screenSize = mainWindowScreenBounds.size
     let portraitWindowSize = CGSize(width: min(windowSize.width, windowSize.height), height: max(windowSize.width, windowSize.height))
     let portraitScreenSize = CGSize(width: min(screenSize.width, screenSize.height), height: max(screenSize.width, screenSize.height))
     if abs(portraitWindowSize.width - portraitScreenSize.width) > 1.0 || abs(portraitWindowSize.height - portraitScreenSize.height) > 1.0 {
@@ -391,6 +391,11 @@ func keyboardGestureStart(location: CGPoint, windowSize: CGSize, inputHeight: CG
 }
 
 public final class WindowHostView {
+    fileprivate var displayScreen: UIScreen {
+        let window = (self.eventView as? UIWindow) ?? self.eventView.window
+        return window?.windowScene?.screen ?? window?.screen ?? mainWindowScreen
+    }
+
     public let containerView: UIView
     public let eventView: UIView
     public let isRotating: () -> Bool
@@ -629,7 +634,7 @@ public class Window1 {
         self.systemUserInterfaceStyle = hostView.systemUserInterfaceStyle
         
         let boundsSize = self.hostView.eventView.bounds.size
-        self.deviceMetrics = DeviceMetrics(screenSize: UIScreen.main.bounds.size, scale: UIScreen.main.scale, statusBarHeight: statusBarHost?.statusBarFrame.height ?? 0.0, onScreenNavigationHeight: self.hostView.onScreenNavigationHeight)
+        self.deviceMetrics = DeviceMetrics(screenSize: hostView.displayScreen.bounds.size, scale: hostView.displayScreen.scale, statusBarHeight: statusBarHost?.statusBarFrame.height ?? 0.0, onScreenNavigationHeight: self.hostView.onScreenNavigationHeight)
         
         self.statusBarHost = statusBarHost
         let statusBarHeight: CGFloat
@@ -784,7 +789,7 @@ public class Window1 {
                     return
                 }
                 var keyboardHeight = max(0.0, strongSelf.keyboardManager?.getCurrentKeyboardHeight() ?? 0.0)
-                if strongSelf.deviceMetrics.type == .tablet, abs(strongSelf.windowLayout.size.height - UIScreen.main.bounds.height) > 41.0 {
+                if strongSelf.deviceMetrics.type == .tablet, abs(strongSelf.windowLayout.size.height - strongSelf.hostView.displayScreen.bounds.height) > 41.0 {
                     keyboardHeight = max(0.0, keyboardHeight - 24.0)
                 }
                 
@@ -822,14 +827,15 @@ public class Window1 {
                 
                 var keyboardFrame: CGRect = (notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue ?? CGRect()
                 // Nanogram: on a tablet an empty end frame means nothing is docked any more (TabletLayoutRules.swift).
-                var notificationDecision = windowKeyboardNotificationDecision(kind: .willChangeFrame, isRegularWidth: isTablet, deviceType: strongSelf.deviceMetrics.type, endFrame: keyboardFrame, screenHeight: (notification.object as? UIScreen)?.bounds.height ?? UIScreen.main.bounds.height)
+                let keyboardScreenBounds = (notification.object as? UIScreen)?.bounds ?? strongSelf.hostView.displayScreen.bounds
+                var notificationDecision = windowKeyboardNotificationDecision(kind: .willChangeFrame, isRegularWidth: isTablet, deviceType: strongSelf.deviceMetrics.type, endFrame: keyboardFrame, screenHeight: keyboardScreenBounds.height)
                 if isTablet && keyboardFrame.isEmpty {
                     let currentInputHeight = (strongSelf.updatingLayout?.layout ?? strongSelf.windowLayout).inputHeight
                     if currentInputHeight == nil {
                         // Upstream 13.5 (#219): with no input height to clear an empty frame is ignored, so that it
                         // does not take over the transition of a pending size change.
                         notificationDecision = .keep
-                    } else if case .keep = notificationDecision, !tabletIgnoresEmptyKeyboardFrame(keyboardFrame, screenBounds: (notification.object as? UIScreen)?.bounds ?? UIScreen.main.bounds, currentInputHeight: currentInputHeight) {
+                    } else if case .keep = notificationDecision, !tabletIgnoresEmptyKeyboardFrame(keyboardFrame, screenBounds: keyboardScreenBounds, currentInputHeight: currentInputHeight) {
                         // Upstream 13.5 (#219): on other regular-width devices the hidden keyboard's zero-height frame
                         // at the bottom of the screen is measured, which clears the hardware-keyboard bar's height.
                         notificationDecision = .measure
@@ -867,9 +873,9 @@ public class Window1 {
                 
                 let screenHeight: CGFloat
                 var isWindowed = false
-                if keyboardFrame.width.isEqual(to: UIScreen.main.bounds.width) {
-                    let screenSize = UIScreen.main.bounds.size
-                    var portraitScreenSize = UIScreen.main.bounds.size
+                if keyboardFrame.width.isEqual(to: keyboardScreenBounds.width) {
+                    let screenSize = keyboardScreenBounds.size
+                    var portraitScreenSize = screenSize
                     if portraitScreenSize.width > portraitScreenSize.height {
                         portraitScreenSize = CGSize(width: portraitScreenSize.height, height: portraitScreenSize.width)
                     }
@@ -890,7 +896,7 @@ public class Window1 {
                         if isWindowed, let _ = minKeyboardY {
                             screenHeight = strongSelf.windowLayout.size.height
                         } else {
-                            screenHeight = UIScreen.main.bounds.height
+                            screenHeight = keyboardScreenBounds.height
                         }
                     } else {
                         screenHeight = strongSelf.windowLayout.size.height
@@ -900,9 +906,9 @@ public class Window1 {
                         screenHeight = strongSelf.windowLayout.size.height
                     } else {
                         if keyboardFrame.minX > 0.0 {
-                            screenHeight = UIScreen.main.bounds.height
+                            screenHeight = keyboardScreenBounds.height
                         } else {
-                            screenHeight = UIScreen.main.bounds.width
+                            screenHeight = keyboardScreenBounds.width
                         }
                     }
                 }
@@ -950,7 +956,7 @@ public class Window1 {
                 
                 var reappliesLayout = false
                 if let keyboardFrameEnd = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect {
-                    let screenBounds = (notification.object as? UIScreen)?.bounds ?? UIScreen.main.bounds
+                    let screenBounds = keyboardScreenBounds
                     let firstResponder = getFirstResponderAndAccessoryHeight(strongSelf.hostView.eventView).0
                     let responderHasInputViews = firstResponder?.inputView != nil || firstResponder?.inputAccessoryView != nil
                     let isBar = isHardwareKeyboardBar(keyboardFrame: keyboardFrameEnd, deviceType: strongSelf.deviceMetrics.type, responderHasInputViews: responderHasInputViews)
@@ -1013,7 +1019,7 @@ public class Window1 {
                 return
             }
             let keyboardFrameEnd = (notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect) ?? CGRect()
-            let screenBounds = (notification.object as? UIScreen)?.bounds ?? UIScreen.main.bounds
+            let screenBounds = (notification.object as? UIScreen)?.bounds ?? self.hostView.displayScreen.bounds
             let resetsBar = self.hardwareKeyboardBarInputHeight.keyboardWillHide(keyboardFrame: keyboardFrameEnd, screenBounds: screenBounds) && (self.updatingLayout?.layout ?? self.windowLayout).inputHeight != nil
             keyboardFrameLog("\(notification.name.rawValue) frame=\(keyboardFrameLogDescription(keyboardFrameEnd)) resetsBar=\(resetsBar)")
             if resetsBar {
@@ -1066,7 +1072,7 @@ public class Window1 {
                             
                             if let keyboardManager = strongSelf.keyboardManager {
                                 var updatedKeyboardHeight = keyboardManager.getCurrentKeyboardHeight()
-                                if strongSelf.deviceMetrics.type == .tablet, abs(strongSelf.windowLayout.size.height - UIScreen.main.bounds.height) > 41.0 {
+                                if strongSelf.deviceMetrics.type == .tablet, abs(strongSelf.windowLayout.size.height - strongSelf.hostView.displayScreen.bounds.height) > 41.0 {
                                     updatedKeyboardHeight = max(0.0, updatedKeyboardHeight - 24.0)
                                 }
                                 if !updatedKeyboardHeight.isEqual(to: initialInputHeight) {
@@ -1155,7 +1161,7 @@ public class Window1 {
     /// This only reassigns `deviceMetrics`; it does not refresh the window layout or trigger a
     /// layout pass — the first real layout pass picks the new metrics up.
     public func updateDeviceMetrics() {
-        self.deviceMetrics = DeviceMetrics(screenSize: UIScreen.main.bounds.size, scale: UIScreen.main.scale, statusBarHeight: self.statusBarHost?.statusBarFrame.height ?? 0.0, onScreenNavigationHeight: self.hostView.onScreenNavigationHeight)
+        self.deviceMetrics = DeviceMetrics(screenSize: self.hostView.displayScreen.bounds.size, scale: self.hostView.displayScreen.scale, statusBarHeight: self.statusBarHost?.statusBarFrame.height ?? 0.0, onScreenNavigationHeight: self.hostView.onScreenNavigationHeight)
     }
 
     private var forceBadgeHidden = true
@@ -1733,7 +1739,7 @@ public class Window1 {
                 }
                 
                 if self.deviceMetrics.type == .tablet, let onScreenNavigationHeight = self.hostView.onScreenNavigationHeight, onScreenNavigationHeight != self.deviceMetrics.onScreenNavigationHeight(inLandscape: false, systemOnScreenNavigationHeight: self.hostView.onScreenNavigationHeight) {
-                    self.deviceMetrics = DeviceMetrics(screenSize: UIScreen.main.bounds.size, scale: UIScreen.main.scale, statusBarHeight: statusBarHeight ?? 0.0, onScreenNavigationHeight: onScreenNavigationHeight)
+                    self.deviceMetrics = DeviceMetrics(screenSize: self.hostView.displayScreen.bounds.size, scale: self.hostView.displayScreen.scale, statusBarHeight: statusBarHeight ?? 0.0, onScreenNavigationHeight: onScreenNavigationHeight)
                 }
                 
                 let statusBarWasHidden = self.statusBarHidden

@@ -619,7 +619,7 @@ public class PeerInfoStoryGridScreen: ViewControllerComponentContainer {
         }
         moreBarButton.addTarget(self, action: #selector(self.morePressed), forControlEvents: .touchUpInside)
         
-        let doneBarButtonItem = UIBarButtonItem(title: presentationData.strings.Common_Done, style: .done, target: self, action: #selector(self.donePressed))
+        let doneBarButtonItem = UIBarButtonItem(title: presentationData.strings.Common_Done, style: .prominent, target: self, action: #selector(self.donePressed))
         self.doneBarButtonItem = doneBarButtonItem
         
         self.titleView = ChatTitleView(

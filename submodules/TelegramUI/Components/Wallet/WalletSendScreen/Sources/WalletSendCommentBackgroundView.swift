@@ -51,7 +51,7 @@ public final class WalletSendCommentBackgroundView: UIView {
         let imageSize = CGSize(width: hasTail ? size.width : min(size.width, maxCornerRadius * 2.0 + glowPadding * 2.0 + 1.0), height: size.height)
         let parameters = Parameters(
             size: imageSize,
-            scale: self.window?.screen.scale ?? UIScreen.main.scale,
+            scale: self.nanogramDisplayScale,
             maxCornerRadius: maxCornerRadius,
             minCornerRadius: minCornerRadius,
             incoming: incoming,

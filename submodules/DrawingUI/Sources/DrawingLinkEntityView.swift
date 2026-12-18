@@ -395,7 +395,7 @@ final class DrawingLinkEntitySelectionView: DrawingEntitySelectionView {
             handle.bounds = handleBounds
             handle.fillColor = UIColor(rgb: 0x0a60ff).cgColor
             handle.strokeColor = UIColor(rgb: 0xffffff).cgColor
-            handle.rasterizationScale = UIScreen.main.scale
+            handle.rasterizationScale = self.nanogramDisplayScale
             handle.shouldRasterize = true
             
             self.layer.addSublayer(handle)

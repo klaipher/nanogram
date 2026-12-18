@@ -260,8 +260,9 @@ final class NotificationItemContainerNode: ASDisplayNode {
         group.fillMode = .forwards
         group.isRemovedOnCompletion = false
         if #available(iOS 15.0, *) {
-            let frameRate = Float(UIScreen.main.maximumFramesPerSecond)
-            group.preferredFrameRateRange = CAFrameRateRange(minimum: 30.0, maximum: frameRate, preferred: frameRate)
+            let screen = self.isNodeLoaded ? self.view.window?.windowScene?.screen : nil
+            let frameRate = Float((screen ?? mainWindowScreen).maximumFramesPerSecond)
+            group.preferredFrameRateRange = CAFrameRateRange(minimum: min(30.0, frameRate), maximum: frameRate, preferred: frameRate)
         }
         group.completion = { [weak self] finished in
             if finished {

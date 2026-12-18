@@ -95,13 +95,13 @@ final class BoostHeaderItemNode: ItemListControllerHeaderItemNode {
         self.whiteTitleNode = ImmediateTextNode()
         self.whiteTitleNode.isUserInteractionEnabled = false
         self.whiteTitleNode.contentMode = .left
-        self.whiteTitleNode.contentsScale = UIScreen.main.scale
+        self.whiteTitleNode.contentsScale = mainWindowDisplayScale
         
         self.titleNode = ImmediateTextNode()
         self.titleNode.alpha = 0.0
         self.titleNode.isUserInteractionEnabled = false
         self.titleNode.contentMode = .left
-        self.titleNode.contentsScale = UIScreen.main.scale
+        self.titleNode.contentsScale = mainWindowDisplayScale
 
         super.init()
         

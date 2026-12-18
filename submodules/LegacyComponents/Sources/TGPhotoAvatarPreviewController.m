@@ -387,7 +387,8 @@ const CGFloat TGPhotoAvatarPreviewLandscapePanelSize = TGPhotoAvatarPreviewPanel
         return;
     }
     
-    _scrubberView.layer.rasterizationScale = [UIScreen mainScreen].scale;
+    CGFloat displayScale = _scrubberView.traitCollection.displayScale;
+    _scrubberView.layer.rasterizationScale = displayScale > 0 ? displayScale : UIGraphicsImageRendererFormat.preferredFormat.scale;
     _scrubberView.layer.shouldRasterize = true;
     
     [_cropView animateTransitionIn];

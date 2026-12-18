@@ -3455,7 +3455,7 @@ public final class MediaEditorScreenImpl: ViewController, MediaEditorScreen, UID
             controller.requestLayout(transition: .immediate)
             
             let mediaDimensions = subject.dimensions
-            let maxSide: CGFloat = 1920.0 / UIScreen.main.scale
+            let maxSide: CGFloat = 1920.0 / (self.isNodeLoaded ? self.view.nanogramDisplayScale : mainWindowDisplayScale)
             let fittedSize = mediaDimensions.cgSize.fitted(CGSize(width: maxSide, height: maxSide))
             let mediaEntity = DrawingMediaEntity(size: fittedSize)
             mediaEntity.position = CGPoint(x: storyDimensions.width / 2.0, y: storyDimensions.height / 2.0)

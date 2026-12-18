@@ -1182,7 +1182,7 @@ private final class ChatListItemAccessibilityCustomAction: UIAccessibilityCustom
     }
 }
 
-private let separatorHeight = 1.0 / UIScreen.main.scale
+private let separatorHeight = UIScreenPixel
 
 private final class CachedChatListSearchResult {
     let text: String

@@ -460,7 +460,7 @@ public final class ChatInputDictationSession {
         // A language found outside the candidates gets a locale here, which is also what the dictation records as its
         // language for next time.
         for label in route.languages where self.localeByLabel[label] == nil {
-            self.localeByLabel[label] = ChatInputDictationLanguages.locale(forLabel: label, transcribed: self.transcribed, region: Locale.current.regionCode)
+            self.localeByLabel[label] = ChatInputDictationLanguages.locale(forLabel: label, transcribed: self.transcribed, region: Locale.current.region?.identifier)
         }
         if case let .pack(pack, languages) = route {
             self.log("route \(route.firstLanguage): tinyasr \(pack.name)")

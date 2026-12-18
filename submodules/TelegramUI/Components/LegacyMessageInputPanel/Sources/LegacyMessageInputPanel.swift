@@ -333,7 +333,7 @@ public class LegacyMessageInputPanelNode: ASDisplayNode, TGCaptionPanelView {
         let presentationData = self.context.sharedContext.currentPresentationData.with { $0 }
         let theme = defaultDarkColorPresentationTheme
         let isLandscape = width > maxHeight
-        let deviceMetrics = DeviceMetrics(screenSize: CGSize(width: width, height: maxHeight), scale: UIScreen.main.scale, statusBarHeight: 0.0, onScreenNavigationHeight: nil)
+        let deviceMetrics = DeviceMetrics(screenSize: CGSize(width: width, height: maxHeight), scale: (self.isNodeLoaded ? self.view.nanogramDisplayScale : mainWindowDisplayScale), statusBarHeight: 0.0, onScreenNavigationHeight: nil)
         let standardInputHeight = deviceMetrics.standardInputHeight(inLandscape: isLandscape)
         let keyboardWasHidden = self.inputPanelExternalState.isKeyboardHidden
 

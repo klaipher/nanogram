@@ -16,7 +16,7 @@ static bool isRetina()
     static bool retina = false;
     if (!retinaInitialized)
     {
-        retina = [[UIScreen mainScreen] scale] > 1.9f;
+        retina = TGScreenScaling() > 1.9f;
         retinaInitialized = true;
     }
     return retina;
@@ -671,12 +671,7 @@ CGFloat TGRetinaCeil(CGFloat value)
 
 CGFloat TGScreenPixelFloor(CGFloat value)
 {
-    static CGFloat scale = 2.0f;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^
-    {
-        scale = [UIScreen mainScreen].scale;
-    });
+    CGFloat scale = TGScreenScaling();
     return CGFloor(value * scale) / scale;
 }
 
@@ -686,11 +681,11 @@ bool TGIsRetina()
     static bool initialized = false;
     if (!initialized)
     {
-        value = [[UIScreen mainScreen] scale] > 1.5f;
+        value = TGScreenScaling() > 1.5f;
         initialized = true;
         
         TGRetinaPixel = value ? 0.5f : 0.0f;
-        TGScreenPixel = 1.0f / [[UIScreen mainScreen] scale];
+        TGScreenPixel = 1.0f / TGScreenScaling();
     }
     return value;
 }
@@ -702,7 +697,7 @@ CGFloat TGScreenScaling()
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^
     {
-        value = [UIScreen mainScreen].scale;
+        value = UIGraphicsImageRendererFormat.preferredFormat.scale;
     });
     
     return value;

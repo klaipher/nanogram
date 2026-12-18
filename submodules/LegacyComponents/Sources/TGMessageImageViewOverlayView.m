@@ -1115,14 +1115,14 @@ const NSInteger TGMessageImageViewOverlayParticlesCount = 40;
         _contentLayer = [[TGMessageImageViewOverlayLayer alloc] init];
         _contentLayer.radius = 50.0f;
         _contentLayer.frame = CGRectMake(0.0f, 0.0f, 50.0f, 50.0f);
-        _contentLayer.contentsScale = [UIScreen mainScreen].scale;
+        _contentLayer.contentsScale = TGScreenScaling();
         [self.layer addSublayer:_contentLayer];
         
         _progressLayer = [[TGMessageImageViewOverlayLayer alloc] init];
         _progressLayer.radius = 50.0f;
         _progressLayer.frame = CGRectMake(0.0f, 0.0f, 50.0f, 50.0f);
         _progressLayer.anchorPoint = CGPointMake(0.5f, 0.5f);
-        _progressLayer.contentsScale = [UIScreen mainScreen].scale;
+        _progressLayer.contentsScale = TGScreenScaling();
         _progressLayer.hidden = true;
         [self.layer addSublayer:_progressLayer];
     }

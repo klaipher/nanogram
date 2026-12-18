@@ -216,7 +216,8 @@ final class StoryBlobLayer: MetalEngineSubjectLayer, MetalEngineSubject {
             return
         }
         
-        let drawableSize = CGSize(width: self.bounds.width * UIScreen.main.scale, height: self.bounds.height * UIScreen.main.scale)
+        let scale = mainWindowDisplayScale
+        let drawableSize = CGSize(width: self.bounds.width * scale, height: self.bounds.height * scale)
         
         context.renderToLayer(spec: RenderLayerSpec(size: RenderSize(width: Int(drawableSize.width), height: Int(drawableSize.height))), state: RenderState.self, layer: self, commands: { encoder, placement in
             let effectiveRect = placement.effectiveRect

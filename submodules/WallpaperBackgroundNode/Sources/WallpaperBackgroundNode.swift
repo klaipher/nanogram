@@ -2281,7 +2281,7 @@ public final class WallpaperPatternPrewarmer {
     /// size is not known ahead there) or when the pattern is stored already.
     public func prewarmChatPattern(wallpaper: TelegramWallpaper) {
         self.disposable.set(nil)
-        guard let size = WallpaperPatternPrewarmPlan.chatBackgroundSize(screenSize: UIScreen.main.bounds.size, isPhone: UIDevice.current.userInterfaceIdiom == .phone) else {
+        guard let size = WallpaperPatternPrewarmPlan.chatBackgroundSize(screenSize: mainWindowScreenBounds.size, isPhone: UIDevice.current.userInterfaceIdiom == .phone) else {
             return
         }
         let token = self.epoch.begin()

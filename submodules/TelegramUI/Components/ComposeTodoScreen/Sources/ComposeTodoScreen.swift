@@ -1826,7 +1826,7 @@ public class ComposeTodoScreen: ViewControllerComponentContainer, AttachmentCont
             self.navigationItem.setLeftBarButton(UIBarButtonItem(title: presentationData.strings.Common_Cancel, style: .plain, target: self, action: #selector(self.cancelPressed)), animated: false)
         }
         
-        let sendButtonItem = UIBarButtonItem(title: initialData.existingTodo != nil ? presentationData.strings.CreateTodo_Save : presentationData.strings.CreateTodo_Send, style: .done, target: self, action: #selector(self.sendPressed))
+        let sendButtonItem = UIBarButtonItem(title: initialData.existingTodo != nil ? presentationData.strings.CreateTodo_Save : presentationData.strings.CreateTodo_Send, style: .prominent, target: self, action: #selector(self.sendPressed))
         self.sendButtonItem = sendButtonItem
         if self._hasGlassStyle {
         

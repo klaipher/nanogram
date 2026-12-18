@@ -9,7 +9,7 @@ private extension UIColor {
     }
 }
 
-private let UIScreenScale = UIScreen.main.scale
+private let UIScreenScale = UIGraphicsImageRendererFormat.preferred().scale
 private func floorToScreenPixels(_ value: CGFloat) -> CGFloat {
     return floor(value * UIScreenScale) / UIScreenScale
 }

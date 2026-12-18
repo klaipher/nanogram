@@ -770,7 +770,8 @@ static UIImage *pagerLeftButtonHighlightedImage() {
     
     self.transform = transform;
     
-    self.layer.rasterizationScale = [[UIScreen mainScreen] scale];
+    CGFloat displayScale = view.traitCollection.displayScale;
+    self.layer.rasterizationScale = displayScale > 0 ? displayScale : TGScreenScaling();
     self.layer.shouldRasterize = true;
     
     self.alpha = 1.0f;

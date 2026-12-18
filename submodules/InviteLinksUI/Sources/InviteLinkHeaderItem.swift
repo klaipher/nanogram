@@ -86,12 +86,12 @@ class InviteLinkHeaderItemNode: ListViewItemNode {
         self.titleNode = TextNode()
         self.titleNode.isUserInteractionEnabled = false
         self.titleNode.contentMode = .left
-        self.titleNode.contentsScale = UIScreen.main.scale
+        self.titleNode.contentsScale = mainWindowDisplayScale
         
         self.textNode = TextNodeWithEntities()
         self.textNode.textNode.isUserInteractionEnabled = false
         self.textNode.textNode.contentMode = .left
-        self.textNode.textNode.contentsScale = UIScreen.main.scale
+        self.textNode.textNode.contentsScale = mainWindowDisplayScale
         
         self.animationNode = DefaultAnimatedStickerNodeImpl()
         

@@ -53,7 +53,7 @@ public class LocalizationListController: ViewController {
         
         super.init(navigationBarPresentationData: NavigationBarPresentationData(presentationData: self.presentationData))
         
-        self.editItem = UIBarButtonItem(title: "___done", style: .done, target: self, action: #selector(self.editPressed))
+        self.editItem = UIBarButtonItem(title: "___done", style: .prominent, target: self, action: #selector(self.editPressed))
         self.editItem.staysInRow = true
         self.doneItem = UIBarButtonItem(title: self.presentationData.strings.Common_Edit, style: .plain, target: self, action: #selector(self.editPressed))
         
@@ -108,7 +108,7 @@ public class LocalizationListController: ViewController {
         self.navigationItem.backBarButtonItem = UIBarButtonItem(title: self.presentationData.strings.Common_Back, style: .plain, target: nil, action: nil)
         self.controllerNode.updatePresentationData(self.presentationData)
         
-        let editItem = UIBarButtonItem(title: "___done", style: .done, target: self, action: #selector(self.editPressed))
+        let editItem = UIBarButtonItem(title: "___done", style: .prominent, target: self, action: #selector(self.editPressed))
         editItem.staysInRow = true
         let doneItem = UIBarButtonItem(title: self.presentationData.strings.Common_Edit, style: .plain, target: self, action: #selector(self.editPressed))
         if self.navigationItem.rightBarButtonItem === self.editItem {

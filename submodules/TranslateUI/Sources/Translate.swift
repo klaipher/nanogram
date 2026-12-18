@@ -352,7 +352,7 @@ private struct TranslationViewImpl: View {
     
     var body: some View {
         Text("ABC")
-        .onChange(of: self.externalCondition.shouldInvalidate) { _ in
+        .onChange(of: self.externalCondition.shouldInvalidate) {
             let firstTaskLanguagePair = self.taskContainer.with { taskContainer -> (String, String)? in
                 if let firstTask = taskContainer.tasks.first {
                     return (firstTask.fromLang, firstTask.toLang)

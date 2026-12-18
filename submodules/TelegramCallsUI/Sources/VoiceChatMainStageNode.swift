@@ -338,9 +338,9 @@ final class VoiceChatMainStageNode: ASDisplayNode {
             self.layer.cornerCurve = .continuous
         }
         
-        self.topFadeNode.view.layer.rasterizationScale = UIScreen.main.scale
+        self.topFadeNode.view.layer.rasterizationScale = self.topFadeNode.view.nanogramDisplayScale
         self.topFadeNode.view.layer.shouldRasterize = true
-        self.bottomFadeNode.view.layer.rasterizationScale = UIScreen.main.scale
+        self.bottomFadeNode.view.layer.rasterizationScale = self.bottomFadeNode.view.nanogramDisplayScale
         self.bottomFadeNode.view.layer.shouldRasterize = true
         
         let speakingEffectView = UIVisualEffectView(effect: UIBlurEffect(style: .dark))

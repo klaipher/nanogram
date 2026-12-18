@@ -120,7 +120,7 @@ struct TranslateScreenHostingView: View {
                     )
             }
         }
-            .onChange(of: presented) { newValue in
+            .onChange(of: presented) { _, newValue in
                 if newValue == false {
                     handler()
                 }

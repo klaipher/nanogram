@@ -14,7 +14,7 @@ private extension CGRect {
     }
 }
 
-private let separatorHeight: CGFloat = 1.0 / UIScreen.main.scale
+private let separatorHeight: CGFloat = UIScreenPixel
 private func tabBarItemImage(_ image: UIImage?, title: String, backgroundColor: UIColor, tintColor: UIColor, horizontal: Bool, imageMode: Bool, centered: Bool = false) -> (UIImage, CGFloat) {
     let font = horizontal ? Font.regular(13.0) : Font.medium(10.0)
     let titleSize = (title as NSString).boundingRect(with: CGSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude), options: [.usesLineFragmentOrigin], attributes: [NSAttributedString.Key.font: font], context: nil).size
@@ -487,7 +487,7 @@ class TabBarNode: ASDisplayNode, ASGestureRecognizerDelegate {
                     (image, imageContentWidth) = (UIImage(), 0.0)
                     
                     node.animationNode.isHidden = false
-                    let animationSize: Int = Int(51.0 * UIScreen.main.scale)
+                    let animationSize: Int = Int(51.0 * (self.isNodeLoaded ? self.view.nanogramDisplayScale : mainWindowDisplayScale))
                     node.animationNode.visibility = true
                     if !node.isSelected {
                         node.animationNode.setup(source: AnimatedStickerNodeLocalFileSource(name: item.item.animationName ?? ""), width: animationSize, height: animationSize, playbackMode: .once, mode: .direct(cachePathPrefix: nil))
@@ -562,7 +562,7 @@ class TabBarNode: ASDisplayNode, ASGestureRecognizerDelegate {
                     (image, imageContentWidth) = (UIImage(), 0.0)
                     
                     node.animationNode.isHidden = false
-                    let animationSize: Int = Int(51.0 * UIScreen.main.scale)
+                    let animationSize: Int = Int(51.0 * (self.isNodeLoaded ? self.view.nanogramDisplayScale : mainWindowDisplayScale))
                     node.animationNode.visibility = true
                     if !node.isSelected {
                         node.animationNode.setup(source: AnimatedStickerNodeLocalFileSource(name: item.item.animationName ?? ""), width: animationSize, height: animationSize, playbackMode: .once, mode: .direct(cachePathPrefix: nil))

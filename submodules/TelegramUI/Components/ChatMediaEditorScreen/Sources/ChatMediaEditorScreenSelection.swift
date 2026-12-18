@@ -220,7 +220,7 @@ extension ChatMediaEditorScreen.Node {
         guard let item = self.selectionStripItem(uniqueId) else {
             return nil
         }
-        let scale = self.view.window?.screen.scale ?? UIScreen.main.scale
+        let scale = self.view.nanogramDisplayScale
         let cellSize = self.selectionStripView?.cellSize ?? CGSize(width: 128.0, height: 128.0)
         let targetSize = CGSize(width: cellSize.width * scale, height: cellSize.height * scale)
         let thumbnail: Signal<UIImage?, NoError>

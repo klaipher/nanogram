@@ -3125,7 +3125,7 @@ public class ComposePollScreen: ViewControllerComponentContainer, AttachmentCont
             self.navigationItem.setLeftBarButton(UIBarButtonItem(title: presentationData.strings.Common_Cancel, style: .plain, target: self, action: #selector(self.cancelPressed)), animated: false)
         }
         
-        let sendButtonItem = UIBarButtonItem(title: presentationData.strings.CreatePoll_Create, style: .done, target: self, action: #selector(self.sendPressed))
+        let sendButtonItem = UIBarButtonItem(title: presentationData.strings.CreatePoll_Create, style: .prominent, target: self, action: #selector(self.sendPressed))
         self.sendButtonItem = sendButtonItem
         if self._hasGlassStyle {
         

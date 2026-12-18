@@ -117,7 +117,7 @@ private final class EnhanceLUTGeneratorPass: RenderPass {
         pipelineDescriptor.computeFunction = library.makeFunction(name: "enhanceGenerateLUT")
         
         do {
-            self.pipelineState = try device.makeComputePipelineState(descriptor: pipelineDescriptor, options: .argumentInfo, reflection: nil)
+            self.pipelineState = try device.makeComputePipelineState(descriptor: pipelineDescriptor, options: [], reflection: nil)
         } catch {
             Logger.shared.log("MediaEditor", "EnhanceRenderPass: failed to create pipeline state: \(error.localizedDescription)")
         }

@@ -140,7 +140,7 @@ public final class WalletTransferCardComponent: Component {
             let time = CACurrentMediaTime()
             let rotation = Double(WalletCardBackgroundMotion.shared.rotation(
                 at: time,
-                orientation: window.windowScene?.interfaceOrientation ?? .portrait
+                orientation: window.windowScene?.nanogramInterfaceOrientation() ?? .portrait
             ))
             let previousRotation = self.reflectionRotation.value
             if isResuming {

@@ -277,7 +277,7 @@ final class ContextMenuNode: ASDisplayNode {
         
         if !(self.blurred && self.isDark) {
             self.allowsGroupOpacity = true
-            self.layer.rasterizationScale = UIScreen.main.scale
+            self.layer.rasterizationScale = (self.isNodeLoaded ? self.view.nanogramDisplayScale : mainWindowDisplayScale)
             self.layer.shouldRasterize = true
         }
         self.layer.animateAlpha(from: 0.0, to: 1.0, duration: 0.1, completion: { [weak self] _ in
@@ -293,7 +293,7 @@ final class ContextMenuNode: ASDisplayNode {
     func animateOut(bounce: Bool, completion: @escaping () -> Void) {
         if !(self.blurred && self.isDark) {
             self.allowsGroupOpacity = true
-            self.layer.rasterizationScale = UIScreen.main.scale
+            self.layer.rasterizationScale = (self.isNodeLoaded ? self.view.nanogramDisplayScale : mainWindowDisplayScale)
             self.layer.shouldRasterize = true
         }
         self.layer.animateAlpha(from: 1.0, to: 0.0, duration: 0.2, removeOnCompletion: false, completion: { [weak self] _ in

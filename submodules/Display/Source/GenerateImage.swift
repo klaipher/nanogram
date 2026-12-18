@@ -18,7 +18,7 @@ public let deviceColorSpace: CGColorSpace = {
 
 private let grayscaleColorSpace = CGColorSpaceCreateDeviceGray()
 
-let deviceScale = UIScreen.main.scale
+let deviceScale = UIScreenScale
 
 public func generateImagePixel(_ size: CGSize, scale: CGFloat, pixelGenerator: (CGSize, UnsafeMutablePointer<UInt8>, Int) -> Void) -> UIImage? {
     guard let context = DrawingContext(size: size, scale: scale, opaque: false, clear: false) else {

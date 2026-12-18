@@ -164,7 +164,7 @@ public final class MessageWidgetInstance {
     /// bot's state it starts with, which `setState` changes.
     /// `limits`: widget-sandbox v0.3.0's counted caps, strict for every widget the app shows (compat: the stress kit's
     /// measuring runs). `cpuLimits`: its runtime limits, the product's for every widget the app shows.
-    public convenience init?(source: String, theme: Theme, stoppedLabel: String, maxMessageLength: Int, locale: String = "en-US", storage: MessageWidgetStorage = .empty, context: MessageWidgetContext = MessageWidgetContext(), state: MessageWidgetState = .empty, startsStopped: Bool = false, pool: MessageWidgetPool = .shared, waitPolicy: MessageWidgetWaitPolicy = .standard, turn: MessageWidgetTurn = .shared, scale: CGFloat = UIScreen.main.scale, limits: MessageWidgetLimitPolicy = .strict, cpuLimits: MessageWidgetCpuLimits = .product) {
+    public convenience init?(source: String, theme: Theme, stoppedLabel: String, maxMessageLength: Int, locale: String = "en-US", storage: MessageWidgetStorage = .empty, context: MessageWidgetContext = MessageWidgetContext(), state: MessageWidgetState = .empty, startsStopped: Bool = false, pool: MessageWidgetPool = .shared, waitPolicy: MessageWidgetWaitPolicy = .standard, turn: MessageWidgetTurn = .shared, scale: CGFloat = UIGraphicsImageRendererFormat.preferred().scale, limits: MessageWidgetLimitPolicy = .strict, cpuLimits: MessageWidgetCpuLimits = .product) {
         // Where it runs, then on which engine (isolation first: the extension always runs QuickJS).
         let engine = MessageWidgetEngine.engine(for: MessageWidgetIsolation.placement)
         let setup = WidgetCoreSetup(source: source, stoppedLabel: stoppedLabel, maxMessageLength: maxMessageLength, locale: locale, storage: storage, context: context, startsStopped: startsStopped, scale: scale, limits: limits, cpuLimits: cpuLimits, engine: engine)
@@ -173,7 +173,7 @@ public final class MessageWidgetInstance {
     }
 
     /// The widget on `transport`; the storage commits the transport posts to its sink reach `onStorageCommit`.
-    init?(transport: WidgetCoreTransport, theme: Theme, state: MessageWidgetState = .empty, startsStopped: Bool = false, pool: MessageWidgetPool = .shared, waitPolicy: MessageWidgetWaitPolicy = .standard, turn: MessageWidgetTurn = .shared, scale: CGFloat = UIScreen.main.scale) {
+    init?(transport: WidgetCoreTransport, theme: Theme, state: MessageWidgetState = .empty, startsStopped: Bool = false, pool: MessageWidgetPool = .shared, waitPolicy: MessageWidgetWaitPolicy = .standard, turn: MessageWidgetTurn = .shared, scale: CGFloat = UIGraphicsImageRendererFormat.preferred().scale) {
         self.startedStopped = startsStopped
         self.storageCommitSink = transport.commitSink
         self.state = state

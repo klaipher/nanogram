@@ -386,7 +386,7 @@ private final class LocationDistancePickerContentComponent: Component {
             if locale.identifier.hasSuffix("GB") {
                 return false
             }
-            return locale.usesMetricSystem
+            return locale.measurementSystem != .us
         }
         
         private func setupDistancesIfNeeded(component: LocationDistancePickerContentComponent) {

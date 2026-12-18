@@ -65,7 +65,7 @@ public final class SharedDisplayLinkDriver {
     /// The last frame's target timestamp and duration, for code that must land a change on a frame (a caught
     /// transition's swap). Nil before the first frame.
     public private(set) var lastTargetTimestamp: Double?
-    public private(set) var frameDuration: Double = 1.0 / Double(max(60, UIScreen.main.maximumFramesPerSecond))
+    public private(set) var frameDuration: Double = 1.0 / Double(max(60, mainWindowScreen.maximumFramesPerSecond))
 
 
     public enum FramesPerSecond: Comparable {
@@ -217,7 +217,7 @@ public final class SharedDisplayLinkDriver {
                 displayLink.add(to: .main, forMode: .common)
             }
             if #available(iOS 15.0, *) {
-                let maxFps = Float(UIScreen.main.maximumFramesPerSecond)
+                let maxFps = Float(mainWindowScreen.maximumFramesPerSecond)
                 // Our rule (60 or 30 Hz when the animations need no more), on iPads too (B-1).
                 let frameRateRange = sharedDisplayLinkFrameRateRange(requested: maxFramesPerSecond, displayMaxFramesPerSecond: maxFps, isTablet: isIpad)
                 

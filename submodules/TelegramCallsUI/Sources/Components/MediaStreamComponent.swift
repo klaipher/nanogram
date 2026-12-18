@@ -798,7 +798,7 @@ public final class MediaStreamComponent: CombinedComponent {
             
             let presentationData = call.accountContext.sharedContext.currentPresentationData.with { $0 }
             
-            let imageRenderScale = UIScreen.main.scale
+            let imageRenderScale = context.view.nanogramDisplayScale
             // The bottom rows span iPhone Duo's side strip; they keep clear only of a corner block at the bottom. In
             // portrait the sheet's bottom row stays symmetric, as before.
             let bottomInsets = environment.bottomEdgeSideInsets()

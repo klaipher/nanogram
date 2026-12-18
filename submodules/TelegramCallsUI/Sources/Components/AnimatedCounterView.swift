@@ -131,13 +131,13 @@ class AnimatedCharLayer: CATextLayer {
     
     override init() {
         super.init()
-        self.contentsScale = UIScreen.main.scale
+        self.contentsScale = mainWindowDisplayScale
         self.masksToBounds = false
     }
     
     override init(layer: Any) {
         super.init(layer: layer)
-        self.contentsScale = UIScreen.main.scale
+        self.contentsScale = mainWindowDisplayScale
         self.masksToBounds = false
     }
     

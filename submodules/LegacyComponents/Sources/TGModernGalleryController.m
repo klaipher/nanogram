@@ -28,9 +28,9 @@
 
 #define TGModernGalleryItemPadding 20.0f
 
-static void adjustFrameRate(CAAnimation *animation) {
+static void adjustFrameRate(CAAnimation *animation, UIView *view) {
     if (@available(iOS 15.0, *)) {
-        float maxFps = [UIScreen mainScreen].maximumFramesPerSecond;
+        float maxFps = view.window.windowScene.screen.maximumFramesPerSecond;
         if (maxFps > 61.0f) {
             float preferredFps = maxFps;
             if ([animation isKindOfClass:[CABasicAnimation class]]) {
@@ -941,7 +941,7 @@ static CGFloat transformRotation(CGAffineTransform transform)
     positionAnimation.removedOnCompletion = true;
     positionAnimation.fillMode = kCAFillModeForwards;
     positionAnimation.durationFactor = durationFactor;
-    adjustFrameRate(positionAnimation);
+    adjustFrameRate(positionAnimation, view);
     TGAnimationBlockDelegate *delegate = [[TGAnimationBlockDelegate alloc] initWithLayer:view.layer];
     delegate.completion = ^(BOOL finished)
     {
@@ -964,7 +964,7 @@ static CGFloat transformRotation(CGAffineTransform transform)
         scaleAnimation.removedOnCompletion = true;
         scaleAnimation.fillMode = kCAFillModeForwards;
         scaleAnimation.durationFactor = durationFactor;
-        adjustFrameRate(scaleAnimation);
+        adjustFrameRate(scaleAnimation, view);
         [view.layer addAnimation:scaleAnimation forKey:@"transform.scale.x"];
     }
     {
@@ -976,7 +976,7 @@ static CGFloat transformRotation(CGAffineTransform transform)
         scaleAnimation.removedOnCompletion = true;
         scaleAnimation.fillMode = kCAFillModeForwards;
         scaleAnimation.durationFactor = durationFactor;
-        adjustFrameRate(scaleAnimation);
+        adjustFrameRate(scaleAnimation, view);
         [view.layer addAnimation:scaleAnimation forKey:@"transform.scale.y"];
     }
     

@@ -109,17 +109,17 @@ class BotCheckoutHeaderItemNode: ListViewItemNode {
         self.titleNode = TextNode()
         self.titleNode.isUserInteractionEnabled = false
         self.titleNode.contentMode = .left
-        self.titleNode.contentsScale = UIScreen.main.scale
+        self.titleNode.contentsScale = mainWindowDisplayScale
         
         self.textNode = TextNode()
         self.textNode.isUserInteractionEnabled = false
         self.textNode.contentMode = .left
-        self.textNode.contentsScale = UIScreen.main.scale
+        self.textNode.contentsScale = mainWindowDisplayScale
         
         self.botNameNode = TextNode()
         self.botNameNode.isUserInteractionEnabled = false
         self.botNameNode.contentMode = .left
-        self.botNameNode.contentsScale = UIScreen.main.scale
+        self.botNameNode.contentsScale = mainWindowDisplayScale
         
         self.highlightedBackgroundNode = ASDisplayNode()
         self.highlightedBackgroundNode.isLayerBacked = true

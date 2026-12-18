@@ -822,7 +822,7 @@ public final class ChatMessageTransferBubbleContentNode: ChatMessageBubbleConten
         }
         let deviceRotation = WalletCardBackgroundMotion.shared.rotation(
             at: CACurrentMediaTime(),
-            orientation: window.windowScene?.interfaceOrientation ?? .portrait
+            orientation: window.windowScene?.nanogramInterfaceOrientation() ?? .portrait
         )
 
         let rotation: CGFloat
@@ -1163,7 +1163,7 @@ public final class ChatMessageTransferBubbleContentNode: ChatMessageBubbleConten
         }
 
         let sourceRect = self.amountNode.frame.insetBy(dx: -2.0, dy: -2.0).integral
-        let scale = UIScreen.main.scale
+        let scale = (self.isNodeLoaded ? self.view.nanogramDisplayScale : mainWindowDisplayScale)
         let width = Int(ceil(sourceRect.width * scale))
         let height = Int(ceil(sourceRect.height * scale))
         guard width > 0, height > 0,

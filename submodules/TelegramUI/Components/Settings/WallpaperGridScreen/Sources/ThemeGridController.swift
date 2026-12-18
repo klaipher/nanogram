@@ -114,7 +114,7 @@ public final class ThemeGridController: ViewController {
             if let isEmpty = self.isEmpty, isEmpty {
             } else {
                 if self.editingMode {
-                    let doneItem = UIBarButtonItem(title: "___done", style: .done, target: self, action: #selector(self.donePressed))
+                    let doneItem = UIBarButtonItem(title: "___done", style: .prominent, target: self, action: #selector(self.donePressed))
                     doneItem.staysInRow = true
                     self.navigationItem.rightBarButtonItem = doneItem
                 } else {
@@ -259,7 +259,7 @@ public final class ThemeGridController: ViewController {
                             strongSelf.navigationItem.setRightBarButton(nil, animated: true)
                         } else {
                             if strongSelf.editingMode {
-                                let doneItem = UIBarButtonItem(title: "___done", style: .done, target: strongSelf, action: #selector(strongSelf.donePressed))
+                                let doneItem = UIBarButtonItem(title: "___done", style: .prominent, target: strongSelf, action: #selector(strongSelf.donePressed))
                                 doneItem.staysInRow = true
                                 strongSelf.navigationItem.rightBarButtonItem = doneItem
                             } else {
@@ -450,7 +450,7 @@ public final class ThemeGridController: ViewController {
     
     @objc func editPressed() {
         self.editingMode = true
-        let doneItem = UIBarButtonItem(title: "___done", style: .done, target: self, action: #selector(self.donePressed))
+        let doneItem = UIBarButtonItem(title: "___done", style: .prominent, target: self, action: #selector(self.donePressed))
         doneItem.staysInRow = true
         self.navigationItem.setRightBarButton(doneItem, animated: true)
         self.controllerNode.updateState { state in

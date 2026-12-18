@@ -81,7 +81,7 @@ private final class ShutterBlobLayer: MetalEngineSubjectLayer, MetalEngineSubjec
         guard let parameters = self.parameters else {
             return
         }
-        let scale = UIScreen.main.scale
+        let scale = mainWindowDisplayScale
         let renderSize = RenderSize(width: Int(self.bounds.width * scale), height: Int(self.bounds.height * scale))
         if renderSize.width <= 0 || renderSize.height <= 0 {
             return

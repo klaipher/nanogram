@@ -44,7 +44,7 @@ func navigationBarButton(for item: UIBarButtonItem) -> NavigationBarComponent.Bu
     } else if let image = item.image {
         content = .image(image)
     } else {
-        content = .text(title: item.title ?? "", isBold: item.style == .done)
+        content = .text(title: item.title ?? "", isBold: item.style == .prominent)
     }
     let overflow = navigationBarItemLabel(item).map { label in
         return NavigationBarComponent.OverflowInfo(title: label, iconName: nil, priority: 0, image: item.image)

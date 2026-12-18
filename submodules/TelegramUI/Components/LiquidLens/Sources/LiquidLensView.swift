@@ -118,7 +118,7 @@ private func makeLensKeyframeAnimation(keyPath: String, values: [Any], times: [D
     animation.fillMode = .both
     animation.isRemovedOnCompletion = true
     if #available(iOS 15.0, *) {
-        let maxFps = Float(UIScreen.main.maximumFramesPerSecond)
+        let maxFps = Float(mainWindowScreen.maximumFramesPerSecond)
         if maxFps > 61.0 {
             animation.preferredFrameRateRange = CAFrameRateRange(minimum: 30.0, maximum: maxFps, preferred: maxFps)
         }

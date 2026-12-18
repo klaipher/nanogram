@@ -119,7 +119,7 @@ class VoiceChatActionItemNode: ListViewItemNode {
         self.titleNode = TextNode()
         self.titleNode.isUserInteractionEnabled = false
         self.titleNode.contentMode = .left
-        self.titleNode.contentsScale = UIScreen.main.scale
+        self.titleNode.contentsScale = mainWindowDisplayScale
         
         self.iconNode = ASImageNode()
         self.iconNode.isLayerBacked = true

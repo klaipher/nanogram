@@ -325,7 +325,10 @@ private final class NativeWindow: UIWindow, WindowHost {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        
+        self.registerForTraitChanges([UITraitDisplayScale.self]) { (window: NativeWindow, _: UITraitCollection) in
+            mainWindowScaleSnapshot.update(window, scale: window.traitCollection.displayScale)
+        }
+
         if let gestureRecognizers = self.gestureRecognizers {
             for recognizer in gestureRecognizers {
                 recognizer.delaysTouchesBegan = false
@@ -354,6 +357,10 @@ private final class NativeWindow: UIWindow, WindowHost {
                 self.touchRelease.sceneDidActivate()
             }
         }
+    }
+
+    deinit {
+        mainWindowScaleSnapshot.clear(self)
     }
 
     override func sendEvent(_ event: UIEvent) {
@@ -434,7 +441,7 @@ private final class NativeWindow: UIWindow, WindowHost {
 }
 
 public func nativeWindowHostView() -> (UIWindow & WindowHost, WindowHostView) {
-    let window = NativeWindow(frame: UIScreen.main.bounds)
+    let window = NativeWindow(frame: mainWindowScreenBounds)
     registerMainWindowForScreenBounds(window)
     
     let rootViewController = WindowRootViewController()
