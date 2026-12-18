@@ -504,28 +504,31 @@ public final class OngoingCallVideoCapturer {
             #if targetEnvironment(simulator)
             self.impl = OngoingCallThreadLocalContextVideoCapturer.withExternalSampleBufferProvider()
             let imageSize = CGSize(width: 600.0, height: 800.0)
-            UIGraphicsBeginImageContextWithOptions(imageSize, true, 1.0)
             let sourceImage: UIImage?
             let imagePath = NSTemporaryDirectory() + "frontCameraImage.jpg"
             if let data = try? Data(contentsOf: URL(fileURLWithPath: imagePath)), let image = UIImage(data: data) {
                 sourceImage = image
             } else {
-                sourceImage = UIImage(bundleImageName: "Camera/SelfiePlaceholder")!
+                sourceImage = UIImage(bundleImageName: "Camera/SelfiePlaceholder")
             }
-            if let sourceImage {
-                sourceImage.draw(in: CGRect(origin: CGPoint(), size: imageSize))
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1.0
+            format.opaque = true
+            format.preferredRange = .standard
+            let image = UIGraphicsImageRenderer(size: imageSize, format: format).image { context in
+                let rect = CGRect(origin: .zero, size: imageSize)
+                if let sourceImage {
+                    sourceImage.draw(in: rect)
+                } else {
+                    context.cgContext.setFillColor(UIColor.black.cgColor)
+                    context.cgContext.fill(rect)
+                }
             }
-            let image = UIGraphicsGetImageFromCurrentImageContext()
-            UIGraphicsEndImageContext()
             self.simulatedVideoTimer = Foundation.Timer.scheduledTimer(withTimeInterval: 1.0 / 30.0, repeats: true, block: { [weak self] _ in
-                guard let self else {
+                guard let self, let sampleBuffer = image.cmSampleBuffer else {
                     return
                 }
-                if #available(iOS 13.0, *) {
-                    if let image, let sampleBuffer = image.cmSampleBuffer {
-                        self.injectSampleBuffer(sampleBuffer, rotation: .up, completion: {})
-                    }
-                }
+                self.injectSampleBuffer(sampleBuffer, rotation: .up, completion: {})
             })
             #else
             self.impl = OngoingCallThreadLocalContextVideoCapturer(deviceId: "", keepLandscape: keepLandscape)

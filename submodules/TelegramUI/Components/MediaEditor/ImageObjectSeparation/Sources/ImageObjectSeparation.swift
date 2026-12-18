@@ -398,12 +398,9 @@ private extension UIImage {
 }
 
 private func scaleImageToPixelSize(image: UIImage, size: CGSize) -> UIImage? {
-    UIGraphicsBeginImageContextWithOptions(size, true, 1.0)
-    image.draw(in: CGRect(origin: CGPoint(), size: size), blendMode: .copy, alpha: 1.0)
-    let result = UIGraphicsGetImageFromCurrentImageContext()
-    UIGraphicsEndImageContext()
-    
-    return result
+    return renderStandardImage(size: size, scale: 1.0, opaque: true) { _ in
+        image.draw(in: CGRect(origin: .zero, size: size), blendMode: .copy, alpha: 1.0)
+    }
 }
 
 private func buffer(from image: UIImage) -> CVPixelBuffer? {

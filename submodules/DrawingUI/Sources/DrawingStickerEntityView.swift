@@ -135,11 +135,9 @@ public class DrawingStickerEntityView: DrawingEntityView {
     func getRenderImage() -> UIImage? {
         if case let .file(_, type) = self.stickerEntity.content, case .reaction = type {
             let rect = self.bounds
-            UIGraphicsBeginImageContextWithOptions(rect.size, false, 2.0)
-            self.drawHierarchy(in: rect, afterScreenUpdates: true)
-            let image = UIGraphicsGetImageFromCurrentImageContext()
-            UIGraphicsEndImageContext()
-            return image
+            return renderStandardImage(size: rect.size, scale: 2.0) { _ in
+                self.drawHierarchy(in: rect, afterScreenUpdates: true)
+            }
         } else if case .message = self.stickerEntity.content {
             return self.animatedImageView?.image
         } else if case .gift = self.stickerEntity.content {
@@ -950,7 +948,7 @@ final class DrawingStickerEntitySelectionView: DrawingEntitySelectionView {
             handle.bounds = handleBounds
             handle.fillColor = UIColor(rgb: 0x0a60ff).cgColor
             handle.strokeColor = UIColor(rgb: 0xffffff).cgColor
-            handle.rasterizationScale = UIScreen.main.scale
+            handle.rasterizationScale = self.nanogramDisplayScale
             handle.shouldRasterize = true
             
             self.layer.addSublayer(handle)

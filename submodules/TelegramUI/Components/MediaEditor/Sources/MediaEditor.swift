@@ -2550,7 +2550,7 @@ public func videoFrames(asset: AVAsset?, count: Int, initialPlaceholder: UIImage
 
     var imageGenerator: AVAssetImageGenerator?
     if let asset {
-        let scale = UIScreen.main.scale
+        let scale = mainWindowDisplayScale
         
         imageGenerator = AVAssetImageGenerator(asset: asset)
         imageGenerator?.maximumSize = CGSize(width: 48.0 * scale, height: 36.0 * scale)

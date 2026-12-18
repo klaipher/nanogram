@@ -374,11 +374,9 @@ public final class DrawingLocationEntityView: DrawingEntityView, UITextViewDeleg
     
     func getRenderImage() -> UIImage? {
         let rect = self.bounds
-        UIGraphicsBeginImageContextWithOptions(rect.size, false, 2.0)
-        self.drawHierarchy(in: rect, afterScreenUpdates: true)
-        let image = UIGraphicsGetImageFromCurrentImageContext()
-        UIGraphicsEndImageContext()
-        return image
+        return renderStandardImage(size: rect.size, scale: 2.0) { _ in
+            self.drawHierarchy(in: rect, afterScreenUpdates: true)
+        }
     }
     
     func getRenderSubEntities() -> [DrawingEntity] {
@@ -414,7 +412,7 @@ final class DrawingLocationEntitySelectionView: DrawingEntitySelectionView {
             handle.bounds = handleBounds
             handle.fillColor = UIColor(rgb: 0x0a60ff).cgColor
             handle.strokeColor = UIColor(rgb: 0xffffff).cgColor
-            handle.rasterizationScale = UIScreen.main.scale
+            handle.rasterizationScale = self.nanogramDisplayScale
             handle.shouldRasterize = true
             
             self.layer.addSublayer(handle)
