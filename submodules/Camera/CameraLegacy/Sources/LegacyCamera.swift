@@ -564,7 +564,7 @@ private final class CameraContext {
         let previewViews = [self.simplePreviewView, self.secondaryPreviewView]
         Queue.mainQueue().async {
             for previewView in previewViews {
-                previewView?.updateOrientation()
+                previewView?.updateOrientation(force: true)
             }
         }
     }
@@ -646,7 +646,7 @@ private final class CameraContext {
             return .complete()
             #endif
         }
-        let orientation = captureOrientation?.avCaptureVideoOrientation ?? self.simplePreviewView?.videoPreviewLayer.connection?.videoOrientation ?? .portrait
+        let orientation = captureOrientation?.avCaptureVideoOrientation ?? self.simplePreviewView?.captureOrientation ?? .portrait
         if let additionalDeviceContext = self.additionalDeviceContext {
             let dualPosition = self.positionValue
             return combineLatest(
@@ -687,7 +687,7 @@ private final class CameraContext {
         self.lastSnapshotTimestamp = timestamp
         self.lastAdditionalSnapshotTimestamp = timestamp
         
-        let previewOrientation = self.simplePreviewView?.videoPreviewLayer.connection?.videoOrientation ?? .portrait
+        let previewOrientation = self.simplePreviewView?.captureOrientation ?? .portrait
         if self.initialConfiguration.isRoundVideo {
             return mainDeviceContext.output.startRecording(mode: .roundVideo, orientation: cameraRecordsRoundVideoInPreviewOrientation ? previewOrientation : .portrait, additionalOutput: self.additionalDeviceContext?.output)
         } else {

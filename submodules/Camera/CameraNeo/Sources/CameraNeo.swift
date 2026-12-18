@@ -751,8 +751,8 @@ final class CameraNeo: NSObject, CameraProtocol {
         }
         self.updateActiveDeviceState()
         DispatchQueue.main.async { [weak self] in
-            self?.previewView?.updateOrientation()
-            self?.secondaryPreviewView?.updateOrientation()
+            self?.previewView?.updateOrientation(force: true)
+            self?.secondaryPreviewView?.updateOrientation(force: true)
         }
     }
 
@@ -1265,7 +1265,7 @@ final class CameraNeo: NSObject, CameraProtocol {
         // The new input gives the preview a new connection, which starts in portrait (not the body's orientation on
         // iPhone Duo's inner screen).
         DispatchQueue.main.async { [weak self] in
-            self?.previewView?.updateOrientation()
+            self?.previewView?.updateOrientation(force: true)
         }
     }
 

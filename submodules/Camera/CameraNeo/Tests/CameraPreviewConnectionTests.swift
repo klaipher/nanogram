@@ -1,5 +1,6 @@
 import XCTest
 import AVFoundation
+import Camera
 import SwiftSignalKit
 @testable import CameraNeo
 
@@ -124,7 +125,13 @@ final class CameraPreviewConnectionTests: XCTestCase {
         XCTAssertLessThan(CACurrentMediaTime() - start, 0.5)
         release.signal()
         queue.sync {}
-        XCTAssertEqual(view.captureOrientation, view.videoPreviewLayer.connection?.videoOrientation)
+        let connection = try XCTUnwrap(view.videoPreviewLayer.connection)
+        XCTAssertEqual(view.captureOrientation, .portrait)
+        if #available(iOS 27.0, *) {
+            let coordinator = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: nil)
+            let angle = coordinator.videoRotationAngleRelative(toDeviceOrientation: view.captureOrientation)
+            XCTAssertEqual(connection.videoRotationAngle, angle)
+        }
     }
 
     func testOnlyTheLatestOrientationIsAppliedWhenTheQueueWasBusy() {
@@ -145,6 +152,30 @@ final class CameraPreviewConnectionTests: XCTestCase {
         queue.sync {
             XCTAssertEqual(applied.last, .landscapeRight)
             XCTAssertEqual(Set(applied), [.landscapeRight])
+        }
+    }
+}
+
+
+extension CameraPreviewConnectionTests {
+    func testDeviceRelativePreviewAngles() throws {
+        guard #available(iOS 27.0, *) else { throw XCTSkip("Device-relative rotation requires iOS 27") }
+        let session = AVCaptureSession()
+        guard let device = AVCaptureDevice.default(for: .video),
+              let input = try? AVCaptureDeviceInput(device: device), session.canAddInput(input) else {
+            throw XCTSkip("No camera device")
+        }
+        session.addInput(input)
+        let layer = AVCaptureVideoPreviewLayer(session: session)
+        let connection = try XCTUnwrap(layer.connection)
+        let coordinator = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: nil)
+        for orientation in [AVCaptureVideoOrientation.portrait, .landscapeLeft, .portraitUpsideDown, .landscapeRight] {
+            let request = CameraPreviewRotation()
+            let angle = coordinator.videoRotationAngleRelative(toDeviceOrientation: orientation)
+            var applied = false
+            request.apply(to: layer, orientation: orientation, queue: nil, isStopped: { false }, didApply: { applied = true })
+            XCTAssertEqual(applied, connection.isVideoRotationAngleSupported(angle))
+            if applied { XCTAssertEqual(connection.videoRotationAngle, angle) }
         }
     }
 }

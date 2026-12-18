@@ -255,15 +255,11 @@ final class CameraOutput: NSObject {
     }
     
     func takePhoto(orientation: AVCaptureVideoOrientation, flashMode: AVCaptureDevice.FlashMode) -> Signal<PhotoCaptureResult, NoError> {
-        var mirror = false
-        if let connection = self.photoOutput.connection(with: .video) {
-            connection.videoOrientation = orientation
-            
-            if #available(iOS 13.0, *) {
-                mirror = connection.inputPorts.first?.sourceDevicePosition == .front
-            }
-        }
-        
+        // AVCapturePhotoOutput records connection rotation as EXIF. Both the encoded
+        // and pixel-buffer paths in PhotoCaptureContext orient the original pixels
+        // explicitly using the requested body orientation and front-camera mirroring.
+        let mirror = self.photoOutput.connection(with: .video)?.inputPorts.first?.sourceDevicePosition == .front
+
         let isEncodedPhoto = self.captureMode == .photo
         let settings: AVCapturePhotoSettings
         if isEncodedPhoto {

@@ -47,7 +47,7 @@ extension AVPlayer {
 }
 
 func mediaEditorPreviewRotation(_ asset: AVAsset) async -> TextureRotation {
-    guard !Task.isCancelled, let track = try? await asset.loadTracks(withMediaType: .video).first,
+    guard !Task.isCancelled, let track = try? await asset.load(.tracks).first(where: { $0.mediaType == .video }),
           !Task.isCancelled, let transform = try? await track.load(.preferredTransform) else {
         return .rotate0Degrees
     }

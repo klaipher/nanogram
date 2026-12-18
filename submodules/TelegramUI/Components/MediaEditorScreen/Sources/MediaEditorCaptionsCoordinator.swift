@@ -70,7 +70,7 @@ public final class MediaEditorCaptionsCoordinator {
         guard let mediaEditor = self.mediaEditor(), let entitiesView = self.entitiesView() else {
             return false
         }
-        guard mediaEditor.sourceIsVideo, let asset = mediaEditor.mainVideoAsset, !asset.tracks(withMediaType: .audio).isEmpty else {
+        guard mediaEditor.sourceIsVideo, mediaEditor.mainVideoHasAudio else {
             return false
         }
         var isOfferedOnDevice = ChatInputDictationModels.isOfferedOnDevice(context: self.context)

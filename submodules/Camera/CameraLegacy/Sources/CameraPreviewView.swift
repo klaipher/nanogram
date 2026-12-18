@@ -93,7 +93,13 @@ final class LegacyCameraSimplePreviewView: UIView, CameraSimplePreviewView {
 
     private let orientationState = OrientationState()
 
-    func updateOrientation() {
+    var captureOrientation: AVCaptureVideoOrientation {
+        return self.orientationState.latest(or: .portrait)
+    }
+
+    private var rotationRequest: CameraPreviewRotation?
+
+    func updateOrientation(force: Bool = false) {
         let windowScene = self.window?.windowScene ?? UIApplication.shared.connectedScenes.first(where: { $0 is UIWindowScene }) as? UIWindowScene
         let interfaceOrientation = CameraTabletPolicy.interfaceOrientation(of: windowScene)
         // The window's orientation is measured against its screen, the connection's against the body that holds the
@@ -102,21 +108,18 @@ final class LegacyCameraSimplePreviewView: UIView, CameraSimplePreviewView {
         let videoOrientation = CameraVideoOrientation(interfaceOrientation: CameraVideoOrientation(interfaceOrientation), screenPortrait: CameraVideoOrientation(screenPortraitDeviceOrientationForWindow(size: windowSize))).avCaptureVideoOrientation
         let layer = self.videoPreviewLayer
         let state = self.orientationState
-        if state.request(videoOrientation) {
-            let change: () -> Void = { [weak layer] in
-                guard let connection = layer?.connection, connection.isVideoOrientationSupported else {
-                    return
-                }
+        if state.request(videoOrientation) || force {
+            let queue = self.connectionQueue
+            let request = CameraPreviewRotation()
+            self.rotationRequest = request
+            let change: () -> Void = { [weak layer, weak request] in
+                guard let layer, let request else { return }
                 let latest = state.latest(or: videoOrientation)
-                if connection.videoOrientation != latest {
-                    CATransaction.begin()
-                    CATransaction.setDisableActions(true)
-                    connection.videoOrientation = latest
-                    CATransaction.commit()
+                request.apply(to: layer, orientation: latest, queue: queue, isStopped: { false }) {
+                    state.markApplied(latest)
                 }
-                state.markApplied(latest)
             }
-            if let queue = self.connectionQueue {
+            if let queue {
                 queue.async(execute: change)
             } else {
                 change()
@@ -212,7 +215,7 @@ final class LegacyCameraSimplePreviewView: UIView, CameraSimplePreviewView {
             }
         }
         if self.window != nil {
-            self.updateOrientation()
+            self.updateOrientation(force: true)
         }
     }
     
@@ -255,6 +258,7 @@ final class LegacyCameraSimplePreviewView: UIView, CameraSimplePreviewView {
     }
     
     func invalidate() {
+        self.rotationRequest = nil
         self.videoPreviewLayer.session = nil
     }
     

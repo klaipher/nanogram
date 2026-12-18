@@ -8545,16 +8545,21 @@ public final class MediaEditorScreenImpl: ViewController, MediaEditorScreen, UID
                 fatalError()
             }
             
-            let _ = (exportSubject
-            |> deliverOnMainQueue).start(next: { [weak self] exportSubject in
+            let preparation = MetaDisposable()
+            self.exportDisposable.set(preparation)
+            preparation.set((exportSubject
+            |> mapToSignal { subject -> Signal<(MediaEditorVideoExport.Subject, Double), NoError> in
+                if !isSticker, case let .video(video, _) = subject {
+                    return mediaEditorTrackDuration(video) |> map { (subject, $0) }
+                }
+                return .single((subject, 0.0))
+            }
+            |> deliverOnMainQueue).start(next: { [weak self] exportSubject, assetDuration in
                 guard let self else {
                     return
                 }
                 var values = mediaEditor.values
-                var duration: Double = 0.0
-                if case let .video(video, _) = exportSubject {
-                    duration = video.duration.seconds
-                }
+                var duration = assetDuration
                 if isSticker {
                     duration = self.preferredStickerDuration()
                     if case .sticker = subject {
@@ -8602,7 +8607,7 @@ public final class MediaEditorScreenImpl: ViewController, MediaEditorScreen, UID
                         }
                     }
                 }))
-            })
+            }))
         } else {
             if let resultTexture = mediaEditor.resultTexture() {
                 Queue.concurrentDefaultQueue().async {

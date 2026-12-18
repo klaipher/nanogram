@@ -18,13 +18,33 @@ final class CameraCollage {
         enum Content {
             case pending(CameraCollage.State.Item.Content.Placeholder?)
             case image(UIImage)
-            case video(asset: AVAsset, thumbnail: UIImage?, duration: Double, source: CameraCollage.State.Item.Content.VideoSource)
+            case video(asset: AVAsset, thumbnail: UIImage?, metadata: CollageVideoMetadata, source: CameraCollage.State.Item.Content.VideoSource)
             case failed
         }
         
         private var internalContent: Content
         private(set) var originalImageAssetIdentifier: String?
         private var disposable: Disposable?
+        private let videoDownload = MetaDisposable()
+        private let videoMetadata = MetaDisposable()
+        private var imageRequest: PHImageRequestID?
+
+        private func loadVideo(_ asset: AVAsset, thumbnail: UIImage?, duration: Double, source: State.Item.Content.VideoSource, contentUpdated: @escaping () -> Void) {
+            let metadata = Signal<CollageVideoMetadata, NoError> { subscriber in
+                let task = Task.detached(priority: .userInitiated) {
+                    if let value = await CollageVideoMetadata.load(asset, recordedDuration: duration), !Task.isCancelled {
+                        subscriber.putNext(value)
+                        subscriber.putCompletion()
+                    }
+                }
+                return ActionDisposable { task.cancel() }
+            }
+            self.videoMetadata.set((metadata |> deliverOnMainQueue).start(next: { [weak self] value in
+                guard let self else { return }
+                self.internalContent = .video(asset: asset, thumbnail: thumbnail, metadata: value, source: source)
+                contentUpdated()
+            }))
+        }
         
         init(result: Signal<CameraScreenImpl.Result, NoError>, snapshotView: UIView?, contentUpdated: @escaping () -> Void) {
             self.internalContent = .pending(snapshotView.flatMap { .view($0) })
@@ -43,10 +63,9 @@ final class CameraCollage {
                 case let .video(video):
                     self.internalContent = .pending(video.coverImage.flatMap { .image($0) })
                     contentUpdated()
-                    Queue.mainQueue().after(0.05, {
+                    Queue.mainQueue().after(0.05, { [weak self] in
                         let asset = AVURLAsset(url: URL(fileURLWithPath: video.videoPath))
-                        self.internalContent = .video(asset: asset, thumbnail: video.coverImage, duration: video.duration, source: .file(video.videoPath))
-                        contentUpdated()
+                        self?.loadVideo(asset, thumbnail: video.coverImage, duration: video.duration, source: .file(video.videoPath), contentUpdated: contentUpdated)
                     })
                case let .asset(asset):
                     let targetSize = CGSize(width: 256.0, height: 256.0)
@@ -55,7 +74,7 @@ final class CameraCollage {
                     options.deliveryMode = deliveryMode
                     options.isNetworkAccessAllowed = true
                     
-                    PHImageManager.default().requestImage(
+                    self.imageRequest = PHImageManager.default().requestImage(
                         for: asset,
                         targetSize: targetSize,
                         contentMode: .aspectFit,
@@ -73,14 +92,13 @@ final class CameraCollage {
                                 // Must go through the shared loader: an iCloud-evicted video
                                 // yields no AVAsset without network access, and the slot would
                                 // stay on its placeholder forever.
-                                let _ = (assetVideoAsset(asset)
+                                self.videoDownload.set((assetVideoAsset(asset)
                                 |> deliverOnMainQueue).start(next: { [weak self] result in
                                     guard let self, case let .result(avAsset) = result else {
                                         return
                                     }
-                                    self.internalContent = .video(asset: avAsset, thumbnail: nil, duration: 0.0, source: .asset(asset))
-                                    contentUpdated()
-                                })
+                                    self.loadVideo(avAsset, thumbnail: nil, duration: 0.0, source: .asset(asset), contentUpdated: contentUpdated)
+                                }))
                             }
                         }
                     )
@@ -92,6 +110,9 @@ final class CameraCollage {
                   
         deinit {
             self.disposable?.dispose()
+            if let imageRequest { PHImageManager.default().cancelImageRequest(imageRequest) }
+            self.videoDownload.dispose()
+            self.videoMetadata.dispose()
         }
         
         var content: State.Item.Content? {
@@ -100,8 +121,8 @@ final class CameraCollage {
                 return .pending(placeholder)
             case let .image(image):
                 return .image(image)
-            case let .video(asset, thumbnail, duration, source):
-                return .video(asset, thumbnail, duration, source)
+            case let .video(asset, thumbnail, metadata, source):
+                return .video(asset, thumbnail, metadata, source)
             case .failed:
                 return nil
             }
@@ -125,7 +146,7 @@ final class CameraCollage {
                 case camera
                 case pending(Placeholder?)
                 case image(UIImage)
-                case video(AVAsset, UIImage?, Double, VideoSource)
+                case video(AVAsset, UIImage?, CollageVideoMetadata, VideoSource)
             }
             
             var uniqueId: Int64
@@ -353,19 +374,15 @@ final class CameraCollage {
                     source = .image(image, assetIdentifier: self.getItem(id: item.uniqueId)?.originalImageAssetIdentifier)
                     dimensions = CGSize(width: image.size.width * image.scale, height: image.size.height * image.scale)
                     duration = 0.0
-                case let .video(asset, _, itemDuration, videoSource):
+                case let .video(_, _, metadata, videoSource):
                     switch videoSource {
                     case let .file(path):
                         source = .videoFile(path)
                     case let .asset(asset):
                         source = .videoAsset(asset)
                     }
-                    if let track = asset.tracks(withMediaType: .video).first {
-                        dimensions = CGRect(origin: .zero, size: track.naturalSize).applying(track.preferredTransform).size
-                    } else {
-                        dimensions = size
-                    }
-                    duration = itemDuration > 0.0 ? itemDuration : asset.duration.seconds
+                    dimensions = metadata.exportSize ?? size
+                    duration = metadata.duration
                 default:
                     return .complete()
                 }
@@ -803,7 +820,7 @@ final class CameraCollageView: UIView, UIGestureRecognizerDelegate {
                 } else {
                     transition.setFrame(view: imageView, frame: CGRect(origin: .zero, size: dimensions))
                 }
-            case let .video(asset, _, _, _):
+            case let .video(asset, _, metadata, _):
                 if let cameraContainerView = self.cameraContainerView {
                     cameraContainerView.removeFromSuperview()
                     self.cameraContainerView = nil
@@ -859,7 +876,7 @@ final class CameraCollageView: UIView, UIGestureRecognizerDelegate {
                     added = true
                 }
                 
-                let dimensions = (asset.videoDimensions ?? CGSize(width: 1.0, height: 1.0)).aspectFilled(size)
+                let dimensions = (metadata.previewSize ?? CGSize(width: 1.0, height: 1.0)).aspectFilled(size)
                 if added || sizeUpdated {
                     self.updateContentLayout(dimensions: dimensions, cropState: added ? nil : previousCropState)
                 } else if let videoLayer = self.videoLayer {
@@ -1661,18 +1678,6 @@ private final class CollageContextExtractedContentSource: ContextExtractedConten
     
     func putBack() -> ContextControllerPutBackViewInfo? {
         return ContextControllerPutBackViewInfo(contentAreaInScreenSpace: mainWindowScreenBounds)
-    }
-}
-
-private extension AVAsset {
-    var videoDimensions: CGSize? {
-        if let videoTrack = self.tracks(withMediaType: .video).first {
-            let size = videoTrack.naturalSize
-            let transform = videoTrack.preferredTransform
-            let isPortrait = transform.a == 0 && abs(transform.b) == 1 && abs(transform.c) == 1 && transform.d == 0
-            return isPortrait ? CGSize(width: size.height, height: size.width) : size
-        }
-        return nil
     }
 }
 

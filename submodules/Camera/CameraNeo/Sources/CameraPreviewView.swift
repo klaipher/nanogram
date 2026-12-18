@@ -38,6 +38,13 @@ final class CameraPreviewView: UIView, CameraSimplePreviewView {
         return layer
     }
 
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if self.window != nil {
+            self.updateOrientation(force: true)
+        }
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         self.placeholderView.frame = self.bounds.insetBy(dx: -1.0, dy: -1.0)
@@ -48,7 +55,9 @@ final class CameraPreviewView: UIView, CameraSimplePreviewView {
     /// connection itself is changed on the session queue (`applyOrientation`): the setter takes the session's
     /// AVFoundation lock, which `startRunning()`/`stopRunning()` hold for as long as they take, and a main-thread
     /// wait on it while the app goes to the background got the app killed by the watchdog (0x8BADF00D).
-    func updateOrientation() {
+    private var rotationRequest: CameraPreviewRotation?
+
+    func updateOrientation(force: Bool = false) {
         // iPad (audit A-8): the scene's effective geometry, which follows a resizable window.
         let interfaceOrientation = CameraTabletPolicy.interfaceOrientation(of: self.window?.windowScene)
         let layer = self.videoPreviewLayer
@@ -56,25 +65,18 @@ final class CameraPreviewView: UIView, CameraSimplePreviewView {
         // camera: a quarter turn apart on iPhone Duo's inner screen (scene orientation first, then the Duo mapping).
         let screenPortrait = screenPortraitDeviceOrientationForWindow(size: self.window?.bounds.size ?? .zero)
         let orientation = CameraVideoOrientation(interfaceOrientation: CameraVideoOrientation(interfaceOrientation), screenPortrait: CameraVideoOrientation(screenPortrait)).avCaptureVideoOrientation
-        if self.orientationTracker.request(orientation) {
+        if self.orientationTracker.request(orientation) || force {
             let stopped = self.connectionChangesStopped
             let tracker = self.orientationTracker
-            Self.applyOrientation(
-                orientation,
-                queue: self.connectionQueue,
-                isStopped: { stopped.with { $0 } }
-            ) { [weak layer] queued in
-                guard let connection = layer?.connection, connection.isVideoOrientationSupported else {
-                    return
-                }
+            let queue = self.connectionQueue
+            let request = CameraPreviewRotation()
+            self.rotationRequest = request
+            Self.applyOrientation(orientation, queue: queue, isStopped: { stopped.with { $0 } }) { [weak layer, weak request] queued in
+                guard let layer, let request else { return }
                 let latest = tracker.latest ?? queued
-                if connection.videoOrientation != latest {
-                    CATransaction.begin()
-                    CATransaction.setDisableActions(true)
-                    connection.videoOrientation = latest
-                    CATransaction.commit()
+                request.apply(to: layer, orientation: latest, queue: queue, isStopped: { stopped.with { $0 } }) {
+                    tracker.markApplied(latest)
                 }
-                tracker.markApplied(latest)
             }
         }
         layer.removeAllAnimations()
@@ -98,6 +100,7 @@ final class CameraPreviewView: UIView, CameraSimplePreviewView {
     }
 
     func invalidate() {
+        self.rotationRequest = nil
         self.videoPreviewLayer.session = nil
     }
 

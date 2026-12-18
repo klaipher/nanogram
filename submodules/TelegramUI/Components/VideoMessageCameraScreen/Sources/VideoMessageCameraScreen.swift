@@ -1191,6 +1191,7 @@ public class VideoMessageCameraScreen: ViewController {
         deinit {
             self.cameraStateDisposable?.dispose()
             self.idleTimerExtensionDisposable.dispose()
+            self.previewComposition.dispose()
             self.resumePreviewDisposable.dispose()
             self.backgroundView.removeFromSuperview()
         }
@@ -1377,12 +1378,14 @@ public class VideoMessageCameraScreen: ViewController {
         }
         
         private let resumePreviewDisposable = MetaDisposable()
+        private let previewComposition = MetaDisposable()
 
         // Resuming after a pause keeps the paused frame on screen, sharp, until the camera preview runs again and
         // then cross-fades it to the live preview. It used to blur it (`previewBlurView`, ~0.5 s of a dark blurred
         // circle) and fade in the loading shimmer, which was never faded out again: from then on it kept
         // restarting at the circle's left edge on every duration update (LoadingEffectView), a blinking glow.
         func resumeCameraCapture() {
+            self.cancelPendingPreview()
             if !self.mainPreviewView.isEnabled {
                 self.previewSnapshotView?.removeFromSuperview()
                 self.previewSnapshotView = nil
@@ -1428,6 +1431,25 @@ public class VideoMessageCameraScreen: ViewController {
         fileprivate var results: [VideoMessageCameraScreen.CaptureResult] = []
         fileprivate var resultsPipe = ValuePipe<VideoMessageCameraScreen.CaptureResult>()
         
+        func cancelPendingPreview() {
+            self.previewComposition.set(nil)
+            self.transitioningToPreview = false
+        }
+
+        private func preparePreview(controller: VideoMessageCameraScreen) {
+            self.cancelPendingPreview()
+            guard !controller.isSendingImmediately, !controller.didSend else { return }
+            self.transitioningToPreview = true
+            self.previewComposition.set((composition(with: self.results)
+            |> deliverOnMainQueue).start(next: { [weak self, weak controller] composition in
+                guard let self, let controller, !controller.didSend else { return }
+                self.transitioningToPreview = false
+                controller.updatePreviewState({ _ in
+                    return PreviewState(composition: composition, trimRange: nil, isMuted: true)
+                }, transition: .spring(duration: 0.4))
+            }))
+        }
+
         func addCaptureResult(_ result: VideoMessageCameraScreen.CaptureResult) {
             guard let controller = self.controller else {
                 return
@@ -1450,12 +1472,7 @@ public class VideoMessageCameraScreen: ViewController {
             
             self.transitioningToPreview = false
             
-            if !controller.isSendingImmediately {
-                let composition = composition(with: self.results)
-                controller.updatePreviewState({ _ in
-                    return PreviewState(composition: composition, trimRange: nil, isMuted: true)
-                }, transition: .spring(duration: 0.4))
-            }
+            self.preparePreview(controller: controller)
         }
         
         /// A segment that recorded nothing ends without a result (#256): the screen goes back to the segments recorded
@@ -1472,12 +1489,7 @@ public class VideoMessageCameraScreen: ViewController {
             }
             
             self.pauseCameraCapture()
-            if !controller.isSendingImmediately {
-                let composition = composition(with: self.results)
-                controller.updatePreviewState({ _ in
-                    return PreviewState(composition: composition, trimRange: nil, isMuted: true)
-                }, transition: .spring(duration: 0.4))
-            }
+            self.preparePreview(controller: controller)
         }
         
         private func debugSaveResult(path: String) {
@@ -2027,10 +2039,13 @@ public class VideoMessageCameraScreen: ViewController {
                             totalDuration += video.duration
                         }
                     }
-                    let composition = composition(with: results)
+                    let timelineFrames = composition(with: results)
+                    |> mapToSignal { composition in
+                        return videoFrames(asset: composition, count: count, initialTimestamp: immediateResult?.framesUpdateTimestamp)
+                    }
                     return combineLatest(
                         queue: Queue.mainQueue(),
-                        videoFrames(asset: composition, count: count, initialTimestamp: immediateResult?.framesUpdateTimestamp),
+                        timelineFrames,
                         previewState
                     )
                     |> map { framesAndUpdateTimestamp, previewState in
@@ -2130,6 +2145,7 @@ public class VideoMessageCameraScreen: ViewController {
         }
         
         self.didSend = true
+        self.node.cancelPendingPreview()
         
         let _ = (self.currentResults
         |> take(1)
@@ -2170,23 +2186,24 @@ public class VideoMessageCameraScreen: ViewController {
             
             let thumbnailImage: Signal<UIImage, NoError>
             if startTime > 0.0 {
-                thumbnailImage = Signal { subscriber in
-                    let composition = composition(with: results)
-                    let imageGenerator = AVAssetImageGenerator(asset: composition)
-                    imageGenerator.maximumSize = dimensions.cgSize
-                    imageGenerator.appliesPreferredTrackTransform = true
-                    
-                    imageGenerator.generateCGImagesAsynchronously(forTimes: [NSValue(time: CMTime(seconds: startTime, preferredTimescale: composition.duration.timescale))], completionHandler: { _, image, _, _, _ in
-                        if let image {
-                            subscriber.putNext(UIImage(cgImage: image))
-                        } else {
-                            subscriber.putNext(video.thumbnail)
+                thumbnailImage = composition(with: results)
+                |> mapToSignal { composition -> Signal<UIImage, NoError> in
+                    return Signal { subscriber in
+                        let generator = AVAssetImageGenerator(asset: composition)
+                        generator.maximumSize = dimensions.cgSize
+                        generator.appliesPreferredTrackTransform = true
+                        let time = CMTime(seconds: startTime, preferredTimescale: composition.duration.timescale)
+                        let task = Task.detached(priority: .userInitiated) {
+                            guard !Task.isCancelled else { return }
+                            let result = try? await generator.image(at: time)
+                            guard !Task.isCancelled else { return }
+                            subscriber.putNext(result.map { UIImage(cgImage: $0.image) } ?? video.thumbnail)
+                            subscriber.putCompletion()
                         }
-                        subscriber.putCompletion()
-                    })
-                    
-                    return ActionDisposable {
-                        imageGenerator.cancelAllCGImageGeneration()
+                        return ActionDisposable {
+                            task.cancel()
+                            generator.cancelAllCGImageGeneration()
+                        }
                     }
                 }
             } else {
@@ -2429,6 +2446,7 @@ public class VideoMessageCameraScreen: ViewController {
             
     private var isDismissed = false
     fileprivate func requestDismiss(animated: Bool) {
+        self.node.cancelPendingPreview()
         guard !self.isDismissed else {
             return
         }
@@ -2461,27 +2479,19 @@ public class VideoMessageCameraScreen: ViewController {
     }
 }
 
-private func composition(with results: [VideoMessageCameraScreen.CaptureResult]) -> AVComposition {
-    let composition = AVMutableComposition()
-    var currentTime = CMTime.zero
-    
-    for result in results {
-        guard case let .video(video) = result else {
-            continue
-        }
-        let asset = AVURLAsset(url: URL(fileURLWithPath: video.videoPath))
-        let duration = asset.duration
-        do {
-            try composition.insertTimeRange(
-                CMTimeRangeMake(start: .zero, duration: duration),
-                of: asset,
-                at: currentTime
-            )
-            currentTime = CMTimeAdd(currentTime, duration)
-        } catch {
-        }
+private func composition(with results: [VideoMessageCameraScreen.CaptureResult]) -> Signal<AVComposition, NoError> {
+    let paths = results.compactMap { result -> String? in
+        guard case let .video(video) = result else { return nil }
+        return video.videoPath
     }
-    return composition
+    return Signal { subscriber in
+        let task = Task.detached(priority: .userInitiated) {
+            guard let composition = try? await recordedVideoComposition(paths: paths), !Task.isCancelled else { return }
+            subscriber.putNext(composition)
+            subscriber.putCompletion()
+        }
+        return ActionDisposable { task.cancel() }
+    }
 }
 
 private class BlurView: UIVisualEffectView {

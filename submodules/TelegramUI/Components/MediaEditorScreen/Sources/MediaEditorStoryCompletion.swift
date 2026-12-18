@@ -800,66 +800,62 @@ extension MediaEditorScreenImpl {
                 return
             }
             
-            let duration: Double
+            let duration: Signal<Double, NoError>
             if let videoTrimRange = item.values?.videoTrimRange {
-                duration = videoTrimRange.upperBound - videoTrimRange.lowerBound
+                duration = .single(videoTrimRange.upperBound - videoTrimRange.lowerBound)
             } else {
-                duration = min(avAsset.duration.seconds, storyMaxVideoDuration)
+                duration = mediaEditorTrackDuration(avAsset) |> map { min($0, storyMaxVideoDuration) }
             }
-                        
-            let avAssetGenerator = AVAssetImageGenerator(asset: avAsset)
-            avAssetGenerator.appliesPreferredTrackTransform = true
-            avAssetGenerator.generateCGImagesAsynchronously(forTimes: [NSValue(time: firstFrameTime)]) { [weak self] _, cgImage, _, _, _ in
+
+            let _ = (combineLatest(
+                duration,
+                firstFrameImages(avAsset: avAsset, time: firstFrameTime, additionalPath: nil, additionalTime: .zero)
+            ) |> deliverOnMainQueue).startStandalone(next: { [weak self] duration, images in
                 guard let self else {
-                    Queue.mainQueue().async {
-                        completion(nil)
-                    }
+                    completion(nil)
                     return
                 }
-                Queue.mainQueue().async {
-                    if let cgImage {
-                        let image = UIImage(cgImage: cgImage)
-                        itemMediaEditor.replaceSource(image, additionalImage: nil, time: firstFrameTime, mirror: false)
-                        
-                        if let resultTexture = itemMediaEditor.resultTexture() {
-                            makeEditorImageComposition(
-                                postbox: self.context.account.postbox,
-                                input: .editorResult(resultTexture),
-                                dimensions: storyDimensions,
-                                values: itemMediaEditor.values,
-                                time: firstFrameTime,
-                                textScale: 2.0
-                            ) { coverImage in
-                                if let coverImage = coverImage {
-                                    let result = MediaEditorScreenImpl.Result(
-                                        media: .video(
-                                            video: videoResult,
-                                            coverImage: coverImage,
-                                            values: itemMediaEditor.values,
-                                            duration: duration,
-                                            dimensions: itemMediaEditor.values.resultDimensions
-                                        ),
-                                        mediaAreas: mediaAreas,
-                                        caption: convertMarkdownToAttributes(item.caption),
-                                        coverTimestamp: itemMediaEditor.values.coverImageTimestamp,
-                                        options: self.state.privacy,
-                                        stickers: stickers,
-                                        music: itemMediaEditor.values.audioTrack?.file,
-                                        randomId: randomId
-                                    )
-                                    completion(result)
-                                } else {
-                                    completion(nil)
-                                }
+                if let image = images.0 {
+                    itemMediaEditor.replaceSource(image, additionalImage: nil, time: firstFrameTime, mirror: false)
+
+                    if let resultTexture = itemMediaEditor.resultTexture() {
+                        makeEditorImageComposition(
+                            postbox: self.context.account.postbox,
+                            input: .editorResult(resultTexture),
+                            dimensions: storyDimensions,
+                            values: itemMediaEditor.values,
+                            time: firstFrameTime,
+                            textScale: 2.0
+                        ) { coverImage in
+                            if let coverImage = coverImage {
+                                let result = MediaEditorScreenImpl.Result(
+                                    media: .video(
+                                        video: videoResult,
+                                        coverImage: coverImage,
+                                        values: itemMediaEditor.values,
+                                        duration: duration,
+                                        dimensions: itemMediaEditor.values.resultDimensions
+                                    ),
+                                    mediaAreas: mediaAreas,
+                                    caption: convertMarkdownToAttributes(item.caption),
+                                    coverTimestamp: itemMediaEditor.values.coverImageTimestamp,
+                                    options: self.state.privacy,
+                                    stickers: stickers,
+                                    music: itemMediaEditor.values.audioTrack?.file,
+                                    randomId: randomId
+                                )
+                                completion(result)
+                            } else {
+                                completion(nil)
                             }
-                        } else {
-                            completion(nil)
                         }
                     } else {
                         completion(nil)
                     }
+                } else {
+                    completion(nil)
                 }
-            }
+            })
         }
         
         switch item.source {

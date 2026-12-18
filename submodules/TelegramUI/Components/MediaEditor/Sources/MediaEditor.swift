@@ -345,6 +345,16 @@ public final class MediaEditor {
         return self.player?.currentItem?.asset
     }
     
+    /// Preview preparation loads the complete track list. Before that finishes the
+    /// player can already know its tracks, including a disabled audio track.
+    public var mainVideoHasAudio: Bool {
+        guard let item = self.player?.currentItem else { return false }
+        if case let .loaded(tracks) = item.asset.status(of: .tracks) {
+            return tracks.contains { $0.mediaType == .audio }
+        }
+        return item.tracks.contains { $0.assetTrack?.mediaType == .audio }
+    }
+
     public var resultIsVideo: Bool {
         if self.values.entities.contains(where: { $0.entity.isAnimated }) {
             return true
@@ -2437,7 +2447,7 @@ private func mirroredVideoFrame(_ image: UIImage, mirrored: Bool) -> UIImage {
 
 // Load the asset independently of AVPlayerItem readiness. An unreadable file still
 // needs one value so combineLatest can publish the timeline's placeholder frames.
-func mediaEditorTrackDuration(_ asset: AVAsset) -> Signal<Double, NoError> {
+public func mediaEditorTrackDuration(_ asset: AVAsset) -> Signal<Double, NoError> {
     if case let .loaded(duration) = asset.status(of: .duration) {
         return .single(duration.isNumeric ? duration.seconds : 0.0)
     }

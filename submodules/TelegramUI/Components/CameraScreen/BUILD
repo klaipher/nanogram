@@ -108,6 +108,8 @@ swift_test(
     name = "CameraScreenTests",
     srcs = [
         "Sources/CameraScreenGating.swift",
+        "Sources/CollageVideoMetadata.swift",
+        "Tests/CollageVideoMetadataTests.swift",
         "Sources/CameraBatchModel.swift",
         "Sources/CameraDualPreviewPlacement.swift",
         "Tests/CameraScreenGatingTests.swift",
