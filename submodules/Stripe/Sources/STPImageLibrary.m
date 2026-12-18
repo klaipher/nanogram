@@ -156,25 +156,23 @@
 
 + (UIImage *)imageWithTintColor:(UIColor *)color
                        forImage:(UIImage *)image {
-    UIImage *newImage;
-    UIGraphicsBeginImageContextWithOptions(image.size, NO, image.scale);
-    [color set];
-    UIImage *templateImage = [image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
-    [templateImage drawInRect:CGRectMake(0, 0, templateImage.size.width, templateImage.size.height)];
-    newImage = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    return newImage;
+    return [image imageWithTintColor:color renderingMode:UIImageRenderingModeAlwaysOriginal];
 }
 
 + (UIImage *)paddedImageWithInsets:(UIEdgeInsets)insets
                           forImage:(UIImage *)image {
     CGSize size = CGSizeMake(image.size.width + insets.left + insets.right,
                              image.size.height + insets.top + insets.bottom);
-    UIGraphicsBeginImageContextWithOptions(size, NO, image.scale);
-    CGPoint origin = CGPointMake(insets.left, insets.top);
-    [image drawAtPoint:origin];
-    UIImage *imageWithInsets = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
+    if (!image || !isfinite(size.width) || !isfinite(size.height) || size.width <= 0 || size.height <= 0) {
+        return nil;
+    }
+    UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
+    format.scale = image.scale;
+    format.preferredRange = UIGraphicsImageRendererFormatRangeStandard;
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:size format:format];
+    UIImage *imageWithInsets = [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
+        [image drawAtPoint:CGPointMake(insets.left, insets.top)];
+    }];
     imageWithInsets = [imageWithInsets imageWithRenderingMode:image.renderingMode];
     return imageWithInsets;
 }

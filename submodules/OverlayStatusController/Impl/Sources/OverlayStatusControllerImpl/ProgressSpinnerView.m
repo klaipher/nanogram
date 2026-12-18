@@ -33,31 +33,32 @@
         self.userInteractionEnabled = false;
         
         UIImage *arcImage = nil;
-            CGRect rect = CGRectMake(0.0f, 0.0f, frame.size.width, frame.size.height);
-            UIGraphicsBeginImageContextWithOptions(rect.size, false, 0.0f);
-            CGContextRef context = UIGraphicsGetCurrentContext();
-            
-            CGPoint centerPoint = CGPointMake(rect.size.width / 2.0f, rect.size.height / 2.0f);
-            CGFloat lineWidth = 4.0f;
-            CGFloat inset = 3.0f;
-            
-            UIColor *foregroundColor = light ? UIColorRGB(0x5a5a5a) : [UIColor whiteColor];
-            CGContextSetFillColorWithColor(context, foregroundColor.CGColor);
-            CGContextSetStrokeColorWithColor(context, foregroundColor.CGColor);
-            
-            CGMutablePathRef path = CGPathCreateMutable();
-            CGFloat offset = -2.0f * M_PI;
-            CGPathAddArc(path, NULL, centerPoint.x, centerPoint.y, (rect.size.width - inset * 2.0f - lineWidth) / 2.0f, offset, offset + (3.0f * M_PI_2), false);
-            CGPathRef strokedArc = CGPathCreateCopyByStrokingPath(path, NULL, lineWidth, kCGLineCapRound, kCGLineJoinMiter, 10);
-            CGContextAddPath(context, strokedArc);
-            CGPathRelease(strokedArc);
-            CGPathRelease(path);
-            
-            CGContextFillPath(context);
-            
-            arcImage = UIGraphicsGetImageFromCurrentImageContext();
-            UIGraphicsEndImageContext();
-        //});
+        CGRect rect = (CGRect){CGPointZero, frame.size};
+        if (isfinite(rect.size.width) && isfinite(rect.size.height) && rect.size.width > 10 && rect.size.height > 0) {
+            UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
+            format.preferredRange = UIGraphicsImageRendererFormatRangeStandard;
+            UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:rect.size format:format];
+            arcImage = [renderer imageWithActions:^(UIGraphicsImageRendererContext *rendererContext) {
+                CGContextRef context = rendererContext.CGContext;
+                CGPoint centerPoint = CGPointMake(rect.size.width / 2.0f, rect.size.height / 2.0f);
+                CGFloat lineWidth = 4.0f;
+                CGFloat inset = 3.0f;
+
+                UIColor *foregroundColor = light ? UIColorRGB(0x5a5a5a) : [UIColor whiteColor];
+                CGContextSetFillColorWithColor(context, foregroundColor.CGColor);
+                CGContextSetStrokeColorWithColor(context, foregroundColor.CGColor);
+
+                CGMutablePathRef path = CGPathCreateMutable();
+                CGFloat offset = -2.0f * M_PI;
+                CGPathAddArc(path, NULL, centerPoint.x, centerPoint.y, (rect.size.width - inset * 2.0f - lineWidth) / 2.0f, offset, offset + (3.0f * M_PI_2), false);
+                CGPathRef strokedArc = CGPathCreateCopyByStrokingPath(path, NULL, lineWidth, kCGLineCapRound, kCGLineJoinMiter, 10);
+                CGContextAddPath(context, strokedArc);
+                CGPathRelease(strokedArc);
+                CGPathRelease(path);
+
+                CGContextFillPath(context);
+            }];
+        }
         
         _arcView = [[UIImageView alloc] initWithFrame:self.bounds];
         _arcView.image = arcImage;

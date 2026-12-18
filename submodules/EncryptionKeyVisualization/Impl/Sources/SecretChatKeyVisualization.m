@@ -41,71 +41,75 @@ UIImage *SecretChatKeyVisualization(NSData *data, NSData *additionalData, CGSize
         }
     });
     
-    UIGraphicsBeginImageContextWithOptions(size, true, 0.0f);
-    CGContextRef context = UIGraphicsGetCurrentContext();
-    
-    CGContextSetFillColorWithColor(context, colors[0]);
-    CGContextFillRect(context, CGRectMake(0.0f, 0.0f, size.width, size.height));
-    
-    if (additionalData == nil) {
-        int bitPointer = 0;
-        
-        CGFloat rectSize = size.width / 8.0f;
-        
-        for (int iy = 0; iy < 8; iy++)
-        {
-            for (int ix = 0; ix < 8; ix++)
-            {
-                int32_t byteValue = get_bits(bits, bitPointer, 2);
-                bitPointer += 2;
-                int colorIndex = ABS(byteValue) % 4;
-                
-                CGContextSetFillColorWithColor(context, colors[colorIndex]);
-                
-                CGRect rect = CGRectMake(ix * rectSize, iy * rectSize, rectSize, rectSize);
-                if (size.width > 200) {
-                    rect.origin.x = ceil(rect.origin.x);
-                    rect.origin.y = ceil(rect.origin.y);
-                    rect.size.width = ceil(rect.size.width);
-                    rect.size.height = ceil(rect.size.height);
-                }
-                CGContextFillRect(context, rect);
-            }
-        }
-    } else {
-        int bitPointer = 0;
-        
-        CGFloat rectSize = size.width / 12.0f;
-        
-        for (int iy = 0; iy < 12; iy++)
-        {
-            for (int ix = 0; ix < 12; ix++)
-            {
-                int32_t byteValue = 0;
-                if (bitPointer < 128) {
-                    byteValue = get_bits(bits, bitPointer, 2);
-                } else {
-                    byteValue = get_bits(additionalBits, bitPointer - 128, 2);
-                }
-                bitPointer += 2;
-                int colorIndex = ABS(byteValue) % 4;
-                
-                CGContextSetFillColorWithColor(context, colors[colorIndex]);
-                
-                CGRect rect = CGRectMake(ix * rectSize, iy * rectSize, rectSize, rectSize);
-                if (size.width > 200) {
-                    rect.origin.x = ceil(rect.origin.x);
-                    rect.origin.y = ceil(rect.origin.y);
-                    rect.size.width = ceil(rect.size.width);
-                    rect.size.height = ceil(rect.size.height);
-                }
-                CGContextFillRect(context, rect);
-            }
-        }
+    if (!isfinite(size.width) || !isfinite(size.height) || size.width <= 0 || size.height <= 0) {
+        return nil;
     }
-    
-    UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    
-    return image;
+    UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
+    format.opaque = YES;
+    format.preferredRange = UIGraphicsImageRendererFormatRangeStandard;
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:size format:format];
+    const uint8_t *primary = bits;
+    const uint8_t *secondary = additionalBits;
+    return [renderer imageWithActions:^(UIGraphicsImageRendererContext *rendererContext) {
+        CGContextRef context = rendererContext.CGContext;
+        CGContextSetFillColorWithColor(context, colors[0]);
+        CGContextFillRect(context, CGRectMake(0.0f, 0.0f, size.width, size.height));
+
+        if (additionalData == nil) {
+            int bitPointer = 0;
+
+            CGFloat rectSize = size.width / 8.0f;
+
+            for (int iy = 0; iy < 8; iy++)
+            {
+                for (int ix = 0; ix < 8; ix++)
+                {
+                    int32_t byteValue = get_bits(primary, bitPointer, 2);
+                    bitPointer += 2;
+                    int colorIndex = ABS(byteValue) % 4;
+
+                    CGContextSetFillColorWithColor(context, colors[colorIndex]);
+
+                    CGRect rect = CGRectMake(ix * rectSize, iy * rectSize, rectSize, rectSize);
+                    if (size.width > 200) {
+                        rect.origin.x = ceil(rect.origin.x);
+                        rect.origin.y = ceil(rect.origin.y);
+                        rect.size.width = ceil(rect.size.width);
+                        rect.size.height = ceil(rect.size.height);
+                    }
+                    CGContextFillRect(context, rect);
+                }
+            }
+        } else {
+            int bitPointer = 0;
+
+            CGFloat rectSize = size.width / 12.0f;
+
+            for (int iy = 0; iy < 12; iy++)
+            {
+                for (int ix = 0; ix < 12; ix++)
+                {
+                    int32_t byteValue = 0;
+                    if (bitPointer < 128) {
+                        byteValue = get_bits(primary, bitPointer, 2);
+                    } else {
+                        byteValue = get_bits(secondary, bitPointer - 128, 2);
+                    }
+                    bitPointer += 2;
+                    int colorIndex = ABS(byteValue) % 4;
+
+                    CGContextSetFillColorWithColor(context, colors[colorIndex]);
+
+                    CGRect rect = CGRectMake(ix * rectSize, iy * rectSize, rectSize, rectSize);
+                    if (size.width > 200) {
+                        rect.origin.x = ceil(rect.origin.x);
+                        rect.origin.y = ceil(rect.origin.y);
+                        rect.size.width = ceil(rect.size.width);
+                        rect.size.height = ceil(rect.size.height);
+                    }
+                    CGContextFillRect(context, rect);
+                }
+            }
+        }
+    }];
 }

@@ -153,18 +153,16 @@ static void drawSvgPath(CGContextRef context, NSString *path) {
     
     NSString *code = @"M100,6.56393754 L6,48.2657557 L6,110.909091 C6,169.509174 46.3678836,223.966692 100,237.814087 C153.632116,223.966692 194,169.509174 194,110.909091 L194,48.2657557 L100,6.56393754 S";
     
-    UIGraphicsBeginImageContextWithOptions(CGSizeMake(67, 82), false, 0.0f);
-    
-    CGContextRef context = UIGraphicsGetCurrentContext();
-    CGContextScaleCTM(context, 0.333333f, 0.333333f);
-    CGContextSetLineWidth(context, 12.0f);
-    CGContextSetStrokeColorWithColor(context, color.CGColor);
-    drawSvgPath(context, code);
-    
-    UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    
-    return image;
+    UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
+    format.preferredRange = UIGraphicsImageRendererFormatRangeStandard;
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(67, 82) format:format];
+    return [renderer imageWithActions:^(UIGraphicsImageRendererContext *rendererContext) {
+        CGContextRef context = rendererContext.CGContext;
+        CGContextScaleCTM(context, 0.333333f, 0.333333f);
+        CGContextSetLineWidth(context, 12.0f);
+        CGContextSetStrokeColorWithColor(context, color.CGColor);
+        drawSvgPath(context, code);
+    }];
 }
 
 - (instancetype)initWithLight:(bool)light text:(NSString *)text icon:(UIImage *)icon isShield:(bool)isShield showCheck:(bool)showCheck {
@@ -248,14 +246,16 @@ static void drawSvgPath(CGContextRef context, NSString *path) {
             image = _icon;
         } else {
             CGSize size = CGSizeMake(66.0, 66.0);
-            UIGraphicsBeginImageContextWithOptions(size, false, 0.0);
-            CGContextRef context = UIGraphicsGetCurrentContext();
-            CGContextSetStrokeColorWithColor(context, color.CGColor);
-            CGFloat lineWidth = 4.0f;
-            CGContextSetLineWidth(context, lineWidth);
-            CGContextStrokeEllipseInRect(context, CGRectMake(lineWidth / 2.0f, lineWidth / 2.0f, size.width - lineWidth, size.height - lineWidth));
-            image = UIGraphicsGetImageFromCurrentImageContext();
-            UIGraphicsEndImageContext();
+            UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
+            format.preferredRange = UIGraphicsImageRendererFormatRangeStandard;
+            UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:size format:format];
+            image = [renderer imageWithActions:^(UIGraphicsImageRendererContext *rendererContext) {
+                CGContextRef context = rendererContext.CGContext;
+                CGContextSetStrokeColorWithColor(context, color.CGColor);
+                CGFloat lineWidth = 4.0f;
+                CGContextSetLineWidth(context, lineWidth);
+                CGContextStrokeEllipseInRect(context, CGRectMake(lineWidth / 2.0f, lineWidth / 2.0f, size.width - lineWidth, size.height - lineWidth));
+            }];
         }
         _shield = [[UIImageView alloc] initWithImage:image];
         _shield.frame = CGRectMake((_containerView.frame.size.width - _shield.frame.size.width) / 2.0f, _isShield ? 23.0f : 30.0, _shield.frame.size.width, _shield.frame.size.height);

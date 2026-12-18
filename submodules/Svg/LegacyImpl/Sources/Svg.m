@@ -1,6 +1,20 @@
 #import <Svg/Svg.h>
 #import "nanosvg.h"
 
+static UIGraphicsImageRenderer *svgRenderer(CGSize size, BOOL opaque, CGFloat scale) {
+    if (!isfinite(scale) || scale < 0 || !isfinite(size.width) || !isfinite(size.height) || size.width <= 0 || size.height <= 0) {
+        return nil;
+    }
+    UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
+    if (scale > 0) format.scale = scale;
+    CGFloat width = ceil(size.width * format.scale);
+    CGFloat height = ceil(size.height * format.scale);
+    if (width > 16384 || height > 16384 || width * height > 67108864) return nil;
+    format.opaque = opaque;
+    format.preferredRange = UIGraphicsImageRendererFormatRangeStandard;
+    return [[UIGraphicsImageRenderer alloc] initWithSize:size format:format];
+}
+
 #define UIColorRGBA(rgb,a) ([[UIColor alloc] initWithRed:(((rgb >> 16) & 0xff) / 255.0f) green:(((rgb >> 8) & 0xff) / 255.0f) blue:(((rgb) & 0xff) / 255.0f) alpha:a])
 #define CLAMP(x, min, max) ((x) < (min) ? (min) : ((x) > (max) ? (max) : (x)))
 
@@ -335,34 +349,28 @@ UIImage * _Nullable drawSvgImageImpl(NSData * _Nonnull data, CGSize size, UIColo
         size = originalSize;
     }
     
-    UIGraphicsBeginImageContextWithOptions(size, opaque, canvasScale);
-    CGContextRef context = UIGraphicsGetCurrentContext();
-    if (!context) {
-        nsvgDelete(image);
-        return nil;
-    }
-    
-    if (backgroundColor) {
-        CGContextSetFillColorWithColor(context, backgroundColor.CGColor);
-        CGContextFillRect(context, CGRectMake(0, 0, size.width, size.height));
-    }
-    
-    CGSize drawingSize = aspectFillSize(originalSize, size);
-    CGFloat scale = MAX(size.width / originalSize.width, size.height / originalSize.height);
-    CGFloat offsetX = (size.width - drawingSize.width) / (2.0 * scale);
-    CGFloat offsetY = (size.height - drawingSize.height) / (2.0 * scale);
-    
-    CGContextScaleCTM(context, scale, scale);
-    CGContextTranslateCTM(context, offsetX, offsetY);
-    
-    for (NSVGshape *shape = image->shapes; shape; shape = shape->next) {
-        if (!(shape->flags & NSVG_FLAGS_VISIBLE) || shape->opacity <= 0) continue;
-        
-        renderShape(shape, context, foregroundColor);
-    }
-    
-    UIImage *resultImage = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
+    UIGraphicsImageRenderer *renderer = svgRenderer(size, opaque, canvasScale);
+    UIImage *resultImage = [renderer imageWithActions:^(UIGraphicsImageRendererContext *rendererContext) {
+        CGContextRef context = rendererContext.CGContext;
+        if (backgroundColor) {
+            CGContextSetFillColorWithColor(context, backgroundColor.CGColor);
+            CGContextFillRect(context, CGRectMake(0, 0, size.width, size.height));
+        }
+
+        CGSize drawingSize = aspectFillSize(originalSize, size);
+        CGFloat scale = MAX(size.width / originalSize.width, size.height / originalSize.height);
+        CGFloat offsetX = (size.width - drawingSize.width) / (2.0 * scale);
+        CGFloat offsetY = (size.height - drawingSize.height) / (2.0 * scale);
+
+        CGContextScaleCTM(context, scale, scale);
+        CGContextTranslateCTM(context, offsetX, offsetY);
+
+        for (NSVGshape *shape = image->shapes; shape; shape = shape->next) {
+            if (!(shape->flags & NSVG_FLAGS_VISIBLE) || shape->opacity <= 0) continue;
+
+            renderShape(shape, context, foregroundColor);
+        }
+    }];
     nsvgDelete(image);
     
     return resultImage;
@@ -717,7 +725,6 @@ UIImage * _Nullable renderPreparedImageWithSymbol(NSData * _Nonnull data, CGSize
         return nil;
     }
     
-    CFTimeInterval startTime = CACurrentMediaTime();
     UIColor *foregroundColor = [UIColor whiteColor];
     
     NSUInteger ptr = 0;
@@ -739,113 +746,105 @@ UIImage * _Nullable renderPreparedImageWithSymbol(NSData * _Nonnull data, CGSize
     
     if (fit) size = drawingSize;
     
-    UIGraphicsBeginImageContextWithOptions(size, !isTransparent, scale);
-    CGContextRef context = UIGraphicsGetCurrentContext();
-    if (!context) {
-        UIGraphicsEndImageContext();
-        return nil;
-    }
-    
-    if (isTransparent) {
-        CGContextClearRect(context, CGRectMake(0, 0, size.width, size.height));
-    } else {
-        CGContextSetFillColorWithColor(context, backgroundColor.CGColor);
-        CGContextFillRect(context, CGRectMake(0, 0, size.width, size.height));
-    }
-    
-    CGFloat renderScale = fit ? MIN(size.width / svgSize.width, size.height / svgSize.height) : MAX(size.width / svgSize.width, size.height / svgSize.height);
-    
-    CGContextScaleCTM(context, renderScale, renderScale);
-    CGContextTranslateCTM(context, (size.width - drawingSize.width) / (2.0 * renderScale), (size.height - drawingSize.height) / (2.0 * renderScale));
-          
-    NSMutableArray<GiftPatternRect *> *rects = symbolImage ? [[NSMutableArray alloc] init] : nil;
-    
-    while (ptr < data.length) {
-        if (ptr + 1 > data.length) break;
-        
-        uint8_t cmd;
-        [data getBytes:&cmd range:NSMakeRange(ptr, sizeof(cmd))];
-        ptr += sizeof(cmd);
-        
-        if (cmd == SvgRenderCommandRectsHeader) {
-            if (ptr + sizeof(uint32_t) > data.length) break;
-            uint32_t count = 0;
-            [data getBytes:&count range:NSMakeRange(ptr, sizeof(count))];
-            ptr += sizeof(count);
-            
-            for (uint32_t i = 0; i < count; i++) {
-                if (ptr + 1 > data.length) { ptr = data.length; break; }
-                uint8_t itemCmd = 0;
-                [data getBytes:&itemCmd range:NSMakeRange(ptr, sizeof(itemCmd))];
-                ptr += sizeof(itemCmd);
-                if (itemCmd != SvgRenderCommandRectsItem) { ptr = data.length; break; }
-                
-                if (ptr + sizeof(float) * 5 > data.length) { ptr = data.length; break; }
-                float payload[5];
-                [data getBytes:payload range:NSMakeRange(ptr, sizeof(payload))];
-                ptr += sizeof(payload);
-                
-                if (rects) {
-                    GiftPatternRect *rect = [[GiftPatternRect alloc] init];
-                    rect.center = CGPointMake(payload[0], payload[1]);
-                    rect.side = payload[2];
-                    rect.rotation = payload[3];
-                    rect.scale = payload[4];
-                    [rects addObject:rect];
+    UIGraphicsImageRenderer *renderer = svgRenderer(size, !isTransparent, scale);
+    NSUInteger commandOffset = ptr;
+    return [renderer imageWithActions:^(UIGraphicsImageRendererContext *rendererContext) {
+        CGContextRef context = rendererContext.CGContext;
+        NSUInteger ptr = commandOffset;
+        if (isTransparent) {
+            CGContextClearRect(context, CGRectMake(0, 0, size.width, size.height));
+        } else {
+            CGContextSetFillColorWithColor(context, backgroundColor.CGColor);
+            CGContextFillRect(context, CGRectMake(0, 0, size.width, size.height));
+        }
+
+        CGFloat renderScale = fit ? MIN(size.width / svgSize.width, size.height / svgSize.height) : MAX(size.width / svgSize.width, size.height / svgSize.height);
+
+        CGContextScaleCTM(context, renderScale, renderScale);
+        CGContextTranslateCTM(context, (size.width - drawingSize.width) / (2.0 * renderScale), (size.height - drawingSize.height) / (2.0 * renderScale));
+
+        NSMutableArray<GiftPatternRect *> *rects = symbolImage ? [[NSMutableArray alloc] init] : nil;
+
+        while (ptr < data.length) {
+            if (ptr + 1 > data.length) break;
+
+            uint8_t cmd;
+            [data getBytes:&cmd range:NSMakeRange(ptr, sizeof(cmd))];
+            ptr += sizeof(cmd);
+
+            if (cmd == SvgRenderCommandRectsHeader) {
+                if (ptr + sizeof(uint32_t) > data.length) break;
+                uint32_t count = 0;
+                [data getBytes:&count range:NSMakeRange(ptr, sizeof(count))];
+                ptr += sizeof(count);
+
+                for (uint32_t i = 0; i < count; i++) {
+                    if (ptr + 1 > data.length) { ptr = data.length; break; }
+                    uint8_t itemCmd = 0;
+                    [data getBytes:&itemCmd range:NSMakeRange(ptr, sizeof(itemCmd))];
+                    ptr += sizeof(itemCmd);
+                    if (itemCmd != SvgRenderCommandRectsItem) { ptr = data.length; break; }
+
+                    if (ptr + sizeof(float) * 5 > data.length) { ptr = data.length; break; }
+                    float payload[5];
+                    [data getBytes:payload range:NSMakeRange(ptr, sizeof(payload))];
+                    ptr += sizeof(payload);
+
+                    if (rects) {
+                        GiftPatternRect *rect = [[GiftPatternRect alloc] init];
+                        rect.center = CGPointMake(payload[0], payload[1]);
+                        rect.side = payload[2];
+                        rect.rotation = payload[3];
+                        rect.scale = payload[4];
+                        [rects addObject:rect];
+                    }
+                }
+                continue;
+            }
+
+            if (!processRenderCommand(cmd, data, &ptr, &context, foregroundColor)) {
+                break;
+            }
+        }
+
+        if (symbolImage && rects.count > 0) {
+            int32_t index = 0;
+
+            NSMutableArray<GiftPatternRect *> *filteredRects = [[NSMutableArray alloc] init];
+            for (GiftPatternRect *rect in rects) {
+                if (rect.center.y > height * 0.1 && rect.center.y < height * 0.9) {
+                    [filteredRects addObject:rect];
                 }
             }
-            continue;
-        }
-        
-        if (!processRenderCommand(cmd, data, &ptr, &context, foregroundColor)) {
-            break;
-        }
-    }
-    
-    if (symbolImage && rects.count > 0) {
-        int32_t index = 0;
-        
-        NSMutableArray<GiftPatternRect *> *filteredRects = [[NSMutableArray alloc] init];
-        for (GiftPatternRect *rect in rects) {
-            if (rect.center.y > height * 0.1 && rect.center.y < height * 0.9) {
-                [filteredRects addObject:rect];
-            }
-        }
-        modelRectIndex = modelRectIndex % (int32_t)filteredRects.count;
-        
-        for (GiftPatternRect *rect in filteredRects) {
-            if (index != modelRectIndex) {
-                CGContextSaveGState(context);
-                                
-                CGContextTranslateCTM(context, rect.center.x, rect.center.y);
-                CGContextRotateCTM(context, rect.rotation);
-                
-                CGFloat symbolAspectRatio = (symbolImage.size.height > 0.0) ? (symbolImage.size.width / symbolImage.size.height) : 1.0;
-                CGFloat drawWidth = rect.side;
-                CGFloat drawHeight = rect.side;
-                
-                if (symbolAspectRatio > 1.0) {
-                    drawHeight = drawWidth / symbolAspectRatio;
-                } else {
-                    drawWidth = drawHeight * symbolAspectRatio;
+            if (filteredRects.count == 0) return;
+            int32_t selectedIndex = modelRectIndex % (int32_t)filteredRects.count;
+
+            for (GiftPatternRect *rect in filteredRects) {
+                if (index != selectedIndex) {
+                    CGContextSaveGState(context);
+
+                    CGContextTranslateCTM(context, rect.center.x, rect.center.y);
+                    CGContextRotateCTM(context, rect.rotation);
+
+                    CGFloat symbolAspectRatio = (symbolImage.size.height > 0.0) ? (symbolImage.size.width / symbolImage.size.height) : 1.0;
+                    CGFloat drawWidth = rect.side;
+                    CGFloat drawHeight = rect.side;
+
+                    if (symbolAspectRatio > 1.0) {
+                        drawHeight = drawWidth / symbolAspectRatio;
+                    } else {
+                        drawWidth = drawHeight * symbolAspectRatio;
+                    }
+
+                    CGRect symbolRect = CGRectMake(-drawWidth * 0.5, -drawHeight * 0.5, drawWidth, drawHeight);
+                    [symbolImage drawInRect:symbolRect blendMode:kCGBlendModeNormal alpha:1.0];
+
+                    CGContextRestoreGState(context);
                 }
-                
-                CGRect symbolRect = CGRectMake(-drawWidth * 0.5, -drawHeight * 0.5, drawWidth, drawHeight);
-                [symbolImage drawInRect:symbolRect blendMode:kCGBlendModeNormal alpha:1.0];
-                
-                CGContextRestoreGState(context);
+                index += 1;
             }
-            index += 1;
         }
-    }
-    
-    UIImage *resultImage = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    
-    CFTimeInterval deltaTime = CACurrentMediaTime() - startTime;
-    NSLog(@"Render time %.0fx%.0f = %.4f seconds", size.width, size.height, deltaTime);
-    
-    return resultImage;
+    }];
 }
 
 void processShape(NSVGshape *shape, CGContextCoder *context, bool template) {
