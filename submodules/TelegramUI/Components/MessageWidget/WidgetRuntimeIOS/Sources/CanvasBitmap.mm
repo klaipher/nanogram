@@ -111,8 +111,7 @@ std::unique_ptr<IOSCanvasBitmap> IOSCanvasBitmap::create(int width, int height) 
     }
     CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
     // No buffer: CoreGraphics allocates it zeroed, the transparent bitmap a new canvas starts as.
-    CGContextRef context = CGBitmapContextCreate(nullptr, size_t(width), size_t(height), 8, 0, space,
-                                                 kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
+    CGContextRef context = CGBitmapContextCreate(nullptr, size_t(width), size_t(height), 8, 0, space, premultipliedBGRA8Info());
     CGColorSpaceRelease(space);
     if (!context) {
         return nullptr;

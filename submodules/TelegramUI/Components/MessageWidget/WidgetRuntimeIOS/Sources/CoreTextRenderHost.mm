@@ -163,7 +163,7 @@ bool CoreTextRenderHost::copyPixels(const HostImage& image, std::vector<uint8_t>
     }
     pixels.assign(w * h * 4, 0);
     CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
-    CGContextRef context = CGBitmapContextCreate(pixels.data(), w, h, 8, w * 4, space, kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
+    CGContextRef context = CGBitmapContextCreate(pixels.data(), w, h, 8, w * 4, space, premultipliedBGRA8Info());
     CGColorSpaceRelease(space);
     if (!context) {
         return false;
@@ -192,7 +192,7 @@ std::shared_ptr<const HostImage> CoreTextRenderHost::makeImage(const uint8_t* pi
     }
     CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
     CGImageRef image = CGImageCreate(size_t(width), size_t(height), 8, 32, size_t(width) * 4, space,
-                                     kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little, provider, nullptr, false,
+                                     premultipliedBGRA8Info(), provider, nullptr, false,
                                      kCGRenderingIntentDefault);
     CGColorSpaceRelease(space);
     CGDataProviderRelease(provider);

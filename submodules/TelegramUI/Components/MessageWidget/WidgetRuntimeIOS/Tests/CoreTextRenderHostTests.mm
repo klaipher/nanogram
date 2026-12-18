@@ -63,6 +63,27 @@ uint64_t residentBytes() {
 
 @implementation CoreTextRenderHostTests
 
+- (void)testPremultipliedBGRAImageRoundTrip {
+    wr::ios::CoreTextRenderHost host;
+    const std::vector<uint8_t> pixels = {0, 0, 128, 128, 0, 255, 0, 255, 255, 0, 0, 255, 0, 0, 0, 0};
+    auto image = host.makeImage(pixels.data(), 4, 1);
+    XCTAssertTrue(image != nullptr);
+    if (!image) {
+        return;
+    }
+    CGImageRef cg = static_cast<const wr::ios::IOSHostImage&>(*image).image;
+    XCTAssertEqual(CGImageGetAlphaInfo(cg), kCGImageAlphaPremultipliedFirst);
+    XCTAssertEqual(CGImageGetByteOrderInfo(cg), kCGImageByteOrder32Little);
+    XCTAssertEqual(CGImageGetPixelFormatInfo(cg), kCGImagePixelFormatPacked);
+    XCTAssertEqual(CGImageGetBitsPerComponent(cg), 8u);
+    std::vector<uint8_t> result;
+    int width = 0, height = 0;
+    XCTAssertTrue(host.copyPixels(*image, result, width, height));
+    XCTAssertEqual(width, 4);
+    XCTAssertEqual(height, 1);
+    XCTAssertTrue(result == pixels);
+}
+
 - (void)testFontMetricsMatchLHContainer {
     wr::ios::CoreTextRenderHost host;
     LHHostContainer reference;

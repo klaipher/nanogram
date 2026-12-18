@@ -15,6 +15,11 @@ class LHHostContainer;
 
 namespace wr::ios {
 
+inline CGBitmapInfo premultipliedBGRA8Info() {
+    return CGBitmapInfoMake(kCGImageAlphaPremultipliedFirst, kCGImageComponentInteger,
+                            kCGImageByteOrder32Little, kCGImagePixelFormatPacked);
+}
+
 /// LHContainer's font handle (LHHostSupport.h), and the letter spacing its description gave: what shape() and the
 /// painter's text draw with.
 class IOSHostFont final : public HostFont {

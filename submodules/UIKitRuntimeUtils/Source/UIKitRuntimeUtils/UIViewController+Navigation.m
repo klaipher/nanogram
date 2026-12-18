@@ -46,7 +46,6 @@ static const void *interactiveTransitionGestureRecognizerTestKey = &interactiveT
 static const void *takesHorizontalDragTestKey = &takesHorizontalDragTestKey;
 static const void *UIViewControllerHintWillBePresentedInPreviewingContextKey = &UIViewControllerHintWillBePresentedInPreviewingContextKey;
 static const void *disablesInteractiveModalDismissKey = &disablesInteractiveModalDismissKey;
-static const void *forceFullRefreshRateKey = &forceFullRefreshRateKey;
 
 static bool notyfyingShiftState = false;
 
@@ -90,27 +89,6 @@ static bool notyfyingShiftState = false;
             impl(self, @selector(updateViewConstraints));
         }
     }
-}
-
-@end
-
-@interface CADisplayLink (FrameRateRangeOverride)
-
-- (void)_65087dc8_setPreferredFrameRateRange:(CAFrameRateRange)range API_AVAILABLE(ios(15.0));
-
-@end
-
-@implementation CADisplayLink (FrameRateRangeOverride)
-
-- (void)_65087dc8_setPreferredFrameRateRange:(CAFrameRateRange)range API_AVAILABLE(ios(15.0)) {
-    if ([self associatedObjectForKey:forceFullRefreshRateKey] != nil) {
-        float maxFps = [UIScreen mainScreen].maximumFramesPerSecond;
-        if (maxFps > 61.0f) {
-            range = CAFrameRateRangeMake(maxFps, maxFps, maxFps);
-        }
-    }
-    
-    [self _65087dc8_setPreferredFrameRateRange:range];
 }
 
 @end
@@ -292,29 +270,6 @@ static NSMutableArray<CALayerSpringParametersOverride *> *currentSpringParameter
 @implementation UIScrollView (FrameRateRangeOverride)
 
 - (void)fixScrollDisplayLink {
-    if (@available(iOS 16.0, *)) {
-        return;
-    }
-    static NSString *scrollHeartbeatKey = nil;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        scrollHeartbeatKey = [NSString stringWithFormat:@"_%@", @"scrollHeartbeat"];
-    });
-    
-    id value = [self valueForKey:scrollHeartbeatKey];
-    if ([value isKindOfClass:[CADisplayLink class]]) {
-        CADisplayLink *displayLink = (CADisplayLink *)value;
-        if ([displayLink associatedObjectForKey:forceFullRefreshRateKey] == nil) {
-            [displayLink setAssociatedObject:@true forKey:forceFullRefreshRateKey];
-            
-            if (@available(iOS 15.0, *)) {
-                float maxFps = [UIScreen mainScreen].maximumFramesPerSecond;
-                if (maxFps > 61.0f) {
-                    [displayLink setPreferredFrameRateRange:CAFrameRateRangeMake(maxFps, maxFps, maxFps)];
-                }
-            }
-        }
-    }
 }
 
 @end
@@ -559,11 +514,6 @@ static void registerEffectViewOverrides(void) {
         [RuntimeUtils swizzleInstanceMethodOfClass:[UIViewController class] currentSelector:@selector(setNeedsStatusBarAppearanceUpdate) newSelector:@selector(_65087dc8_setNeedsStatusBarAppearanceUpdate)];
         
         [RuntimeUtils swizzleInstanceMethodOfClass:[UIWindow class] currentSelector:@selector(initWithFrame:) newSelector:@selector(_65087dc8_initWithFrame:)];
-        
-        if (@available(iOS 16.0, *)) {
-        } else if (@available(iOS 15.0, *)) {
-            [RuntimeUtils swizzleInstanceMethodOfClass:[CADisplayLink class] currentSelector:@selector(setPreferredFrameRateRange:) newSelector:@selector(_65087dc8_setPreferredFrameRateRange:)];
-        }
         
         [RuntimeUtils swizzleInstanceMethodOfClass:[CALayer class] currentSelector:@selector(addAnimation:forKey:) newSelector:@selector(_65087dc8_addAnimation:forKey:)];
         

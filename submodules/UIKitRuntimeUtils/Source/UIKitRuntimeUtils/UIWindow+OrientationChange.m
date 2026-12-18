@@ -34,49 +34,6 @@ static bool _isDeviceRotating = false;
             if ([name isEqualToString:@"UIWindowWillRotateNotification"]) {
                 [(UIWindow *)object setRotating:true];
                 
-                if (NSClassFromString(@"NSUserActivity") == NULL) {
-                    UIInterfaceOrientation orientation = [userInfo[@"UIWindowNewOrientationUserInfoKey"] integerValue];
-                    CGSize screenSize = [UIScreen mainScreen].bounds.size;
-                    if (screenSize.width > screenSize.height)
-                    {
-                        CGFloat tmp = screenSize.height;
-                        screenSize.height = screenSize.width;
-                        screenSize.width = tmp;
-                    }
-                    CGSize windowSize = CGSizeZero;
-                    CGFloat windowRotation = 0.0;
-                    __unused bool landscape = false;
-                    switch (orientation) {
-                        case UIInterfaceOrientationPortrait:
-                            windowSize = screenSize;
-                            break;
-                        case UIInterfaceOrientationPortraitUpsideDown:
-                            windowRotation = (CGFloat)(M_PI);
-                            windowSize = screenSize;
-                            break;
-                        case UIInterfaceOrientationLandscapeLeft:
-                            landscape = true;
-                            windowRotation = (CGFloat)(-M_PI / 2.0);
-                            windowSize = CGSizeMake(screenSize.height, screenSize.width);
-                            break;
-                        case UIInterfaceOrientationLandscapeRight:
-                            landscape = true;
-                            windowRotation = (CGFloat)(M_PI / 2.0);
-                            windowSize = CGSizeMake(screenSize.height, screenSize.width);
-                            break;
-                        default:
-                            break;
-                    }
-                    
-                    [UIView animateWithDuration:0.3 animations:^
-                    {
-                        CGAffineTransform transform = CGAffineTransformIdentity;
-                        transform = CGAffineTransformRotate(transform, windowRotation);
-                        ((UIWindow *)object).transform = transform;
-                        ((UIWindow *)object).bounds = CGRectMake(0.0f, 0.0f, windowSize.width, windowSize.height);
-                    }];
-                }
-                
                 passNotification();
                 
                 return true;

@@ -22,8 +22,7 @@ constexpr int kMaxTransparencyLayers = 16;
 
 CGContextRef createBitmap(size_t width, size_t height) {
     CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
-    CGContextRef context = CGBitmapContextCreate(nullptr, width, height, 8, 0, space,
-                                                 kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
+    CGContextRef context = CGBitmapContextCreate(nullptr, width, height, 8, 0, space, premultipliedBGRA8Info());
     CGColorSpaceRelease(space);
     return context;
 }

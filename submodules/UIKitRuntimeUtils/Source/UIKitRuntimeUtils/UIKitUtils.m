@@ -107,41 +107,6 @@ CGFloat springAnimationValueAtImpl(CABasicAnimation * _Nonnull animation, CGFloa
     return [(CASpringAnimation *)animation valueAt:t];
 }
 
-@interface CustomBlurEffect : UIBlurEffect
-
-+ (id)effectWithStyle:(long long)arg1;
-
-@end
-
-static void setField(CustomBlurEffect *object, NSString *name, double value) {
-    SEL selector = NSSelectorFromString(name);
-    NSMethodSignature *signature = [[object class] instanceMethodSignatureForSelector:selector];
-    if (signature == nil) {
-        return;
-    }
-    
-    NSInvocation *inv = [NSInvocation invocationWithMethodSignature:signature];
-    [inv setSelector:selector];
-    [inv setArgument:&value atIndex:2];
-    [inv setTarget:object];
-    [inv invoke];
-}
-
-static void setNilField(CustomBlurEffect *object, NSString *name) {
-    SEL selector = NSSelectorFromString(name);
-    NSMethodSignature *signature = [[object class] instanceMethodSignatureForSelector:selector];
-    if (signature == nil) {
-        return;
-    }
-    
-    NSInvocation *inv = [NSInvocation invocationWithMethodSignature:signature];
-    [inv setSelector:selector];
-    id value = nil;
-    [inv setArgument:&value atIndex:2];
-    [inv setTarget:object];
-    [inv invoke];
-}
-
 static void setBoolField(NSObject *object, NSString *name, BOOL value) {
     SEL selector = NSSelectorFromString(name);
     NSMethodSignature *signature = [[object class] instanceMethodSignatureForSelector:selector];
@@ -171,32 +136,10 @@ static void setLongLongField(NSObject *object, NSString *name, long long value) 
 }
 
 UIBlurEffect *makeCustomZoomBlurEffectImpl(bool isLight) {
-    if (@available(iOS 13.0, *)) {
-        if (isLight) {
-            return [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialLight];
-        } else {
-            return [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark];
-        }
-    } else if (@available(iOS 11.0, *)) {
-        NSString *string = [@[@"_", @"UI", @"Custom", @"BlurEffect"] componentsJoinedByString:@""];
-        CustomBlurEffect *result = (CustomBlurEffect *)[NSClassFromString(string) effectWithStyle:0];
-        
-        setField(result, [@[@"set", @"BlurRadius", @":"] componentsJoinedByString:@""], 10.0);
-        setNilField(result, [@[@"set", @"Color", @"Tint", @":"] componentsJoinedByString:@""]);
-        setField(result, [@[@"set", @"Color", @"Tint", @"Alpha", @":"] componentsJoinedByString:@""], 0.0);
-        setField(result, [@[@"set", @"Darkening", @"Tint", @"Alpha", @":"] componentsJoinedByString:@""], 0.0);
-        setField(result, [@[@"set", @"Grayscale", @"Tint", @"Alpha", @":"] componentsJoinedByString:@""], 0.0);
-        setField(result, [@[@"set", @"Saturation", @"Delta", @"Factor", @":"] componentsJoinedByString:@""], 1.0);
-        
-        if ([UIScreen mainScreen].scale > 2.5f) {
-            setField(result, @"setScale:", 0.3);
-        } else {
-            setField(result, @"setScale:", 0.5);
-        }
-        
-        return result;
+    if (isLight) {
+        return [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialLight];
     } else {
-        return [UIBlurEffect effectWithStyle:UIBlurEffectStyleRegular];
+        return [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark];
     }
 }
 
