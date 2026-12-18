@@ -607,15 +607,10 @@ private func chatMessageVideoDatas(postbox: Postbox, userLocation: MediaResource
                         return Signal { subscriber in
                             let fetchedFilePrefix = fetchedResourceRangeUntilOnDisk(mediaBox: postbox.mediaBox, resource: video.resource, range: preloadData.1, fetch: fetchedMediaResource(mediaBox: postbox.mediaBox, userLocation: userLocation, userContentType: .video, reference: fileReference.withMedia(video).resourceReference(video.resource), range: (preloadData.1, .default), statsCategory: .image)).start()
                             let fetchedFrame = postbox.mediaBox.cachedResourceRepresentation(preloadData.0.media.resource, representation: CachedVideoPrefixFirstFrameRepresentation(prefixLength: Int32(preloadData.1.upperBound)), complete: true, fetch: true, attemptSynchronously: false).start(next: { resourceData in
-                                if resourceData.complete {
-                                    if resourceData.complete {
-                                        if let data = try? Data(contentsOf: URL(fileURLWithPath: resourceData.path), options: .mappedIfSafe) {
-                                            subscriber.putNext(Tuple(nil, Tuple(data, resourceData.path), true))
-                                            subscriber.putCompletion()
-                                        }
-                                    }
+                                if resourceData.complete, let data = try? Data(contentsOf: URL(fileURLWithPath: resourceData.path), options: .mappedIfSafe) {
+                                    subscriber.putNext(Tuple(nil, Tuple(data, resourceData.path), true))
                                 }
-                            })
+                            }, completed: subscriber.putCompletion)
                             
                             return ActionDisposable {
                                 fetchedFilePrefix.dispose()

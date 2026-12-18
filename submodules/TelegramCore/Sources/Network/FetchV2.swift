@@ -5,6 +5,25 @@ import MtProtoKit
 import RangeSet
 internal import TelegramApi
 
+extension FileReferenceProgress {
+    /// Only bytes inside the requested range let an expired reference retry.
+    /// A short aligned response can end inside the prefix that will be discarded.
+    mutating func received(data: Data, partRange: Range<Int64>, fetchRange: Range<Int64>) -> Data {
+        let requested: Data
+        if partRange == fetchRange {
+            requested = data
+        } else {
+            precondition(partRange.lowerBound >= fetchRange.lowerBound)
+            precondition(partRange.upperBound <= fetchRange.upperBound)
+            let start = partRange.lowerBound - fetchRange.lowerBound
+            let end = min(partRange.upperBound - fetchRange.lowerBound, Int64(data.count))
+            requested = start < end ? data.subdata(in: (data.startIndex + Int(start)) ..< (data.startIndex + Int(end))) : Data()
+        }
+        self.received(bytes: requested.count)
+        return requested
+    }
+}
+
 private let possiblePartLengths: [Int64] = [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072, 262144, 524288, 1048576]
 
 private func alignPartFetchRange(partRange: Range<Int64>, minPartSize: Int64, maxPartSize: Int64, alignment: Int64, boundaryLimit: Int64) -> (partRange: Range<Int64>, fetchRange: Range<Int64>) {
@@ -1381,22 +1400,10 @@ private final class FetchImpl {
                 self.onNext(.resourceSizeUpdated(resultingSize))
             }
             
-            self.referenceProgress.received(bytes: data.count)
             state.completedRanges.formUnion(RangeSet<Int64>(partRange))
-            
-            var actualData = data
+
+            let actualData = self.referenceProgress.received(data: data, partRange: partRange, fetchRange: fetchRange)
             if partRange != fetchRange {
-                precondition(partRange.lowerBound >= fetchRange.lowerBound)
-                precondition(partRange.upperBound <= fetchRange.upperBound)
-                let innerOffset = partRange.lowerBound - fetchRange.lowerBound
-                var innerLength = partRange.upperBound - partRange.lowerBound
-                innerLength = min(innerLength, Int64(actualData.count - Int(innerOffset)))
-                if innerLength > 0 {
-                    actualData = actualData.subdata(in: Int(innerOffset) ..< Int(innerOffset + innerLength))
-                } else {
-                    actualData = Data()
-                }
-                
                 Logger.shared.log("FetchV2", "\(self.loggingIdentifier): extracting aligned part \(partRange) (\(fetchRange)): \(actualData.count)")
             }
             

@@ -34,6 +34,46 @@ final class UniversalSoftwareVideoSourceStartTests: XCTestCase {
         return mediaBox
     }
 
+    func testCachedFirstFrameWithoutUsableSizeCompletesWithoutData() throws {
+        let mediaBox = self.mediaBox(in: try self.temporaryDirectory())
+        for size in [nil, Int64(0), Int64(-1)] {
+            let resource = LocalFileMediaResource(fileId: 4, size: size)
+            let done = expectation(description: "no size available for first frame")
+            let request = UniversalSoftwareVideoSource.cachedFirstFrame(mediaBox: mediaBox, resource: resource).start(next: { _ in
+                XCTFail("An unavailable frame must not populate the cache")
+            }, completed: {
+                done.fulfill()
+            })
+            wait(for: [done], timeout: 5)
+            request.dispose()
+        }
+    }
+
+    func testCachedFirstFrameOfCompleteVideoEmitsJPEGAndDone() throws {
+        let data = try Data(contentsOf: URL(fileURLWithPath: try MediaTestSupport.resourcePath("h264_709", "mp4")))
+        let mediaBox = self.mediaBox(in: try self.temporaryDirectory())
+        let resource = LocalFileMediaResource(fileId: 5, size: Int64(data.count))
+        mediaBox.storeResourceData(resource.id, data: data, synchronous: true)
+        let done = expectation(description: "frame encoded")
+        let events = Atomic<[String]>(value: [])
+        let request = UniversalSoftwareVideoSource.cachedFirstFrame(mediaBox: mediaBox, resource: resource).start(next: { result in
+            switch result {
+            case let .data(bytes):
+                XCTAssertEqual(Array(bytes.prefix(2)), [0xff, 0xd8])
+                let _ = events.modify { $0 + ["jpeg"] }
+            case .done:
+                let _ = events.modify { $0 + ["done"] }
+            default:
+                XCTFail("Unexpected cache result")
+            }
+        }, completed: {
+            done.fulfill()
+        })
+        wait(for: [done], timeout: 10)
+        request.dispose()
+        XCTAssertEqual(events.with { $0 }, ["jpeg", "done"])
+    }
+
     func testNoThreadStartsWhileTheFileHasNoBytes() throws {
         let data = try Data(contentsOf: URL(fileURLWithPath: try MediaTestSupport.resourcePath("h264_709", "mp4")))
         let mediaBox = self.mediaBox(in: try self.temporaryDirectory())

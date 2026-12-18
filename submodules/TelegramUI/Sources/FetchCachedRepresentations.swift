@@ -12,7 +12,6 @@ import Lottie
 import MediaResources
 import PhotoResources
 import LocationResources
-import ImageBlur
 import TelegramAnimatedStickerNode
 import WallpaperResources
 import GZip
@@ -40,86 +39,26 @@ public func fetchCachedResourceRepresentation(account: Account, resource: MediaR
             }
             return fetchCachedScaledImageRepresentation(resource: resource, resourceData: data, representation: representation)
         }
-    } else if let _ = representation as? CachedVideoFirstFrameRepresentation {
-        return Signal { subscriber in
-            if let size = resource.size {
-                let videoSource = UniversalSoftwareVideoSource(mediaBox: account.postbox.mediaBox, source: .direct(resource: resource, size: size), automaticallyFetchHeader: false, hintVP9: false)
-                subscriber.keepAlive(videoSource)
-                let disposable = videoSource.takeFrame(at: 0.0).start(next: { value in
-                    switch value.firstFrame(compressionQuality: 0.6) {
-                    case let .jpeg(imageData):
-                        subscriber.putNext(.data(imageData))
-                        subscriber.putNext(.done)
-                        subscriber.putCompletion()
-                    case .failed:
-                        subscriber.putCompletion()
-                    case .pending:
-                        break
-                    }
-                })
-                
-                return ActionDisposable {
-                    disposable.dispose()
-                }
-            } else {
-                return EmptyDisposable
-            }
-        }
-    } else if let _ = representation as? CachedVideoPrefixFirstFrameRepresentation {
-        return Signal { subscriber in
-            if let size = resource.size {
-                let videoSource = UniversalSoftwareVideoSource(mediaBox: account.postbox.mediaBox, source: .direct(resource: resource, size: size), automaticallyFetchHeader: false, hintVP9: false)
-                subscriber.keepAlive(videoSource)
-                let disposable = videoSource.takeFrame(at: 0.0).start(next: { value in
-                    switch value.firstFrame(compressionQuality: 0.6) {
-                    case let .jpeg(imageData):
-                        subscriber.putNext(.data(imageData))
-                        subscriber.putNext(.done)
-                        subscriber.putCompletion()
-                    case .failed:
-                        subscriber.putCompletion()
-                    case .pending:
-                        break
-                    }
-                })
-                
-                /*let reader = FFMpegFileReader(source: .resource(mediaBox: account.postbox.mediaBox, resource: resource, resourceSize: size, mappedRanges: [0 ..< size]), useHardwareAcceleration: false, selectedStream: .mediaType(.video), seek: nil, maxReadablePts: nil)
-                reader?.readFrame()
-                
-                print("ready to fetch \(representation.prefixLength)")*/
-                
-                return ActionDisposable {
-                    disposable.dispose()
-                }
-            }
-            
-            /*let disposable = (account.postbox.mediaBox.resourceRangesStatus(resource)
-            |> filter { ranges in
-                return ranges.isSuperset(of: RangeSet(0 ..< Int64(representation.prefixLength)))
-            }
-            |> take(1)).start(next: { _ in
-            })
-            
-            return ActionDisposable {
-                disposable.dispose()
-            }*/
-            return EmptyDisposable
-        }
+    } else if representation is CachedVideoFirstFrameRepresentation || representation is CachedVideoPrefixFirstFrameRepresentation {
+        return UniversalSoftwareVideoSource.cachedFirstFrame(mediaBox: account.postbox.mediaBox, resource: resource)
     } else if let representation = representation as? CachedScaledVideoFirstFrameRepresentation {
         return account.postbox.mediaBox.resourceData(resource, option: .complete(waitUntilFetchStatus: false))
         |> mapToSignal { data -> Signal<CachedMediaResourceRepresentationResult, NoError> in
             if !data.complete {
                 return .complete()
             }
-            return fetchCachedScaledVideoFirstFrameRepresentation(account: account, resource: resource, resourceData: data, representation: representation)
+            return TelegramEngine(account: account).resources.cachedRepresentation(resource: EngineMediaResource(resource), representation: CachedVideoFirstFrameRepresentation(), complete: true)
+            |> mapToSignal { firstFrame in
+                return CachedMediaPreview.scaledVideoFrame(representation.size).render(path: firstFrame.path)
+            }
         }
-    } else if let representation = representation as? CachedBlurredWallpaperRepresentation {
+    } else if representation is CachedBlurredWallpaperRepresentation {
         return account.postbox.mediaBox.resourceData(resource, option: .complete(waitUntilFetchStatus: false))
         |> mapToSignal { data -> Signal<CachedMediaResourceRepresentationResult, NoError> in
             if !data.complete {
                 return .complete()
             }
-            return fetchCachedBlurredWallpaperRepresentation(resource: resource, resourceData: data, representation: representation)
+            return CachedMediaPreview.blurredWallpaper.render(path: data.path)
         }
     } else if let representation = representation as? CachedAlbumArtworkRepresentation {
         return TelegramEngine(account: account).resources.data(resource: EngineMediaResource(resource), waitUntilFetchStatus: false)
@@ -426,70 +365,6 @@ private func fetchCachedVideoFirstFrameRepresentation(resource: MediaResource, r
     }
 }
 
-private func fetchCachedScaledVideoFirstFrameRepresentation(account: Account, resource: MediaResource, resourceData: MediaResourceData, representation: CachedScaledVideoFirstFrameRepresentation) -> Signal<CachedMediaResourceRepresentationResult, NoError> {
-    return TelegramEngine(account: account).resources.cachedRepresentation(resource: EngineMediaResource(resource), representation: CachedVideoFirstFrameRepresentation(), complete: true)
-    |> mapToSignal { firstFrame -> Signal<CachedMediaResourceRepresentationResult, NoError> in
-            return Signal({ subscriber in
-                if let data = try? Data(contentsOf: URL(fileURLWithPath: firstFrame.path), options: [.mappedIfSafe]) {
-                    if let image = UIImage(data: data) {
-                        let path = NSTemporaryDirectory() + "\(Int64.random(in: Int64.min ... Int64.max))"
-                        let url = URL(fileURLWithPath: path)
-                        
-                        let size = representation.size
-                        
-                        let colorImage = generateImage(size, contextGenerator: { size, context in
-                            context.setBlendMode(.copy)
-                            context.draw(image.cgImage!, in: CGRect(origin: CGPoint(), size: size))
-                        }, scale: 1.0)!
-                        
-                        if let colorDestination = CGImageDestinationCreateWithURL(url as CFURL, UTType.jpeg.identifier as CFString, 1, nil) {
-                            CGImageDestinationSetProperties(colorDestination, NSDictionary() as CFDictionary)
-                            
-                            let colorQuality: Float = 0.5
-                            
-                            let options = NSMutableDictionary()
-                            options.setObject(colorQuality as NSNumber, forKey: kCGImageDestinationLossyCompressionQuality as NSString)
-                            
-                            CGImageDestinationAddImage(colorDestination, colorImage.cgImage!, options as CFDictionary)
-                            if CGImageDestinationFinalize(colorDestination) {
-                                subscriber.putNext(.temporaryPath(path))
-                                subscriber.putCompletion()
-                            }
-                        }
-                    }
-                }
-                return EmptyDisposable
-            }) |> runOn(Queue.concurrentDefaultQueue())
-    }
-}
-
-private func fetchCachedBlurredWallpaperRepresentation(resource: MediaResource, resourceData: MediaResourceData, representation: CachedBlurredWallpaperRepresentation) -> Signal<CachedMediaResourceRepresentationResult, NoError> {
-    return Signal({ subscriber in
-        if let data = try? Data(contentsOf: URL(fileURLWithPath: resourceData.path), options: [.mappedIfSafe]) {
-            if let image = UIImage(data: data) {
-                let path = NSTemporaryDirectory() + "\(Int64.random(in: Int64.min ... Int64.max))"
-                let url = URL(fileURLWithPath: path)
-                
-                if let colorImage = blurredImage(image, radius: 30.0), let colorDestination = CGImageDestinationCreateWithURL(url as CFURL, UTType.jpeg.identifier as CFString, 1, nil) {
-                    CGImageDestinationSetProperties(colorDestination, NSDictionary() as CFDictionary)
-
-                    let colorQuality: Float = 0.5
-                    
-                    let options = NSMutableDictionary()
-                    options.setObject(colorQuality as NSNumber, forKey: kCGImageDestinationLossyCompressionQuality as NSString)
-                    
-                    CGImageDestinationAddImage(colorDestination, colorImage.cgImage!, options as CFDictionary)
-                    if CGImageDestinationFinalize(colorDestination) {
-                        subscriber.putNext(.temporaryPath(path))
-                        subscriber.putCompletion()
-                    }
-                }
-            }
-        }
-        return EmptyDisposable
-    }) |> runOn(Queue.concurrentDefaultQueue())
-}
-
 public func fetchCachedSharedResourceRepresentation(accountManager: AccountManager<TelegramAccountManagerTypes>, resource: MediaResource, representation: CachedMediaResourceRepresentation) -> Signal<CachedMediaResourceRepresentationResult, NoError> {
     if let representation = representation as? CachedScaledImageRepresentation {
         return accountManager.mediaBox.resourceData(resource, option: .complete(waitUntilFetchStatus: false))
@@ -499,13 +374,13 @@ public func fetchCachedSharedResourceRepresentation(accountManager: AccountManag
             }
             return fetchCachedScaledImageRepresentation(resource: resource, resourceData: data, representation: representation)
         }
-    } else if let representation = representation as? CachedBlurredWallpaperRepresentation {
+    } else if representation is CachedBlurredWallpaperRepresentation {
         return accountManager.mediaBox.resourceData(resource, option: .complete(waitUntilFetchStatus: false))
         |> mapToSignal { data -> Signal<CachedMediaResourceRepresentationResult, NoError> in
             if !data.complete {
                 return .complete()
             }
-            return fetchCachedBlurredWallpaperRepresentation(resource: resource, resourceData: data, representation: representation)
+            return CachedMediaPreview.blurredWallpaper.render(path: data.path)
         }
     } else {
         return .never()

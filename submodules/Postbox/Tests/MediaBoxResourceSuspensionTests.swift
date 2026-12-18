@@ -61,6 +61,52 @@ final class MediaBoxResourceSuspensionTests: XCTestCase {
         mediaBox.dataQueue.sync {}
     }
 
+    func testEmptyRepresentationCompletesCurrentSubscribersAndAllowsRetry() throws {
+        let attempts = Atomic<Int>(value: 0)
+        let finish = Atomic<(() -> Void)?>(value: nil)
+        let jpeg = Data([0xff, 0xd8, 0xff, 0xd9])
+        mediaBox.fetchCachedResourceRepresentation = { _, _ in
+            return Signal { subscriber in
+                if attempts.modify({ $0 + 1 }) == 1 {
+                    let _ = finish.swap({ subscriber.putCompletion() })
+                } else {
+                    subscriber.putNext(.data(jpeg))
+                    subscriber.putNext(.done)
+                    subscriber.putCompletion()
+                }
+                return EmptyDisposable
+            }
+        }
+        let ended = expectation(description: "both live requests ended without a cached file")
+        ended.expectedFulfillmentCount = 2
+        let requests = [true, false, true].enumerated().map { index, complete in
+            return mediaBox.cachedResourceRepresentation(ordinary, representation: representation, complete: complete, attemptSynchronously: true).start(next: { data in
+                XCTAssertFalse(data.complete)
+            }, completed: {
+                XCTAssertNotEqual(index, 2)
+                ended.fulfill()
+            })
+        }
+        defer { requests.forEach { $0.dispose() } }
+        mediaBox.dataQueue.sync {}
+        requests[2].dispose()
+        let end = try XCTUnwrap(finish.swap(nil))
+        end()
+        wait(for: [ended], timeout: 5)
+        XCTAssertEqual(attempts.with { $0 }, 1)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: cache(ordinary).path))
+
+        let retried = expectation(description: "retry returns fresh data")
+        let retry = mediaBox.cachedResourceRepresentation(ordinary, representation: representation, complete: true).start(next: { data in
+            XCTAssertTrue(data.complete)
+            XCTAssertEqual(data.size, Int64(jpeg.count))
+            retried.fulfill()
+        })
+        wait(for: [retried], timeout: 5)
+        retry.dispose()
+        XCTAssertEqual(attempts.with { $0 }, 2)
+    }
+
     func testSuspensionDropsQueuedOriginalAndRepresentationWrites() throws {
         blockedQueue {
             mediaBox.storeResourceData(secret.id, data: Data("private".utf8))

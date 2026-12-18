@@ -4,8 +4,13 @@ import SwiftSignalKit
 
 enum HttpMediaResponse {
     static func url(_ string: String, preserveExactUrl: Bool) -> URL? {
-        let value = preserveExactUrl ? string : string.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed)
-        guard let value, let url = URL(string: value), let scheme = url.scheme?.lowercased(),
+        let parsed: URL?
+        if #available(iOS 17, macOS 14, *) {
+            parsed = URL(string: string, encodingInvalidCharacters: !preserveExactUrl)
+        } else {
+            parsed = URL(string: string)
+        }
+        guard let url = parsed, let scheme = url.scheme?.lowercased(),
               scheme == "http" || scheme == "https", let host = url.host, !host.isEmpty else {
             return nil
         }

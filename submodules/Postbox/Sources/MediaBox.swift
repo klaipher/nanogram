@@ -112,10 +112,12 @@ private struct CachedMediaResourceRepresentationKey: Hashable {
 
 private final class CachedMediaResourceRepresentationSubscriber {
     let update: (MediaResourceData) -> Void
+    let completed: () -> Void
     let onlyComplete: Bool
     
-    init(update: @escaping (MediaResourceData) -> Void, onlyComplete: Bool) {
+    init(update: @escaping (MediaResourceData) -> Void, completed: @escaping () -> Void, onlyComplete: Bool) {
         self.update = update
+        self.completed = completed
         self.onlyComplete = onlyComplete
     }
 }
@@ -1681,7 +1683,7 @@ public final class MediaBox {
                             if data.complete {
                                 subscriber.putCompletion()
                             }
-                        }, onlyComplete: complete))
+                        }, completed: subscriber.putCompletion, onlyComplete: complete))
                         if let currentData = context.currentData {
                             if !complete || currentData.complete {
                                 subscriber.putNext(currentData)
@@ -1798,6 +1800,17 @@ public final class MediaBox {
                                         }
                                     }
                                 }
+                            }, completed: { [weak self, weak context] in
+                                // A producer may finish without a file (e.g. the video size is
+                                // unknown). Unregister before callbacks so a retry can start.
+                                guard let self, let context, self.cachedRepresentationContexts[key] === context else {
+                                    return
+                                }
+                                self.cachedRepresentationContexts.removeValue(forKey: key)
+                                context.disposable.dispose()
+                                for subscriber in context.dataSubscribers.copyItems() {
+                                    subscriber.completed()
+                                }
                             }))
                         }
                     }
@@ -1880,7 +1893,7 @@ public final class MediaBox {
                             if data.complete {
                                 subscriber.putCompletion()
                             }
-                        }, onlyComplete: complete))
+                        }, completed: subscriber.putCompletion, onlyComplete: complete))
                         if let currentData = context.currentData {
                             if !complete || currentData.complete {
                                 subscriber.putNext(currentData)

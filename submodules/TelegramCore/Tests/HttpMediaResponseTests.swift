@@ -31,7 +31,10 @@ final class HttpMediaResponseTests: XCTestCase {
         }
         let signed = "https://example.invalid/a%2Fb?q=a%2Bb"
         XCTAssertEqual(HttpMediaResponse.url(signed, preserveExactUrl: true)?.absoluteString, signed)
-        XCTAssertNotNil(HttpMediaResponse.url("https://example.invalid/a b", preserveExactUrl: false))
+        XCTAssertEqual(HttpMediaResponse.url(signed, preserveExactUrl: false)?.absoluteString, signed)
+        XCTAssertEqual(HttpMediaResponse.url("https://example.invalid/a b?q=a%2Bb", preserveExactUrl: false)?.absoluteString, "https://example.invalid/a%20b?q=a%2Bb")
+        let escapedPercent = "https://example.invalid/a%252Fb"
+        XCTAssertEqual(HttpMediaResponse.url(escapedPercent, preserveExactUrl: false)?.absoluteString, escapedPercent)
     }
 
     func testFileDeliveryTransfersOwnershipWithoutChangingBytes() throws {

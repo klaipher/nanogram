@@ -623,14 +623,10 @@ private final class AnimationCacheItemWriterImpl: AnimationCacheItemWriter {
     }
     
     func finish() {
-        do {
-            let result = try self.finishInternal()
-            self.completion(result)
-        } catch {
-        }
+        _ = self.finishInternal(completion: self.completion)
     }
-     
-    func finishInternal() throws -> CompressedResult? {
+
+    func finishInternal(completion: ((CompressedResult?) -> Void)? = nil) -> CompressedResult? {
         var shouldComplete = false
         self.lock.locked {
             if !self.isFinished {
@@ -679,16 +675,19 @@ private final class AnimationCacheItemWriterImpl: AnimationCacheItemWriter {
             }
         }
         
-        if shouldComplete {
-            if !self.isFailed {
-                return CompressedResult(animationPath: self.compressedPath)
-            } else {
-                let _ = try? FileManager.default.removeItem(atPath: self.compressedPath)
-                return nil
-            }
-        } else {
-           return nil
+        // A repeated finish must not turn a pending successful store into a failure.
+        guard shouldComplete else {
+            return nil
         }
+        let result: CompressedResult?
+        if self.isFailed {
+            try? FileManager.default.removeItem(atPath: self.compressedPath)
+            result = nil
+        } else {
+            result = CompressedResult(animationPath: self.compressedPath)
+        }
+        completion?(result)
+        return result
     }
 }
 
@@ -1606,6 +1605,27 @@ func loadItem(path: String) throws -> AnimationCacheItem {
     })
 }
 
+// A finished writer has handed off ownership. Keep any existing cache entry
+// until replacement succeeds and discard the temporary file on every failure.
+private func installConvertedFile(_ temporaryPath: String, at itemPath: String, creating directory: String? = nil) -> Bool {
+    do {
+        if let directory {
+            try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
+        }
+        if rename(temporaryPath, itemPath) == 0 {
+            return true
+        }
+        if errno == EXDEV {
+            try FileManager.default.moveItem(atPath: temporaryPath, toPath: itemPath)
+            return true
+        }
+    } catch {
+        // Fall through to the same cleanup as a failed rename.
+    }
+    unlink(temporaryPath)
+    return false
+}
+
 private func adaptItemFromHigherResolution(currentQueue: Queue, itemPath: String, width: Int, height: Int, itemDirectoryPath: String, higherResolutionPath: String, allocateTempFile: @escaping () -> String, updateStorageStats: @escaping (String, Int64) -> Void) -> AnimationCacheItem? {
     guard let higherResolutionItem = try? loadItem(path: higherResolutionPath) else {
         return nil
@@ -1636,14 +1656,10 @@ private func adaptItemFromHigherResolution(currentQueue: Queue, itemPath: String
             }, proposedWidth: width, proposedHeight: height, insertKeyframe: true)
         }
         
-        guard let result = try writer.finishInternal() else {
+        guard let result = writer.finishInternal() else {
             return nil
         }
-        guard let _ = try? FileManager.default.createDirectory(at: URL(fileURLWithPath: itemDirectoryPath), withIntermediateDirectories: true, attributes: nil) else {
-            return nil
-        }
-        let _ = try? FileManager.default.removeItem(atPath: itemPath)
-        guard let _ = try? FileManager.default.moveItem(atPath: result.animationPath, toPath: itemPath) else {
+        guard installConvertedFile(result.animationPath, at: itemPath, creating: itemDirectoryPath) else {
             return nil
         }
         // The converted item was written once, to the file just moved into place.
@@ -1696,12 +1712,11 @@ private func generateFirstFrameFromItem(currentQueue: Queue, itemPath: String, a
             }
         }
         
-        guard let result = try writer.finishInternal() else {
+        guard let result = writer.finishInternal() else {
             return false
         }
         
-        let _ = try? FileManager.default.removeItem(atPath: itemPath)
-        guard let _ = try? FileManager.default.moveItem(atPath: result.animationPath, toPath: itemPath) else {
+        guard installConvertedFile(result.animationPath, at: itemPath) else {
             return false
         }
         // The converted item was written once, to the file just moved into place.
@@ -1865,11 +1880,7 @@ private func fileExists(_ path: String) -> Bool {
 // Moves a converted item into place. Its first-frame file is made from it only when there is none:
 // the first-frame conversion has usually written it already, from the same source frame.
 private func storeConvertedItem(resultPath: String, itemDirectoryPath: String, itemPath: String, itemFirstFramePath: String, width: Int, height: Int, currentQueue: Queue, allocateTempFile: @escaping () -> String, updateStorageStats: @escaping (String, Int64) -> Void) -> Bool {
-    guard let _ = try? FileManager.default.createDirectory(at: URL(fileURLWithPath: itemDirectoryPath), withIntermediateDirectories: true, attributes: nil) else {
-        return false
-    }
-    let _ = try? FileManager.default.removeItem(atPath: itemPath)
-    guard let _ = try? FileManager.default.moveItem(atPath: resultPath, toPath: itemPath) else {
+    guard installConvertedFile(resultPath, at: itemPath, creating: itemDirectoryPath) else {
         return false
     }
     // The converted item was written once, to the file just moved into place.
@@ -1936,6 +1947,19 @@ public final class DCTAnimationCacheImpl: AnimationCache {
         deinit {
         }
         
+        private func finishRequest(_ context: ItemContext, for key: ItemKey, storedPath: String?) {
+            guard self.itemContexts[key] === context else {
+                return
+            }
+            // A subscriber can retry immediately from its final callback.
+            self.itemContexts.removeValue(forKey: key)
+            for subscriber in context.subscribers.copyItems() {
+                // Each subscriber needs an independent playback position.
+                let item = storedPath.flatMap { try? loadItem(path: $0) }
+                subscriber(AnimationCacheItemResult(item: item, isFinal: true))
+            }
+        }
+
         func get(sourceId: String, size: CGSize, fetch: @escaping (AnimationCacheFetchOptions) -> Disposable, updateResult: @escaping (AnimationCacheItemResult) -> Void) -> Disposable {
             let sourceIdPath = itemSubpath(hashString: md5Hash(sourceId), width: Int(size.width), height: Int(size.height))
             let itemDirectoryPath = "\(self.basePath)/\(sourceIdPath.directory)"
@@ -1983,7 +2007,7 @@ public final class DCTAnimationCacheImpl: AnimationCache {
                         }
                         
                         guard let result = result else {
-                            strongSelf.itemContexts.removeValue(forKey: key)
+                            strongSelf.finishRequest(itemContext, for: key, storedPath: nil)
                             return
                         }
                         // The file work runs on the store queue, so cache hits on this queue do not
@@ -1993,23 +2017,12 @@ public final class DCTAnimationCacheImpl: AnimationCache {
                         storeQueue.async {
                             let stored = storeConvertedItem(resultPath: result.animationPath, itemDirectoryPath: itemDirectoryPath, itemPath: itemPath, itemFirstFramePath: itemFirstFramePath, width: Int(size.width), height: Int(size.height), currentQueue: storeQueue, allocateTempFile: allocateTempFile, updateStorageStats: updateStorageStats)
                             queue.async {
-                                guard let strongSelf = self, itemContext === strongSelf.itemContexts[key] else {
-                                    return
-                                }
-                                strongSelf.itemContexts.removeValue(forKey: key)
-                                if !stored {
-                                    return
-                                }
-                                for f in itemContext.subscribers.copyItems() {
-                                    guard let item = try? loadItem(path: itemPath) else {
-                                        continue
-                                    }
-                                    f(AnimationCacheItemResult(item: item, isFinal: true))
-                                }
+                                self?.finishRequest(itemContext, for: key, storedPath: stored ? itemPath : nil)
                             }
                         }
                     }
                 }) else {
+                    self.finishRequest(itemContext, for: key, storedPath: nil)
                     return EmptyDisposable
                 }
                 
@@ -2096,12 +2109,7 @@ public final class DCTAnimationCacheImpl: AnimationCache {
                             completion(AnimationCacheItemResult(item: nil, isFinal: true))
                             return
                         }
-                        guard let _ = try? FileManager.default.createDirectory(at: URL(fileURLWithPath: itemDirectoryPath), withIntermediateDirectories: true, attributes: nil) else {
-                            completion(AnimationCacheItemResult(item: nil, isFinal: true))
-                            return
-                        }
-                        let _ = try? FileManager.default.removeItem(atPath: itemFirstFramePath)
-                        guard let _ = try? FileManager.default.moveItem(atPath: result.animationPath, toPath: itemFirstFramePath) else {
+                        guard installConvertedFile(result.animationPath, at: itemFirstFramePath, creating: itemDirectoryPath) else {
                             completion(AnimationCacheItemResult(item: nil, isFinal: true))
                             return
                         }

@@ -471,6 +471,30 @@ public extension UniversalSoftwareVideoSourceTakeFrameResult {
 #endif
 
 public final class UniversalSoftwareVideoSource {
+    #if !os(macOS)
+    public static func cachedFirstFrame(mediaBox: MediaBox, resource: MediaResource) -> Signal<CachedMediaResourceRepresentationResult, NoError> {
+        guard let size = resource.size, size > 0 else {
+            return .complete()
+        }
+        return Signal { subscriber in
+            let source = UniversalSoftwareVideoSource(mediaBox: mediaBox, source: .direct(resource: resource, size: size))
+            subscriber.keepAlive(source)
+            return source.takeFrame(at: 0.0).start(next: { value in
+                switch value.firstFrame(compressionQuality: 0.6) {
+                case let .jpeg(imageData):
+                    subscriber.putNext(.data(imageData))
+                    subscriber.putNext(.done)
+                    subscriber.putCompletion()
+                case .failed:
+                    subscriber.putCompletion()
+                case .pending:
+                    break
+                }
+            })
+        }
+    }
+    #endif
+
     public enum Source {
         case file(
             userLocation: MediaResourceUserLocation,

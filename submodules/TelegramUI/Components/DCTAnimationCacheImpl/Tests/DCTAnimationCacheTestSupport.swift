@@ -58,7 +58,7 @@ final class DCTAnimationCacheTestSupport {
     }
 
     // Waits for the final result of `get`.
-    // A failed conversion never delivers a final result, hence the timeout.
+    // Both a failed conversion and a timeout yield nil. Failure tests check completion separately.
     static func getItem(cache: AnimationCache, sourceId: String, width: Int, height: Int, timeout: Double = 60.0, fetch: @escaping (AnimationCacheFetchOptions) -> Disposable) -> AnimationCacheItem? {
         let semaphore = DispatchSemaphore(value: 0)
         var result: AnimationCacheItem?
