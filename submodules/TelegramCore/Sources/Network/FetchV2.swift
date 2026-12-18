@@ -386,12 +386,14 @@ private final class FetchImpl {
     
     private final class RefreshingFileReferenceState {
         let fetchLocation: FetchLocation
+        let completedRanges: RangeSet<Int64>
         var disposable: Disposable?
         
         init(
-            fetchLocation: FetchLocation
+            fetchLocation: FetchLocation, completedRanges: RangeSet<Int64>
         ) {
             self.fetchLocation = fetchLocation
+            self.completedRanges = completedRanges
         }
         
         deinit {
@@ -441,6 +443,7 @@ private final class FetchImpl {
         
         private var knownSize: Int64?
         private var didReportKnownSize: Bool = false
+        private var referenceProgress = FileReferenceProgress()
         private var updatedFileReference: Data?
         
         private var requiredRangesDisposable: Disposable?
@@ -836,6 +839,7 @@ private final class FetchImpl {
                     
                     if let info = self.parameters?.info as? TelegramCloudMediaResourceFetchInfo, let mediaReferenceRevalidationContext = self.mediaReferenceRevalidationContext {
                         let fetchLocation = state.fetchLocation
+                        let completedRanges = state.completedRanges
                         
                         state.disposable = (revalidateMediaResourceReference(
                             accountPeerId: self.accountPeerId,
@@ -856,6 +860,7 @@ private final class FetchImpl {
                             } else {
                                 Logger.shared.log("FetchV2", "\(self.loggingIdentifier): file reference refresh returned no new reference, fetching again")
                             }
+                            let sameResource = self.resource.id == validationResult.updatedResource.id && self.resource.size == validationResult.updatedResource.size
                             self.resource = validationResult.updatedResource
                             
                             /*if let reference = validationResult.updatedReference {
@@ -864,16 +869,20 @@ private final class FetchImpl {
                              strongSelf.resourceReference = .empty
                              }*/
                             
-                            self.state = .fetching(FetchingState(
+                            let resumed = FetchingState(
                                 fetchLocation: fetchLocation,
                                 partSize: self.defaultPartSize,
                                 minPartSize: 4 * 1024,
-                                maxPartSize: self.defaultPartSize,
+                                maxPartSize: 1 * 1024 * 1024,
                                 partAlignment: 4 * 1024,
                                 partDivision: 1 * 1024 * 1024,
                                 maxPendingParts: self.masterPendingParts,
                                 decryptionState: nil
-                            ))
+                            )
+                            if sameResource {
+                                resumed.completedRanges = completedRanges
+                            }
+                            self.state = .fetching(resumed)
                             
                             self.update()
                         }, error: { [weak self] _ in
@@ -1133,7 +1142,11 @@ private final class FetchImpl {
                         }
                         self.fallBackToMaster(sourceDatacenterId: sourceDatacenterId, reason: error, allowRedirect: tokenExpired)
                     case .fileReferenceExpired:
-                        self.state = .refreshingFileReference(RefreshingFileReferenceState(fetchLocation: state.fetchLocation))
+                        if state.decryptionState == nil && self.referenceProgress.beginRefresh() {
+                            self.state = .refreshingFileReference(RefreshingFileReferenceState(fetchLocation: state.fetchLocation, completedRanges: state.completedRanges))
+                        } else {
+                            self.state = .failed
+                        }
                     case .failure:
                         self.state = .failed
                     }
@@ -1368,6 +1381,7 @@ private final class FetchImpl {
                 self.onNext(.resourceSizeUpdated(resultingSize))
             }
             
+            self.referenceProgress.received(bytes: data.count)
             state.completedRanges.formUnion(RangeSet<Int64>(partRange))
             
             var actualData = data

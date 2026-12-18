@@ -452,20 +452,22 @@ final class MultiplexedRequestManager {
     
     func request<T>(to target: MultiplexedRequestTarget, consumerId: Int64, resourceId: String?, data: (FunctionDescription, Buffer, DeserializeFunctionResponse<T>), tag: MediaResourceFetchTag?, continueInBackground: Bool, automaticFloodWait: Bool = true, onFloodWaitError: ((String) -> Void)? = nil, expectedResponseSize: Int32?, needsTimeoutTimer: Bool? = nil, safeToRepeat: Bool = false) -> Signal<T, MTRpcError> {
         return Signal { subscriber in
-            let disposable = MetaDisposable()
+            let disposable = QueuedMediaRequest()
             self.context.with { context in
-                disposable.set(context.request(to: target, consumerId: consumerId, resourceId: resourceId, data: (data.0, data.1, { buffer in
-                    return data.2.parse(buffer)
-                }), tag: tag, continueInBackground: continueInBackground, automaticFloodWait: automaticFloodWait, onFloodWaitError: onFloodWaitError, expectedResponseSize: expectedResponseSize, needsTimeoutTimer: needsTimeoutTimer, safeToRepeat: safeToRepeat, completed: { result, _ in
-                    if let result = result as? T {
-                        subscriber.putNext(result)
-                        subscriber.putCompletion()
-                    } else {
-                        subscriber.putError(MTRpcError(errorCode: 500, errorDescription: "TL_VERIFICATION_ERROR"))
-                    }
-                }, error: { error, _ in
-                    subscriber.putError(error)
-                }))
+                disposable.start {
+                    context.request(to: target, consumerId: consumerId, resourceId: resourceId, data: (data.0, data.1, { buffer in
+                        return data.2.parse(buffer)
+                    }), tag: tag, continueInBackground: continueInBackground, automaticFloodWait: automaticFloodWait, onFloodWaitError: onFloodWaitError, expectedResponseSize: expectedResponseSize, needsTimeoutTimer: needsTimeoutTimer, safeToRepeat: safeToRepeat, completed: { result, _ in
+                        if let result = result as? T {
+                            subscriber.putNext(result)
+                            subscriber.putCompletion()
+                        } else {
+                            subscriber.putError(MTRpcError(errorCode: 500, errorDescription: "TL_VERIFICATION_ERROR"))
+                        }
+                    }, error: { error, _ in
+                        subscriber.putError(error)
+                    })
+                }
             }
             return disposable
         }
@@ -473,20 +475,22 @@ final class MultiplexedRequestManager {
     
     func requestWithAdditionalInfo<T>(to target: MultiplexedRequestTarget, consumerId: Int64, resourceId: String?, data: (FunctionDescription, Buffer, DeserializeFunctionResponse<T>), tag: MediaResourceFetchTag?, continueInBackground: Bool, automaticFloodWait: Bool = true, onFloodWaitError: ((String) -> Void)? = nil, expectedResponseSize: Int32?) -> Signal<(T, NetworkResponseInfo), (MTRpcError, Double)> {
         return Signal { subscriber in
-            let disposable = MetaDisposable()
+            let disposable = QueuedMediaRequest()
             self.context.with { context in
-                disposable.set(context.request(to: target, consumerId: consumerId, resourceId: resourceId, data: (data.0, data.1, { buffer in
-                    return data.2.parse(buffer)
-                }), tag: tag, continueInBackground: continueInBackground, automaticFloodWait: automaticFloodWait, onFloodWaitError: onFloodWaitError, expectedResponseSize: expectedResponseSize, completed: { result, info in
-                    if let result = result as? T {
-                        subscriber.putNext((result, info))
-                        subscriber.putCompletion()
-                    } else {
-                        subscriber.putError((MTRpcError(errorCode: 500, errorDescription: "TL_VERIFICATION_ERROR"), info.timestamp))
-                    }
-                }, error: { error, timestamp in
-                    subscriber.putError((error, timestamp))
-                }))
+                disposable.start {
+                    context.request(to: target, consumerId: consumerId, resourceId: resourceId, data: (data.0, data.1, { buffer in
+                        return data.2.parse(buffer)
+                    }), tag: tag, continueInBackground: continueInBackground, automaticFloodWait: automaticFloodWait, onFloodWaitError: onFloodWaitError, expectedResponseSize: expectedResponseSize, completed: { result, info in
+                        if let result = result as? T {
+                            subscriber.putNext((result, info))
+                            subscriber.putCompletion()
+                        } else {
+                            subscriber.putError((MTRpcError(errorCode: 500, errorDescription: "TL_VERIFICATION_ERROR"), info.timestamp))
+                        }
+                    }, error: { error, timestamp in
+                        subscriber.putError((error, timestamp))
+                    })
+                }
             }
             return disposable
         }
