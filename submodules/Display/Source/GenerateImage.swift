@@ -299,63 +299,63 @@ public func generateSmallHorizontalStretchableFilledCircleImage(diameter: CGFloa
     })?.stretchableImage(withLeftCapWidth: Int(diameter / 2), topCapHeight: Int(diameter / 2))
 }
 
-public func generateTintedImage(image: UIImage?, color: UIColor, backgroundColor: UIColor? = nil, flipHorizontally: Bool = false) -> UIImage? {
-    guard let image = image else {
+/// Renders SDR content at the supplied pixel scale. A zero scale selects UIKit's default.
+public func renderStandardImage(size: CGSize, scale: CGFloat = 0, opaque: Bool = false, draw: (CGContext) -> Void) -> UIImage? {
+    guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0, scale.isFinite, scale >= 0 else {
         return nil
     }
-    
-    let imageSize = image.size
-
-    UIGraphicsBeginImageContextWithOptions(imageSize, backgroundColor != nil, image.scale)
-    if let context = UIGraphicsGetCurrentContext() {
-        if let backgroundColor = backgroundColor {
-            context.setFillColor(backgroundColor.cgColor)
-            context.fill(CGRect(origin: CGPoint(), size: imageSize))
-        }
-        
-        let imageRect = CGRect(origin: CGPoint(), size: imageSize)
-        context.saveGState()
-        context.translateBy(x: imageRect.midX, y: imageRect.midY)
-        context.scaleBy(x: flipHorizontally ? -1.0 : 1.0, y: -1.0)
-        context.translateBy(x: -imageRect.midX, y: -imageRect.midY)
-        context.clip(to: imageRect, mask: image.cgImage!)
-        context.setFillColor(color.cgColor)
-        context.fill(imageRect)
-        context.restoreGState()
+    let format = UIGraphicsImageRendererFormat()
+    if scale > 0 {
+        format.scale = scale
     }
-    
-    let tintedImage = UIGraphicsGetImageFromCurrentImageContext()!
-    UIGraphicsEndImageContext()
-    
-    return tintedImage
+    let width = ceil(size.width * format.scale)
+    let height = ceil(size.height * format.scale)
+    guard width > 0, height > 0, width * height < CGFloat(Int.max / 4) else {
+        return nil
+    }
+    format.opaque = opaque
+    format.preferredRange = .standard
+    return UIGraphicsImageRenderer(size: size, format: format).image { renderer in
+        draw(renderer.cgContext)
+    }
+}
+
+public func generateTintedImage(image: UIImage?, color: UIColor, backgroundColor: UIColor? = nil, flipHorizontally: Bool = false) -> UIImage? {
+    guard let image, let mask = image.cgImage else {
+        return nil
+    }
+    let rect = CGRect(origin: .zero, size: image.size)
+    return renderStandardImage(size: image.size, scale: image.scale, opaque: backgroundColor != nil) { context in
+        if let backgroundColor {
+            context.setFillColor(backgroundColor.cgColor)
+            context.fill(rect)
+        }
+        context.translateBy(x: rect.midX, y: rect.midY)
+        context.scaleBy(x: flipHorizontally ? -1 : 1, y: -1)
+        context.translateBy(x: -rect.midX, y: -rect.midY)
+        context.clip(to: rect, mask: mask)
+        context.setFillColor(color.cgColor)
+        context.fill(rect)
+    }
 }
 
 public func generateGradientTintedImage(image: UIImage?, colors: [UIColor], direction: GradientImageDirection = .vertical) -> UIImage? {
-    guard let image = image else {
+    guard let image, let mask = image.cgImage else {
         return nil
     }
-    
-    let imageSize = image.size
-
-    UIGraphicsBeginImageContextWithOptions(imageSize, false, image.scale)
-    if let context = UIGraphicsGetCurrentContext() {
-        let imageRect = CGRect(origin: CGPoint(), size: imageSize)
-        context.saveGState()
+    return renderStandardImage(size: image.size, scale: image.scale) { context in
+        let imageRect = CGRect(origin: .zero, size: image.size)
         context.translateBy(x: imageRect.midX, y: imageRect.midY)
         context.scaleBy(x: 1.0, y: -1.0)
         context.translateBy(x: -imageRect.midX, y: -imageRect.midY)
-        context.clip(to: imageRect, mask: image.cgImage!)
+        context.clip(to: imageRect, mask: mask)
 
         if colors.count >= 2 {
             let gradientColors = colors.map { $0.cgColor } as CFArray
 
-            var locations: [CGFloat] = []
-            for i in 0 ..< colors.count {
-                let t = CGFloat(i) / CGFloat(colors.count - 1)
-                locations.append(t)
+            guard let gradient = CGGradient(colorsSpace: DeviceGraphicsContextSettings.shared.colorSpace, colors: gradientColors, locations: nil) else {
+                return
             }
-            let colorSpace = DeviceGraphicsContextSettings.shared.colorSpace
-            let gradient = CGGradient(colorsSpace: colorSpace, colors: gradientColors, locations: &locations)!
 
             let start: CGPoint
             let end: CGPoint
@@ -379,14 +379,7 @@ public func generateGradientTintedImage(image: UIImage?, colors: [UIColor], dire
             context.setFillColor(colors[0].cgColor)
             context.fill(imageRect)
         }
-        
-        context.restoreGState()
     }
-    
-    let tintedImage = UIGraphicsGetImageFromCurrentImageContext()!
-    UIGraphicsEndImageContext()
-    
-    return tintedImage
 }
 
 public enum GradientImageDirection {
@@ -397,28 +390,17 @@ public enum GradientImageDirection {
 }
 
 public func generateGradientImage(size: CGSize, scale: CGFloat = 0.0, colors: [UIColor], locations: [CGFloat], direction: GradientImageDirection = .vertical, isInverted: Bool = false) -> UIImage? {
-    guard colors.count == locations.count else {
+    guard !colors.isEmpty, colors.count == locations.count, locations.allSatisfy({ $0.isFinite }) else {
         return nil
     }
-    UIGraphicsBeginImageContextWithOptions(size, false, scale)
-    if let context = UIGraphicsGetCurrentContext() {
-        let gradientColors = colors.map { $0.cgColor } as CFArray
-        let colorSpace = DeviceGraphicsContextSettings.shared.colorSpace
-        
-        var locations = locations
-        let gradient = CGGradient(colorsSpace: colorSpace, colors: gradientColors, locations: &locations)!
-        
-        if isInverted {
-            context.drawLinearGradient(gradient, start: direction == .horizontal ? CGPoint(x: size.width, y: 0.0) : CGPoint(x: 0.0, y: size.height), end: CGPoint(x: 0.0, y: 0.0), options: CGGradientDrawingOptions())
-        } else {
-            context.drawLinearGradient(gradient, start: CGPoint(x: 0.0, y: 0.0), end: direction == .horizontal ? CGPoint(x: size.width, y: 0.0) : CGPoint(x: 0.0, y: size.height), options: CGGradientDrawingOptions())
-        }
+    let gradientColors = colors.map { $0.cgColor } as CFArray
+    guard let gradient = CGGradient(colorsSpace: DeviceGraphicsContextSettings.shared.colorSpace, colors: gradientColors, locations: locations) else {
+        return nil
     }
-    
-    let image = UIGraphicsGetImageFromCurrentImageContext()!
-    UIGraphicsEndImageContext()
-    
-    return image
+    let end = direction == .horizontal ? CGPoint(x: size.width, y: 0) : CGPoint(x: 0, y: size.height)
+    return renderStandardImage(size: size, scale: scale) { context in
+        context.drawLinearGradient(gradient, start: isInverted ? end : .zero, end: isInverted ? .zero : end, options: [])
+    }
 }
 
 public func generateGradientFilledCircleImage(diameter: CGFloat, colors: NSArray, direction: GradientImageDirection = .vertical) -> UIImage? {
@@ -522,35 +504,12 @@ public func getSharedDevideGraphicsContextSettings() -> DeviceGraphicsContextSet
     var opaqueSettings: OpaqueSettings?
     var transparentSettings: TransparentSettings?
 
-    if #available(iOS 10.0, *) {
-        let opaqueFormat = UIGraphicsImageRendererFormat()
-        let transparentFormat = UIGraphicsImageRendererFormat()
-        if #available(iOS 12.0, *) {
-            opaqueFormat.preferredRange = .standard
-            transparentFormat.preferredRange = .standard
-        }
-        opaqueFormat.opaque = true
-        transparentFormat.opaque = false
-
-        let opaqueRenderer = UIGraphicsImageRenderer(bounds: CGRect(origin: CGPoint(), size: CGSize(width: 1.0, height: 1.0)), format: opaqueFormat)
-        let _ = opaqueRenderer.image(actions: { context in
-            opaqueSettings = OpaqueSettings(context: context.cgContext)
-        })
-
-        let transparentRenderer = UIGraphicsImageRenderer(bounds: CGRect(origin: CGPoint(), size: CGSize(width: 1.0, height: 1.0)), format: transparentFormat)
-        let _ = transparentRenderer.image(actions: { context in
-            transparentSettings = TransparentSettings(context: context.cgContext)
-        })
-    } else {
-        UIGraphicsBeginImageContextWithOptions(CGSize(width: 1.0, height: 1.0), true, 1.0)
-        let refContext = UIGraphicsGetCurrentContext()!
-        opaqueSettings = OpaqueSettings(context: refContext)
-        UIGraphicsEndImageContext()
-
-        UIGraphicsBeginImageContextWithOptions(CGSize(width: 1.0, height: 1.0), false, 1.0)
-        let refCtxTransparent = UIGraphicsGetCurrentContext()!
-        transparentSettings = TransparentSettings(context: refCtxTransparent)
-        UIGraphicsEndImageContext()
+    let size = CGSize(width: 1, height: 1)
+    _ = renderStandardImage(size: size, opaque: true) { context in
+        opaqueSettings = OpaqueSettings(context: context)
+    }
+    _ = renderStandardImage(size: size) { context in
+        transparentSettings = TransparentSettings(context: context)
     }
 
     return DeviceGraphicsContextSettings(

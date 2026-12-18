@@ -51,12 +51,19 @@ public final class RoundedRectangle: Component {
     }
     
     public final class View: UIImageView {
-        var component: RoundedRectangle?
+        private var component: RoundedRectangle?
+        private var renderedSize: CGSize?
+        private var renderedScale: CGFloat?
         
         override init(frame: CGRect) {
             super.init(frame: frame)
             // A drawn shape (a background, a badge plate): never read by VoiceOver.
             self.accessibilityElementsHidden = true
+            self.registerForTraitChanges(UITraitCollection.systemTraitsAffectingColorAppearance + [UITraitDisplayScale.self]) { (view: View, _: UITraitCollection) in
+                guard let component = view.component, let size = view.renderedSize else { return }
+                view.renderedScale = nil
+                _ = view.update(component: component, availableSize: size, transition: .immediate)
+            }
         }
         
         required init?(coder: NSCoder) {
@@ -65,13 +72,20 @@ public final class RoundedRectangle: Component {
         
         func update(component: RoundedRectangle, availableSize: CGSize, transition: ComponentTransition) -> CGSize {
             let size = component.size ?? availableSize
-            if self.component != component {
+            let scale = self.traitCollection.displayScale
+            if self.component != component || self.renderedSize != size || self.renderedScale != scale {
+                self.component = component
+                self.renderedSize = size
+                self.renderedScale = scale
                 let cornerRadius = component.cornerRadius ?? min(size.width, size.height) * 0.5
                 
+                guard let cap = Int(exactly: cornerRadius.rounded(.towardZero)), cap >= 0 else {
+                    self.image = nil
+                    return size
+                }
                 if component.colors.count == 1, let color = component.colors.first {
                     let imageSize = CGSize(width: max(component.stroke ?? 0.0, cornerRadius) * 2.0, height: max(component.stroke ?? 0.0, cornerRadius) * 2.0)
-                    UIGraphicsBeginImageContextWithOptions(imageSize, false, 0.0)
-                    if let context = UIGraphicsGetCurrentContext() {
+                    self.image = renderStandardImage(size: imageSize, scale: scale) { context in
                         if let strokeColor = component.strokeColor {
                             context.setFillColor(strokeColor.cgColor)
                         } else {
@@ -87,14 +101,10 @@ public final class RoundedRectangle: Component {
                             }
                             context.fillEllipse(in: CGRect(origin: CGPoint(), size: imageSize).insetBy(dx: stroke, dy: stroke))
                         }
-                    }
-                    
-                    self.image = UIGraphicsGetImageFromCurrentImageContext()?.stretchableImage(withLeftCapWidth: Int(cornerRadius), topCapHeight: Int(cornerRadius))
-                    UIGraphicsEndImageContext()
+                    }?.stretchableImage(withLeftCapWidth: cap, topCapHeight: cap)
                 } else if component.colors.count > 1 {
                     let imageSize = size
-                    UIGraphicsBeginImageContextWithOptions(imageSize, false, 0.0)
-                    if let context = UIGraphicsGetCurrentContext() {
+                    self.image = renderStandardImage(size: imageSize, scale: scale) { context in
                         context.addPath(UIBezierPath(roundedRect: CGRect(origin: CGPoint(), size: imageSize), cornerRadius: cornerRadius).cgPath)
                         context.clip()
 
@@ -102,12 +112,9 @@ public final class RoundedRectangle: Component {
                         let gradientColors = colors.map { $0.cgColor } as CFArray
                         let colorSpace = CGColorSpaceCreateDeviceRGB()
                         
-                        var locations: [CGFloat] = []
-                        let delta = 1.0 / CGFloat(colors.count - 1)
-                        for i in 0 ..< colors.count {
-                            locations.append(delta * CGFloat(i))
+                        guard let gradient = CGGradient(colorsSpace: colorSpace, colors: gradientColors, locations: nil) else {
+                            return
                         }
-                        let gradient = CGGradient(colorsSpace: colorSpace, colors: gradientColors, locations: &locations)!
                         context.drawLinearGradient(gradient, start: CGPoint(x: 0.0, y: 0.0), end: component.gradientDirection == .horizontal ? CGPoint(x: imageSize.width, y: 0.0) : CGPoint(x: 0.0, y: imageSize.height), options: CGGradientDrawingOptions())
                         
                         if let stroke = component.stroke, stroke > 0.0 {
@@ -117,9 +124,9 @@ public final class RoundedRectangle: Component {
                             context.setBlendMode(.clear)
                             context.fill(CGRect(origin: .zero, size: imageSize))
                         }
-                    }
-                    self.image = UIGraphicsGetImageFromCurrentImageContext()?.stretchableImage(withLeftCapWidth: Int(cornerRadius), topCapHeight: Int(cornerRadius))
-                    UIGraphicsEndImageContext()
+                    }?.stretchableImage(withLeftCapWidth: cap, topCapHeight: cap)
+                } else {
+                    self.image = nil
                 }
             }
 
