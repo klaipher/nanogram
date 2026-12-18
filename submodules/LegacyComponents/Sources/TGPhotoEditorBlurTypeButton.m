@@ -1,3 +1,4 @@
+#import "TGImageRenderer.h"
 #import "TGPhotoEditorBlurTypeButton.h"
 
 #import <LegacyComponents/TGPhotoEditorInterfaceAssets.h>
@@ -43,16 +44,12 @@
 {
     [_imageView setImage:image];
     
-    UIGraphicsBeginImageContextWithOptions(image.size, false, 0.0f);
-    CGContextRef context = UIGraphicsGetCurrentContext();
-    [image drawInRect:CGRectMake(0, 0, image.size.width, image.size.height)];
-    CGContextSetBlendMode (context, kCGBlendModeSourceAtop);
-    CGContextSetFillColorWithColor(context, [TGPhotoEditorInterfaceAssets accentColor].CGColor);
-    CGContextFillRect(context, CGRectMake(0, 0, image.size.width, image.size.height));
-    
-    [_imageView setHighlightedImage:UIGraphicsGetImageFromCurrentImageContext()];
-    
-    UIGraphicsEndImageContext();
+    [_imageView setHighlightedImage:TGRenderImage(image.size, false, 0.0f, ^(CGContextRef context) {
+        [image drawInRect:CGRectMake(0, 0, image.size.width, image.size.height)];
+        CGContextSetBlendMode (context, kCGBlendModeSourceAtop);
+        CGContextSetFillColorWithColor(context, [TGPhotoEditorInterfaceAssets accentColor].CGColor);
+        CGContextFillRect(context, CGRectMake(0, 0, image.size.width, image.size.height));
+    })];
 }
 
 - (NSString *)title

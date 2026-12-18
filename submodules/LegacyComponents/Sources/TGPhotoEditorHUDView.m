@@ -1,3 +1,4 @@
+#import "TGImageRenderer.h"
 #import "TGPhotoEditorHUDView.h"
 
 #import "LegacyComponentsInternal.h"
@@ -26,15 +27,12 @@
         static dispatch_once_t onceToken;
         dispatch_once(&onceToken, ^
         {
-            UIGraphicsBeginImageContextWithOptions(CGSizeMake(21, 21), false, 0.0f);
-            CGContextRef context = UIGraphicsGetCurrentContext();
-            CGContextSetFillColorWithColor(context, [TGPhotoEditorInterfaceAssets panelBackgroundColor].CGColor);
-            
-            UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, 21, 21) cornerRadius:6];
-            [path fill];
-            
-            background = [UIGraphicsGetImageFromCurrentImageContext() resizableImageWithCapInsets:UIEdgeInsetsMake(5, 5, 5, 5)];
-            UIGraphicsEndImageContext();
+            background = [TGRenderImage(CGSizeMake(21, 21), false, 0.0f, ^(CGContextRef context) {
+                CGContextSetFillColorWithColor(context, [TGPhotoEditorInterfaceAssets panelBackgroundColor].CGColor);
+
+                UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, 21, 21) cornerRadius:6];
+                [path fill];
+            }) resizableImageWithCapInsets:UIEdgeInsetsMake(5, 5, 5, 5)];
         });
         
         _backgroundView = [[UIImageView alloc] initWithFrame:CGRectZero];
