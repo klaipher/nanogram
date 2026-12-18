@@ -18,7 +18,8 @@ Everything else is in `docs/`, indexed in [docs/README.md](docs/README.md). `CLA
 - A fix in shared code (core, tgcalls, webrtc, libprisma) lands on both apps in the same round.
 - A fix in shared native code lands in the single source (an official pin or ONE klaipher fork branch listed in `shared/shared-libraries.json`), then all three pins (iOS, Mac, Android) move the same day. No vendored copies, no per-platform branches; `tools/dev/native/check_shared.py` runs in the pre-push hook.
 - Never `--no-verify`. Never read `~/.config/telegram-ios`, keychains or signing material. No scheduled jobs.
-- Agents do not build or launch the app (no `tg build/test/run`, `bazel build/test`, `xcodebuild`); one combined build at the end of a round, by the owner's pipeline. Pure-Python tests are fine.
+- The lead agent completes the assigned work, including local tests and checks. A request from the owner to release (including "реліз") covers one combined release build per requested platform after integrating the agreed changes, the required project pushes through normal hooks and publication after all required checks pass. Default destinations are iOS TestFlight and macOS GitHub Releases. Respect any narrower scope, pause or cancellation from the owner. Do not ask the owner to reconfirm steps already covered by that request.
+- Use the project pipeline via `tools/dev/tg`. Do not start a release without an explicit release request. Do not force-push, bypass checks or access signing material. All environment approval controls remain in force. Other agents do not build or launch the app.
 - Work in your own worktree and branch under `~/Projects/wt/`, never in the main checkout.
 - Swift traps on overflow and bad casts: no force unwraps/`try!`/`as!` and no 32-bit timestamp arithmetic in new code (`docs/guardrails.md`).
 - Visual changes are judged from recorded frames, not from a green build (`docs/visual-verification.md`).
@@ -26,7 +27,7 @@ Everything else is in `docs/`, indexed in [docs/README.md](docs/README.md). `CLA
 ## Development pipeline (full text: [shared/development-pipeline.md](shared/development-pipeline.md))
 
 1. Research and review in parallel lenses, with evidence. 2. Adversarial verification of every finding.
-3. Fix confirmed findings on branches, tests first. 4. No builds by agents. 5. One combined build per platform at the end.
+3. Fix confirmed findings on branches, tests first. 4. Run focused checks. 5. For a requested release, follow the lead agent rule above.
 6. Fix what the build shows. 7. Push through the hooks. 8. Report: findings with evidence, decisions with trade-offs, open questions.
 
 ## Change records (see [docs/fork-records.md](docs/fork-records.md))
