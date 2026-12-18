@@ -77,7 +77,7 @@ func managedSynchronizePinnedChatsOperations(postbox: Postbox, network: Network,
             case .pinnedSavedChats:
                 return synchronizePinnedSavedChats(transaction: transaction, postbox: postbox, network: network, accountPeerId: accountPeerId, stateManager: stateManager, operation: operation, once: attempt)
             default:
-                return synchronizePinnedChats(transaction: transaction, postbox: postbox, network: network, accountPeerId: accountPeerId, stateManager: stateManager, groupId: PeerGroupId(rawValue: Int32(entry.peerId.id._internalGetInt64Value())), operation: operation, once: attempt)
+                return synchronizePinnedChats(transaction: transaction, postbox: postbox, network: network, accountPeerId: accountPeerId, stateManager: stateManager, entry: entry, once: attempt)
             }
         }))
     }
@@ -98,7 +98,7 @@ func managedSynchronizePinnedChatsOperations(postbox: Postbox, network: Network,
                     if let entry = entry {
                         if let operation = entry.contents as? SynchronizePinnedChatsOperation {
                             if tag == OperationLogTags.SynchronizePinnedChats {
-                                return synchronizePinnedChats(transaction: transaction, postbox: postbox, network: network, accountPeerId: accountPeerId, stateManager: stateManager, groupId: PeerGroupId(rawValue: Int32(entry.peerId.id._internalGetInt64Value())), operation: operation)
+                                return synchronizePinnedChats(transaction: transaction, postbox: postbox, network: network, accountPeerId: accountPeerId, stateManager: stateManager, entry: entry)
                             } else if tag == OperationLogTags.SynchronizePinnedSavedChats {
                                 return synchronizePinnedSavedChats(transaction: transaction, postbox: postbox, network: network, accountPeerId: accountPeerId, stateManager: stateManager, operation: operation)
                             }
@@ -128,7 +128,11 @@ func managedSynchronizePinnedChatsOperations(postbox: Postbox, network: Network,
     }
 }
 
-private func synchronizePinnedChats(transaction: Transaction, postbox: Postbox, network: Network, accountPeerId: PeerId, stateManager: AccountStateManager, groupId: PeerGroupId, operation: SynchronizePinnedChatsOperation, once: SyncCoreOutboxAttempt? = nil) -> Signal<Void, NoError> {
+func synchronizePinnedChats(transaction: Transaction, postbox: Postbox, network: Network, accountPeerId: PeerId, stateManager: AccountStateManager, entry: PeerMergedOperationLogEntry, once: SyncCoreOutboxAttempt? = nil) -> Signal<Void, NoError> {
+    guard let operation = entry.contents as? SynchronizePinnedChatsOperation else {
+        return .complete()
+    }
+    let groupId = PeerGroupId(rawValue: Int32(entry.peerId.id._internalGetInt64Value()))
     let initialRemoteItemIds = operation.previousItemIds
     let initialRemoteItemIdsWithoutSecretChats = initialRemoteItemIds.filter { item in
         switch item {
@@ -255,6 +259,19 @@ private func synchronizePinnedChats(transaction: Transaction, postbox: Postbox, 
             return withResolvedAssociatedMessagesOrStoringFirst(storesFirst: stateManager.usesLeanSyncCore, register: { transaction, messages in
                 stateManager.registerStoredReferences(transaction: transaction, messages: messages)
             }, postbox: postbox, source: .network(network), accountPeerId: accountPeerId, parsedPeers: parsedPeers, storeMessages: storeMessages, resolveThreads: false, { transaction, additionalPeers, additionalMessages -> Signal<Void, NoError> in
+                // A pin or reorder replaces the operation while its read or associated-message
+                // resolution is in flight. Only its owner may write this order or send it back.
+                var stillQueued = false
+                transaction.operationLogEnumerateEntries(peerId: entry.peerId, tag: OperationLogTags.SynchronizePinnedChats, { current in
+                    if current.tagLocalIndex == entry.tagLocalIndex {
+                        stillQueued = true
+                        return false
+                    }
+                    return true
+                })
+                guard stillQueued else {
+                    return .complete()
+                }
                 updatePeers(transaction: transaction, accountPeerId: accountPeerId, peers: parsedPeers.union(with: additionalPeers))
                 
                 transaction.setPinnedItemIds(groupId: groupId, itemIds: resultingItemIds)

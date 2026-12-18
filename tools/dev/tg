@@ -278,7 +278,7 @@ cmd_project() {
     "${args[@]}"
 }
 
-# tg test [--no-cache] [label... | --suite all|sync]: test targets, or a Make.py suite (default: all, every test, ~80 min).
+# tg test [--no-cache] [--filter Class[/method]] [label... | --suite all|sync]: test targets, or a Make.py suite (default: all, every test, ~80 min).
 # A test whose inputs did not change and that passed last time is not run again (bazel's cached result); --no-cache runs
 # everything. Several labels go to one bazel run, Make.py's TEST_SUITE_JOBS (4) at a time; the pre-push hook passes all of its own.
 cmd_test() {
@@ -287,6 +287,11 @@ cmd_test() {
   if [ "${1:-}" = "--no-cache" ]; then
     args+=(--noCacheTestResults)
     shift
+  fi
+  if [ "${1:-}" = "--filter" ]; then
+    args+=(--testFilter="${2:?usage: tg test --filter Class[/method] label}")
+    shift 2
+    [ "$#" -gt 0 ] || die "a test filter requires a target"
   fi
   case "${1:-}" in
     "") ;;
@@ -1037,7 +1042,7 @@ Usage: tools/dev/tg <command> [options]
                         $TG_DSYM_DIR/<build number>/ (newest 20). Exit 3: uploaded, but the notes
                         are not set; run the command it prints, not testflight again
   project [--full]      Generate and open the Xcode project (simulator, no extensions)
-  test [--no-cache] [label... | --suite all|sync]  Run test targets (cached results reused unless --no-cache) (several: one bazel run, 4 at a time), or a
+  test [--no-cache] [--filter Class[/method]] [label... | --suite all|sync]  Run test targets (cached results reused unless --no-cache) (several: one bazel run, 4 at a time), or a
                         Make.py suite (default: all, every iOS and host test, ~80 min; sync: state
                         sync and the Lean core, ~30 min)
   new-module <dir>      Create a Swift module that uses the strict Swift 6 preset

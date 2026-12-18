@@ -915,6 +915,60 @@ final class OutboxFixesTests: StateSyncTestCase {
         }
     }
 
+    /// Flip seed 9: the server still has [302, 301]. Hold a read of that order across a local
+    /// reorder, even if the loop would normally cancel the old request before its write runs.
+    func testOlderPinnedReadCannotUndoOrConsumeANewerReorder() throws {
+        self.launchIdle()
+        let first = self.seedChannel(301, pts: 1, storedMessageId: 1)
+        let second = self.seedChannel(302, pts: 1, storedMessageId: 1)
+        let original: [PinnedItemId] = [.peer(second), .peer(first)]
+        let reordered: [PinnedItemId] = [.peer(first), .peer(second)]
+        let tag = OperationLogTags.SynchronizePinnedChats
+        self.fixture.transaction { transaction -> Void in
+            transaction.setPinnedItemIds(groupId: .root, itemIds: original)
+        }
+        self.fixture.transaction { transaction -> Void in
+            addSynchronizePinnedChatsOperation(transaction: transaction, groupId: .root)
+        }
+        let obsolete = try XCTUnwrap(self.fixture.wait(self.fixture.postbox.mergedOperationLogView(tag: tag, limit: 1) |> take(1))?.entries.first)
+        let dialogs = [Int64(302), Int64(301)].map { id in
+            return StateSyncApi.dialog(peer: .peerChannel(.init(channelId: id)), topMessage: 1, pts: 1, pinned: true)
+        }
+        let answer = StateSyncApi.peerDialogs(dialogs: dialogs, state: StateSyncApi.state(pts: 100, qts: 5, date: self.baseDateOffset(by: 1), seq: 10))
+        let get = "messages.getPinnedDialogs"
+        let write = "messages.reorderPinnedDialogs"
+        self.server.on(get, .hold)
+        let sent = Atomic<[[TruthPeer]]>(value: [])
+        self.server.always(write, { request in
+            if case let .reorderPinnedDialogs(_, order) = decodeTruthRequest(name: write, payload: request.payload) {
+                let _ = sent.modify { $0 + [order] }
+            }
+            return .result(Api.Bool.boolTrue)
+        })
+        let read = try XCTUnwrap(self.fixture.transaction { transaction in
+            return synchronizePinnedChats(transaction: transaction, postbox: self.fixture.postbox, network: self.network, accountPeerId: StateSyncFixture.accountPeerId, stateManager: self.stateManager, entry: obsolete)
+        })
+        let finished = self.expectation(description: "earlier pinned read finished")
+        let disposable = read.start(completed: { finished.fulfill() })
+        defer { disposable.dispose() }
+        XCTAssertTrue(self.server.waitForRequest(get, count: 1, timeout: 10.0))
+        XCTAssertEqual(self.fixture.transaction { transaction in
+            return _internal_reorderPinnedItemIds(transaction: transaction, location: .group(.root), itemIds: reordered)
+        }, true)
+        XCTAssertEqual(self.fixture.transaction { $0.getPinnedItemIds(groupId: .root) }, reordered)
+        XCTAssertTrue(self.server.release(get, with: .result(answer)))
+        self.wait(for: [finished], timeout: 10.0)
+        XCTAssertEqual(self.fixture.transaction { $0.getPinnedItemIds(groupId: .root) }, reordered, "a stale read undid the drag")
+        XCTAssertEqual(self.queued(tag), 1)
+        XCTAssertEqual(self.count(write), 0)
+
+        self.server.always(get, { _ in .result(answer) })
+        self.startPinnedChatsLoop()
+        self.fixture.eventually(timeout: 15.0) { self.queued(tag) == 0 }
+        XCTAssertEqual(self.fixture.transaction { $0.getPinnedItemIds(groupId: .root) }, reordered)
+        XCTAssertEqual(sent.with { $0 }, [[.channel(301), .channel(302)]])
+    }
+
     /// Old seed 239's race at the core path's timing (owner, 2026-11-05: "Epoch guard, both (Recommended)"): an account
     /// reset reads the server's pinned chats (none) and its dialogs page is held; the app then pins the user's chat, and
     /// its sync's reorder succeeds at the first try, so the sync ends and its entry goes; the reset's page then comes and
