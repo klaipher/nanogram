@@ -49,13 +49,13 @@ extension AVPlayer {
 func textureRotatonForAVAsset(_ asset: AVAsset, mirror: Bool = false) -> TextureRotation {
     for track in asset.tracks {
         if track.mediaType == .video {
-            return textureRotation(for: track.preferredTransform, mirror: mirror)
+            return mediaTextureRotation(for: track.preferredTransform, mirror: mirror)
         }
     }
     return .rotate0Degrees
 }
 
-func textureRotation(for t: CGAffineTransform, mirror: Bool = false) -> TextureRotation {
+func mediaTextureRotation(for t: CGAffineTransform, mirror: Bool = false) -> TextureRotation {
     if t.a == -1.0 && t.d == -1.0 {
         return .rotate180Degrees
     } else if t.a == 1.0 && t.d == 1.0 {

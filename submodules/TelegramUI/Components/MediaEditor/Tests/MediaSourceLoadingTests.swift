@@ -20,12 +20,12 @@ final class MediaSourceLoadingTests: XCTestCase {
     }
 
     func testExportOrientationPreservesMirroringAndQuarterTurns() {
-        XCTAssertEqual(textureRotation(for: .identity), .rotate0Degrees)
-        XCTAssertEqual(textureRotation(for: CGAffineTransform(scaleX: -1, y: -1)), .rotate180Degrees)
+        XCTAssertEqual(mediaTextureRotation(for: .identity), .rotate0Degrees)
+        XCTAssertEqual(mediaTextureRotation(for: CGAffineTransform(scaleX: -1, y: -1)), .rotate180Degrees)
         let portrait = CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: 1080, ty: 0)
-        XCTAssertEqual(textureRotation(for: portrait), .rotate90Degrees)
-        XCTAssertEqual(textureRotation(for: portrait, mirror: true), .rotate90DegreesMirrored)
-        XCTAssertEqual(textureRotation(for: portrait.inverted()), .rotate270Degrees)
+        XCTAssertEqual(mediaTextureRotation(for: portrait), .rotate90Degrees)
+        XCTAssertEqual(mediaTextureRotation(for: portrait, mirror: true), .rotate90DegreesMirrored)
+        XCTAssertEqual(mediaTextureRotation(for: portrait.inverted()), .rotate270Degrees)
     }
 
     func testMissingAvatarVideoFailsExactlyOnce() {

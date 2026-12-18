@@ -510,7 +510,7 @@ public final class MediaEditorVideoExport {
     private static func videoInput(asset: AVAsset, rect: CGRect?, scale: CGFloat, offset: CGPoint, trimRange: Range<Double>? = nil, trimOffset: Double? = nil, volume: CGFloat? = nil) -> Signal<Input, ExportError> {
         return SourceMetadata.load(asset)
         |> map { metadata in
-            return .video(asset: metadata, rect: rect, scale: scale, offset: offset, rotation: textureRotation(for: metadata.transform), duration: metadata.duration.seconds, trimRange: trimRange, trimOffset: trimOffset, volume: volume)
+            return .video(asset: metadata, rect: rect, scale: scale, offset: offset, rotation: mediaTextureRotation(for: metadata.transform), duration: metadata.duration.seconds, trimRange: trimRange, trimOffset: trimOffset, volume: volume)
         }
     }
 
