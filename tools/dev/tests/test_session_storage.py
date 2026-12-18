@@ -136,6 +136,11 @@ class SessionStorageTests(unittest.TestCase):
         for name in ["submodules/PhotoResources/Sources/PhotoResources.swift", "submodules/TelegramUI/Sources/FetchCachedRepresentations.swift"]:
             self.assertFalse("fileURLWithPath: resourceData.path" in (ROOT / name).read_text(), name)
 
+    def test_incomplete_profile_is_checked_before_resetting_credentials(self):
+        manager = (ROOT / "submodules/TelegramCore/Sources/AccountManager/AccountManagerImpl.swift").read_text()
+        before_prepare = manager.split("try accessChallenge.prepare(isFreshInstallation)")[0]
+        self.assertTrue('hasPrefix("account-")' in before_prepare)
+
     def test_keychain_and_launch_policy(self):
         vault = (ROOT / "submodules/TelegramCore/Sources/AccountManager/SessionStorage.swift").read_text()
         self.assertIn("kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly", vault)

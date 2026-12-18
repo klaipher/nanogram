@@ -255,6 +255,23 @@ final class AccountManagerImpl<Types: AccountManagerTypes> {
         let isFreshInstallation = !FileManager.default.fileExists(atPath: self.atomicStatePath)
             && self.legacyRecordTable.getRecords().isEmpty
             && self.legacyMetadataTable.getAccessChallengeData() == .none
+        // A protected owner may clear credentials only on a genuinely empty
+        // install. fileExists alone also returns false on access or I/O errors.
+        if isFreshInstallation && removeDatabaseOnError && self.stateFiles.protection != nil {
+            do {
+                _ = try FileManager.default.attributesOfItem(atPath: self.atomicStatePath)
+                return nil
+            } catch {
+                guard isFileNotFoundError(error) else {
+                    return nil
+                }
+            }
+            let root = (basePath as NSString).deletingLastPathComponent
+            guard let contents = try? FileManager.default.contentsOfDirectory(atPath: root),
+                  !contents.contains(where: { $0.hasPrefix("account-") }) else {
+                return nil
+            }
+        }
         do {
             try accessChallenge.prepare(isFreshInstallation)
         } catch let error {

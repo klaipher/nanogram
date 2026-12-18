@@ -110,6 +110,22 @@ final class SessionStorageTests: XCTestCase {
         XCTAssertEqual(self.store.items.count, 1)
     }
 
+    func testMissingSnapshotWithAccountDirectoryNeverPreparesFreshInstall() throws {
+        let parameters = try SessionStorage.open(root: self.root, store: self.store, owner: true)
+        let account = self.root.appendingPathComponent("account-42")
+        try FileManager.default.createDirectory(at: account, withIntermediateDirectories: true)
+        let challenge = AccountManagerAccessChallenge(prepare: { _ in
+            XCTFail("Incomplete profile must not trigger credential preparation")
+        }, resolve: { _, _ in nil }, finishInitialization: {})
+        let metadata = self.root.appendingPathComponent("accounts-metadata")
+        let manager = AccountManager<TelegramAccountManagerTypes>.openProtected(
+            basePath: metadata.path, accessChallenge: challenge, encryptionParameters: parameters
+        )
+        XCTAssertNil(manager)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: metadata.appendingPathComponent("atomic-state").path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: account.path))
+    }
+
     func testUnavailableKeyDoesNotRegenerate() throws {
         let first = try SessionStorage.open(root: self.root, store: self.store, owner: true)
         self.store.locked = true
