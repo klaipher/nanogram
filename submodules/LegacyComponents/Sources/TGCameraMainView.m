@@ -1,3 +1,4 @@
+#import "TGImageRenderer.h"
 #import <LegacyComponents/TGCameraMainView.h>
 
 #import "LegacyComponentsInternal.h"
@@ -26,29 +27,25 @@
         dispatch_once(&onceToken, ^
         {
             CGSize size = CGSizeMake(50.0, 50.0);
-            UIGraphicsBeginImageContextWithOptions(CGSizeMake(50.0, 50.0), false, 0.0f);
-            CGContextRef context = UIGraphicsGetCurrentContext();
+            cornersImage = [TGRenderImage(CGSizeMake(50.0, 50.0), false, 0.0f, ^(CGContextRef context) {
+                CGContextSetAlpha(context, 0.5);
+                CGContextSetFillColorWithColor(context, [UIColor whiteColor].CGColor);
+                CGContextSetBlendMode(context, kCGBlendModeCopy);
 
-            CGContextSetAlpha(context, 0.5);
-            CGContextSetFillColorWithColor(context, [UIColor whiteColor].CGColor);
-            CGContextSetBlendMode(context, kCGBlendModeCopy);
-            
-            CGFloat width = 1.0;
-            CGFloat length = 24.0;
-            CGContextFillRect(context, CGRectMake(0, 0, length, width));
-            CGContextFillRect(context, CGRectMake(0, 0, width, length));
-            
-            CGContextFillRect(context, CGRectMake(size.width - length, 0, length, width));
-            CGContextFillRect(context, CGRectMake(size.width - width, 0, width, length));
-            
-            CGContextFillRect(context, CGRectMake(0, size.height - width, length, width));
-            CGContextFillRect(context, CGRectMake(0, size.height - length, width, length));
-            
-            CGContextFillRect(context, CGRectMake(size.width - length, size.height - width, length, width));
-            CGContextFillRect(context, CGRectMake(size.width - width, size.height - length, width, length));
-            
-            cornersImage = [UIGraphicsGetImageFromCurrentImageContext() stretchableImageWithLeftCapWidth:25 topCapHeight:25];
-            UIGraphicsEndImageContext();
+                CGFloat width = 1.0;
+                CGFloat length = 24.0;
+                CGContextFillRect(context, CGRectMake(0, 0, length, width));
+                CGContextFillRect(context, CGRectMake(0, 0, width, length));
+
+                CGContextFillRect(context, CGRectMake(size.width - length, 0, length, width));
+                CGContextFillRect(context, CGRectMake(size.width - width, 0, width, length));
+
+                CGContextFillRect(context, CGRectMake(0, size.height - width, length, width));
+                CGContextFillRect(context, CGRectMake(0, size.height - length, width, length));
+
+                CGContextFillRect(context, CGRectMake(size.width - length, size.height - width, length, width));
+                CGContextFillRect(context, CGRectMake(size.width - width, size.height - length, width, length));
+            }) stretchableImageWithLeftCapWidth:25 topCapHeight:25];
         });
         
         self.image = cornersImage;

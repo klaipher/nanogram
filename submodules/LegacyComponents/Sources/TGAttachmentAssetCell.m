@@ -1,4 +1,5 @@
 #import "TGAttachmentAssetCell.h"
+#import "TGMediaPickerShadow.h"
 #import <LegacyComponents/TGMediaSelectionContext.h>
 
 #import "LegacyComponentsInternal.h"
@@ -22,40 +23,8 @@
         _imageView.contentMode = UIViewContentModeScaleAspectFill;
         [self addSubview:_imageView];
         
-        static dispatch_once_t onceToken;
-        static UIImage *gradientImage;
-        dispatch_once(&onceToken, ^
-        {
-            UIGraphicsBeginImageContextWithOptions(CGSizeMake(1.0f, 20.0f), false, 0.0f);
-            CGContextRef context = UIGraphicsGetCurrentContext();
-            
-            CGColorRef colors[2] = {
-                CGColorRetain(UIColorRGBA(0x000000, 0.0f).CGColor),
-                CGColorRetain(UIColorRGBA(0x000000, 0.8f).CGColor)
-            };
-            
-            CFArrayRef colorsArray = CFArrayCreate(kCFAllocatorDefault, (const void **)&colors, 2, NULL);
-            CGFloat locations[2] = {0.0f, 1.0f};
-            
-            CGColorSpaceRef colorSpace = CGColorSpaceCreateDeviceRGB();
-            CGGradientRef gradient = CGGradientCreateWithColors(colorSpace, colorsArray, (CGFloat const *)&locations);
-            
-            CFRelease(colorsArray);
-            CFRelease(colors[0]);
-            CFRelease(colors[1]);
-            
-            CGColorSpaceRelease(colorSpace);
-            
-            CGContextDrawLinearGradient(context, gradient, CGPointMake(0.0f, 0.0f), CGPointMake(0.0f, 20.0f), 0);
-            
-            CFRelease(gradient);
-            
-            gradientImage = UIGraphicsGetImageFromCurrentImageContext();
-            UIGraphicsEndImageContext();
-        });
-        
         _gradientView = [[UIImageView alloc] initWithFrame:CGRectZero];
-        _gradientView.image = gradientImage;
+        _gradientView.image = TGMediaPickerShadowImage();
         _gradientView.hidden = true;
         [self addSubview:_gradientView];
         

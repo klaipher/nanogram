@@ -1,3 +1,4 @@
+#import "TGImageRenderer.h"
 #import <LegacyComponents/TGModernConversationInputMicButton.h>
 
 #import "LegacyComponentsInternal.h"
@@ -70,10 +71,10 @@ static const CGFloat outerCircleMinScale = innerCircleRadius / outerCircleRadius
 
 @implementation TGModernConversationInputMicButtonWindowPresentation
 
-- (instancetype)init {
+- (instancetype)initWithScene:(UIWindowScene *)scene {
     self = [super init];
     if (self != nil) {
-        _overlayWindow = [[TGModernConversationInputMicWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
+        _overlayWindow = [[TGModernConversationInputMicWindow alloc] initWithWindowScene:scene];
         _overlayWindow.windowLevel = 1000000000.0f;
         _overlayWindow.rootViewController = [[TGModernConversationInputMicButtonOverlayController alloc] init];
     }
@@ -185,24 +186,19 @@ static const CGFloat outerCircleMinScale = innerCircleRadius / outerCircleRadius
 
 - (UIImage *)innerCircleImage:(UIColor *)color
 {
-    UIGraphicsBeginImageContextWithOptions(CGSizeMake(innerCircleRadius, innerCircleRadius), false, 0.0f);
-    CGContextRef context = UIGraphicsGetCurrentContext();
-    CGContextSetFillColorWithColor(context, color.CGColor);
-    CGContextFillEllipseInRect(context, CGRectMake(0.0f, 0.0f, innerCircleRadius, innerCircleRadius));
-    
-    UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
+    UIImage *image = TGRenderImage(CGSizeMake(innerCircleRadius, innerCircleRadius), false, 0.0f, ^(CGContextRef context) {
+        CGContextSetFillColorWithColor(context, color.CGColor);
+        CGContextFillEllipseInRect(context, CGRectMake(0.0f, 0.0f, innerCircleRadius, innerCircleRadius));
+    });
     return image;
 }
 
 - (UIImage *)outerCircleImage:(UIColor *)color
 {
-    UIGraphicsBeginImageContextWithOptions(CGSizeMake(outerCircleRadius, outerCircleRadius), false, 0.0f);
-    CGContextRef context = UIGraphicsGetCurrentContext();
-    CGContextSetFillColorWithColor(context, [color colorWithAlphaComponent:0.2f].CGColor);
-    CGContextFillEllipseInRect(context, CGRectMake(0.0f, 0.0f, outerCircleRadius, outerCircleRadius));
-    UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
+    UIImage *image = TGRenderImage(CGSizeMake(outerCircleRadius, outerCircleRadius), false, 0.0f, ^(CGContextRef context) {
+        CGContextSetFillColorWithColor(context, [color colorWithAlphaComponent:0.2f].CGColor);
+        CGContextFillEllipseInRect(context, CGRectMake(0.0f, 0.0f, outerCircleRadius, outerCircleRadius));
+    });
     
     return image;
 }
@@ -235,7 +231,15 @@ static const CGFloat outerCircleMinScale = innerCircleRadius / outerCircleRadius
 
 - (CADisplayLink *)displayLink {
     if (_displayLink == nil) {
-        _displayLink = [CADisplayLink displayLinkWithTarget:self selector:@selector(displayLinkUpdate)];
+        UIWindowScene *scene = self.window.windowScene;
+        if (@available(iOS 27.0, *)) {
+            _displayLink = [scene displayLinkWithTarget:self selector:@selector(displayLinkUpdate)];
+        } else {
+            _displayLink = [scene.screen displayLinkWithTarget:self selector:@selector(displayLinkUpdate)];
+        }
+        if (_displayLink == nil) {
+            _displayLink = [CADisplayLink displayLinkWithTarget:self selector:@selector(displayLinkUpdate)];
+        }
         _displayLink.paused = true;
         [_displayLink addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
     }
@@ -353,75 +357,67 @@ static const CGFloat outerCircleMinScale = innerCircleRadius / outerCircleRadius
 
 - (UIImage *)panelBackgroundImage
 {
-    UIGraphicsBeginImageContextWithOptions(CGSizeMake(40.0f, 40.0f), false, 0.0f);
-    CGContextRef context = UIGraphicsGetCurrentContext();
-    
-    CGRect rect = CGRectMake(TGScreenPixel / 2.0f, TGScreenPixel / 2.0f, 40.0f - TGScreenPixel, 40.0 - TGScreenPixel);
-    CGFloat radius = 40.0f / 2.0f;
-    
-    CGFloat minx = CGRectGetMinX(rect), midx = CGRectGetMidX(rect), maxx = CGRectGetMaxX(rect);
-    CGFloat miny = CGRectGetMinY(rect), midy = CGRectGetMidY(rect), maxy = CGRectGetMaxY(rect);
-    
-    CGContextSetFillColorWithColor(context, [UIColor clearColor].CGColor);
-    CGContextSetStrokeColorWithColor(context, TGAccentColor().CGColor);
-    CGContextSetLineWidth(context, TGScreenPixel);
-    
-    CGContextMoveToPoint(context, minx, midy);
-    CGContextAddArcToPoint(context, minx, miny, midx, miny, radius);
-    CGContextAddArcToPoint(context, maxx, miny, maxx, midy, radius);
-    CGContextAddArcToPoint(context, maxx, maxy, midx, maxy, radius);
-    CGContextAddArcToPoint(context, minx, maxy, minx, midy, radius);
-    CGContextClosePath(context);
-    
-    CGContextSetFillColorWithColor(context, (self.pallete != nil ? self.pallete.backgroundColor : UIColorRGB(0xf7f7f7)).CGColor);
-    CGContextSetStrokeColorWithColor(context, (self.pallete != nil ? self.pallete.borderColor : UIColorRGB(0xb2b2b2)).CGColor);
-    CGContextDrawPath(context, kCGPathFillStroke);
-    
-    UIImage *panelBackgroundView = [UIGraphicsGetImageFromCurrentImageContext() stretchableImageWithLeftCapWidth:19 topCapHeight:19];
-    UIGraphicsEndImageContext();
+    UIImage *panelBackgroundView = [TGRenderImage(CGSizeMake(40.0f, 40.0f), false, 0.0f, ^(CGContextRef context) {
+        CGRect rect = CGRectMake(TGScreenPixel / 2.0f, TGScreenPixel / 2.0f, 40.0f - TGScreenPixel, 40.0 - TGScreenPixel);
+        CGFloat radius = 40.0f / 2.0f;
+
+        CGFloat minx = CGRectGetMinX(rect), midx = CGRectGetMidX(rect), maxx = CGRectGetMaxX(rect);
+        CGFloat miny = CGRectGetMinY(rect), midy = CGRectGetMidY(rect), maxy = CGRectGetMaxY(rect);
+
+        CGContextSetFillColorWithColor(context, [UIColor clearColor].CGColor);
+        CGContextSetStrokeColorWithColor(context, TGAccentColor().CGColor);
+        CGContextSetLineWidth(context, TGScreenPixel);
+
+        CGContextMoveToPoint(context, minx, midy);
+        CGContextAddArcToPoint(context, minx, miny, midx, miny, radius);
+        CGContextAddArcToPoint(context, maxx, miny, maxx, midy, radius);
+        CGContextAddArcToPoint(context, maxx, maxy, midx, maxy, radius);
+        CGContextAddArcToPoint(context, minx, maxy, minx, midy, radius);
+        CGContextClosePath(context);
+
+        CGContextSetFillColorWithColor(context, (self.pallete != nil ? self.pallete.backgroundColor : UIColorRGB(0xf7f7f7)).CGColor);
+        CGContextSetStrokeColorWithColor(context, (self.pallete != nil ? self.pallete.borderColor : UIColorRGB(0xb2b2b2)).CGColor);
+        CGContextDrawPath(context, kCGPathFillStroke);
+    }) stretchableImageWithLeftCapWidth:19 topCapHeight:19];
     return panelBackgroundView;
 }
 
 - (UIImage *)stopButtonImage
 {
-    UIGraphicsBeginImageContextWithOptions(CGSizeMake(40.0f, 40.0f), false, 0.0f);
-    CGContextRef context = UIGraphicsGetCurrentContext();
-    
-    CGContextSetFillColorWithColor(context, (self.pallete != nil ? self.pallete.backgroundColor : UIColorRGB(0xf7f7f7)).CGColor);
-    CGContextSetStrokeColorWithColor(context, (self.pallete != nil ? self.pallete.borderColor : UIColorRGB(0xb2b2b2)).CGColor);
-    CGContextSetLineWidth(context, TGScreenPixel);
-    
-    
-    CGContextAddPath(context, [UIBezierPath bezierPathWithRoundedRect:CGRectMake(12.0, 12.0, 5.0, 14.0) cornerRadius:1.0].CGPath);
-    CGContextFillPath(context);
-    
-    CGContextAddPath(context, [UIBezierPath bezierPathWithRoundedRect:CGRectMake(40.0 - 12.0 - 5.0, 12.0, 5.0, 14.0) cornerRadius:1.0].CGPath);
-    CGContextFillPath(context);
-    
-//    CGRect rect1 = CGRectMake(TGScreenPixel / 2.0f, TGScreenPixel / 2.0f, 40.0f - TGScreenPixel, 40.0 - TGScreenPixel);
-//    CGContextFillEllipseInRect(context, rect1);
-//    CGContextStrokeEllipseInRect(context, rect1);
-//    
-//    CGRect iconRect = CGRectInset(rect1, 12.0f, 12.0f);
-//    CGFloat radius = 1.0f;
-//    
-//    CGFloat minx = CGRectGetMinX(iconRect), midx = CGRectGetMidX(iconRect), maxx = CGRectGetMaxX(iconRect);
-//    CGFloat miny = CGRectGetMinY(iconRect), midy = CGRectGetMidY(iconRect), maxy = CGRectGetMaxY(iconRect);
-//    
-//    CGContextSetFillColorWithColor(context, [UIColor clearColor].CGColor);
-//    
-//    CGContextMoveToPoint(context, minx, midy);
-//    CGContextAddArcToPoint(context, minx, miny, midx, miny, radius);
-//    CGContextAddArcToPoint(context, maxx, miny, maxx, midy, radius);
-//    CGContextAddArcToPoint(context, maxx, maxy, midx, maxy, radius);
-//    CGContextAddArcToPoint(context, minx, maxy, minx, midy, radius);
-//    CGContextClosePath(context);
-    
-    CGContextSetFillColorWithColor(context, (self.pallete != nil ? self.pallete.buttonColor : TGAccentColor()).CGColor);
-    CGContextDrawPath(context, kCGPathFill);
-    
-    UIImage *stopButtonImage = [UIGraphicsGetImageFromCurrentImageContext() stretchableImageWithLeftCapWidth:19 topCapHeight:19];
-    UIGraphicsEndImageContext();
+    UIImage *stopButtonImage = [TGRenderImage(CGSizeMake(40.0f, 40.0f), false, 0.0f, ^(CGContextRef context) {
+        CGContextSetFillColorWithColor(context, (self.pallete != nil ? self.pallete.backgroundColor : UIColorRGB(0xf7f7f7)).CGColor);
+        CGContextSetStrokeColorWithColor(context, (self.pallete != nil ? self.pallete.borderColor : UIColorRGB(0xb2b2b2)).CGColor);
+        CGContextSetLineWidth(context, TGScreenPixel);
+
+
+        CGContextAddPath(context, [UIBezierPath bezierPathWithRoundedRect:CGRectMake(12.0, 12.0, 5.0, 14.0) cornerRadius:1.0].CGPath);
+        CGContextFillPath(context);
+
+        CGContextAddPath(context, [UIBezierPath bezierPathWithRoundedRect:CGRectMake(40.0 - 12.0 - 5.0, 12.0, 5.0, 14.0) cornerRadius:1.0].CGPath);
+        CGContextFillPath(context);
+
+    //    CGRect rect1 = CGRectMake(TGScreenPixel / 2.0f, TGScreenPixel / 2.0f, 40.0f - TGScreenPixel, 40.0 - TGScreenPixel);
+    //    CGContextFillEllipseInRect(context, rect1);
+    //    CGContextStrokeEllipseInRect(context, rect1);
+    //
+    //    CGRect iconRect = CGRectInset(rect1, 12.0f, 12.0f);
+    //    CGFloat radius = 1.0f;
+    //
+    //    CGFloat minx = CGRectGetMinX(iconRect), midx = CGRectGetMidX(iconRect), maxx = CGRectGetMaxX(iconRect);
+    //    CGFloat miny = CGRectGetMinY(iconRect), midy = CGRectGetMidY(iconRect), maxy = CGRectGetMaxY(iconRect);
+    //
+    //    CGContextSetFillColorWithColor(context, [UIColor clearColor].CGColor);
+    //
+    //    CGContextMoveToPoint(context, minx, midy);
+    //    CGContextAddArcToPoint(context, minx, miny, midx, miny, radius);
+    //    CGContextAddArcToPoint(context, maxx, miny, maxx, midy, radius);
+    //    CGContextAddArcToPoint(context, maxx, maxy, midx, maxy, radius);
+    //    CGContextAddArcToPoint(context, minx, maxy, minx, midy, radius);
+    //    CGContextClosePath(context);
+
+        CGContextSetFillColorWithColor(context, (self.pallete != nil ? self.pallete.buttonColor : TGAccentColor()).CGColor);
+        CGContextDrawPath(context, kCGPathFill);
+    }) stretchableImageWithLeftCapWidth:19 topCapHeight:19];
     return stopButtonImage;
 }
 
@@ -446,7 +442,12 @@ static const CGFloat outerCircleMinScale = innerCircleRadius / outerCircleRadius
         if ([_delegate respondsToSelector:@selector(micButtonPresenter)]) {
             _presentation = [_delegate micButtonPresenter];
         } else {
-            _presentation = [[TGModernConversationInputMicButtonWindowPresentation alloc] init];
+            UIWindowScene *scene = self.window.windowScene ?: TGCurrentWindowScene();
+            if (scene == nil) {
+                _animatedIn = false;
+                return;
+            }
+            _presentation = [[TGModernConversationInputMicButtonWindowPresentation alloc] initWithScene:scene];
             __weak TGModernConversationInputMicButton *weakSelf = self;
             
             (((TGModernConversationInputMicButtonWindowPresentation *)_presentation)->_overlayWindow).requestedLockedAction = ^
@@ -709,15 +710,11 @@ static const CGFloat outerCircleMinScale = innerCircleRadius / outerCircleRadius
     dispatch_once(&onceToken, ^
     {
         CGRect rect = CGRectMake(0, 0, 22.0f, 22.0f);
-        UIGraphicsBeginImageContextWithOptions(rect.size, false, 0);
-        CGContextRef context = UIGraphicsGetCurrentContext();
-        
-        CGContextAddPath(context, [UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, 22, 22) cornerRadius:7].CGPath);
-        CGContextSetFillColorWithColor(context, UIColorRGBA(0x0ffffff, 1.3f).CGColor);
-        CGContextFillPath(context);
-        
-        iconImage = UIGraphicsGetImageFromCurrentImageContext();
-        UIGraphicsEndImageContext();
+        iconImage = TGRenderImage(rect.size, false, 0, ^(CGContextRef context) {
+            CGContextAddPath(context, [UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, 22, 22) cornerRadius:7].CGPath);
+            CGContextSetFillColorWithColor(context, UIColorRGBA(0x0ffffff, 1.3f).CGColor);
+            CGContextFillPath(context);
+        });
     });
     return iconImage;
 }

@@ -1,4 +1,5 @@
 #import "TGMediaPickerGalleryVideoScrubber.h"
+#import "TGImageRenderer.h"
 
 #import "LegacyComponentsInternal.h"
 #import <LegacyComponents/TGFont.h>
@@ -139,27 +140,19 @@ typedef enum
         static UIImage *rightCurtain;
         dispatch_once(&onceToken, ^
         {
-            UIGraphicsBeginImageContextWithOptions(CGSizeMake(11.0f, 40.0f), false, 0.0f);
-            CGContextRef context = UIGraphicsGetCurrentContext();
+            leftCurtain = TGRenderImage(CGSizeMake(11.0f, 40.0f), NO, 0, ^(CGContextRef context) {
+                CGContextSetFillColorWithColor(context, UIColorRGBA(0x000000, 0.8).CGColor);
+                UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, 40, 40) cornerRadius:9.0];
+                CGContextAddPath(context, path.CGPath);
+                CGContextFillPath(context);
+            });
             
-            CGContextSetFillColorWithColor(context, UIColorRGBA(0x000000, 0.8).CGColor);
-            UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, 40, 40) cornerRadius:9.0];
-            CGContextAddPath(context, path.CGPath);
-            CGContextFillPath(context);
-            
-            leftCurtain = UIGraphicsGetImageFromCurrentImageContext();
-            UIGraphicsEndImageContext();
-            
-            UIGraphicsBeginImageContextWithOptions(CGSizeMake(11.0f, 40.0f), false, 0.0f);
-            context = UIGraphicsGetCurrentContext();
-            
-            CGContextSetFillColorWithColor(context, UIColorRGBA(0x000000, 0.8).CGColor);
-            path = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(-29.0, 0, 40, 40) cornerRadius:9.0];
-            CGContextAddPath(context, path.CGPath);
-            CGContextFillPath(context);
-            
-            rightCurtain = UIGraphicsGetImageFromCurrentImageContext();
-            UIGraphicsEndImageContext();
+            rightCurtain = TGRenderImage(CGSizeMake(11.0f, 40.0f), NO, 0, ^(CGContextRef context) {
+                CGContextSetFillColorWithColor(context, UIColorRGBA(0x000000, 0.8).CGColor);
+                UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(-29.0, 0, 40, 40) cornerRadius:9.0];
+                CGContextAddPath(context, path.CGPath);
+                CGContextFillPath(context);
+            });
         });
         
         _leftCurtainView = [[UIImageView alloc] initWithFrame:CGRectMake(0, 0, 0, 0)];
@@ -336,18 +329,15 @@ typedef enum
         static UIImage *dotFrameImage = nil;
         static dispatch_once_t onceToken2;
         dispatch_once(&onceToken2, ^
-                      {
-            UIGraphicsBeginImageContextWithOptions(CGSizeMake(_dotHandle.frame.size.width, _dotHandle.frame.size.height), false, 0.0f);
-            CGContextRef context = UIGraphicsGetCurrentContext();
-            CGContextSetStrokeColorWithColor(context, [UIColor whiteColor].CGColor);
-            CGContextSetLineWidth(context, 3.0);
-            
-            UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(1.5f, 1.5f, _dotHandle.frame.size.width - 3.0, _dotHandle.frame.size.height - 3.0f) cornerRadius:4.0f];
-            CGContextAddPath(context, path.CGPath);
-            CGContextStrokePath(context);
-            
-            dotFrameImage = UIGraphicsGetImageFromCurrentImageContext();
-            UIGraphicsEndImageContext();
+        {
+            dotFrameImage = TGRenderImage(_dotHandle.frame.size, NO, 0, ^(CGContextRef context) {
+                CGContextSetStrokeColorWithColor(context, [UIColor whiteColor].CGColor);
+                CGContextSetLineWidth(context, 3.0);
+
+                UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(1.5f, 1.5f, self->_dotHandle.frame.size.width - 3.0, self->_dotHandle.frame.size.height - 3.0f) cornerRadius:4.0f];
+                CGContextAddPath(context, path.CGPath);
+                CGContextStrokePath(context);
+            });
         });
         
         _dotContentView = [[UIView alloc] initWithFrame:CGRectInset(_dotHandle.bounds, 2.0, 2.0)];
@@ -369,26 +359,23 @@ typedef enum
         
         UIImage *handleViewImage = nil;
         {
-            UIGraphicsBeginImageContextWithOptions(CGSizeMake(_scrubberHandle.frame.size.width, _scrubberHandle.frame.size.height), false, 0.0f);
-            CGContextRef context = UIGraphicsGetCurrentContext();
-            CGContextSetShadowWithColor(context, CGSizeMake(0, 0), 0.5f, [UIColor colorWithWhite:0.0f alpha:0.65f].CGColor);
-            CGContextSetFillColorWithColor(context, [UIColor whiteColor].CGColor);
-            
-            if (cover) {
-                CGFloat lineWidth = 2.0 - TGSeparatorHeight();
-                CGContextSetLineWidth(context, lineWidth);
-                CGContextSetStrokeColorWithColor(context, UIColor.whiteColor.CGColor);
-                UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:CGRectInset(CGRectMake(0, 0, 30, 48), lineWidth / 2.0, lineWidth / 2.0) cornerRadius:8];
-                CGContextAddPath(context, path.CGPath);
-                CGContextStrokePath(context);
-            } else {
-                UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:CGRectMake((_scrubberHandle.frame.size.width - 2.0) / 2.0, 1.5f, 2.0, _scrubberHandle.frame.size.height - 3.0f) cornerRadius:2.0f];
-                CGContextAddPath(context, path.CGPath);
-                CGContextFillPath(context);
-            }
-            
-            handleViewImage = UIGraphicsGetImageFromCurrentImageContext();
-            UIGraphicsEndImageContext();
+            handleViewImage = TGRenderImage(_scrubberHandle.frame.size, NO, self.traitCollection.displayScale, ^(CGContextRef context) {
+                CGContextSetShadowWithColor(context, CGSizeMake(0, 0), 0.5f, [UIColor colorWithWhite:0.0f alpha:0.65f].CGColor);
+                CGContextSetFillColorWithColor(context, [UIColor whiteColor].CGColor);
+
+                if (cover) {
+                    CGFloat lineWidth = 2.0 - TGSeparatorHeight();
+                    CGContextSetLineWidth(context, lineWidth);
+                    CGContextSetStrokeColorWithColor(context, UIColor.whiteColor.CGColor);
+                    UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:CGRectInset(CGRectMake(0, 0, 30, 48), lineWidth / 2.0, lineWidth / 2.0) cornerRadius:8];
+                    CGContextAddPath(context, path.CGPath);
+                    CGContextStrokePath(context);
+                } else {
+                    UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:CGRectMake((self->_scrubberHandle.frame.size.width - 2.0) / 2.0, 1.5f, 2.0, self->_scrubberHandle.frame.size.height - 3.0f) cornerRadius:2.0f];
+                    CGContextAddPath(context, path.CGPath);
+                    CGContextFillPath(context);
+                }
+            });
         }
         
         UIImageView *scrubberImageView = [[UIImageView alloc] initWithFrame:_scrubberHandle.bounds];

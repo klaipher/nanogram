@@ -1,4 +1,6 @@
 #import "TGMediaAssetsVideoCell.h"
+#import "TGImageRenderer.h"
+#import "TGMediaPickerShadow.h"
 
 #import "LegacyComponentsInternal.h"
 #import <LegacyComponents/TGFont.h>
@@ -28,40 +30,8 @@ NSString *const TGMediaAssetsVideoCellKind = @"TGMediaAssetsVideoCellKind";
     self = [super initWithFrame:frame];
     if (self != nil)
     {
-        static UIImage *shadowImage = nil;
-        static dispatch_once_t onceToken;
-        dispatch_once(&onceToken, ^
-        {
-            UIGraphicsBeginImageContextWithOptions(CGSizeMake(1.0f, 20.0f), false, 0.0f);
-            CGContextRef context = UIGraphicsGetCurrentContext();
-            
-            CGColorRef colors[2] = {
-                CGColorRetain(UIColorRGBA(0x000000, 0.0f).CGColor),
-                CGColorRetain(UIColorRGBA(0x000000, 0.8f).CGColor)
-            };
-            
-            CFArrayRef colorsArray = CFArrayCreate(kCFAllocatorDefault, (const void **)&colors, 2, NULL);
-            CGFloat locations[2] = {0.0f, 1.0f};
-            
-            CGColorSpaceRef colorSpace = CGColorSpaceCreateDeviceRGB();
-            CGGradientRef gradient = CGGradientCreateWithColors(colorSpace, colorsArray, (CGFloat const *)&locations);
-            
-            CFRelease(colorsArray);
-            CFRelease(colors[0]);
-            CFRelease(colors[1]);
-            
-            CGColorSpaceRelease(colorSpace);
-            
-            CGContextDrawLinearGradient(context, gradient, CGPointMake(0.0f, 0.0f), CGPointMake(0.0f, 20.0f), 0);
-            
-            CFRelease(gradient);
-            
-            shadowImage = UIGraphicsGetImageFromCurrentImageContext();
-            UIGraphicsEndImageContext();
-        });
-        
         _shadowView = [[UIImageView alloc] initWithFrame:CGRectMake(0, frame.size.height - 20, frame.size.width, 20)];
-        _shadowView.image = shadowImage;
+        _shadowView.image = TGMediaPickerShadowImage();
         [self addSubview:_shadowView];
                 
         _durationLabel = [[UILabel alloc] init];
@@ -172,8 +142,6 @@ NSString *const TGMediaAssetsVideoCellKind = @"TGMediaAssetsVideoCellKind";
 
 - (UIImage *)transitionImage
 {
-    UIGraphicsBeginImageContextWithOptions(self.bounds.size, true, 0.0f);
-    
     UIImage *image = self.imageView.image;
     
     CGSize originalSize = CGSizeZero;
@@ -197,25 +165,26 @@ NSString *const TGMediaAssetsVideoCellKind = @"TGMediaAssetsVideoCellKind";
             image = editedImage;
     }
     
-    if (CGRectEqualToRect(cropRect, CGRectZero))
-    {
-        CGSize fillSize = TGScaleToFillSize(image.size, self.bounds.size);
-        [image drawInRect:CGRectMake((self.bounds.size.width - fillSize.width) / 2, (self.bounds.size.height - fillSize.height) / 2, fillSize.width, fillSize.height)];
+    if (!TGDrawableSize(image.size) || !TGDrawableSize(self.frame.size) ||
+        (!CGRectEqualToRect(cropRect, CGRectZero) && (!TGDrawableCrop(cropRect) || !TGDrawableSize(originalSize)))) {
+        return nil;
     }
-    else
-    {
-        CGContextConcatCTM(UIGraphicsGetCurrentContext(), TGVideoCropTransformForOrientation(cropOrientation, self.frame.size, false));
-        
-        CGFloat ratio = (cropRect.size.width > cropRect.size.height) ? self.frame.size.height / cropRect.size.height : self.frame.size.width / cropRect.size.width;
-        CGSize fillSize = CGSizeMake(cropRect.size.width * ratio, cropRect.size.height * ratio);
-        
-        [image drawInRect:CGRectMake(-cropRect.origin.x * ratio + (self.frame.size.width - fillSize.width) / 2, -cropRect.origin.y * ratio + (self.frame.size.height - fillSize.height) / 2, originalSize.width * ratio, originalSize.height * ratio)];
-    }
-    
-    UIImage *transitionImage = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    
-    return transitionImage;
+    return TGRenderImage(self.bounds.size, YES, self.traitCollection.displayScale, ^(CGContextRef context) {
+        if (CGRectEqualToRect(cropRect, CGRectZero))
+        {
+            CGSize fillSize = TGScaleToFillSize(image.size, self.bounds.size);
+            [image drawInRect:CGRectMake((self.bounds.size.width - fillSize.width) / 2, (self.bounds.size.height - fillSize.height) / 2, fillSize.width, fillSize.height)];
+        }
+        else
+        {
+            CGContextConcatCTM(context, TGVideoCropTransformForOrientation(cropOrientation, self.frame.size, false));
+
+            CGFloat ratio = (cropRect.size.width > cropRect.size.height) ? self.frame.size.height / cropRect.size.height : self.frame.size.width / cropRect.size.width;
+            CGSize fillSize = CGSizeMake(cropRect.size.width * ratio, cropRect.size.height * ratio);
+
+            [image drawInRect:CGRectMake(-cropRect.origin.x * ratio + (self.frame.size.width - fillSize.width) / 2, -cropRect.origin.y * ratio + (self.frame.size.height - fillSize.height) / 2, originalSize.width * ratio, originalSize.height * ratio)];
+        }
+    });
 }
 
 - (void)layoutSubviews

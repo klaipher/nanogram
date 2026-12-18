@@ -40,7 +40,8 @@ final class WidgetHarnessStressTests: XCTestCase {
     /// 60 Hz, and every interval would count as a dropped frame at 120.
     func testTheFramesAreTakenAtTheDisplaysRate() throws {
         XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "CADisableMinimumFrameDurationOnPhone") as? Bool, true)
-        let screen = try XCTUnwrap(AppDelegate.widgetHarnessRootViewController?.view.window?.windowScene?.screen)
+        let root = try XCTUnwrap(AppDelegate.widgetHarnessRootViewController)
+        let screen = try XCTUnwrap(root.view.window?.windowScene?.screen)
         let rate = Float(screen.maximumFramesPerSecond)
         let range = MessageWidgetStressRunner.frameRateRange(screen: screen)
         XCTAssertEqual(range.minimum, rate)

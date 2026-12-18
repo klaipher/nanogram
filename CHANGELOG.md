@@ -55,6 +55,19 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
   biometric state on the authenticating context and require a valid matching state. Bound sound
   imports, release the original security scope and clean temporary files. Handle missing images
   from camera and editor generators.
+- Міграція малювання Objective-C/Objective-C++ на UIKit renderer або окремий бітмап. Базові функції й екран активної сцени (8dd2ad7d8), камера (55161c145), обробка фото та елементи редактора (269715034, 3519294b3), допоміжні вікна й мікрофон (44727732f), вкладення й галерея (8cc91c459, 7b413cd9a), меню (4f986d38c). Збережено один вибір дисплея пристрою перед появою сцени та для порівняння екранів iPhone Duo.
+- Формат пікселів і малювання AsyncDisplayKit, JPEG та розмиття (7ca1340b5), SVG й іконок (503b29ce0). Метрики UIKit та тестова сцена редактора (1e569912f). Тест малювання AppKit використовує drawingHandler (b89ad4a22).
+- Перевірка після міграції. Збережено Display P3 для фотографій (d979ec6e6), перевірено розмір кадрів, час обрізання й актуальність малюнка для відео (05bee428c). Підкладка блокування звільняє знімок за відсутності нового, ранній UIClock пропускає запис до запуску логера (3cad67de2).
+
+- Завершено перехід Swift-коду з ручних графічних контекстів на UIKit renderer у головному застосунку, розширеннях і тестах. Спільне малювання аватарів WidgetKit і Siri та графічний формат NotificationService (e94d2351d), редактор і малювання (9369b0353), маски аватарів та реакції (9524808e5), знімки повідомлень, панелі й тіні (5d49d564a), Quick Look у SwiftMath (405ad857b), тестові стенди (7b0d15210).
+- Геометрія та масштаб тепер надходять від вікна, сцени або збереженого значення для фонового компонування (2794f1536, 3466a952b, 70f911359, 52808e671, 46229de1b, 082788416). CoreList та вибір фото враховують дисплей відповідного вікна (b23f02aa9). Чат і галерея стежать за станом захоплення своєї сцени (f1662c522).
+
+- Прокрутка списків використовує пасивну підказку UIKit замість руху майже прозорого елемента. Спільний драйвер підсумовує час обробки раз на хвилину (223364125).
+- Скло зберігає ефект під час зміни форми, статичні зображення мають обмежений кеш і фонове прогрівання, порожні поверхні Metal припиняють такти (3cb06797f).
+- Лічильники обмеження надсилання оновлюються за зміни цифри й призупиняються за приховування (fa5bc03ba).
+- Display малює тоновані зображення й градієнти через UIGraphicsImageRenderer. ComponentFlow повторно використовує фігури за однакових параметрів (d6ab0fae1).
+- Нові звіти MetricKit дають числові підсумки UIHitch. Додано локальний аналізатор UIClock та UIHitch (eea89df5c).
+
 - Protected account recovery (02e1b7920). Stop before resetting passcode and wallet credentials when
   the snapshot is inaccessible or missing alongside existing account directories. Check directories
   only on a candidate fresh install.

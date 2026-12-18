@@ -1,3 +1,4 @@
+#import "TGImageRenderer.h"
 #import <LegacyComponents/TGMenuView.h>
 
 #import "LegacyComponentsInternal.h"
@@ -24,12 +25,10 @@ static UIImage *menuBackgroundMask() {
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
         UIColor *color = [UIColor whiteColor];
-        UIGraphicsBeginImageContextWithOptions(CGSizeMake(diameter, diameter), false, 0.0f);
-        CGContextRef context = UIGraphicsGetCurrentContext();
-        CGContextSetFillColorWithColor(context, color.CGColor);
-        CGContextFillEllipseInRect(context, CGRectMake(0.0f, 0.0f, diameter, diameter));
-        image = [UIGraphicsGetImageFromCurrentImageContext() stretchableImageWithLeftCapWidth:(NSInteger)(diameter / 2.0f) topCapHeight:(NSInteger)(diameter / 2.0f)];
-        UIGraphicsEndImageContext();
+        image = [TGRenderImage(CGSizeMake(diameter, diameter), false, 0.0f, ^(CGContextRef context) {
+            CGContextSetFillColorWithColor(context, color.CGColor);
+            CGContextFillEllipseInRect(context, CGRectMake(0.0f, 0.0f, diameter, diameter));
+        }) stretchableImageWithLeftCapWidth:(NSInteger)(diameter / 2.0f) topCapHeight:(NSInteger)(diameter / 2.0f)];
     });
     return image;
 }
@@ -39,12 +38,10 @@ static UIImage *menuHighlightedBackground() {
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
         UIColor *color = highlightColor();
-        UIGraphicsBeginImageContextWithOptions(CGSizeMake(diameter, diameter), false, 0.0f);
-        CGContextRef context = UIGraphicsGetCurrentContext();
-        CGContextSetFillColorWithColor(context, color.CGColor);
-        CGContextFillEllipseInRect(context, CGRectMake(0.0f, 0.0f, diameter, diameter));
-        image = [UIGraphicsGetImageFromCurrentImageContext() stretchableImageWithLeftCapWidth:(NSInteger)(diameter / 2.0f) topCapHeight:(NSInteger)(diameter / 2.0f)];
-        UIGraphicsEndImageContext();
+        image = [TGRenderImage(CGSizeMake(diameter, diameter), false, 0.0f, ^(CGContextRef context) {
+            CGContextSetFillColorWithColor(context, color.CGColor);
+            CGContextFillEllipseInRect(context, CGRectMake(0.0f, 0.0f, diameter, diameter));
+        }) stretchableImageWithLeftCapWidth:(NSInteger)(diameter / 2.0f) topCapHeight:(NSInteger)(diameter / 2.0f)];
     });
     return image;
 }
@@ -55,22 +52,19 @@ static UIImage *pagerLeftButtonImage() {
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
         CGSize size = CGSizeMake(pagerButtonWidth, 36.0f);
-        UIGraphicsBeginImageContextWithOptions(size, false, 0.0f);
-        CGContextRef context = UIGraphicsGetCurrentContext();
-        
-        CGContextSetFillColorWithColor(context, [UIColor whiteColor].CGColor);
-        CGContextSaveGState(context);
-        CGContextTranslateCTM(context, size.width / 2.0f, size.height / 2.0f);
-        CGContextScaleCTM(context, -0.5f, 0.5f);
-        CGContextTranslateCTM(context, -size.width / 2.0f + 8.0f, -size.height / 2.0f + 7.0f);
-        TGDrawSvgPath(context, @"M0,0 L0,22 L18,11 L0,0 L0,0 Z ");
-        CGContextSetFillColorWithColor(context, highlightColor().CGColor);
-        CGContextRestoreGState(context);
-        
-        CGContextSetFillColorWithColor(context, highlightColor().CGColor);
-        CGContextFillRect(context, CGRectMake(size.width - 1.0f, 0.0f, 1.0f, size.height));
-        image = UIGraphicsGetImageFromCurrentImageContext();
-        UIGraphicsEndImageContext();
+        image = TGRenderImage(size, false, 0.0f, ^(CGContextRef context) {
+            CGContextSetFillColorWithColor(context, [UIColor whiteColor].CGColor);
+            CGContextSaveGState(context);
+            CGContextTranslateCTM(context, size.width / 2.0f, size.height / 2.0f);
+            CGContextScaleCTM(context, -0.5f, 0.5f);
+            CGContextTranslateCTM(context, -size.width / 2.0f + 8.0f, -size.height / 2.0f + 7.0f);
+            TGDrawSvgPath(context, @"M0,0 L0,22 L18,11 L0,0 L0,0 Z ");
+            CGContextSetFillColorWithColor(context, highlightColor().CGColor);
+            CGContextRestoreGState(context);
+
+            CGContextSetFillColorWithColor(context, highlightColor().CGColor);
+            CGContextFillRect(context, CGRectMake(size.width - 1.0f, 0.0f, 1.0f, size.height));
+        });
     });
     return image;
 }
@@ -80,23 +74,19 @@ static UIImage *pagerLeftButtonHighlightedImage() {
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
         CGSize size = CGSizeMake(pagerButtonWidth, 36.0f);
-        UIGraphicsBeginImageContextWithOptions(size, false, 0.0f);
-        CGContextRef context = UIGraphicsGetCurrentContext();
+        image = TGRenderImage(size, false, 0.0f, ^(CGContextRef context) {
+            CGContextSetFillColorWithColor(context, highlightColor().CGColor);
+            [menuHighlightedBackground() drawInRect:CGRectMake(0.0f, 0.0f, size.width * 2.0f, size.height)];
 
-        CGContextSetFillColorWithColor(context, highlightColor().CGColor);
-        [menuHighlightedBackground() drawInRect:CGRectMake(0.0f, 0.0f, size.width * 2.0f, size.height)];
-        
-        CGContextSetFillColorWithColor(context, [UIColor whiteColor].CGColor);
-        CGContextSaveGState(context);
-        CGContextTranslateCTM(context, size.width / 2.0f, size.height / 2.0f);
-        CGContextScaleCTM(context, -0.5f, 0.5f);
-        CGContextTranslateCTM(context, -size.width / 2.0f + 8.0f, -size.height / 2.0f + 7.0f);
-        TGDrawSvgPath(context, @"M0,0 L0,22 L18,11 L0,0 L0,0 Z ");
-        CGContextSetFillColorWithColor(context, highlightColor().CGColor);
-        CGContextRestoreGState(context);
-        
-        image = UIGraphicsGetImageFromCurrentImageContext();
-        UIGraphicsEndImageContext();
+            CGContextSetFillColorWithColor(context, [UIColor whiteColor].CGColor);
+            CGContextSaveGState(context);
+            CGContextTranslateCTM(context, size.width / 2.0f, size.height / 2.0f);
+            CGContextScaleCTM(context, -0.5f, 0.5f);
+            CGContextTranslateCTM(context, -size.width / 2.0f + 8.0f, -size.height / 2.0f + 7.0f);
+            TGDrawSvgPath(context, @"M0,0 L0,22 L18,11 L0,0 L0,0 Z ");
+            CGContextSetFillColorWithColor(context, highlightColor().CGColor);
+            CGContextRestoreGState(context);
+        });
     });
     return image;
 }
@@ -452,35 +442,32 @@ static UIImage *pagerLeftButtonHighlightedImage() {
 }
 
 - (UIImage *)highlightMask {
-    UIGraphicsBeginImageContextWithOptions(_buttonContainer.bounds.size, false, 0.0f);
-    CGContextRef context = UIGraphicsGetCurrentContext();
-    CGContextSetFillColorWithColor(context, [UIColor whiteColor].CGColor);
-    
-    [menuBackgroundMask() drawInRect:CGRectMake(0.0f, 10.0f, _buttonContainer.bounds.size.width, _buttonContainer.bounds.size.height - 20.0f)];
-    
-    if (!_arrowBottomView.hidden) {
-        CGPoint arrow = [_arrowBottomView convertRect:_arrowBottomView.bounds toView:_buttonContainerContainer].origin;
-        arrow.x += 1.0f;
-        CGContextBeginPath(context);
-        CGContextMoveToPoint(context, arrow.x, arrow.y);
-        CGContextAddLineToPoint(context, arrow.x + 18.0f, arrow.y);
-        CGContextAddLineToPoint(context, arrow.x + 18.0f / 2.0f, arrow.y + 10.0f);
-        CGContextClosePath(context);
-        CGContextFillPath(context);
-    } else if (!_arrowTopView.hidden) {
-        CGPoint arrow = [_arrowTopView convertRect:_arrowTopView.bounds toView:_buttonContainerContainer].origin;
-        arrow.x += 1.0f;
-        arrow.y += 1.0f;
-        CGContextBeginPath(context);
-        CGContextMoveToPoint(context, arrow.x, arrow.y + 10.0f);
-        CGContextAddLineToPoint(context, arrow.x + 18.0f / 2.0f, arrow.y);
-        CGContextAddLineToPoint(context, arrow.x + 18.0f, arrow.y + 10.0f);
-        CGContextClosePath(context);
-        CGContextFillPath(context);
-    }
-    
-    UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
+    UIImage *image = TGRenderImage(_buttonContainer.bounds.size, NO, _buttonContainer.traitCollection.displayScale, ^(CGContextRef context) {
+        CGContextSetFillColorWithColor(context, [UIColor whiteColor].CGColor);
+
+        [menuBackgroundMask() drawInRect:CGRectMake(0.0f, 10.0f, _buttonContainer.bounds.size.width, _buttonContainer.bounds.size.height - 20.0f)];
+
+        if (!_arrowBottomView.hidden) {
+            CGPoint arrow = [_arrowBottomView convertRect:_arrowBottomView.bounds toView:_buttonContainerContainer].origin;
+            arrow.x += 1.0f;
+            CGContextBeginPath(context);
+            CGContextMoveToPoint(context, arrow.x, arrow.y);
+            CGContextAddLineToPoint(context, arrow.x + 18.0f, arrow.y);
+            CGContextAddLineToPoint(context, arrow.x + 18.0f / 2.0f, arrow.y + 10.0f);
+            CGContextClosePath(context);
+            CGContextFillPath(context);
+        } else if (!_arrowTopView.hidden) {
+            CGPoint arrow = [_arrowTopView convertRect:_arrowTopView.bounds toView:_buttonContainerContainer].origin;
+            arrow.x += 1.0f;
+            arrow.y += 1.0f;
+            CGContextBeginPath(context);
+            CGContextMoveToPoint(context, arrow.x, arrow.y + 10.0f);
+            CGContextAddLineToPoint(context, arrow.x + 18.0f / 2.0f, arrow.y);
+            CGContextAddLineToPoint(context, arrow.x + 18.0f, arrow.y + 10.0f);
+            CGContextClosePath(context);
+            CGContextFillPath(context);
+        }
+    });
     return image;
 }
 
@@ -770,8 +757,7 @@ static UIImage *pagerLeftButtonHighlightedImage() {
     
     self.transform = transform;
     
-    CGFloat displayScale = view.traitCollection.displayScale;
-    self.layer.rasterizationScale = displayScale > 0 ? displayScale : TGScreenScaling();
+    self.layer.rasterizationScale = self.traitCollection.displayScale > 0 ? self.traitCollection.displayScale : TGScreenScaling();
     self.layer.shouldRasterize = true;
     
     self.alpha = 1.0f;

@@ -38,7 +38,8 @@ public class AnimationViewBase: UIView {
   }
 
   var screenScale: CGFloat {
-    UIScreen.main.scale
+    let scale = traitCollection.displayScale
+    return scale > 0 ? scale : max(1, contentScaleFactor)
   }
 
   func layoutAnimation() {

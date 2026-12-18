@@ -1083,42 +1083,18 @@ public final class PeerInfoAvatarListContainerNode: ASDisplayNode {
         
         do {
             let size = CGSize(width: 88.0, height: 88.0)
-            UIGraphicsBeginImageContextWithOptions(size, false, 0.0)
-            if let context = UIGraphicsGetCurrentContext() {
-                context.clip(to: CGRect(origin: CGPoint(), size: size))
-                
-                let topColor = UIColor(rgb: 0x000000, alpha: 0.4)
-                let bottomColor = UIColor(rgb: 0x000000, alpha: 0.0)
-                
-                var locations: [CGFloat] = [0.0, 1.0]
-                let colors: [CGColor] = [topColor.cgColor, bottomColor.cgColor]
-                
-                let colorSpace = CGColorSpaceCreateDeviceRGB()
-                let gradient = CGGradient(colorsSpace: colorSpace, colors: colors as CFArray, locations: &locations)!
-                
-                context.drawLinearGradient(gradient, start: CGPoint(x: 0.0, y: 0.0), end: CGPoint(x: size.width, y: 0.0), options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
-                
-                let image = UIGraphicsGetImageFromCurrentImageContext()
-                UIGraphicsEndImageContext()
-                if let image = image {
-                    self.topShadowNode.image = generateImage(image.size, contextGenerator: { size, context in
-                        context.clear(CGRect(origin: CGPoint(), size: size))
-                        context.translateBy(x: size.width / 2.0, y: size.height / 2.0)
-                        context.rotate(by: -CGFloat.pi / 2.0)
-                        context.translateBy(x: -size.width / 2.0, y: -size.height / 2.0)
-                        context.draw(image.cgImage!, in: CGRect(origin: CGPoint(), size: size))
-                    })
-                    self.bottomShadowNode.imageView.image = generateImage(image.size, contextGenerator: { size, context in
-                        context.clear(CGRect(origin: CGPoint(), size: size))
-                        context.translateBy(x: size.width / 2.0, y: size.height / 2.0)
-                        context.rotate(by: CGFloat.pi / 2.0)
-                        context.translateBy(x: -size.width / 2.0, y: -size.height / 2.0)
-                        context.draw(image.cgImage!, in: CGRect(origin: CGPoint(), size: size))
-                    })
+            let colors = [UIColor(rgb: 0x000000, alpha: 0.4).cgColor, UIColor(rgb: 0x000000, alpha: 0).cgColor]
+            if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors as CFArray, locations: nil) {
+                func shadow(from start: CGFloat, to end: CGFloat) -> UIImage? {
+                    renderStandardImage(size: size) { context in
+                        context.drawLinearGradient(gradient, start: CGPoint(x: 0, y: start), end: CGPoint(x: 0, y: end), options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+                    }
                 }
+                self.topShadowNode.image = shadow(from: 0, to: size.height)
+                self.bottomShadowNode.imageView.image = shadow(from: size.height, to: 0)
             }
         }
-        
+
         super.init()
         
         //self.backgroundColor = .black

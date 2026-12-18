@@ -201,7 +201,7 @@ final class CaptureViewController: UIViewController {
             "interactive": self.parameters.isInteractive,
             "mode": self.parameters.isStatic ? "static" : "live",
             "firstLayoutMilliseconds": self.firstLayoutMilliseconds ?? 0.0,
-            "scale": UIScreen.main.scale,
+            "scale": self.view.window?.windowScene?.screen.scale ?? self.view.contentScaleFactor,
             "screen": [self.view.bounds.width, self.view.bounds.height],
             "shapes": shapes
         ]

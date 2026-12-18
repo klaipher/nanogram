@@ -1,4 +1,6 @@
 #import "TGMediaPickerPhotoStripCell.h"
+#import "TGImageRenderer.h"
+#import "TGMediaPickerShadow.h"
 
 #import "LegacyComponentsInternal.h"
 #import <LegacyComponents/TGFont.h>
@@ -60,40 +62,8 @@ NSString *const TGMediaPickerPhotoStripCellKind = @"PhotoStripCell";
         _imageView.contentMode = UIViewContentModeScaleAspectFill;
         [self addSubview:_imageView];
         
-        static dispatch_once_t onceToken;
-        static UIImage *gradientImage;
-        dispatch_once(&onceToken, ^
-        {
-            UIGraphicsBeginImageContextWithOptions(CGSizeMake(1.0f, 20.0f), false, 0.0f);
-            CGContextRef context = UIGraphicsGetCurrentContext();
-            
-            CGColorRef colors[2] = {
-                CGColorRetain(UIColorRGBA(0x000000, 0.0f).CGColor),
-                CGColorRetain(UIColorRGBA(0x000000, 0.8f).CGColor)
-            };
-            
-            CFArrayRef colorsArray = CFArrayCreate(kCFAllocatorDefault, (const void **)&colors, 2, NULL);
-            CGFloat locations[2] = {0.0f, 1.0f};
-            
-            CGColorSpaceRef colorSpace = CGColorSpaceCreateDeviceRGB();
-            CGGradientRef gradient = CGGradientCreateWithColors(colorSpace, colorsArray, (CGFloat const *)&locations);
-            
-            CFRelease(colorsArray);
-            CFRelease(colors[0]);
-            CFRelease(colors[1]);
-            
-            CGColorSpaceRelease(colorSpace);
-            
-            CGContextDrawLinearGradient(context, gradient, CGPointMake(0.0f, 0.0f), CGPointMake(0.0f, 20.0f), 0);
-            
-            CFRelease(gradient);
-            
-            gradientImage = UIGraphicsGetImageFromCurrentImageContext();
-            UIGraphicsEndImageContext();
-        });
-        
         _gradientView = [[UIImageView alloc] initWithFrame:CGRectZero];
-        _gradientView.image = gradientImage;
+        _gradientView.image = TGMediaPickerShadowImage();
         _gradientView.hidden = true;
         [self addSubview:_gradientView];
         
@@ -370,22 +340,18 @@ NSString *const TGMediaPickerPhotoStripCellKind = @"PhotoStripCell";
             CGSize size = CGSizeMake(32.0f, 32.0f);
 
             CGRect rect = CGRectMake(0, 0, size.width, size.height);
-            UIGraphicsBeginImageContextWithOptions(rect.size, false, 0);
-            CGContextRef context = UIGraphicsGetCurrentContext();
-            
-            CGContextSetFillColorWithColor(context, UIColorRGBA(0x000000, 0.7f).CGColor);
-            CGContextFillEllipseInRect(context, CGRectInset(rect, insideInset + 0.5f, insideInset + 0.5f));
-            
-            CGContextSetShadowWithColor(context, CGSizeZero, 2.5f, [UIColor colorWithWhite:0.0f alpha:0.22f].CGColor);
-            CGContextSetLineWidth(context, 1.5f);
-            CGContextSetStrokeColorWithColor(context, [UIColor whiteColor].CGColor);
-            CGContextStrokeEllipseInRect(context, CGRectInset(rect, insideInset + 0.5f, insideInset + 0.5f));
-            
-            UIImage *icon = TGComponentsImageNamed(@"CameraDeleteIcon.png");
-            [icon drawAtPoint:CGPointMake((size.width - icon.size.width) / 2.0f, (size.height - icon.size.height) / 2.0f)];
-            
-            image = UIGraphicsGetImageFromCurrentImageContext();
-            UIGraphicsEndImageContext();
+            image = TGRenderImage(rect.size, NO, 0, ^(CGContextRef context) {
+                CGContextSetFillColorWithColor(context, UIColorRGBA(0x000000, 0.7f).CGColor);
+                CGContextFillEllipseInRect(context, CGRectInset(rect, insideInset + 0.5f, insideInset + 0.5f));
+
+                CGContextSetShadowWithColor(context, CGSizeZero, 2.5f, [UIColor colorWithWhite:0.0f alpha:0.22f].CGColor);
+                CGContextSetLineWidth(context, 1.5f);
+                CGContextSetStrokeColorWithColor(context, [UIColor whiteColor].CGColor);
+                CGContextStrokeEllipseInRect(context, CGRectInset(rect, insideInset + 0.5f, insideInset + 0.5f));
+
+                UIImage *icon = TGComponentsImageNamed(@"CameraDeleteIcon.png");
+                [icon drawAtPoint:CGPointMake((size.width - icon.size.width) / 2.0f, (size.height - icon.size.height) / 2.0f)];
+            });
         });
         
         [self setImage:image forState:UIControlStateNormal];

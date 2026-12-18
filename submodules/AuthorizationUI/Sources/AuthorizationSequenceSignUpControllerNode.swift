@@ -9,19 +9,6 @@ import Markdown
 import SolidRoundedButtonNode
 import AuthorizationUtils
 
-private func roundCorners(diameter: CGFloat) -> UIImage {
-    UIGraphicsBeginImageContextWithOptions(CGSize(width: diameter, height: diameter), false, 0.0)
-    let context = UIGraphicsGetCurrentContext()!
-    context.setBlendMode(.copy)
-    context.setFillColor(UIColor.black.cgColor)
-    context.fill(CGRect(origin: CGPoint(), size: CGSize(width: diameter, height: diameter)))
-    context.setFillColor(UIColor.clear.cgColor)
-    context.fillEllipse(in: CGRect(origin: CGPoint(), size: CGSize(width: diameter, height: diameter)))
-    let image = UIGraphicsGetImageFromCurrentImageContext()!.stretchableImage(withLeftCapWidth: Int(diameter / 2.0), topCapHeight: Int(diameter / 2.0))
-    UIGraphicsEndImageContext()
-    return image
-}
-
 final class AuthorizationSequenceSignUpControllerNode: ASDisplayNode, UITextFieldDelegate {
     private let theme: PresentationTheme
     private let strings: PresentationStrings
@@ -52,13 +39,13 @@ final class AuthorizationSequenceSignUpControllerNode: ASDisplayNode, UITextFiel
     
     var currentPhoto: UIImage? = nil {
         didSet {
-            if let currentPhoto = self.currentPhoto {
+            if let currentPhoto = self.currentPhoto?.cgImage, let mask = avatarCornerMask(diameter: 110) {
                 self.currentPhotoNode.image = generateImage(CGSize(width: 110.0, height: 110.0), contextGenerator: { size, context in
                     context.clear(CGRect(origin: CGPoint(), size: size))
                     context.setBlendMode(.copy)
-                    context.draw(currentPhoto.cgImage!, in: CGRect(origin: CGPoint(), size: size))
+                    context.draw(currentPhoto, in: CGRect(origin: CGPoint(), size: size))
                     context.setBlendMode(.destinationOut)
-                    context.draw(roundCorners(diameter: size.width).cgImage!, in: CGRect(origin: CGPoint(), size: size))
+                    context.draw(mask, in: CGRect(origin: CGPoint(), size: size))
                 })
             } else {
                 self.currentPhotoNode.image = nil

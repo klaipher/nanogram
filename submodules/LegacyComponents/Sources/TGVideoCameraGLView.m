@@ -1,4 +1,5 @@
 #import <LegacyComponents/TGVideoCameraGLView.h>
+#import <LegacyComponents/TGImageUtils.h>
 #if !TARGET_OS_MACCATALYST // Catalyst: no OpenGL ES headers on Mac Catalyst
 #import <OpenGLES/EAGL.h>
 #import <OpenGLES/ES2/glext.h>
@@ -46,10 +47,7 @@
 	self = [super initWithFrame:frame];
     if (self != nil)
 	{
-		if (iosMajorVersion() >= 8)
-			self.contentScaleFactor = [UIScreen mainScreen].nativeScale;
-		else
-			self.contentScaleFactor = [UIScreen mainScreen].scale;
+        self.contentScaleFactor = TGCurrentDisplay().nativeScale;
 		
 #if TARGET_OS_MACCATALYST
 		// Catalyst: OpenGL ES is unavailable on Mac Catalyst; this GL code path is compiled out.
@@ -64,6 +62,29 @@
 #endif
 	}
 	return self;
+}
+
+- (void)didMoveToWindow
+{
+    [super didMoveToWindow];
+    [self updateDrawableScale];
+}
+
+- (void)layoutSubviews
+{
+    [super layoutSubviews];
+    [self updateDrawableScale];
+}
+
+- (void)updateDrawableScale
+{
+    CGFloat scale = self.window.windowScene.screen.nativeScale;
+    if (scale > 0.0 && self.contentScaleFactor != scale) {
+        if (_framebuffer != 0) {
+            [self reset];
+        }
+        self.contentScaleFactor = scale;
+    }
 }
 
 - (bool)initializeBuffers

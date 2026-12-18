@@ -1,4 +1,5 @@
 #import "TGMediaPickerPhotoCounterButton.h"
+#import "TGImageRenderer.h"
 
 #import "LegacyComponentsInternal.h"
 #import <LegacyComponents/TGImageUtils.h>
@@ -46,21 +47,18 @@ const CGFloat TGPhotoCounterButtonMaskFade = 18;
         static UIImage *backgroundImage;
         dispatch_once(&onceToken, ^
         {
-            UIGraphicsBeginImageContextWithOptions(CGSizeMake(38.0f, 38.0f), false, 0.0f);
-            CGContextRef context = UIGraphicsGetCurrentContext();
-            CGContextSetFillColorWithColor(context, UIColorRGBA(0x000000, 0.5f).CGColor);
-            
-            CGContextFillEllipseInRect(context, CGRectMake(3.5f, 1.0f, 31.0f, 31.0f));
-            
-            CGFloat lineWidth = 1.5f;
-            if (TGScreenScaling() == 3.0f)
-                lineWidth = 5.0f / 3.0f;
-            CGContextSetLineWidth(context, lineWidth);
-            CGContextSetStrokeColorWithColor(context, [UIColor whiteColor].CGColor);
-            CGContextStrokeEllipseInRect(context, CGRectMake(3.0f, 1.0f, 31.0f, 31.0f));
-            
-            backgroundImage = [UIGraphicsGetImageFromCurrentImageContext() resizableImageWithCapInsets:UIEdgeInsetsMake(38.0f / 4.0f, 38.0f / 4.0f, 38.0f / 4.0f, 38.0f / 4.0f)];
-            UIGraphicsEndImageContext();
+            backgroundImage = [TGRenderImage(CGSizeMake(38.0f, 38.0f), NO, 0, ^(CGContextRef context) {
+                CGContextSetFillColorWithColor(context, UIColorRGBA(0x000000, 0.5f).CGColor);
+
+                CGContextFillEllipseInRect(context, CGRectMake(3.5f, 1.0f, 31.0f, 31.0f));
+
+                CGFloat lineWidth = 1.5f;
+                if (TGScreenScaling() == 3.0f)
+                    lineWidth = 5.0f / 3.0f;
+                CGContextSetLineWidth(context, lineWidth);
+                CGContextSetStrokeColorWithColor(context, [UIColor whiteColor].CGColor);
+                CGContextStrokeEllipseInRect(context, CGRectMake(3.0f, 1.0f, 31.0f, 31.0f));
+            }) resizableImageWithCapInsets:UIEdgeInsetsMake(9.5f, 9.5f, 9.5f, 9.5f)];
         });
         
         _backgroundView.image = backgroundImage;

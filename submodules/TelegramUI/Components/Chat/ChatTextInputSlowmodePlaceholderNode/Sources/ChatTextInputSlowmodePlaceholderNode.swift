@@ -2,7 +2,6 @@ import Foundation
 import UIKit
 import AsyncDisplayKit
 import Display
-import SwiftSignalKit
 import TelegramPresentationData
 import TelegramStringFormatting
 import AppBundle
@@ -18,7 +17,24 @@ public final class ChatTextInputSlowmodePlaceholderNode: ASDisplayNode {
     private var slowmodeState: ChatSlowmodeState?
     private var validLayout: CGSize?
     
-    private var timer: SwiftSignalKit.Timer?
+    private let countdown = SlowmodeCountdown(style: .placeholder)
+    private var inWindow = false
+
+    public override var alpha: CGFloat {
+        didSet {
+            if (self.alpha > 0) != (oldValue > 0) {
+                self.update()
+            }
+        }
+    }
+
+    public override var isHidden: Bool {
+        didSet {
+            if self.isHidden != oldValue {
+                self.update()
+            }
+        }
+    }
     
     public init(theme: PresentationTheme) {
         self.theme = theme
@@ -46,10 +62,22 @@ public final class ChatTextInputSlowmodePlaceholderNode: ASDisplayNode {
         self.addSubnode(self.iconNode)
         self.addSubnode(self.iconArrowContainerNode)
         self.addSubnode(self.textNode)
+        self.countdown.onRefresh = { [weak self] in
+            self?.update()
+        }
     }
-    
-    deinit {
-        self.timer?.invalidate()
+
+    public override func didEnterHierarchy() {
+        super.didEnterHierarchy()
+        self.inWindow = true
+        self.update()
+    }
+
+    public override func didExitHierarchy() {
+        super.didExitHierarchy()
+        self.inWindow = false
+        self.countdown.cancel()
+        self.iconArrowNode.layer.removeAnimation(forKey: "rotation")
     }
     
     public func updateTheme(_ theme: PresentationTheme) {
@@ -66,42 +94,30 @@ public final class ChatTextInputSlowmodePlaceholderNode: ASDisplayNode {
         if self.slowmodeState != slowmodeState {
             self.slowmodeState = slowmodeState
             self.update()
-            
-            if self.timer == nil {
-                let timer = SwiftSignalKit.Timer(timeout: 0.5, repeat: true, completion: { [weak self] in
-                    self?.update()
-                }, queue: .mainQueue())
-                self.timer = timer
-                timer.start()
-            }
         }
     }
-    
+
     private func update() {
-        if let slowmodeState = self.slowmodeState {
-            switch slowmodeState.variant {
-            case .pendingMessages:
-                self.textNode.attributedText = NSAttributedString(string: stringForDuration(slowmodeState.timeout), font: Font.regular(17.0), textColor: self.theme.chat.inputPanel.inputPlaceholderColor)
-            case let .timestamp(timeoutTimestamp):
-                let timestamp = Int32(Date().timeIntervalSince1970)
-                let timeout = max(0, timeoutTimestamp - timestamp)
-                self.textNode.attributedText = NSAttributedString(string: stringForDuration(timeout), font: Font.regular(17.0), textColor: self.theme.chat.inputPanel.inputPlaceholderColor)
-                if timeout <= 30 {
-                    if self.iconArrowNode.layer.animation(forKey: "rotation") == nil {
-                        let basicAnimation = CABasicAnimation(keyPath: "transform.rotation.z")
-                        basicAnimation.timingFunction = CAMediaTimingFunction(name: CAMediaTimingFunctionName.easeInEaseOut)
-                        basicAnimation.duration = 1.0
-                        basicAnimation.fromValue = NSNumber(value: Float(0.0))
-                        basicAnimation.toValue = NSNumber(value: Float(Double.pi * 2.0))
-                        basicAnimation.repeatCount = Float.infinity
-                        basicAnimation.timingFunction = CAMediaTimingFunction(name: CAMediaTimingFunctionName.linear)
-                        self.iconArrowNode.layer.add(basicAnimation, forKey: "rotation")
-                    }
-                } else {
-                    self.iconArrowNode.layer.removeAnimation(forKey: "rotation")
-                }
-            }
+        guard let slowmodeState = self.slowmodeState else {
+            return
         }
+        let isVisible = self.inWindow && !self.isHidden && self.alpha > 0
+        let step = self.countdown.update(state: slowmodeState, isVisible: isVisible)
+        if isVisible && step.rotates {
+            if self.iconArrowNode.layer.animation(forKey: "rotation") == nil {
+                let animation = CABasicAnimation(keyPath: "transform.rotation.z")
+                animation.duration = 1.0
+                animation.fromValue = NSNumber(value: 0.0)
+                animation.toValue = NSNumber(value: Double.pi * 2.0)
+                animation.repeatCount = Float.infinity
+                animation.timingFunction = CAMediaTimingFunction(name: .linear)
+                animation.setDecorativeLoopFrameRate()
+                self.iconArrowNode.layer.add(animation, forKey: "rotation")
+            }
+        } else if self.iconArrowNode.isNodeLoaded {
+            self.iconArrowNode.layer.removeAnimation(forKey: "rotation")
+        }
+        self.textNode.attributedText = NSAttributedString(string: stringForDuration(step.seconds), font: Font.regular(17.0), textColor: self.theme.chat.inputPanel.inputPlaceholderColor)
         if let validLayout = self.validLayout {
             self.updateLayout(size: validLayout)
         }

@@ -1,3 +1,4 @@
+#import "TGImageRenderer.h"
 #import <LegacyComponents/TGCheckButtonView.h>
 
 #import <LegacyComponents/TGFont.h>
@@ -50,12 +51,12 @@
     self = [super initWithFrame:CGRectMake(0, 0, size.width, size.height)];
     if (self != nil)
     {
-        CGFloat screenScale = 2.0f;
+        CGFloat screenScale = self.traitCollection.displayScale;
         
         TGCheckButtonDefaultTransform = CGAffineTransformMakeRotation(-M_PI_4);
         NSMutableDictionary *backgroundImages = [[NSMutableDictionary alloc] init];
         NSMutableDictionary *fillImages = [[NSMutableDictionary alloc] init];
-        screenScale = TGScreenScaling();
+        if (screenScale <= 0) screenScale = TGScreenScaling();
         
         int32_t hex = 0x29c519;
         UIColor *greenColor = [[UIColor alloc] initWithRed:(((hex >> 16) & 0xff) / 255.0f) green:(((hex >> 8) & 0xff) / 255.0f) blue:(((hex) & 0xff) / 255.0f) alpha:1.0f];
@@ -127,20 +128,17 @@
                 case TGCheckButtonStyleGallery:
                 {
                     CGRect rect = CGRectMake(0, 0, size.width, size.height);
-                    UIGraphicsBeginImageContextWithOptions(rect.size, false, 0);
-                    CGContextRef context = UIGraphicsGetCurrentContext();
-                    CGContextSetShadowWithColor(context, CGSizeZero, 2.5f, [UIColor colorWithWhite:0.0f alpha:0.22f].CGColor);
-                    
-                    CGFloat lineWidth = 1.5f;
-                    if (screenScale == 3.0f)
-                        lineWidth = 5.0f / 3.0f;
-                    CGContextSetLineWidth(context, lineWidth);
-                    
-                    CGContextSetStrokeColorWithColor(context, [UIColor whiteColor].CGColor);
-                    CGContextStrokeEllipseInRect(context, CGRectInset(rect, insideInset + 0.5f, insideInset + 0.5f));
-                    
-                    backgroundImage = UIGraphicsGetImageFromCurrentImageContext();
-                    UIGraphicsEndImageContext();
+                    backgroundImage = TGRenderImage(rect.size, NO, screenScale, ^(CGContextRef context) {
+                        CGContextSetShadowWithColor(context, CGSizeZero, 2.5f, [UIColor colorWithWhite:0.0f alpha:0.22f].CGColor);
+
+                        CGFloat lineWidth = 1.5f;
+                        if (screenScale == 3.0f)
+                            lineWidth = 5.0f / 3.0f;
+                        CGContextSetLineWidth(context, lineWidth);
+
+                        CGContextSetStrokeColorWithColor(context, [UIColor whiteColor].CGColor);
+                        CGContextStrokeEllipseInRect(context, CGRectInset(rect, insideInset + 0.5f, insideInset + 0.5f));
+                    });
                 }
                     break;
                     
@@ -148,41 +146,33 @@
                 case TGCheckButtonStyleChat:
                 {
                     CGRect rect = CGRectMake(0, 0, size.width, size.height);
-                    UIGraphicsBeginImageContextWithOptions(rect.size, false, 0);
-                    CGContextRef context = UIGraphicsGetCurrentContext();
-                    
-                    if (style == TGCheckButtonStyleMedia || [chatBorderColor isEqual:[UIColor whiteColor]])
-                        CGContextSetShadowWithColor(context, CGSizeZero, 2.5f, [UIColor colorWithWhite:0.0f alpha:0.22f].CGColor);
-                    CGContextSetLineWidth(context, 1.5f);
-                    CGContextSetStrokeColorWithColor(context, (style == TGCheckButtonStyleChat ? chatBorderColor : [UIColor whiteColor]).CGColor);
-                    CGContextStrokeEllipseInRect(context, CGRectInset(rect, insideInset + 0.5f, insideInset + 0.5f));
-                    
-                    backgroundImage = UIGraphicsGetImageFromCurrentImageContext();
-                    UIGraphicsEndImageContext();
+                    backgroundImage = TGRenderImage(rect.size, NO, screenScale, ^(CGContextRef context) {
+                        if (style == TGCheckButtonStyleMedia || [chatBorderColor isEqual:[UIColor whiteColor]])
+                            CGContextSetShadowWithColor(context, CGSizeZero, 2.5f, [UIColor colorWithWhite:0.0f alpha:0.22f].CGColor);
+                        CGContextSetLineWidth(context, 1.5f);
+                        CGContextSetStrokeColorWithColor(context, (style == TGCheckButtonStyleChat ? chatBorderColor : [UIColor whiteColor]).CGColor);
+                        CGContextStrokeEllipseInRect(context, CGRectInset(rect, insideInset + 0.5f, insideInset + 0.5f));
+                    });
                 }
                     break;
                     
                 case TGCheckButtonStyleBar:
                 {
                     CGRect rect = CGRectMake(0, 0, size.width, size.height);
-                    UIGraphicsBeginImageContextWithOptions(rect.size, false, 0);
-                    CGContextRef context = UIGraphicsGetCurrentContext();
-                    CGContextSetLineWidth(context, 1.0f);
-                    
-                    CGContextSetStrokeColorWithColor(context, borderColor.CGColor);
-                    CGContextStrokeEllipseInRect(context, CGRectInset(rect, insideInset + 0.5f, insideInset + 0.5f));
-                    
-                    backgroundImage = UIGraphicsGetImageFromCurrentImageContext();
-                    UIGraphicsEndImageContext();
+                    backgroundImage = TGRenderImage(rect.size, NO, screenScale, ^(CGContextRef context) {
+                        CGContextSetLineWidth(context, 1.0f);
+
+                        CGContextSetStrokeColorWithColor(context, borderColor.CGColor);
+                        CGContextStrokeEllipseInRect(context, CGRectInset(rect, insideInset + 0.5f, insideInset + 0.5f));
+                    });
                 }
                     break;
 
                 case TGCheckButtonStyleShare:
                 {
                     CGRect rect = CGRectMake(0, 0, size.width, size.height);
-                    UIGraphicsBeginImageContextWithOptions(rect.size, false, 0);
-                    backgroundImage = UIGraphicsGetImageFromCurrentImageContext();
-                    UIGraphicsEndImageContext();
+                    backgroundImage = TGRenderImage(rect.size, NO, screenScale, ^(__unused CGContextRef context) {
+                    });
                 }
                     break;
                     
@@ -194,15 +184,12 @@
                     }
                     
                     CGRect rect = CGRectMake(0, 0, size.width, size.height);
-                    UIGraphicsBeginImageContextWithOptions(rect.size, false, 0);
-                    CGContextRef context = UIGraphicsGetCurrentContext();
-                    CGContextSetLineWidth(context, lineWidth);
-                    
-                    CGContextSetStrokeColorWithColor(context, borderColor.CGColor);
-                    CGContextStrokeEllipseInRect(context, CGRectInset(rect, insideInset + lineWidth / 2.0, insideInset + lineWidth / 2.0));
-                    
-                    backgroundImage = UIGraphicsGetImageFromCurrentImageContext();
-                    UIGraphicsEndImageContext();
+                    backgroundImage = TGRenderImage(rect.size, NO, screenScale, ^(CGContextRef context) {
+                        CGContextSetLineWidth(context, lineWidth);
+
+                        CGContextSetStrokeColorWithColor(context, borderColor.CGColor);
+                        CGContextStrokeEllipseInRect(context, CGRectInset(rect, insideInset + lineWidth / 2.0, insideInset + lineWidth / 2.0));
+                    });
                 }
                     break;
             }
@@ -219,37 +206,29 @@
                 case TGCheckButtonStyleChat:
                 {
                     CGRect rect = CGRectMake(0, 0, size.width, size.height);
-                    UIGraphicsBeginImageContextWithOptions(rect.size, false, 0);
-                    CGContextRef context = UIGraphicsGetCurrentContext();
-                    
-                    CGContextSetFillColorWithColor(context, blueColor.CGColor);
-                    CGFloat inset = (style == TGCheckButtonStyleChat && ![chatBorderColor isEqual:[UIColor whiteColor]]) ? 0.0f : 1.2f;
-                    CGContextFillEllipseInRect(context, CGRectInset(rect, insideInset + inset, insideInset + inset));
-                    CGContextSetLineWidth(context, 2.0f);
-                    if (style == TGCheckButtonStyleShare)
-                    {
-                        CGContextSetStrokeColorWithColor(context, backgroundColor.CGColor);
-                        CGContextStrokeEllipseInRect(context, CGRectInset(rect, insideInset + 1.0f, insideInset + 1.0f));
-                    }
-                    
-                    fillImage = UIGraphicsGetImageFromCurrentImageContext();
-                    UIGraphicsEndImageContext();
+                    fillImage = TGRenderImage(rect.size, NO, screenScale, ^(CGContextRef context) {
+                        CGContextSetFillColorWithColor(context, blueColor.CGColor);
+                        CGFloat inset = (style == TGCheckButtonStyleChat && ![chatBorderColor isEqual:[UIColor whiteColor]]) ? 0.0f : 1.2f;
+                        CGContextFillEllipseInRect(context, CGRectInset(rect, insideInset + inset, insideInset + inset));
+                        CGContextSetLineWidth(context, 2.0f);
+                        if (style == TGCheckButtonStyleShare)
+                        {
+                            CGContextSetStrokeColorWithColor(context, backgroundColor.CGColor);
+                            CGContextStrokeEllipseInRect(context, CGRectInset(rect, insideInset + 1.0f, insideInset + 1.0f));
+                        }
+                    });
                 }
                     break;
                     
                 default:
                 {
                     CGRect rect = CGRectMake(0, 0, size.width, size.height);
-                    UIGraphicsBeginImageContextWithOptions(rect.size, false, 0);
-                    CGContextRef context = UIGraphicsGetCurrentContext();
-                                        
-                    UIColor *color = style == TGCheckButtonStyleDefaultBlue ? blueColor : greenColor;
-                    CGContextSetFillColorWithColor(context, color.CGColor);
-                    CGFloat inset = (style == TGCheckButtonStyleDefault || style == TGCheckButtonStyleDefaultBlue || style == TGCheckButtonStyleCompact) ? 0.0f : 1.2f;
-                    CGContextFillEllipseInRect(context, CGRectInset(rect, insideInset + inset, insideInset + inset));
-                    
-                    fillImage = UIGraphicsGetImageFromCurrentImageContext();
-                    UIGraphicsEndImageContext();
+                    fillImage = TGRenderImage(rect.size, NO, screenScale, ^(CGContextRef context) {
+                        UIColor *color = style == TGCheckButtonStyleDefaultBlue ? blueColor : greenColor;
+                        CGContextSetFillColorWithColor(context, color.CGColor);
+                        CGFloat inset = (style == TGCheckButtonStyleDefault || style == TGCheckButtonStyleDefaultBlue || style == TGCheckButtonStyleCompact) ? 0.0f : 1.2f;
+                        CGContextFillEllipseInRect(context, CGRectInset(rect, insideInset + inset, insideInset + inset));
+                    });
                 }
                     break;
             }

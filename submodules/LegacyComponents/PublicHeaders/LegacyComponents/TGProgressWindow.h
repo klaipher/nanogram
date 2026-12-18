@@ -19,6 +19,9 @@
 
 @interface TGProgressWindow : UIWindow
 
+- (instancetype)init;
+- (instancetype)initWithWindowScene:(UIWindowScene *)windowScene;
+
 @property (nonatomic, assign) bool skipMakeKeyWindowOnDismiss;
 
 - (void)show:(bool)animated;

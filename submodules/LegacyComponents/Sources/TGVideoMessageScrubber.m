@@ -1,4 +1,5 @@
 #import <LegacyComponents/TGVideoMessageScrubber.h>
+#import "TGImageRenderer.h"
 
 #import "LegacyComponentsInternal.h"
 #import <LegacyComponents/TGImageUtils.h>
@@ -277,16 +278,13 @@ typedef enum
         static dispatch_once_t onceToken;
         dispatch_once(&onceToken, ^
         {
-            UIGraphicsBeginImageContextWithOptions(CGSizeMake(_scrubberHandle.frame.size.width, _scrubberHandle.frame.size.height), false, 0.0f);
-            CGContextRef context = UIGraphicsGetCurrentContext();
-            CGContextSetShadowWithColor(context, CGSizeMake(0, 0.0f), 0.5f, [UIColor colorWithWhite:0.0f alpha:0.65f].CGColor);
-            CGContextSetFillColorWithColor(context, [UIColor whiteColor].CGColor);
-            
-            UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(1.0f, 1.5f, _scrubberHandle.frame.size.width - 2.0f, _scrubberHandle.frame.size.height - 2.0f) cornerRadius:2];
-            [path fill];
-            
-            handleViewImage = UIGraphicsGetImageFromCurrentImageContext();
-            UIGraphicsEndImageContext();
+            handleViewImage = TGRenderImage(_scrubberHandle.frame.size, NO, 0, ^(CGContextRef context) {
+                CGContextSetShadowWithColor(context, CGSizeMake(0, 0.0f), 0.5f, [UIColor colorWithWhite:0.0f alpha:0.65f].CGColor);
+                CGContextSetFillColorWithColor(context, [UIColor whiteColor].CGColor);
+
+                UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(1.0f, 1.5f, self->_scrubberHandle.frame.size.width - 2.0f, self->_scrubberHandle.frame.size.height - 2.0f) cornerRadius:2];
+                [path fill];
+            });
         });
         
         UIImageView *scrubberImageView = [[UIImageView alloc] initWithFrame:_scrubberHandle.bounds];
@@ -318,34 +316,34 @@ typedef enum
     if (_forStory) {
         size.height = 40.0;
     }
-    UIGraphicsBeginImageContextWithOptions(size, false, 0.0f);
-    CGContextRef context = UIGraphicsGetCurrentContext();
-    CGContextSetFillColorWithColor(context, pallete.backgroundColor.CGColor);
-    CGContextFillRect(context, CGRectMake(0.0f, 0.0f, size.width, size.height));
-    CGContextSetBlendMode(context, kCGBlendModeClear);
-    CGContextSetFillColorWithColor(context, [UIColor clearColor].CGColor);
-    CGContextFillEllipseInRect(context, CGRectMake(0.0f, 0.0f, size.width * 2.0f, size.height));
-    UIImage *maskView = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    
-    _leftMaskView.image = maskView;
-    _rightMaskView.image = [UIImage imageWithCGImage:maskView.CGImage scale:maskView.scale orientation:UIImageOrientationUpMirrored];
+    UIImage *maskView = TGRenderImage(size, NO, self.traitCollection.displayScale, ^(CGContextRef context) {
+        CGContextSetFillColorWithColor(context, pallete.backgroundColor.CGColor);
+        CGContextFillRect(context, CGRectMake(0.0f, 0.0f, size.width, size.height));
+        CGContextSetBlendMode(context, kCGBlendModeClear);
+        CGContextSetFillColorWithColor(context, [UIColor clearColor].CGColor);
+        CGContextFillEllipseInRect(context, CGRectMake(0.0f, 0.0f, size.width * 2.0f, size.height));
+    });
+
+    if (maskView.CGImage != NULL) {
+        _leftMaskView.image = maskView;
+        _rightMaskView.image = [UIImage imageWithCGImage:maskView.CGImage scale:maskView.scale orientation:UIImageOrientationUpMirrored];
+    }
     
     CGFloat height = _forStory ? 40.0f : 33.0f;
     
     size = CGSizeMake(16.0f, height);
-    UIGraphicsBeginImageContextWithOptions(size, false, 0.0f);
-    context = UIGraphicsGetCurrentContext();
-    CGContextSetFillColorWithColor(context, pallete.buttonColor.CGColor);
-    CGContextFillEllipseInRect(context, CGRectMake(0.0f, 0.0f, size.width * 2.0f, size.height));
-    CGContextSetFillColorWithColor(context, pallete.iconColor.CGColor);
-    UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(8.0f, (size.height - 9.0) / 2.0, 1.666f, 9.0f) cornerRadius:0.833f];
-    CGContextAddPath(context, path.CGPath);
-    CGContextFillPath(context);
-    UIImage *handleImage = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    
-    [_trimView setLeftHandleImage:handleImage rightHandleImage:[UIImage imageWithCGImage:handleImage.CGImage scale:handleImage.scale orientation:UIImageOrientationUpMirrored]];
+    UIImage *handleImage = TGRenderImage(size, NO, self.traitCollection.displayScale, ^(CGContextRef context) {
+        CGContextSetFillColorWithColor(context, pallete.buttonColor.CGColor);
+        CGContextFillEllipseInRect(context, CGRectMake(0.0f, 0.0f, size.width * 2.0f, size.height));
+        CGContextSetFillColorWithColor(context, pallete.iconColor.CGColor);
+        UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(8.0f, (size.height - 9.0) / 2.0, 1.666f, 9.0f) cornerRadius:0.833f];
+        CGContextAddPath(context, path.CGPath);
+        CGContextFillPath(context);
+    });
+
+    if (handleImage.CGImage != NULL) {
+        [_trimView setLeftHandleImage:handleImage rightHandleImage:[UIImage imageWithCGImage:handleImage.CGImage scale:handleImage.scale orientation:UIImageOrientationUpMirrored]];
+    }
 }
 
 - (void)reloadThumbnails

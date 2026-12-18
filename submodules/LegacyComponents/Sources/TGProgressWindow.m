@@ -1,3 +1,4 @@
+#import <LegacyComponents/TGImageUtils.h>
 #import <LegacyComponents/TGProgressWindow.h>
 
 #import "LegacyComponentsInternal.h"
@@ -262,24 +263,30 @@ static bool TGProgressWindowIsLight = true;
 @implementation TGProgressWindow
 
 - (instancetype)init {
-    return [self initWithFrame:[[UIScreen mainScreen] bounds]];
+    UIWindowScene *scene = TGCurrentWindowScene();
+    if (scene != nil) {
+        return [self initWithWindowScene:scene];
+    }
+    return nil;
 }
 
-- (id)initWithFrame:(CGRect)frame
-{
-    self = [super initWithFrame:frame];
-    if (self)
-    {
-        self.windowLevel = UIWindowLevelStatusBar;
-        self.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-        
-        TGProgressWindowController *controller = [[TGProgressWindowController alloc] init];
-        controller.weakWindow = self;
-        self.rootViewController = controller;
-        
-        self.opaque = false;
+- (instancetype)initWithWindowScene:(UIWindowScene *)windowScene {
+    self = [super initWithWindowScene:windowScene];
+    if (self != nil) {
+        [self configureOverlay];
     }
     return self;
+}
+
+- (void)configureOverlay {
+    self.windowLevel = UIWindowLevelStatusBar;
+    self.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+
+    TGProgressWindowController *controller = [[TGProgressWindowController alloc] init];
+    controller.weakWindow = self;
+    self.rootViewController = controller;
+
+    self.opaque = false;
 }
 
 - (void)showAnimated

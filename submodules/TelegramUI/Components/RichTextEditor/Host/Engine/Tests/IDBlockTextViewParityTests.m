@@ -780,14 +780,16 @@ static BOOL IDParityRectIsFinite(CGRect rect) {
     custom.backgroundColor = UIColor.whiteColor;
     custom.textColor = UIColor.blackColor;
     custom.contentInset = UIEdgeInsetsZero;
-    custom.contentScaleFactor = UIScreen.mainScreen.scale;
+    CGFloat scale = window.windowScene.screen.scale;
+    if (scale <= 0) scale = [UIGraphicsImageRendererFormat preferredFormat].scale;
+    custom.contentScaleFactor = scale;
     custom.spellCheckingType = UITextSpellCheckingTypeYes;
     custom.autocorrectionType = UITextAutocorrectionTypeNo;
     custom.smartInsertDeleteType = UITextSmartInsertDeleteTypeNo;
     stock.backgroundColor = UIColor.whiteColor;
     stock.textColor = UIColor.blackColor;
     stock.contentInset = UIEdgeInsetsZero;
-    stock.contentScaleFactor = UIScreen.mainScreen.scale;
+    stock.contentScaleFactor = scale;
     stock.spellCheckingType = UITextSpellCheckingTypeYes;
     stock.autocorrectionType = UITextAutocorrectionTypeNo;
     stock.smartInsertDeleteType = UITextSmartInsertDeleteTypeNo;

@@ -2459,7 +2459,7 @@ public func videoFrames(asset: AVAsset?, count: Int, initialPlaceholder: UIImage
         let first = mirroredVideoFrame(image, mirrored: videoFrameMirroring(at: 0.0, changes: mirroringChanges))
         return .single((Array(repeating: first, count: count), CACurrentMediaTime()))
     }
-    let scale = UIScreen.main.scale
+    let scale = mainWindowDisplayScale
     return Signal { subscriber in
         // Each subscription owns its generator. Disposing one timeline must not stop another.
         let generator = AVAssetImageGenerator(asset: asset)

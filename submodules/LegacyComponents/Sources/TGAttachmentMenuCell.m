@@ -1,4 +1,5 @@
 #import "TGAttachmentMenuCell.h"
+#import "TGImageRenderer.h"
 #import <LegacyComponents/TGMenuSheetView.h>
 #import <LegacyComponents/TGMenuSheetController.h>
 #import "LegacyComponentsInternal.h"
@@ -29,20 +30,15 @@ const CGFloat TGAttachmentMenuCellCornerRadius = 5.5f;
             {
                 CGRect rect = CGRectMake(0, 0, TGAttachmentMenuCellCornerRadius * 2 + 1.0f, TGAttachmentMenuCellCornerRadius * 2 + 1.0f);
                 
-                UIGraphicsBeginImageContextWithOptions(rect.size, false, 0);
-                CGContextRef context = UIGraphicsGetCurrentContext();
-                
-                CGContextSetFillColorWithColor(context, UIColorRGB(0x222f40).CGColor);
-                CGContextFillRect(context, rect);
-                
-                CGContextSetBlendMode(context, kCGBlendModeClear);
-                
-                CGContextSetFillColorWithColor(context, [UIColor clearColor].CGColor);
-                CGContextFillEllipseInRect(context, rect);
-                
-                cornersImage = [UIGraphicsGetImageFromCurrentImageContext() resizableImageWithCapInsets:UIEdgeInsetsMake(TGAttachmentMenuCellCornerRadius, TGAttachmentMenuCellCornerRadius, TGAttachmentMenuCellCornerRadius, TGAttachmentMenuCellCornerRadius)];
-                
-                UIGraphicsEndImageContext();
+                cornersImage = [TGRenderImage(rect.size, NO, 0, ^(CGContextRef context) {
+                    CGContextSetFillColorWithColor(context, UIColorRGB(0x222f40).CGColor);
+                    CGContextFillRect(context, rect);
+
+                    CGContextSetBlendMode(context, kCGBlendModeClear);
+
+                    CGContextSetFillColorWithColor(context, [UIColor clearColor].CGColor);
+                    CGContextFillEllipseInRect(context, rect);
+                }) resizableImageWithCapInsets:UIEdgeInsetsMake(TGAttachmentMenuCellCornerRadius, TGAttachmentMenuCellCornerRadius, TGAttachmentMenuCellCornerRadius, TGAttachmentMenuCellCornerRadius)];
             });
             
             _cornersView = [[UIImageView alloc] initWithImage:cornersImage];

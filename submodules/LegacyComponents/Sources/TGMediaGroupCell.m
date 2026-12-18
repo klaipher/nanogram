@@ -1,4 +1,6 @@
 #import "TGMediaGroupCell.h"
+#import "TGImageRenderer.h"
+#import "TGMediaPickerShadow.h"
 
 #import "LegacyComponentsInternal.h"
 #import <LegacyComponents/TGFont.h>
@@ -58,39 +60,6 @@ const CGFloat TGMediaGroupCellHeight = 86.0f;
         self.selectedBackgroundView = [[UIView alloc] init];
         self.selectedBackgroundView.backgroundColor = TGSelectionColor();
         
-        static UIImage *shadowImage = nil;
-        static dispatch_once_t onceToken;
-        dispatch_once(&onceToken, ^
-        {
-            UIGraphicsBeginImageContextWithOptions(CGSizeMake(1.0f, 20.0f), false, 0.0f);
-            CGContextRef context = UIGraphicsGetCurrentContext();
-            
-            CGColorRef colors[2] =
-            {
-                CGColorRetain(UIColorRGBA(0x000000, 0.0f).CGColor),
-                CGColorRetain(UIColorRGBA(0x000000, 0.8f).CGColor)
-            };
-            
-            CFArrayRef colorsArray = CFArrayCreate(kCFAllocatorDefault, (const void **)&colors, 2, NULL);
-            CGFloat locations[2] = { 0.0f, 1.0f };
-            
-            CGColorSpaceRef colorSpace = CGColorSpaceCreateDeviceRGB();
-            CGGradientRef gradient = CGGradientCreateWithColors(colorSpace, colorsArray, (CGFloat const *)&locations);
-            
-            CFRelease(colorsArray);
-            CFRelease(colors[0]);
-            CFRelease(colors[1]);
-            
-            CGColorSpaceRelease(colorSpace);
-            
-            CGContextDrawLinearGradient(context, gradient, CGPointMake(0.0f, 0.0f), CGPointMake(0.0f, 20.0f), 0);
-            
-            CFRelease(gradient);
-            
-            shadowImage = UIGraphicsGetImageFromCurrentImageContext();
-            UIGraphicsEndImageContext();
-        });
-        
         TGImageView *imageView2 = [[TGMediaGroupImageView alloc] initWithFrame:CGRectMake(12.0f, 7.0f, 61.0f, 61.0f)];
         imageView2.backgroundColor = UIColorRGB(0xefeff4);
         imageView2.clipsToBounds = true;
@@ -117,7 +86,7 @@ const CGFloat TGMediaGroupCellHeight = 86.0f;
             [self _addBorderViewForImageView:view];
         
         _shadowView = [[UIImageView alloc] initWithFrame:CGRectMake(imageView0.frame.origin.x, imageView0.frame.origin.y + imageView0.frame.size.height - 20, imageView0.frame.size.width, 20)];
-        _shadowView.image = shadowImage;
+        _shadowView.image = TGMediaPickerShadowImage();
         [self.contentView addSubview:_shadowView];
         
         _iconView = [[UIImageView alloc] initWithFrame:CGRectMake(10, 59, 19, 19)];
@@ -181,14 +150,10 @@ const CGFloat TGMediaGroupCellHeight = 86.0f;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^
     {
-        UIGraphicsBeginImageContextWithOptions(CGSizeMake(1, 1), true, 0.0f);
-        CGContextRef context = UIGraphicsGetCurrentContext();
-        
-        CGContextSetFillColorWithColor(context, [UIColor whiteColor].CGColor);
-        CGContextFillRect(context, CGRectMake(0, 0, 1, 1));
-        
-        borderImage = UIGraphicsGetImageFromCurrentImageContext();
-        UIGraphicsEndImageContext();
+        borderImage = TGRenderImage(CGSizeMake(1, 1), YES, 0.0f, ^(CGContextRef context) {
+            CGContextSetFillColorWithColor(context, [UIColor whiteColor].CGColor);
+            CGContextFillRect(context, CGRectMake(0, 0, 1, 1));
+        });
     });
     
     CGFloat thickness = 1.0f - TGRetinaPixel;

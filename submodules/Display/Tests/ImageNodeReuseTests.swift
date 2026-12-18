@@ -6,12 +6,11 @@ import SwiftSignalKit
 
 final class ImageNodeReuseTests: XCTestCase {
     private func makeImage(_ color: UIColor) -> UIImage {
-        UIGraphicsBeginImageContextWithOptions(CGSize(width: 4.0, height: 4.0), true, 1.0)
-        color.setFill()
-        UIRectFill(CGRect(x: 0.0, y: 0.0, width: 4.0, height: 4.0))
-        let image = UIGraphicsGetImageFromCurrentImageContext() ?? UIImage()
-        UIGraphicsEndImageContext()
-        return image
+        let size = CGSize(width: 4, height: 4)
+        return renderStandardImage(size: size, scale: 1, opaque: true) { context in
+            context.setFillColor(color.cgColor)
+            context.fill(CGRect(origin: .zero, size: size))
+        } ?? UIImage()
     }
     
     func testLedgerMatchesStoredProperties() {

@@ -1,4 +1,5 @@
 #import <LegacyComponents/TGVideoMessageCaptureController.h>
+#import "TGImageRenderer.h"
 
 #import "LegacyComponentsInternal.h"
 
@@ -894,19 +895,15 @@ typedef enum
     static UIImage *image = nil;
     if (image == nil)
     {
-        UIGraphicsBeginImageContextWithOptions(CGSizeMake(24.0f, 24.0f), false, 0.0f);
-        CGContextRef context = UIGraphicsGetCurrentContext();
-        
-        UIColor *color = UIColorRGBA(0x000000, 0.4f);
-        
-        CGContextSetFillColorWithColor(context, color.CGColor);
-        CGContextFillEllipseInRect(context, CGRectMake(0.0f, 0.0f, 24.0f, 24.0f));
-        
-        UIImage *iconImage = TGComponentsImageNamed(@"VideoMessageMutedIcon.png");
-        [iconImage drawAtPoint:CGPointMake(CGFloor((24.0f - iconImage.size.width) / 2.0f), CGFloor((24.0f - iconImage.size.height) / 2.0f))];
-        
-        image = UIGraphicsGetImageFromCurrentImageContext();
-        UIGraphicsEndImageContext();
+        image = TGRenderImage(CGSizeMake(24.0f, 24.0f), NO, 0, ^(CGContextRef context) {
+            UIColor *color = UIColorRGBA(0x000000, 0.4f);
+
+            CGContextSetFillColorWithColor(context, color.CGColor);
+            CGContextFillEllipseInRect(context, CGRectMake(0.0f, 0.0f, 24.0f, 24.0f));
+
+            UIImage *iconImage = TGComponentsImageNamed(@"VideoMessageMutedIcon.png");
+            [iconImage drawAtPoint:CGPointMake(CGFloor((24.0f - iconImage.size.width) / 2.0f), CGFloor((24.0f - iconImage.size.height) / 2.0f))];
+        });
     }
     return image;
 }

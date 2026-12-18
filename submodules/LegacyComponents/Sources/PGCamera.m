@@ -1,4 +1,5 @@
 #import <LegacyComponents/PGCamera.h>
+#import "TGImageRenderer.h"
 
 #import "LegacyComponentsInternal.h"
 
@@ -360,7 +361,7 @@ NSString *const PGCameraAdjustingFocusKey = @"adjustingFocus";
     CGRect newRect = CGRectMake(0.0f, 0.0f, image.size.width, image.size.height);
 
     // The camera captures in Display P3 (the session prefers wide color for a photo output), and
-    // UIGraphicsBeginImageContextWithOptions only draws 8-bit DeviceRGB, which clipped every captured
+    // the legacy 8-bit DeviceRGB fallback clipped every captured
     // photo to sRGB, including the copy saved to the library. Draw into an 8-bit context in the
     // photo's own color space instead: same memory, same orientation handling.
     CGColorSpaceRef sourceColorSpace = image.CGImage != NULL ? CGImageGetColorSpace(image.CGImage) : NULL;
@@ -384,13 +385,9 @@ NSString *const PGCameraAdjustingFocusKey = @"adjustingFocus";
         }
     }
 
-    UIGraphicsBeginImageContextWithOptions(newRect.size, true, image.scale);
-    [image drawInRect:newRect];
-    
-    UIImage *normalized = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    
-    return normalized;
+    return TGRenderImage(newRect.size, YES, image.scale, ^(__unused CGContextRef context) {
+        [image drawInRect:newRect];
+    });
 }
 
 - (void)takePhotoWithCompletion:(void (^)(UIImage *result, PGCameraShotMetadata *metadata))completion

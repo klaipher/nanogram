@@ -1,3 +1,4 @@
+#import "TGImageRenderer.h"
 #import <LegacyComponents/TGEmbedPIPPullArrowView.h>
 
 #import <LegacyComponents/LegacyComponents.h>
@@ -25,14 +26,10 @@
         static UIImage *image;
         dispatch_once(&onceToken, ^
         {
-            UIGraphicsBeginImageContextWithOptions(CGSizeMake(8, 23), false, 0.0f);
-            CGContextRef context = UIGraphicsGetCurrentContext();
-            
-            CGContextSetFillColorWithColor(context, [UIColor blackColor].CGColor);
-            [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, 8, 23) cornerRadius:4.5f] fill];
-            
-            image = UIGraphicsGetImageFromCurrentImageContext();
-            UIGraphicsEndImageContext();
+            image = TGRenderImage(CGSizeMake(8, 23), false, 0.0f, ^(CGContextRef context) {
+                CGContextSetFillColorWithColor(context, [UIColor blackColor].CGColor);
+                [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, 8, 23) cornerRadius:4.5f] fill];
+            });
         });
         
         _topPart = [[UIImageView alloc] initWithFrame:CGRectMake(0, 0, 8, 38)];

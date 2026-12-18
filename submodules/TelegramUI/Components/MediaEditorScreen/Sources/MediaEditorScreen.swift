@@ -5027,24 +5027,16 @@ public final class MediaEditorScreenImpl: ViewController, MediaEditorScreen, UID
                 
                 func roundedImageWithTransparentCorners(image: UIImage, cornerRadius: CGFloat) -> UIImage? {
                     let rect = CGRect(origin: .zero, size: image.size)
-                    UIGraphicsBeginImageContextWithOptions(image.size, false, image.scale)
-                    let context = UIGraphicsGetCurrentContext()
-                    
-                    if let context = context {
+                    return renderStandardImage(size: image.size, scale: image.scale) { context in
                         let path = UIBezierPath(roundedRect: rect, cornerRadius: cornerRadius)
                         context.addPath(path.cgPath)
                         context.clip()
                         image.draw(in: rect)
                     }
-                    
-                    let newImage = UIGraphicsGetImageFromCurrentImageContext()
-                    UIGraphicsEndImageContext()
-                    
-                    return newImage
                 }
                 
                 let completeWithImage: (UIImage) -> Void = { [weak self] image in
-                    let updatedImage = roundedImageWithTransparentCorners(image: image, cornerRadius: floor(image.size.width * 0.03))!
+                    let updatedImage = roundedImageWithTransparentCorners(image: image, cornerRadius: floor(image.size.width * 0.03)) ?? image
                     let entity = DrawingStickerEntity(content: .image(updatedImage, .rectangle))
                     entity.canCutOut = false
                     

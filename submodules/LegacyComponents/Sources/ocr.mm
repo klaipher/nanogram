@@ -1,4 +1,5 @@
 #import "ocr.h"
+#import "TGImageRenderer.h"
 
 #include <vector>
 #include <utility>
@@ -668,11 +669,9 @@ UIImage *normalizeImage(UIImage *image)
 {
     if (image.imageOrientation == UIImageOrientationUp) return image;
     
-    UIGraphicsBeginImageContextWithOptions(image.size, NO, image.scale);
-    [image drawInRect:CGRectMake(0, 0, image.size.width, image.size.height)];
-    UIImage *normalizedImage = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    return normalizedImage;
+    return TGRenderImage(image.size, NO, image.scale, ^(__unused CGContextRef context) {
+        [image drawInRect:CGRectMake(0, 0, image.size.width, image.size.height)];
+    });
 }
 
 NSString *recognizeMRZ(UIImage *input, CGRect *outBoundingRect)

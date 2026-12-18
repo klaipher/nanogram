@@ -1,4 +1,5 @@
 #import <LegacyComponents/TGPaintUtils.h>
+#import "TGImageRenderer.h"
 #import <LegacyComponents/TGPhotoEditorUtils.h>
 
 #import "LegacyComponentsInternal.h"
@@ -86,41 +87,34 @@ UIImage *TGPaintCombineCroppedImages(UIImage *background, UIImage *foreground, b
     if (foreground == nil)
         return background;
     
-    CGFloat width = TGOrientationIsSideward(cropOrientation, NULL) ? background.size.height : background.size.width;
-    CGFloat scale = originalSize.width / foreground.size.width / cropRect.size.width * width;
-    CGFloat pRatio = foreground.size.width / originalSize.width;
-    CGSize rotatedContentSize = TGRotatedContentSize(foreground.size, cropRotation);
-    
-    UIGraphicsBeginImageContextWithOptions(background.size, opaque, 1.0);
-    CGContextRef context = UIGraphicsGetCurrentContext();
-    
-    CGRect backgroundRect = CGRectMake(0, 0, background.size.width, background.size.height);
-    [background drawInRect:backgroundRect blendMode:kCGBlendModeCopy alpha:1.0f];
-    
-    if (!CGSizeEqualToSize(originalSize, CGSizeZero))
-    {
-        CGAffineTransform transform = CGAffineTransformIdentity;
-        transform = CGAffineTransformTranslate(transform, background.size.width / 2.0f, background.size.height / 2.0f);
-        transform = CGAffineTransformScale(transform, scale, scale);
-        transform = CGAffineTransformRotate(transform, TGRotationForOrientation(cropOrientation));
-        transform = CGAffineTransformTranslate(transform, (rotatedContentSize.width / 2 - CGRectGetMidX(cropRect) * pRatio), (rotatedContentSize.height / 2 - CGRectGetMidY(cropRect) * pRatio));
-        transform = CGAffineTransformRotate(transform, cropRotation);
-        CGContextConcatCTM(context, transform);
-        
-        if (mirrored)
-            CGContextScaleCTM(context, -1.0f, 1.0f);
-        
-        [foreground drawAtPoint:CGPointMake(-foreground.size.width / 2.0f, -foreground.size.height / 2.0f) blendMode:kCGBlendModeNormal alpha:1.0f];
-    }
-    else
-    {
-        [foreground drawInRect:backgroundRect];
-    }
-    
-    UIImage *outputImage = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    
-    return outputImage;
+    return TGRenderImage(background.size, opaque, 1.0, ^(CGContextRef context) {
+        CGRect backgroundRect = CGRectMake(0, 0, background.size.width, background.size.height);
+        [background drawInRect:backgroundRect blendMode:kCGBlendModeCopy alpha:1.0f];
+
+        if (!CGSizeEqualToSize(originalSize, CGSizeZero))
+        {
+            CGFloat width = TGOrientationIsSideward(cropOrientation, NULL) ? background.size.height : background.size.width;
+            CGFloat scale = originalSize.width / foreground.size.width / cropRect.size.width * width;
+            CGFloat pRatio = foreground.size.width / originalSize.width;
+            CGSize rotatedContentSize = TGRotatedContentSize(foreground.size, cropRotation);
+            CGAffineTransform transform = CGAffineTransformIdentity;
+            transform = CGAffineTransformTranslate(transform, background.size.width / 2.0f, background.size.height / 2.0f);
+            transform = CGAffineTransformScale(transform, scale, scale);
+            transform = CGAffineTransformRotate(transform, TGRotationForOrientation(cropOrientation));
+            transform = CGAffineTransformTranslate(transform, (rotatedContentSize.width / 2 - CGRectGetMidX(cropRect) * pRatio), (rotatedContentSize.height / 2 - CGRectGetMidY(cropRect) * pRatio));
+            transform = CGAffineTransformRotate(transform, cropRotation);
+            CGContextConcatCTM(context, transform);
+
+            if (mirrored)
+                CGContextScaleCTM(context, -1.0f, 1.0f);
+
+            [foreground drawAtPoint:CGPointMake(-foreground.size.width / 2.0f, -foreground.size.height / 2.0f) blendMode:kCGBlendModeNormal alpha:1.0f];
+        }
+        else
+        {
+            [foreground drawInRect:backgroundRect];
+        }
+    });
 }
 
 NSData *TGPaintGZipInflate(NSData *data)

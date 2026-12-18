@@ -45,12 +45,11 @@ private func tabBarItemImage(_ image: UIImage?, title: String, backgroundColor: 
         contentWidth = imageSize.width
     }
     
-    UIGraphicsBeginImageContextWithOptions(size, false, 0.0)
-    if let context = UIGraphicsGetCurrentContext() {
+    let resultImage = renderStandardImage(size: size) { context in
         context.setFillColor(backgroundColor.cgColor)
         context.fill(CGRect(origin: CGPoint(), size: size))
         
-        if let image = image, imageMode {
+        if let image, imageMode, let bitmap = image.cgImage {
             let imageRect: CGRect
             if horizontal {
                 imageRect = CGRect(origin: CGPoint(x: 0.0, y: floor((size.height - imageSize.height) / 2.0)), size: imageSize)
@@ -62,28 +61,23 @@ private func tabBarItemImage(_ image: UIImage?, title: String, backgroundColor: 
             context.scaleBy(x: 1.0, y: -1.0)
             context.translateBy(x: -imageRect.midX, y: -imageRect.midY)
             if image.renderingMode == .alwaysOriginal {
-                context.draw(image.cgImage!, in: imageRect)
+                context.draw(bitmap, in: imageRect)
             } else {
-                context.clip(to: imageRect, mask: image.cgImage!)
+                context.clip(to: imageRect, mask: bitmap)
                 context.setFillColor(tintColor.cgColor)
                 context.fill(imageRect)
             }
             context.restoreGState()
         }
-    }
-    
-    if !imageMode {
-        if horizontal {
-            (title as NSString).draw(at: CGPoint(x: imageSize.width + horizontalSpacing, y: floor((size.height - titleSize.height) / 2.0)), withAttributes: [NSAttributedString.Key.font: font, NSAttributedString.Key.foregroundColor: tintColor])
-        } else {
-            (title as NSString).draw(at: CGPoint(x: floorToScreenPixels((size.width - titleSize.width) / 2.0), y: size.height - titleSize.height - 1.0), withAttributes: [NSAttributedString.Key.font: font, NSAttributedString.Key.foregroundColor: tintColor])
+        if !imageMode {
+            if horizontal {
+                (title as NSString).draw(at: CGPoint(x: imageSize.width + horizontalSpacing, y: floor((size.height - titleSize.height) / 2.0)), withAttributes: [NSAttributedString.Key.font: font, NSAttributedString.Key.foregroundColor: tintColor])
+            } else {
+                (title as NSString).draw(at: CGPoint(x: floorToScreenPixels((size.width - titleSize.width) / 2.0), y: size.height - titleSize.height - 1.0), withAttributes: [NSAttributedString.Key.font: font, NSAttributedString.Key.foregroundColor: tintColor])
+            }
         }
     }
-    
-    let resultImage = UIGraphicsGetImageFromCurrentImageContext()
-    UIGraphicsEndImageContext()
-    
-    return (resultImage!, contentWidth)
+    return (resultImage ?? UIImage(), contentWidth)
 }
 
 private let badgeFont = Font.regular(13.0)

@@ -553,6 +553,13 @@ public class GlassBackgroundView: UIView {
         public let isInteractive: Bool
         public let isVisible: Bool
         
+        func needsEffect(after previous: Params?) -> Bool {
+            guard let previous, previous.isVisible == self.isVisible else {
+                return true
+            }
+            return self.isVisible && (previous.isDark != self.isDark || previous.isInteractive != self.isInteractive || previous.tintColor.kind != self.tintColor.kind)
+        }
+
         init(shape: Shape, isDark: Bool, tintColor: TintColor, isInteractive: Bool, isVisible: Bool) {
             self.shape = shape
             self.isDark = isDark
@@ -827,13 +834,13 @@ public class GlassBackgroundView: UIView {
     func update(size: CGSize, shape: Shape, isDark: Bool, tintColor: TintColor, isInteractive: Bool = false, isVisible: Bool = true, transition: ComponentTransition) {
         self.lastUpdateSize = size
         
-        if let glassHighlightRecognizer = self.glassHighlightRecognizer {
+        if let glassHighlightRecognizer = self.glassHighlightRecognizer, glassHighlightRecognizer.isEnabled != isInteractive {
             glassHighlightRecognizer.isEnabled = isInteractive
         }
         
         // UIKit can sample backdrop luminance synchronously while changing
         // appearance or effect. Install the new limits before either update.
-        if let nativeParamsView = self.nativeParamsView {
+        if let nativeParamsView = self.nativeParamsView, self.params?.isDark != isDark {
             let lumaRange = GlassFixedLook.lumaRange(isDark: isDark)
             nativeParamsView.lumaMin = lumaRange.min
             nativeParamsView.lumaMax = lumaRange.max
@@ -921,6 +928,7 @@ public class GlassBackgroundView: UIView {
         
         let params = Params(shape: shape, isDark: isDark, tintColor: tintColor, isInteractive: isInteractive, isVisible: isVisible)
         if self.params != params {
+            let previous = self.params
             self.params = params
             
             if let shadowView = self.shadowView {
@@ -980,56 +988,29 @@ public class GlassBackgroundView: UIView {
                 //foregroundView.image = nil
                 #endif
                 transition.setAlpha(view: foregroundView, alpha: isVisible ? 1.0 : 0.0)
-            } else {
-                if let nativeView = self.nativeView {
-                    if #available(iOS 26.0, *) {
-                        var glassEffect: UIGlassEffect?
-                        
-                        if isVisible {
-                            let nativeTint = tintColor.nativeEffect(isDark: isDark)
-                            let glassEffectValue = UIGlassEffect(style: nativeTint.isClear ? .clear : .regular)
-                            glassEffectValue.tintColor = nativeTint.color
-                            glassEffectValue.isInteractive = isInteractive
-                            glassEffect = glassEffectValue
-                        }
-                        
-                        if glassEffect == nil {
-                            if nativeView.effect is UIGlassEffect {
-                                if #available(iOS 26.1, *) {
-                                    if transition.animation.isImmediate {
-                                        nativeView.effect = nil
-                                    } else {
-                                        transition.animateView {
-                                            nativeView.effect = nil
-                                        }
-                                    }
-                                } else {
-                                    if transition.animation.isImmediate {
-                                        nativeView.effect = UIVisualEffect()
-                                    } else {
-                                        transition.animateView {
-                                            nativeView.effect = UIVisualEffect()
-                                        }
-                                    }
-                                }
-                            }
-                        } else {
-                            if transition.animation.isImmediate {
-                                nativeView.effect = glassEffect
-                            } else {
-                                if let glassEffect, let currentEffect = nativeView.effect as? UIGlassEffect, currentEffect.tintColor == glassEffect.tintColor, currentEffect.isInteractive == glassEffect.isInteractive {
-                                } else {
-                                    transition.animateView {
-                                        nativeView.effect = glassEffect
-                                    }
-                                }
-                            }
-                        }
+            } else if let nativeView = self.nativeView, params.needsEffect(after: previous) {
+                let effect: UIVisualEffect?
+                if isVisible {
+                    let nativeTint = tintColor.nativeEffect(isDark: isDark)
+                    let glass = UIGlassEffect(style: nativeTint.isClear ? .clear : .regular)
+                    glass.tintColor = nativeTint.color
+                    glass.isInteractive = isInteractive
+                    effect = glass
+                } else if #available(iOS 26.1, *) {
+                    effect = nil
+                } else {
+                    effect = UIVisualEffect()
+                }
+                if transition.animation.isImmediate {
+                    nativeView.effect = effect
+                } else {
+                    transition.animateView {
+                        nativeView.effect = effect
                     }
                 }
             }
         }
-        
+
         if let nativeParamsView = self.nativeParamsView {
             transition.setFrame(view: nativeParamsView, frame: CGRect(origin: CGPoint(x: 0.0, y: 0.0), size: size))
         }
@@ -1240,19 +1221,19 @@ public final class GlassBackgroundContainerView: UIView {
 
     public func update(size: CGSize, isDark: Bool, transition: ComponentTransition) {
         if let nativeParamsView = self.nativeParamsView, let nativeView = self.nativeView {
-            let lumaRange = GlassFixedLook.lumaRange(isDark: isDark)
-            nativeParamsView.lumaMin = lumaRange.min
-            nativeParamsView.lumaMax = lumaRange.max
-            if let nativeParamsView = self.nativeParamsView {
-                transition.setFrame(view: nativeParamsView, frame: CGRect(origin: CGPoint(x: 0.0, y: 0.0), size: size))
-            }
-            
             let applied = GlassContainerUpdateGate.changes(applied: self.appliedNativeState, size: size, isDark: isDark)
+            guard applied.any else {
+                return
+            }
             self.appliedNativeState = (size, isDark)
             if applied.isDark {
+                let lumaRange = GlassFixedLook.lumaRange(isDark: isDark)
+                nativeParamsView.lumaMin = lumaRange.min
+                nativeParamsView.lumaMax = lumaRange.max
                 nativeView.overrideUserInterfaceStyle = isDark ? .dark : .light
             }
             if applied.size {
+                transition.setFrame(view: nativeParamsView, frame: CGRect(origin: .zero, size: size))
                 transition.animateView {
                     nativeView.frame = CGRect(origin: CGPoint(), size: size)
                 }

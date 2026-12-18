@@ -1,5 +1,6 @@
 import Foundation
 import UIKit
+import Display
 
 public final class Circle: Component {
     public let fillColor: UIColor
@@ -33,16 +34,31 @@ public final class Circle: Component {
     public final class View: UIImageView {
         var component: Circle?
         var currentSize: CGSize?
+        private var renderedScale: CGFloat?
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            self.registerForTraitChanges(UITraitCollection.systemTraitsAffectingColorAppearance + [UITraitDisplayScale.self]) { (view: View, _: UITraitCollection) in
+                guard let component = view.component, let size = view.currentSize else { return }
+                view.renderedScale = nil
+                _ = view.update(component: component, availableSize: size, transition: .immediate)
+            }
+        }
+
+        required init?(coder: NSCoder) {
+            return nil
+        }
         
         func update(component: Circle, availableSize: CGSize, transition: ComponentTransition) -> CGSize {
             let size = CGSize(width: min(availableSize.width, component.size.width), height: min(availableSize.height, component.size.height))
             
-            if self.currentSize != size || self.component != component {
+            let scale = self.traitCollection.displayScale
+            if self.currentSize != size || self.component != component || self.renderedScale != scale {
+                self.renderedScale = scale
                 self.currentSize = size
                 self.component = component
                 
-                UIGraphicsBeginImageContextWithOptions(size, false, 0.0)
-                if let context = UIGraphicsGetCurrentContext() {
+                self.image = renderStandardImage(size: size, scale: scale) { context in
                     context.setFillColor(component.fillColor.cgColor)
                     context.fillEllipse(in: CGRect(origin: CGPoint(), size: size))
                     if component.strokeWidth > 0.0 {
@@ -51,8 +67,6 @@ public final class Circle: Component {
                         context.strokeEllipse(in: CGRect(origin: CGPoint(), size: size).insetBy(dx: component.strokeWidth / 2.0, dy: component.strokeWidth / 2.0))
                     }
                 }
-                self.image = UIGraphicsGetImageFromCurrentImageContext()
-                UIGraphicsEndImageContext()
             }
 
             return size

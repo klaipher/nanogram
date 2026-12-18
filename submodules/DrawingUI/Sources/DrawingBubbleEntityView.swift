@@ -117,11 +117,9 @@ final class DrawingBubbleEntityView: DrawingEntityView {
     
     func getRenderImage() -> UIImage? {
         let rect = self.bounds
-        UIGraphicsBeginImageContextWithOptions(rect.size, false, 1.0)
-        self.drawHierarchy(in: rect, afterScreenUpdates: false)
-        let image = UIGraphicsGetImageFromCurrentImageContext()
-        UIGraphicsEndImageContext()
-        return image
+        return renderStandardImage(size: rect.size, scale: 1.0) { _ in
+            self.drawHierarchy(in: rect, afterScreenUpdates: false)
+        }
     }
 }
 

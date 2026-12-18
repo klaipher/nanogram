@@ -1,5 +1,6 @@
 import Foundation
 import UIKit
+import os
 import AppBundle
 
 /// A shape drawn with an image captured from iOS 27 glass instead of live glass: what the chat shows per message
@@ -50,81 +51,174 @@ public final class StaticGlassBackgroundView: UIView {
 
 /// Decoded assets and the images made from them, per asset, mode, tint, scale and (for a shape narrower than its
 /// asset's ends) width. Main thread.
-private final class StaticGlassImageCache {
+@MainActor
+final class StaticGlassImageCache {
     static let shared = StaticGlassImageCache()
+
+    private struct TintKey: Hashable {
+        let r: Int
+        let g: Int
+        let b: Int
+        let a: Int
+    }
 
     private struct ImageKey: Hashable {
         var name: String
-        var tint: [Int]
+        var tint: TintKey?
         var scale: Int
         var cutWidth: Int?
         var cutHeight: Int?
     }
 
-    private var assets: [String: StaticGlassAssetData] = [:]
-    private var images: [ImageKey: (UIImage, UIEdgeInsets)] = [:]
-
+    private let assets = StaticGlassCache<String, StaticGlassAssetData>(byteLimit: 3 * 1024 * 1024, countLimit: 32)
+    private let images = StaticGlassCache<ImageKey, (UIImage, UIEdgeInsets)>(byteLimit: 4 * 1024 * 1024, countLimit: 128)
+    private let load: @Sendable (String) -> StaticGlassAssetData?
+    private let expectsBundledAssets: Bool
+    private let signposter = OSSignposter(subsystem: Bundle.main.bundleIdentifier ?? "Nanogram", category: "Performance")
     private var missingAssets = Set<String>()
+    private var warmedLight = false
+    private var warmedDark = false
+    private var pressureObserver: NotificationCenter.ObservationToken?
+    private(set) var warmup: Task<Void, Never>?
+
+    var cachedBytes: Int {
+        return self.assets.byteCount + self.images.byteCount
+    }
+
+    init(center: NotificationCenter = .default, load: (@Sendable (String) -> StaticGlassAssetData?)? = nil) {
+        self.expectsBundledAssets = load == nil
+        self.load = load ?? { name in
+            guard let url = getAppBundle().url(forResource: name, withExtension: "bin"), let data = try? Data(contentsOf: url) else {
+                return nil
+            }
+            return StaticGlassAssetData(data: data)
+        }
+        self.pressureObserver = center.addObserver(for: UIApplication.DidReceiveMemoryWarningMessage.self) { [weak self] _ in
+            guard let self else {
+                return
+            }
+            self.warmup?.cancel()
+            self.warmup = nil
+            self.images.removeAll()
+            self.assets.removeAll()
+        }
+    }
+
+    deinit {
+        self.warmup?.cancel()
+    }
+
+    private func warmNearbyAssets(isDark: Bool, excluding: String) {
+        if isDark {
+            self.warmedDark = true
+        } else {
+            self.warmedLight = true
+        }
+        self.warmup?.cancel()
+        let suffix = isDark ? "dark" : "light"
+        let names = ["capsule-r10", "capsule-r15", "capsule-r21", "circle-r15"].map {
+            "static-glass-" + $0 + "-" + suffix
+        }.filter { $0 != excluding && self.assets.value(for: $0) == nil }
+        let load = self.load
+        self.warmup = Task.detached(priority: .utility) { [weak self] in
+            for name in names {
+                guard !Task.isCancelled else {
+                    return
+                }
+                if let asset = load(name) {
+                    await self?.accept(asset, name: name)
+                }
+            }
+        }
+    }
+
+    private func accept(_ asset: StaticGlassAssetData, name: String) {
+        guard !Task.isCancelled, self.assets.value(for: name) == nil else {
+            return
+        }
+        self.assets.insert(asset, for: name, bytes: asset.pixels.count)
+    }
 
     /// `optional` assets (a captured tint not captured for every shape) may be absent.
     private func asset(name: String, optional: Bool = false) -> StaticGlassAssetData? {
-        if let current = self.assets[name] {
+        if let current = self.assets.value(for: name) {
             return current
         }
         if self.missingAssets.contains(name) {
             return nil
         }
-        guard let path = getAppBundle().path(forResource: name, ofType: "bin"), let data = try? Data(contentsOf: URL(fileURLWithPath: path)), let asset = StaticGlassAssetData(data: data) else {
+        let interval = self.signposter.isEnabled ? self.signposter.beginInterval("staticGlassSyncLoad") : nil
+        defer {
+            if let interval {
+                self.signposter.endInterval("staticGlassSyncLoad", interval)
+            }
+        }
+        guard let asset = self.load(name) else {
             // In the app a missing asset is a packaging error; a unit test's process has no app bundle to find it in,
             // and draws no glass.
-            if !optional && getAppBundle().bundleURL.pathExtension == "app" {
+            if !optional && self.expectsBundledAssets && getAppBundle().bundleURL.pathExtension == "app" {
                 assertionFailure("StaticGlass: no asset \(name)")
             }
             self.missingAssets.insert(name)
             return nil
         }
-        self.assets[name] = asset
+        self.assets.insert(asset, for: name, bytes: asset.pixels.count)
         return asset
     }
 
     func image(size: CGSize, cornerRadius: CGFloat, isDark: Bool, tint: StaticGlassTint) -> (UIImage, UIEdgeInsets)? {
-        assert(Thread.isMainThread)
-        guard size.width > 0.0, size.height > 0.0 else {
+        guard size.width.isFinite, size.height.isFinite, cornerRadius.isFinite, size.width > 0.0, size.height > 0.0, cornerRadius > 0.0 else {
             return nil
         }
         let isMedia = tint == .media
         let choice = staticGlassAssetChoice(size: size, cornerRadius: cornerRadius, isMedia: isMedia)
-        var name = "static-glass-\(choice.shape.rawValue)-\(isMedia ? "media" : (isDark ? "dark" : "light"))"
-        var tint = tint
-        // A tint captured for this shape is drawn as captured, untinted.
-        if case let .color(color) = tint, let capturedTint = staticGlassCapturedTint(color: color, isDark: isDark), self.asset(name: "static-glass-\(choice.shape.rawValue)-\(capturedTint)", optional: true) != nil {
-            name = "static-glass-\(choice.shape.rawValue)-\(capturedTint)"
-            tint = .panel
-        }
-        guard let asset = self.asset(name: name) else {
+        guard choice.scale > 0.0, let scaleKey = Int(exactly: (choice.scale * 1000.0).rounded()) else {
             return nil
         }
-        // Asset pixels per point of the image.
-        let imageScale = CGFloat(asset.scale) / choice.scale
-
+        var name = "static-glass-\(choice.shape.rawValue)-\(isMedia ? "media" : (isDark ? "dark" : "light"))"
+        var tintKey: TintKey?
         var tintComponents: (r: CGFloat, g: CGFloat, b: CGFloat, a: CGFloat)?
         if case let .color(color) = tint {
             var r: CGFloat = 0.0, g: CGFloat = 0.0, b: CGFloat = 0.0, a: CGFloat = 0.0
             if color.getRed(&r, green: &g, blue: &b, alpha: &a) {
-                tintComponents = (r, g, b, a)
+                if let capturedTint = staticGlassCapturedTint(r: r, g: g, b: b, a: a, isDark: isDark),
+                   self.asset(name: "static-glass-\(choice.shape.rawValue)-\(capturedTint)", optional: true) != nil {
+                    name = "static-glass-\(choice.shape.rawValue)-\(capturedTint)"
+                } else {
+                    guard let red = Int(exactly: (r * 255.0).rounded()), let green = Int(exactly: (g * 255.0).rounded()),
+                          let blue = Int(exactly: (b * 255.0).rounded()), let alpha = Int(exactly: (a * 255.0).rounded()) else {
+                        return nil
+                    }
+                    tintKey = TintKey(r: red, g: green, b: blue, a: alpha)
+                    tintComponents = (r, g, b, a)
+                }
             }
         }
+        guard let asset = self.asset(name: name) else {
+            return nil
+        }
+        if !isMedia && !(isDark ? self.warmedDark : self.warmedLight) {
+            self.warmNearbyAssets(isDark: isDark, excluding: name)
+        }
+        // Asset pixels per point of the image.
+        let imageScale = CGFloat(asset.scale) / choice.scale
 
         // A shape shorter along an axis than the asset's ends is cut from them along it, across columns or rows.
         let stretchesVertically = asset.capInsets.top > 0.0 || asset.capInsets.bottom > 0.0
         let stretchesHorizontally = asset.capInsets.left > 0.0 || asset.capInsets.right > 0.0
         let cut = staticGlassCutLengths(size: size, imageScale: imageScale, assetFrame: asset.frame, stretchesHorizontally: stretchesHorizontally, stretchesVertically: stretchesVertically, scale: asset.scale)
 
-        let key = ImageKey(name: name, tint: tintComponents.flatMap { [$0.r, $0.g, $0.b, $0.a].map { Int(($0 * 255.0).rounded()) } } ?? [], scale: Int((choice.scale * 1000.0).rounded()), cutWidth: cut.width, cutHeight: cut.height)
-        if let current = self.images[key] {
+        let key = ImageKey(name: name, tint: tintKey, scale: scaleKey, cutWidth: cut.width, cutHeight: cut.height)
+        if let current = self.images.value(for: key) {
             return current
         }
 
+        let interval = self.signposter.isEnabled ? self.signposter.beginInterval("staticGlassImageMiss") : nil
+        defer {
+            if let interval {
+                self.signposter.endInterval("staticGlassImageMiss", interval)
+            }
+        }
         var width = asset.width
         var height = asset.height
         var frame = asset.frame
@@ -155,7 +249,7 @@ private final class StaticGlassImageCache {
             image = image.resizableImage(withCapInsets: UIEdgeInsets(top: capInsets.top / imageScale, left: capInsets.left / imageScale, bottom: capInsets.bottom / imageScale, right: capInsets.right / imageScale), resizingMode: .stretch)
         }
         let margins = UIEdgeInsets(top: frame.minY / imageScale, left: frame.minX / imageScale, bottom: (CGFloat(height) - frame.maxY) / imageScale, right: (CGFloat(width) - frame.maxX) / imageScale)
-        self.images[key] = (image, margins)
+        self.images.insert((image, margins), for: key, bytes: pixels.count)
         return (image, margins)
     }
 }

@@ -180,6 +180,12 @@ targets:
         CFBundleExecutable: $(EXECUTABLE_NAME)
         CFBundleIdentifier: $(PRODUCT_BUNDLE_IDENTIFIER)
         CFBundleName: InputDecStockOracleHost
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - UISceneConfigurationName: Default Configuration
+                UISceneDelegateClassName: IDStockOracleSceneDelegate
         CFBundlePackageType: APPL
         UILaunchScreen: {}
         UIApplicationSupportsIndirectInputEvents: true

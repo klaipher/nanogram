@@ -1,4 +1,5 @@
 #import <LegacyComponents/TGImageManager.h>
+#import "TGImageRenderer.h"
 
 #import <LegacyComponents/TGImageManagerTask.h>
 
@@ -41,12 +42,9 @@ static UIImage *forceImageDecoding(UIImage *image)
     if (image == nil || CGSizeEqualToSize(image.size, CGSizeZero))
         return nil;
     
-    UIGraphicsBeginImageContextWithOptions(image.size, true, image.scale);
-    [image drawAtPoint:CGPointZero blendMode:kCGBlendModeCopy alpha:1.0f];
-    UIImage *result = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    
-    return result;
+    return TGRenderImage(image.size, YES, image.scale, ^(__unused CGContextRef context) {
+        [image drawAtPoint:CGPointZero blendMode:kCGBlendModeCopy alpha:1.0f];
+    });
 }
 
 - (UIImage *)loadImageSyncWithUri:(NSString *)uri canWait:(bool)canWait decode:(bool)decode acceptPartialData:(bool)acceptPartialData asyncTaskId:(__autoreleasing id *)asyncTaskId progress:(void (^)(float))progress partialCompletion:(void (^)(UIImage *))partialCompletion completion:(void (^)(UIImage *))completion

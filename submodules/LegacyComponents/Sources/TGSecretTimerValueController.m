@@ -74,7 +74,7 @@
     _backgroundView = [[UIView alloc] initWithFrame:CGRectMake(0.0f, 0.0f, self.view.frame.size.width, 264.0f)];
     _backgroundView.backgroundColor = [UIColor whiteColor];
     _backgroundView.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-    CGFloat separatorHeight = (UIGraphicsImageRendererFormat.preferredFormat.scale >= 2.0f - FLT_EPSILON) ? 0.5f : 1.0f;
+    CGFloat separatorHeight = (self.view.traitCollection.displayScale >= 2.0f - FLT_EPSILON) ? 0.5f : 1.0f;
     UIView *separatorView = [[UIView alloc] initWithFrame:CGRectMake(0.0f, _backgroundView.frame.size.height - separatorHeight, _backgroundView.frame.size.width, separatorHeight)];
     separatorView.backgroundColor = TGSeparatorColor();
     separatorView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleTopMargin;

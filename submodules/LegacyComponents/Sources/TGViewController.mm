@@ -858,13 +858,13 @@ static id<LegacyComponentsContext> _defaultContext = nil;
 {
     if (!_viewControllerIsChangingInterfaceOrientation && ![self inPopover])
     {
+        UIInterfaceOrientation orientation = self.viewIfLoaded.window.windowScene.effectiveGeometry.interfaceOrientation;
         CGFloat statusBarHeight = [self _currentStatusBarHeight];
         
         CGRect keyboardFrame = [[[notification userInfo] objectForKey:UIKeyboardFrameEndUserInfoKey] CGRectValue];
         CGFloat keyboardHeight = MIN(keyboardFrame.size.height, keyboardFrame.size.width);
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-        if (CGRectGetMaxY(keyboardFrame) < [UIScreen mainScreen].bounds.size.height) {
+        UIScreen *screen = [notification.object isKindOfClass:UIScreen.class] ? notification.object : self.viewIfLoaded.window.windowScene.screen;
+        if (CGRectGetMaxY(keyboardFrame) < (screen ?: TGCurrentDisplay()).bounds.size.height) {
             keyboardHeight = 0.0f;
         }
         double duration = ([[[notification userInfo] objectForKey:UIKeyboardAnimationDurationUserInfoKey] doubleValue]);
@@ -877,15 +877,14 @@ static id<LegacyComponentsContext> _defaultContext = nil;
         {
             [UIView performWithoutAnimation:^
             {
-                [self _updateControllerInsetForOrientation:self.interfaceOrientation statusBarHeight:statusBarHeight keyboardHeight:keyboardHeight force:false notify:true];
+                [self _updateControllerInsetForOrientation:orientation statusBarHeight:statusBarHeight keyboardHeight:keyboardHeight force:false notify:true];
             }];
         }
         else
         {
             [UIView animateWithDuration:duration delay:0 options:UIViewAnimationOptionBeginFromCurrentState animations:^
             {
-                [self _updateControllerInsetForOrientation:self.interfaceOrientation statusBarHeight:statusBarHeight keyboardHeight:keyboardHeight force:false notify:true];
-#pragma clang diagnostic pop
+                [self _updateControllerInsetForOrientation:orientation statusBarHeight:statusBarHeight keyboardHeight:keyboardHeight force:false notify:true];
             } completion:nil];
         }
     }
@@ -1091,10 +1090,7 @@ static bool TGViewControllerUsesContextSafeArea(id<LegacyComponentsContext> cont
     if (context == nil || TGIsPad())
         return false;
     // The main screen itself, not TGScreenSize(), which follows the app's window onto the inner screen.
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-    CGSize screenSize = [UIScreen mainScreen].bounds.size;
-#pragma clang diagnostic pop
+    CGSize screenSize = TGDeviceDisplay().bounds.size;
     return (int)MIN(screenSize.width, screenSize.height) == 466 && (int)MAX(screenSize.width, screenSize.height) == 678;
 }
 

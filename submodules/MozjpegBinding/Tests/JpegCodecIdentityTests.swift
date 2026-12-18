@@ -52,6 +52,11 @@ final class JpegCodecIdentityTests: XCTestCase {
         guard let data = Data(base64Encoded: base64), let cgImage = decompressImage(data)?.cgImage, let pixels = cgImage.dataProvider?.data as Data? else {
             return nil
         }
+        XCTAssertEqual(cgImage.colorSpace?.name, CGColorSpace.sRGB)
+        XCTAssertEqual(cgImage.bitsPerComponent, 8)
+        XCTAssertEqual(cgImage.bitsPerPixel, 32)
+        XCTAssertEqual(cgImage.alphaInfo, .noneSkipFirst)
+        XCTAssertTrue(cgImage.bitmapInfo.contains(.byteOrder32Little))
         var rows = Data()
         for y in 0 ..< cgImage.height {
             rows.append(pixels.subdata(in: y * cgImage.bytesPerRow ..< y * cgImage.bytesPerRow + cgImage.width * 4))

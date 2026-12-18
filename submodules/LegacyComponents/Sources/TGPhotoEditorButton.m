@@ -1,3 +1,4 @@
+#import "TGImageRenderer.h"
 #import <LegacyComponents/TGPhotoEditorButton.h>
 
 #import <LegacyComponents/UIControl+HitTestEdgeInsets.h>
@@ -25,15 +26,12 @@
         static dispatch_once_t onceToken;
         dispatch_once(&onceToken, ^
         {
-            UIGraphicsBeginImageContextWithOptions(CGSizeMake(frame.size.width, frame.size.height), false, 0.0f);
-            CGContextRef context = UIGraphicsGetCurrentContext();
-            CGContextSetFillColorWithColor(context, [TGPhotoEditorInterfaceAssets editorButtonSelectionBackgroundColor].CGColor);
-            
-            UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, frame.size.width, frame.size.height) cornerRadius:8];
-            [path fill];
-            
-            selectionBackground = [UIGraphicsGetImageFromCurrentImageContext() resizableImageWithCapInsets:UIEdgeInsetsMake(frame.size.height / 4.0f, frame.size.height / 4.0f, frame.size.height / 4.0f, frame.size.height / 4.0f)];
-            UIGraphicsEndImageContext();
+            selectionBackground = [TGRenderImage(CGSizeMake(frame.size.width, frame.size.height), false, 0.0f, ^(CGContextRef context) {
+                CGContextSetFillColorWithColor(context, [TGPhotoEditorInterfaceAssets editorButtonSelectionBackgroundColor].CGColor);
+
+                UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, frame.size.width, frame.size.height) cornerRadius:8];
+                [path fill];
+            }) resizableImageWithCapInsets:UIEdgeInsetsMake(frame.size.height / 4.0f, frame.size.height / 4.0f, frame.size.height / 4.0f, frame.size.height / 4.0f)];
         });
 
         self.hitTestEdgeInsets = UIEdgeInsetsMake(-16, -16, -16, -16);
@@ -68,15 +66,12 @@
     _activeIconImage = activeIconImage;
     [self updateButton];
     
-    UIGraphicsBeginImageContextWithOptions(image.size, false, 0.0f);
-    CGContextRef context = UIGraphicsGetCurrentContext();
-    [image drawInRect:CGRectMake(0, 0, image.size.width, image.size.height)];
-    CGContextSetBlendMode (context, kCGBlendModeSourceAtop);
-    CGContextSetFillColorWithColor(context, [TGPhotoEditorInterfaceAssets toolbarSelectedIconColor].CGColor);
-    CGContextFillRect(context, CGRectMake(0, 0, image.size.width, image.size.height));
-    
-    UIImage *selectedImage = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
+    UIImage *selectedImage = TGRenderImage(image.size, false, 0.0f, ^(CGContextRef context) {
+        [image drawInRect:CGRectMake(0, 0, image.size.width, image.size.height)];
+        CGContextSetBlendMode (context, kCGBlendModeSourceAtop);
+        CGContextSetFillColorWithColor(context, [TGPhotoEditorInterfaceAssets toolbarSelectedIconColor].CGColor);
+        CGContextFillRect(context, CGRectMake(0, 0, image.size.width, image.size.height));
+    });
     
     [_button setImage:selectedImage forState:UIControlStateSelected];
     [_button setImage:selectedImage forState:UIControlStateSelected | UIControlStateHighlighted];
@@ -110,15 +105,12 @@
 {
     if (_activeIconImage == nil)
     {
-        UIGraphicsBeginImageContextWithOptions(_iconImage.size, false, 0.0f);
-        CGContextRef context = UIGraphicsGetCurrentContext();
-        [_iconImage drawInRect:CGRectMake(0, 0, _iconImage.size.width, _iconImage.size.height)];
-        CGContextSetBlendMode (context, kCGBlendModeSourceAtop);
-        CGContextSetFillColorWithColor(context, [TGPhotoEditorInterfaceAssets toolbarAppliedIconColor].CGColor);
-        CGContextFillRect(context, CGRectMake(0, 0, _iconImage.size.width, _iconImage.size.height));
-        
-        _activeIconImage = UIGraphicsGetImageFromCurrentImageContext();
-        UIGraphicsEndImageContext();
+        _activeIconImage = TGRenderImage(_iconImage.size, false, 0.0f, ^(CGContextRef context) {
+            [_iconImage drawInRect:CGRectMake(0, 0, _iconImage.size.width, _iconImage.size.height)];
+            CGContextSetBlendMode (context, kCGBlendModeSourceAtop);
+            CGContextSetFillColorWithColor(context, [TGPhotoEditorInterfaceAssets toolbarAppliedIconColor].CGColor);
+            CGContextFillRect(context, CGRectMake(0, 0, _iconImage.size.width, _iconImage.size.height));
+        });
     }
 
     return _activeIconImage;

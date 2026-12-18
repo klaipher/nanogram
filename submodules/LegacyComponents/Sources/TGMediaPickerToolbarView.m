@@ -1,4 +1,5 @@
 #import <LegacyComponents/TGMediaPickerToolbarView.h>
+#import "TGImageRenderer.h"
 
 #import "LegacyComponentsInternal.h"
 #import <LegacyComponents/TGImageUtils.h>
@@ -72,12 +73,10 @@ const CGFloat TGMediaPickerToolbarHeight = 44.0f;
         static dispatch_once_t onceToken;
         dispatch_once(&onceToken, ^
         {
-            UIGraphicsBeginImageContextWithOptions(CGSizeMake(22, 22), false, 0);
-            CGContextRef context = UIGraphicsGetCurrentContext();
-            CGContextSetFillColorWithColor(context, TGAccentColor().CGColor);
-            CGContextFillEllipseInRect(context, CGRectMake(0, 0, 22, 22));
-            countBadgeBackground = [UIGraphicsGetImageFromCurrentImageContext() stretchableImageWithLeftCapWidth:11 topCapHeight:11];
-            UIGraphicsEndImageContext();
+            countBadgeBackground = [TGRenderImage(CGSizeMake(22, 22), NO, 0, ^(CGContextRef context) {
+                CGContextSetFillColorWithColor(context, TGAccentColor().CGColor);
+                CGContextFillEllipseInRect(context, CGRectMake(0, 0, 22, 22));
+            }) resizableImageWithCapInsets:UIEdgeInsetsMake(11, 11, 10, 10)];
         });
         
         _countBadge = [[UIImageView alloc] initWithImage:countBadgeBackground];

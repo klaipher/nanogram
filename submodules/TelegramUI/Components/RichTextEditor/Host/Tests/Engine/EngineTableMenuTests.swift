@@ -132,9 +132,14 @@ final class EngineTableMenuTests: XCTestCase {
 
     private func rowGripPoint() -> CGPoint? {
         guard let chrome = editor.tableStructuralChromeViews[BlockID("t")] else { return nil }
-        UIGraphicsBeginImageContextWithOptions(chrome.bounds.size, false, 1)
-        chrome.draw(chrome.bounds)
-        UIGraphicsEndImageContext()
+        guard !chrome.bounds.isEmpty else { return nil }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = false
+        format.preferredRange = .standard
+        _ = UIGraphicsImageRenderer(size: chrome.bounds.size, format: format).image { _ in
+            chrome.draw(chrome.bounds)
+        }
         guard let grip = chrome.drawnHandleRects
             .first(where: { $0.minX < chrome.currentTableOrigin.x }) else { return nil }
         return CGPoint(x: grip.midX, y: grip.midY)

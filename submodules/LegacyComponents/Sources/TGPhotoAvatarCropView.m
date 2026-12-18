@@ -1,3 +1,4 @@
+#import "TGImageRenderer.h"
 #import <LegacyComponents/TGPhotoAvatarCropView.h>
 #import <AVFoundation/AVFoundation.h>
 
@@ -181,22 +182,19 @@ const CGFloat TGPhotoAvatarCropViewCurtainMargin = 200;
     
     _currentDiameter = diameter;
     
-    UIGraphicsBeginImageContextWithOptions(CGSizeMake(diameter, diameter), false, 0.0f);
-    CGContextRef context = UIGraphicsGetCurrentContext();
-    CGContextSetFillColorWithColor(context, [TGPhotoEditorInterfaceAssets cropTransparentOverlayColor].CGColor);
-    
-    UIBezierPath *path;
-    if (square) {
-        path = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, diameter, diameter) cornerRadius:diameter * 0.25];
-    } else {
-        path = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(0, 0, diameter, diameter)];
-    }
-    [path appendPath:[UIBezierPath bezierPathWithRect:CGRectMake(0, 0, diameter, diameter)]];
-    path.usesEvenOddFillRule = true;
-    [path fill];
-    
-    UIImage *areaMaskImage = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
+    UIImage *areaMaskImage = TGRenderImage(CGSizeMake(diameter, diameter), false, 0.0f, ^(CGContextRef context) {
+        CGContextSetFillColorWithColor(context, [TGPhotoEditorInterfaceAssets cropTransparentOverlayColor].CGColor);
+
+        UIBezierPath *path;
+        if (square) {
+            path = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, diameter, diameter) cornerRadius:diameter * 0.25];
+        } else {
+            path = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(0, 0, diameter, diameter)];
+        }
+        [path appendPath:[UIBezierPath bezierPathWithRect:CGRectMake(0, 0, diameter, diameter)]];
+        path.usesEvenOddFillRule = true;
+        [path fill];
+    });
     
     _areaMaskView.image = areaMaskImage;
 }

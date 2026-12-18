@@ -4,71 +4,49 @@
 #import <float.h>
 
 UIImage * _Nullable applyBlurWithRadius(UIImage *image, CGFloat blurRadius, UIColor * tintColor, CGFloat saturationDeltaFactor, UIImage * _Nullable maskImage) {
-    // Check pre-conditions.
-    if (image.size.width < 1 || image.size.height < 1) {
-        NSLog (@"*** error: invalid size: (%.2f x %.2f). Both dimensions must be >= 1: %@", image.size.width, image.size.height, image);
+    if (!image.CGImage || (maskImage && !maskImage.CGImage) || !isfinite(blurRadius) || !isfinite(saturationDeltaFactor) || image.size.width < 1 || image.size.height < 1) {
         return nil;
     }
-    if (!image.CGImage) {
-        NSLog (@"*** error: image must be backed by a CGImage: %@", image);
+    UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
+    format.preferredRange = UIGraphicsImageRendererFormatRangeStandard;
+    CGFloat scale = format.scale;
+    CGFloat pixelWidth = ceil(image.size.width * scale);
+    CGFloat pixelHeight = ceil(image.size.height * scale);
+    if (!(pixelWidth >= 1 && pixelWidth <= 16384 && pixelHeight >= 1 && pixelHeight <= 16384 && pixelWidth * pixelHeight <= 33554432)) {
         return nil;
     }
-    if (maskImage && !maskImage.CGImage) {
-        NSLog (@"*** error: maskImage must be backed by a CGImage: %@", maskImage);
-        return nil;
-    }
-    
-    CGFloat renderScale = UIGraphicsImageRendererFormat.preferredFormat.scale;
     CGRect imageRect = { CGPointZero, image.size };
-    UIImage *effectImage = image;
-    
+    CGImageRef effectImage = NULL;
     BOOL hasBlur = blurRadius > __FLT_EPSILON__;
     BOOL hasSaturationChange = fabs(saturationDeltaFactor - 1.) > __FLT_EPSILON__;
-    if (hasBlur || hasSaturationChange) {
-        UIGraphicsBeginImageContextWithOptions(image.size, NO, renderScale);
-        CGContextRef effectInContext = UIGraphicsGetCurrentContext();
-        CGContextScaleCTM(effectInContext, 1.0, -1.0);
-        CGContextTranslateCTM(effectInContext, 0, -image.size.height);
-        CGContextDrawImage(effectInContext, imageRect, image.CGImage);
-        
-        vImage_Buffer effectInBuffer;
-        effectInBuffer.data     = CGBitmapContextGetData(effectInContext);
-        effectInBuffer.width    = CGBitmapContextGetWidth(effectInContext);
-        effectInBuffer.height   = CGBitmapContextGetHeight(effectInContext);
-        effectInBuffer.rowBytes = CGBitmapContextGetBytesPerRow(effectInContext);
-        
-        UIGraphicsBeginImageContextWithOptions(image.size, NO, renderScale);
-        CGContextRef effectOutContext = UIGraphicsGetCurrentContext();
-        vImage_Buffer effectOutBuffer;
-        effectOutBuffer.data     = CGBitmapContextGetData(effectOutContext);
-        effectOutBuffer.width    = CGBitmapContextGetWidth(effectOutContext);
-        effectOutBuffer.height   = CGBitmapContextGetHeight(effectOutContext);
-        effectOutBuffer.rowBytes = CGBitmapContextGetBytesPerRow(effectOutContext);
-        
-        if (hasBlur) {
-            // A description of how to compute the box kernel width from the Gaussian
-            // radius (aka standard deviation) appears in the SVG spec:
-            // http://www.w3.org/TR/SVG/filters.html#feGaussianBlurElement
-            //
-            // For larger values of 's' (s >= 2.0), an approximation can be used: Three
-            // successive box-blurs build a piece-wise quadratic convolution kernel, which
-            // approximates the Gaussian kernel to within roughly 3%.
-            //
-            // let d = floor(s * 3*sqrt(2*pi)/4 + 0.5)
-            //
-            // ... if d is odd, use three box-blurs of size 'd', centered on the output pixel.
-            //
-            CGFloat inputRadius = blurRadius * renderScale;
-            NSUInteger radius = (NSUInteger)(floor(inputRadius * 3.0f * ((CGFloat)sqrt(2 * M_PI)) / 4 + 0.5f));
-            if (radius % 2 != 1) {
-                radius += 1; // force radius to be odd so that the three box-blur methodology works.
-            }
-            vImageBoxConvolve_ARGB8888(&effectInBuffer, &effectOutBuffer, NULL, 0, 0, (uint32_t)radius, (uint32_t)radius, 0, kvImageEdgeExtend);
-            vImageBoxConvolve_ARGB8888(&effectOutBuffer, &effectInBuffer, NULL, 0, 0, (uint32_t)radius, (uint32_t)radius, 0, kvImageEdgeExtend);
-            vImageBoxConvolve_ARGB8888(&effectInBuffer, &effectOutBuffer, NULL, 0, 0, (uint32_t)radius, (uint32_t)radius, 0, kvImageEdgeExtend);
+    if (hasBlur) {
+        CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+        if (!space) return nil;
+        CGBitmapInfo info = kCGBitmapByteOrder32Little | (CGBitmapInfo)kCGImageAlphaPremultipliedFirst;
+        CGContextRef effectInContext = CGBitmapContextCreate(NULL, (size_t)pixelWidth, (size_t)pixelHeight, 8, 0, space, info);
+        CGContextRef effectOutContext = CGBitmapContextCreate(NULL, (size_t)pixelWidth, (size_t)pixelHeight, 8, 0, space, info);
+        CGColorSpaceRelease(space);
+        if (!effectInContext || !effectOutContext) {
+            if (effectInContext) CGContextRelease(effectInContext);
+            if (effectOutContext) CGContextRelease(effectOutContext);
+            return nil;
         }
-        BOOL effectImageBuffersAreSwapped = NO;
-        if (hasSaturationChange) {
+        CGContextTranslateCTM(effectInContext, 0, pixelHeight - image.size.height * scale);
+        CGContextScaleCTM(effectInContext, scale, scale);
+        CGContextDrawImage(effectInContext, imageRect, image.CGImage);
+        vImage_Buffer effectInBuffer = { CGBitmapContextGetData(effectInContext), (size_t)pixelHeight, (size_t)pixelWidth, CGBitmapContextGetBytesPerRow(effectInContext) };
+        vImage_Buffer effectOutBuffer = { CGBitmapContextGetData(effectOutContext), (size_t)pixelHeight, (size_t)pixelWidth, CGBitmapContextGetBytesPerRow(effectOutContext) };
+        vImage_Error error = kvImageNoError;
+        CGFloat kernel = floor(blurRadius * scale * 3.0 * sqrt(2 * M_PI) / 4 + 0.5);
+        if (kernel <= UINT32_MAX) {
+            uint32_t radius = (uint32_t)kernel | 1u;
+            error = vImageBoxConvolve_ARGB8888(&effectInBuffer, &effectOutBuffer, NULL, 0, 0, radius, radius, NULL, kvImageEdgeExtend);
+            if (!error) error = vImageBoxConvolve_ARGB8888(&effectOutBuffer, &effectInBuffer, NULL, 0, 0, radius, radius, NULL, kvImageEdgeExtend);
+            if (!error) error = vImageBoxConvolve_ARGB8888(&effectInBuffer, &effectOutBuffer, NULL, 0, 0, radius, radius, NULL, kvImageEdgeExtend);
+        } else {
+            error = kvImageInvalidKernelSize;
+        }
+        if (!error && hasSaturationChange) {
             CGFloat s = saturationDeltaFactor;
             CGFloat floatingPointSaturationMatrix[] = {
                 0.0722f + 0.9278f * s,  0.0722f - 0.0722f * s,  0.0722f - 0.0722f * s,  0,
@@ -80,56 +58,49 @@ UIImage * _Nullable applyBlurWithRadius(UIImage *image, CGFloat blurRadius, UICo
             NSUInteger matrixSize = sizeof(floatingPointSaturationMatrix)/sizeof(floatingPointSaturationMatrix[0]);
             int16_t saturationMatrix[matrixSize];
             for (NSUInteger i = 0; i < matrixSize; ++i) {
-                saturationMatrix[i] = (int16_t)floor(floatingPointSaturationMatrix[i] * divisor);
+                CGFloat value = floor(floatingPointSaturationMatrix[i] * divisor);
+                if (!(value >= INT16_MIN && value <= INT16_MAX)) {
+                    error = kvImageInvalidParameter;
+                    break;
+                }
+                saturationMatrix[i] = (int16_t)value;
             }
-            if (hasBlur) {
-                vImageMatrixMultiply_ARGB8888(&effectOutBuffer, &effectInBuffer, saturationMatrix, divisor, NULL, NULL, kvImageNoFlags);
-                effectImageBuffersAreSwapped = YES;
-            }
-            else {
-                vImageMatrixMultiply_ARGB8888(&effectInBuffer, &effectOutBuffer, saturationMatrix, divisor, NULL, NULL, kvImageNoFlags);
-            }
+            if (!error) error = vImageMatrixMultiply_ARGB8888(&effectOutBuffer, &effectInBuffer, saturationMatrix, divisor, NULL, NULL, kvImageNoFlags);
         }
-        if (!effectImageBuffersAreSwapped)
-            effectImage = UIGraphicsGetImageFromCurrentImageContext();
-        UIGraphicsEndImageContext();
-        
-        if (effectImageBuffersAreSwapped)
-            effectImage = UIGraphicsGetImageFromCurrentImageContext();
-        UIGraphicsEndImageContext();
+        if (!error) effectImage = CGBitmapContextCreateImage(hasSaturationChange ? effectInContext : effectOutContext);
+        CGContextRelease(effectInContext);
+        CGContextRelease(effectOutContext);
+        if (!effectImage) return nil;
     }
-    
-    // Set up output context.
-    UIGraphicsBeginImageContextWithOptions(image.size, NO, renderScale);
-    CGContextRef outputContext = UIGraphicsGetCurrentContext();
-    CGContextScaleCTM(outputContext, 1.0, -1.0);
-    CGContextTranslateCTM(outputContext, 0, -image.size.height);
-    
-    // Draw base image.
-    CGContextDrawImage(outputContext, imageRect, image.CGImage);
-    
-    // Draw effect image.
-    if (hasBlur) {
-        CGContextSaveGState(outputContext);
-        if (maskImage) {
-            CGContextClipToMask(outputContext, imageRect, maskImage.CGImage);
+
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:image.size format:format];
+    UIImage *outputImage = [renderer imageWithActions:^(UIGraphicsImageRendererContext *rendererContext) {
+        CGContextRef outputContext = rendererContext.CGContext;
+        CGContextScaleCTM(outputContext, 1.0, -1.0);
+        CGContextTranslateCTM(outputContext, 0, -image.size.height);
+
+        // Draw base image.
+        CGContextDrawImage(outputContext, imageRect, image.CGImage);
+
+        // Draw effect image.
+        if (hasBlur) {
+            CGContextSaveGState(outputContext);
+            if (maskImage) {
+                CGContextClipToMask(outputContext, imageRect, maskImage.CGImage);
+            }
+            CGContextDrawImage(outputContext, imageRect, effectImage);
+            CGContextRestoreGState(outputContext);
         }
-        CGContextDrawImage(outputContext, imageRect, effectImage.CGImage);
-        CGContextRestoreGState(outputContext);
-    }
-    
-    // Add in color tint.
-    if (tintColor) {
-        CGContextSaveGState(outputContext);
-        CGContextSetFillColorWithColor(outputContext, tintColor.CGColor);
-        CGContextFillRect(outputContext, imageRect);
-        CGContextRestoreGState(outputContext);
-    }
-    
-    // Output image is ready.
-    UIImage *outputImage = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    
+
+        // Add in color tint.
+        if (tintColor) {
+            CGContextSaveGState(outputContext);
+            CGContextSetFillColorWithColor(outputContext, tintColor.CGColor);
+            CGContextFillRect(outputContext, imageRect);
+            CGContextRestoreGState(outputContext);
+        }
+    }];
+    if (effectImage) CGImageRelease(effectImage);
     return outputImage;
 }
 

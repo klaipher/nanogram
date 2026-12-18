@@ -190,12 +190,6 @@ private final class WindowRootViewController: UIViewController {
         return windowPrefersInterfaceOrientationLocked(deviceType: UIDevice.current.userInterfaceIdiom == .pad ? .tablet : .phone, supportedOrientations: self.orientations)
     }
     
-    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
-        if #available(iOS 12.0, *) {
-            self._systemUserInterfaceStyle.set(WindowUserInterfaceStyle(style: self.traitCollection.userInterfaceStyle))
-        }
-    }
-    
     init() {
         super.init(nibName: nil, bundle: nil)
                 
@@ -204,10 +198,9 @@ private final class WindowRootViewController: UIViewController {
         self.voiceOverStatusObserver = NotificationCenter.default.addObserver(forName: UIAccessibility.voiceOverStatusDidChangeNotification, object: nil, queue: OperationQueue.main, using: { _ in
         })
         
-        if #available(iOS 13.0, *) {
-            self._systemUserInterfaceStyle.set(WindowUserInterfaceStyle(style: self.traitCollection.userInterfaceStyle))
-        } else {
-            self._systemUserInterfaceStyle.set(.light)
+        self._systemUserInterfaceStyle.set(WindowUserInterfaceStyle(style: self.traitCollection.userInterfaceStyle))
+        self.registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (controller: WindowRootViewController, _: UITraitCollection) in
+            controller._systemUserInterfaceStyle.set(WindowUserInterfaceStyle(style: controller.traitCollection.userInterfaceStyle))
         }
     }
     

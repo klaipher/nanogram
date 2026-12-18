@@ -1458,3 +1458,24 @@ Entries below were in the code and CHANGELOG.md but not here; each was checked a
 - Sync. Keep every caller on the protected parameters, including the Siri snapshot read. Check
   tools/dev/tests/test_session_storage.py, SessionStorageTests and SessionRowTests. See docs/passcode.md for
   release checks. Do not run an older binary against a migrated container.
+
+### Кадри інтерфейсу та матеріали
+
+- `DisplayLinkAnimator`, `AnimationTickWindow` і `ListViewImpl` (223364125) використовують контекст сцени й пасивну підказку на час інерції. На iOS 26 такт створює дисплей сцени, бо `UIWindowScene.displayLink` доступний з 27. Звичайний CADisplayLink потрібен до появи сцени або коли система не повернула такт. CoreList зберігає власну фізику.
+- У `GlassBackgroundComponent` і `StaticGlassBackground` (3cb06797f) зміни радіуса не замінюють матеріал. Ключ враховує стиль, видимість і взаємодію. Кеші обмежено 3 і 4 МіБ за байтами пікселів. Перший непрогрітий ресурс читається синхронно для повного першого кадру. На iOS 26.0 для прихованого скла залишається попередня заміна ефекту, з 26.1 використовується nil.
+- `SlowmodeCountdown` (fa5bc03ba) зберігає обидва правила округлення у панелі введення. `GenerateImage` та `ComponentFlow` (d6ab0fae1) використовують SDR і враховують масштаб, стиль і контраст при повторному малюванні.
+- UIClock і UIHitch (223364125, eea89df5c) доповнюють наявну діагностику без додаткового такту. Аналізатор для обох клієнтів читає тільки числові поля.
+- Зміни локальні для Nanogram. Після синхронізації перевірити DisplayTests, GlassBackgroundComponentTests, StaticGlassBackgroundTests, ComponentFlowTests, ChatTextInputPanelNodeTests, CrashReportingTests, `tools/dev/tests/test_ui_timing.py` та сценарії з [профілювання](docs/profiling.md).
+
+### Малювання UIKit і масштаб вікна
+
+- Display, CoreList і вузли списків (2794f1536, b23f02aa9, 3466a952b, 70f911359, 52808e671, 46229de1b, 082788416) беруть частоту і розміри дисплея сцени. Для фонового компонування DisplayScaleSnapshot передає лише число. Під час створення першого NativeWindow сцена ще не під’єднана. Резервний екран збережено в MainWindowScreen до реєстрації вікна, також для розширень без сцени.
+- Захоплення екрана (f1662c522) відстежується за ознаками контролера. Перевірити ScreenCaptureDetectionTests та початок і завершення запису екрана під час показу чату або галереї.
+- Спільний Swift-рендерер охоплює знімки чату, маски та редактор. Розширення не залежать від Display і мають спільний ExtensionAvatarRenderer (e94d2351d, 9369b0353, 9524808e5, 5d49d564a, 7b0d15210). Для SwiftMath зміна 405ad857b документована у VENDOR.md. На Mac використовується те саме дерево SwiftMath і GraphCore.
+- Зміни UI залежать від компонування Nanogram. Після імпорту upstream перевірити DisplayScaleSnapshotTests, StandardImageRendererTests, PhysicsScrollEngineRefreshRateTests, MediaEditorGradientImageTests, тести аватарів трьох розширень та відображення кольорів sRGB/P3. Зіставити записи кадрів звичайного і сповільненого гортання на двох дисплеях.
+
+### Растеризація Objective-C та повторний аудит
+
+- У LegacyComponents TGRenderImage завершує контекст після синхронного блоку, зберігаючи масштаб і непрозорість. Зображення для медіа, камери й панелей використовують той самий механізм (8dd2ad7d8, 55161c145, 269715034, 3519294b3, 44727732f, 8cc91c459, 7b413cd9a, 4f986d38c). TGCurrentWindowScene обирає активне вікно. TGDeviceDisplay потрібен без сцени й під час перевірки розміру зовнішнього дисплея Duo. У галереї синхронний запит кадру залишається тільки для переходу, який має повернути точний поточний кадр одразу.
+- AsyncDisplayKit зберігає скасування до створення UIImage. FastBlur використовує явні буфери BGRA, обмежені 33 554 432 пікселями. SVG перевіряє розміри до виділення пам'яті (7ca1340b5, 503b29ce0). Оновлено метрики UIKit та тестові середовища (1e569912f, b89ad4a22).
+- Перевірити фактичний простір кольору з DrawingContextColorSpaceTests (d979ec6e6), JPEG з MozjpegBindingTests, поворот із LegacyComponentsTests, попередній перегляд після кількох швидких змін обрізання, блокування без знімка й ранній запуск (05bee428c, 3cad67de2). Після оновлення upstream перевірити повернення ручних пар графічних контекстів. Міграція придатна для upstream, підтримка двох дисплеїв Duo враховує особливості Nanogram.

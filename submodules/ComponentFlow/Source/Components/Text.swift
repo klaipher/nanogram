@@ -104,19 +104,14 @@ public final class Text: Component {
             boundingRect.size.height = ceil(boundingRect.size.height)
 
             let measureState = MeasureState(attributedText: attributedText, availableSize: availableSize, size: boundingRect.size)
-            if #available(iOS 10.0, *) {
-                let renderer = UIGraphicsImageRenderer(bounds: CGRect(origin: CGPoint(), size: measureState.size))
-                let image = renderer.image { context in
-                    UIGraphicsPushContext(context.cgContext)
-                    measureState.attributedText.draw(at: CGPoint())
-                    UIGraphicsPopContext()
+            if measureState.size.width.isFinite, measureState.size.height.isFinite, measureState.size.width > 0, measureState.size.height > 0 {
+                let renderer = UIGraphicsImageRenderer(size: measureState.size)
+                let image = renderer.image { _ in
+                    measureState.attributedText.draw(at: .zero)
                 }
                 self.layer.contents = image.cgImage
             } else {
-                UIGraphicsBeginImageContextWithOptions(measureState.size, false, 0.0)
-                measureState.attributedText.draw(at: CGPoint())
-                self.layer.contents = UIGraphicsGetImageFromCurrentImageContext()?.cgImage
-                UIGraphicsEndImageContext()
+                self.layer.contents = nil
             }
 
             self.measureState = measureState

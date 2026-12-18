@@ -22,75 +22,72 @@ private let gradientColors: [NSArray] = [
 ]
 
 private func avatarViewLettersImage(size: CGSize, peerId: EnginePeer.Id, letters: [String], isStory: Bool) -> UIImage? {
-    UIGraphicsBeginImageContextWithOptions(size, false, 2.0)
-    let context = UIGraphicsGetCurrentContext()
+    return renderStandardImage(size: size, scale: 2) { context in
+        context.beginPath()
+        if isStory {
+            context.addEllipse(in: CGRect(x: 0.0, y: 0.0, width: size.width, height: size.height).insetBy(dx: 4.0, dy: 4.0))
+        } else {
+            context.addEllipse(in: CGRect(x: 0.0, y: 0.0, width: size.width, height: size.height))
+        }
+        context.clip()
 
-    context?.beginPath()
-    if isStory {
-        context?.addEllipse(in: CGRect(x: 0.0, y: 0.0, width: size.width, height: size.height).insetBy(dx: 4.0, dy: 4.0))
-    } else {
-        context?.addEllipse(in: CGRect(x: 0.0, y: 0.0, width: size.width, height: size.height))
-    }
-    context?.clip()
+        let colorIndex: Int
+        if peerId.namespace == .max {
+            colorIndex = 0
+        } else {
+            colorIndex = Int(clamping: peerId.id._internalGetInt64Value().magnitude % UInt64(clamping: gradientColors.count))
+        }
 
-    let colorIndex: Int
-    if peerId.namespace == .max {
-        colorIndex = 0
-    } else {
-        colorIndex = abs(Int(clamping: peerId.id._internalGetInt64Value()))
-    }
+        let colorsArray = gradientColors[colorIndex]
+        var locations: [CGFloat] = [1.0, 0.0]
+        guard let gradient = CGGradient(colorsSpace: deviceColorSpace, colors: colorsArray, locations: &locations) else {
+            return
+        }
 
-    let colorsArray = gradientColors[colorIndex % gradientColors.count]
-    var locations: [CGFloat] = [1.0, 0.0]
-    let gradient = CGGradient(colorsSpace: deviceColorSpace, colors: colorsArray, locations: &locations)!
+        context.drawLinearGradient(gradient, start: CGPoint(), end: CGPoint(x: 0.0, y: size.height), options: CGGradientDrawingOptions())
 
-    context?.drawLinearGradient(gradient, start: CGPoint(), end: CGPoint(x: 0.0, y: size.height), options: CGGradientDrawingOptions())
+        context.setBlendMode(.normal)
 
-    context?.setBlendMode(.normal)
+        let string = letters.prefix(2).joined()
+        let attributedString = NSAttributedString(string: string, attributes: [NSAttributedString.Key.font: UIFont.systemFont(ofSize: 8.0), NSAttributedString.Key.foregroundColor: UIColor.white])
 
-    let string = letters.count == 0 ? "" : (letters[0] + (letters.count == 1 ? "" : letters[1]))
-    let attributedString = NSAttributedString(string: string, attributes: [NSAttributedString.Key.font: UIFont.systemFont(ofSize: 8.0), NSAttributedString.Key.foregroundColor: UIColor.white])
+        let line = CTLineCreateWithAttributedString(attributedString)
+        let lineBounds = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
 
-    let line = CTLineCreateWithAttributedString(attributedString)
-    let lineBounds = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+        let lineOffset = CGPoint(x: string == "B" ? 1.0 : 0.0, y: 0.0)
+        let lineOrigin = CGPoint(x: floor(-lineBounds.origin.x + (size.width - lineBounds.size.width) / 2.0) + lineOffset.x, y: floor(-lineBounds.origin.y + (size.height - lineBounds.size.height) / 2.0))
 
-    let lineOffset = CGPoint(x: string == "B" ? 1.0 : 0.0, y: 0.0)
-    let lineOrigin = CGPoint(x: floor(-lineBounds.origin.x + (size.width - lineBounds.size.width) / 2.0) + lineOffset.x, y: floor(-lineBounds.origin.y + (size.height - lineBounds.size.height) / 2.0))
+        context.translateBy(x: size.width / 2.0, y: size.height / 2.0)
+        context.scaleBy(x: 1.0, y: -1.0)
+        context.translateBy(x: -size.width / 2.0, y: -size.height / 2.0)
 
-    context?.translateBy(x: size.width / 2.0, y: size.height / 2.0)
-    context?.scaleBy(x: 1.0, y: -1.0)
-    context?.translateBy(x: -size.width / 2.0, y: -size.height / 2.0)
-
-    context?.translateBy(x: lineOrigin.x, y: lineOrigin.y)
-    if let context = context {
+        context.translateBy(x: lineOrigin.x, y: lineOrigin.y)
         CTLineDraw(line, context)
-    }
-    context?.translateBy(x: -lineOrigin.x, y: -lineOrigin.y)
-    
-    if isStory {
-        context?.resetClip()
-        
-        let lineWidth: CGFloat = 2.0
-        context?.setLineWidth(lineWidth)
-        context?.addEllipse(in: CGRect(origin: CGPoint(x: size.width * 0.5, y: size.height * 0.5), size: CGSize(width: size.width, height: size.height)).insetBy(dx: lineWidth * 0.5, dy: lineWidth * 0.5))
-        context?.replacePathWithStrokedPath()
-        context?.clip()
-        
-        let colors: [CGColor] = [
-            UIColor(rgb: 0x34C76F).cgColor,
-            UIColor(rgb: 0x3DA1FD).cgColor
-        ]
-        var locations: [CGFloat] = [0.0, 1.0]
-        
-        let colorSpace = CGColorSpaceCreateDeviceRGB()
-        let gradient = CGGradient(colorsSpace: colorSpace, colors: colors as CFArray, locations: &locations)!
-        
-        context?.drawLinearGradient(gradient, start: CGPoint(x: 0.0, y: 0.0), end: CGPoint(x: 0.0, y: size.height), options: CGGradientDrawingOptions())
-    }
+        context.translateBy(x: -lineOrigin.x, y: -lineOrigin.y)
 
-    let image = UIGraphicsGetImageFromCurrentImageContext()
-    UIGraphicsEndImageContext()
-    return image
+        if isStory {
+            context.resetClip()
+
+            let lineWidth: CGFloat = 2.0
+            context.setLineWidth(lineWidth)
+            context.addEllipse(in: CGRect(origin: CGPoint(x: size.width * 0.5, y: size.height * 0.5), size: CGSize(width: size.width, height: size.height)).insetBy(dx: lineWidth * 0.5, dy: lineWidth * 0.5))
+            context.replacePathWithStrokedPath()
+            context.clip()
+
+            let colors: [CGColor] = [
+                UIColor(rgb: 0x34C76F).cgColor,
+                UIColor(rgb: 0x3DA1FD).cgColor
+            ]
+            var locations: [CGFloat] = [0.0, 1.0]
+
+            let colorSpace = CGColorSpaceCreateDeviceRGB()
+            guard let gradient = CGGradient(colorsSpace: colorSpace, colors: colors as CFArray, locations: &locations) else {
+                return
+            }
+
+            context.drawLinearGradient(gradient, start: CGPoint(x: 0.0, y: 0.0), end: CGPoint(x: 0.0, y: size.height), options: CGGradientDrawingOptions())
+        }
+    }
 }
 
 private func makePeerBadgeImage(engine: TelegramEngine, peer: EnginePeer, count: Int) async -> UIImage {

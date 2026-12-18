@@ -54,21 +54,19 @@ public final class DrawingWallpaperRenderer {
         }
     }
     
-    private func generate(view: UIView, completion: @escaping (UIImage) -> Void) {
+    private func generate(view: UIView, completion: @escaping (UIImage?) -> Void) {
         let size = CGSize(width: 360.0, height: 640.0)
-        UIGraphicsBeginImageContextWithOptions(size, false, 3.0)
-        view.drawHierarchy(in: CGRect(origin: CGPoint(), size: size), afterScreenUpdates: true)
-        let img = UIGraphicsGetImageFromCurrentImageContext()
-        UIGraphicsEndImageContext()
-        
-        let finalImage = generateImage(CGSize(width: size.width * 3.0, height: size.height * 3.0), contextGenerator: { size, context in
-            if let cgImage = img?.cgImage {
-                context.draw(cgImage, in: CGRect(origin: .zero, size: size), byTiling: false)
-            }
-        }, opaque: true, scale: 1.0)
-        if let finalImage {
-            completion(finalImage)
+        let img = renderStandardImage(size: size, scale: 3.0) { _ in
+            view.drawHierarchy(in: CGRect(origin: .zero, size: size), afterScreenUpdates: true)
         }
+        guard let cgImage = img?.cgImage else {
+            completion(nil)
+            return
+        }
+        let finalImage = generateImage(CGSize(width: size.width * 3.0, height: size.height * 3.0), contextGenerator: { size, context in
+            context.draw(cgImage, in: CGRect(origin: .zero, size: size), byTiling: false)
+        }, opaque: true, scale: 1.0)
+        completion(finalImage)
     }
     
     private func updateLayout(size: CGSize) {
@@ -186,12 +184,14 @@ public final class DrawingMessageRenderer {
             })
         }
         
-        private func generate(size: CGSize, borderColor: UIColor? = nil, completion: @escaping (UIImage) -> Void) {
-            UIGraphicsBeginImageContextWithOptions(size, false, 3.0)
-            self.view.drawHierarchy(in: CGRect(origin: CGPoint(), size: size), afterScreenUpdates: true)
-            let img = UIGraphicsGetImageFromCurrentImageContext()
-            UIGraphicsEndImageContext()
-            
+        private func generate(size: CGSize, borderColor: UIColor? = nil, completion: @escaping (UIImage?) -> Void) {
+            let img = renderStandardImage(size: size, scale: 3.0) { _ in
+                self.view.drawHierarchy(in: CGRect(origin: .zero, size: size), afterScreenUpdates: true)
+            }
+            guard let cgImage = img?.cgImage else {
+                completion(nil)
+                return
+            }
             let finalImage = generateImage(CGSize(width: size.width * 3.0, height: size.height * 3.0), contextGenerator: { size, context in
                 context.clear(CGRect(origin: .zero, size: size))
                 if let borderColor {
@@ -199,13 +199,9 @@ public final class DrawingMessageRenderer {
                     context.setFillColor(borderColor.cgColor)
                     context.fillPath()
                 }
-                if let cgImage = img?.cgImage {
-                    context.draw(cgImage, in: CGRect(origin: .zero, size: size), byTiling: false)
-                }
+                context.draw(cgImage, in: CGRect(origin: .zero, size: size), byTiling: false)
             }, opaque: false, scale: 1.0)
-            if let finalImage {
-                completion(finalImage)
-            }
+            completion(finalImage)
         }
         
         private func updateMessagesLayout(layout: ContainerViewLayout, presentationData: PresentationData) -> CGSize {

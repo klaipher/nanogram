@@ -1,5 +1,6 @@
 #if canImport(UIKit)
 import XCTest
+import UIKit
 @testable import RichTextEditorUIKit
 import RichTextEditorCore
 
@@ -47,6 +48,18 @@ final class DetailsBoxTests: XCTestCase {
         XCTAssertEqual(out.children.count, 1)
     }
 
+    private func assertDraws(_ box: DetailsBox) {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = false
+        format.preferredRange = .standard
+        let size = CGSize(width: 320, height: max(1, box.height))
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { renderer in
+            box.draw(in: renderer.cgContext, imageProvider: { _ in nil })
+        }
+        XCTAssertEqual(image.cgImage?.width, 320)
+    }
+
     func test_detailsBox_draw_doesNotCrash_andChevronInsideBounds() {
         let d = DetailsBlock(id: BlockID("d"), title: [TextRun(text: "Summary")],
                              children: [.paragraph(ParagraphBlock(id: BlockID("b"), runs: [TextRun(text: "x")]))],
@@ -54,9 +67,7 @@ final class DetailsBoxTests: XCTestCase {
         let box = DetailsBox(details: d, mapper: mapper(), width: 320)
         box.frame = CGRect(x: 0, y: 0, width: 320, height: box.height); box.nodeStart = 0; box.recompute()
         XCTAssertTrue(CGRect(x: 0, y: 0, width: 320, height: box.height).contains(box.chevronRect()))
-        UIGraphicsBeginImageContext(CGSize(width: 320, height: max(1, box.height)))
-        defer { UIGraphicsEndImageContext() }
-        box.draw(in: UIGraphicsGetCurrentContext()!, imageProvider: { _ in nil })   // must not crash
+        self.assertDraws(box)
     }
 
     func test_detailsBox_titleReadBack_stripsDisplayFontSize_keepsText() {
@@ -93,9 +104,7 @@ final class DetailsBoxTests: XCTestCase {
             let box = DetailsBox(details: d, mapper: mapper(), width: 320)
             box.chevronImage = img
             box.frame = CGRect(x: 0, y: 0, width: 320, height: box.height); box.nodeStart = 0; box.recompute()
-            UIGraphicsBeginImageContext(CGSize(width: 320, height: max(1, box.height)))
-            box.draw(in: UIGraphicsGetCurrentContext()!, imageProvider: { _ in nil })
-            UIGraphicsEndImageContext()
+            self.assertDraws(box)
         }
     }
 

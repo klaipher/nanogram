@@ -2038,21 +2038,12 @@ private class QrContentNode: ASDisplayNode, ContentNode {
         |> take(1)
         |> deliverOnMainQueue).startStandalone(next: { [weak copyNode] _ in
             Queue.mainQueue().after(0.1) {
-                if #available(iOS 10.0, *) {
-                    let format = UIGraphicsImageRendererFormat()
-                    format.scale = scale
-                    let renderer = UIGraphicsImageRenderer(size: size, format: format)
-                    let image = renderer.image { rendererContext in
-                        copyNode?.containerNode.layer.render(in: rendererContext.cgContext)
-                    }
-                    completion(image)
-                } else {
-                    UIGraphicsBeginImageContextWithOptions(size, true, scale)
-                    copyNode?.containerNode.view.drawHierarchy(in: CGRect(origin: CGPoint(), size: size), afterScreenUpdates: true)
-                    let image = UIGraphicsGetImageFromCurrentImageContext()
-                    UIGraphicsEndImageContext()
-                    completion(image)
+                let format = UIGraphicsImageRendererFormat()
+                format.scale = scale
+                let image = UIGraphicsImageRenderer(size: size, format: format).image { rendererContext in
+                    copyNode?.containerNode.layer.render(in: rendererContext.cgContext)
                 }
+                completion(image)
                 copyNode?.removeFromSupernode()
             }
         })
@@ -2355,6 +2346,10 @@ private class MessageContentNode: ASDisplayNode, ContentNode {
     }
     
     func generateImage(size: CGSize, completion: @escaping (UIImage?, CGRect?) -> Void) {
+        guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0 else {
+            completion(nil, nil)
+            return
+        }
         guard let (theme, wallpaper, isDarkAppearance, selectedEmoticon) = self.currentParams else {
             completion(nil, nil)
             return
@@ -2386,19 +2381,10 @@ private class MessageContentNode: ASDisplayNode, ContentNode {
         |> take(1)
         |> deliverOnMainQueue).startStandalone(next: { [weak copyNode] _ in
             Queue.mainQueue().after(0.1) {
-                let image: UIImage?
-                if #available(iOS 10.0, *) {
-                    let format = UIGraphicsImageRendererFormat()
-                    format.scale = scale
-                    let renderer = UIGraphicsImageRenderer(size: size, format: format)
-                    image = renderer.image { rendererContext in
-                        copyNode?.containerNode.layer.render(in: rendererContext.cgContext)
-                    }
-                } else {
-                    UIGraphicsBeginImageContextWithOptions(size, true, scale)
-                    copyNode?.containerNode.view.drawHierarchy(in: CGRect(origin: CGPoint(), size: size), afterScreenUpdates: true)
-                    image = UIGraphicsGetImageFromCurrentImageContext()
-                    UIGraphicsEndImageContext()
+                let format = UIGraphicsImageRendererFormat()
+                format.scale = scale
+                let image = UIGraphicsImageRenderer(size: size, format: format).image { rendererContext in
+                    copyNode?.containerNode.layer.render(in: rendererContext.cgContext)
                 }
                 completion(image, mediaFrame)
                 copyNode?.removeFromSupernode()

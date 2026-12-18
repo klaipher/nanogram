@@ -91,9 +91,7 @@ public final class LiquidGlassShapesLayer: SimpleLayer, MetalEngineSubject {
                     }
                 }
                 self.updateDisplayLink()
-                if self.isInWindow {
-                    self.setNeedsUpdate()
-                }
+                self.requestRender()
             }
         }
     }
@@ -104,7 +102,7 @@ public final class LiquidGlassShapesLayer: SimpleLayer, MetalEngineSubject {
             if self.isFlat != oldValue {
                 self.updateStyle()
                 self.updateDisplayLink()
-                self.setNeedsUpdate()
+                self.requestRender()
             }
         }
     }
@@ -121,7 +119,7 @@ public final class LiquidGlassShapesLayer: SimpleLayer, MetalEngineSubject {
     public var isDarkAppearance: Bool = false {
         didSet {
             if self.isDarkAppearance != oldValue {
-                self.setNeedsUpdate()
+                self.requestRender()
             }
         }
     }
@@ -130,7 +128,7 @@ public final class LiquidGlassShapesLayer: SimpleLayer, MetalEngineSubject {
     public var gradientLength: CGFloat = 1.0 {
         didSet {
             if self.gradientLength != oldValue {
-                self.setNeedsUpdate()
+                self.requestRender()
             }
         }
     }
@@ -194,8 +192,8 @@ public final class LiquidGlassShapesLayer: SimpleLayer, MetalEngineSubject {
         self.contentLayer.frame = bounds
         self.multiplyLayer?.frame = bounds
         self.backdropLayers?.updateFrame(bounds)
-
-        self.setNeedsUpdate()
+        self.updateDisplayLink()
+        self.requestRender()
     }
 
     public func updateColors(_ colors: (UIColor, UIColor), animated: Bool) {
@@ -204,14 +202,14 @@ public final class LiquidGlassShapesLayer: SimpleLayer, MetalEngineSubject {
             return
         }
         self.targetColors = targetColors
-        if animated && self.isInWindow {
+        if animated && self.canRender {
             self.colorTransition = ColorTransition(from: self.colors, startTimestamp: CACurrentMediaTime())
         } else {
             self.colorTransition = nil
             self.colors = targetColors
         }
         self.updateDisplayLink()
-        self.setNeedsUpdate()
+        self.requestRender()
     }
 
     /// The glass style needs the refracting backdrop. Without it (before iOS 26, or if the backdrop or the filter is
@@ -268,8 +266,24 @@ public final class LiquidGlassShapesLayer: SimpleLayer, MetalEngineSubject {
         return self.isInWindow && self.isAnimating && !self.isFlat
     }
 
+    private var canRender: Bool {
+        let size = self.bounds.size
+        return self.isInWindow && size.width.isFinite && size.height.isFinite && size.width > 0.0 && size.height > 0.0
+    }
+
+    private func requestRender() {
+        if self.canRender {
+            self.setNeedsUpdate()
+        }
+    }
+
     private func updateDisplayLink() {
-        if self.isInWindow && ((self.isAnimating && !self.isFlat) || self.colorTransition != nil) {
+        let visible = self.canRender
+        if !visible && self.colorTransition != nil {
+            self.colors = self.targetColors
+            self.colorTransition = nil
+        }
+        if visible && ((self.isAnimating && !self.isFlat) || self.colorTransition != nil) {
             if self.displayLink == nil {
                 self.lastTimestamp = nil
                 self.displayLink = SharedDisplayLinkDriver.shared.add(framesPerSecond: .fps(60), { [weak self] _ in
@@ -308,12 +322,12 @@ public final class LiquidGlassShapesLayer: SimpleLayer, MetalEngineSubject {
             }
         }
 
-        self.setNeedsUpdate()
+        self.requestRender()
     }
 
     public func update(context: MetalEngineSubjectContext) {
         let size = self.bounds.size
-        guard self.isInWindow, size.width > 0.0, size.height > 0.0, let source = self.source, let shapes = source.liquidGlassShapes(size: size, isFlat: self.isFlat) else {
+        guard self.canRender, let source = self.source, let shapes = source.liquidGlassShapes(size: size, isFlat: self.isFlat) else {
             return
         }
         switch shapes {

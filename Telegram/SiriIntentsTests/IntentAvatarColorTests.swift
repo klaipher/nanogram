@@ -37,6 +37,40 @@ final class IntentAvatarColorTests: XCTestCase {
         ]
     }
 
+    func testPickerLettersKeepDoubleScale() throws {
+        let peer = self.group(17)
+        let image = try XCTUnwrap(avatarViewLettersImage(size: CGSize(width: 50, height: 50), peer: peer, availableReplyColors: self.noColorOptions))
+        XCTAssertEqual(image.scale, 2)
+        XCTAssertEqual(image.cgImage?.width, 100)
+        XCTAssertEqual(image.cgImage?.height, 100)
+        XCTAssertEqual(image.imageOrientation, .up)
+        XCTAssertEqual(image.cgImage?.bitsPerComponent, 8)
+        XCTAssertNil(avatarViewLettersImage(size: .zero, peer: peer, availableReplyColors: self.noColorOptions))
+    }
+
+    func testClippedPhotoRespectsOrientationAndForumCorners() throws {
+        let size = CGSize(width: 50, height: 50)
+        let original = UIGraphicsImageRenderer(size: size).image { renderer in
+            UIColor.red.setFill()
+            renderer.fill(CGRect(x: 0, y: 0, width: 50, height: 25))
+            UIColor.blue.setFill()
+            renderer.fill(CGRect(x: 0, y: 25, width: 50, height: 25))
+        }
+        let source = UIImage(cgImage: try XCTUnwrap(original.cgImage), scale: original.scale, orientation: .down)
+        for style in [AvatarClipStyle.round, .roundedRect] {
+            let image = try XCTUnwrap(avatarRoundImage(size: size, source: source, style: style))
+            XCTAssertEqual(image.scale, original.scale)
+            let bitmap = try XCTUnwrap(image.cgImage)
+            let context = try XCTUnwrap(CGContext(data: nil, width: 50, height: 50, bitsPerComponent: 8, bytesPerRow: 200, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.draw(bitmap, in: CGRect(origin: .zero, size: size))
+            let data = try XCTUnwrap(context.data)
+            let top = (8 * 50 + 25) * 4
+            XCTAssertGreaterThan(data.load(fromByteOffset: top + 2, as: UInt8.self), data.load(fromByteOffset: top, as: UInt8.self))
+            XCTAssertEqual(data.load(fromByteOffset: 3, as: UInt8.self), 0)
+            XCTAssertEqual(data.load(fromByteOffset: (5 * 50 + 5) * 4 + 3, as: UInt8.self), style == .round ? 0 : 255)
+        }
+    }
+
     func testThePlaceholderHasTheAppsColor() {
         for peer in self.peers {
             let expected = avatarPlaceholderGradientIndex(peer: EnginePeer(peer), availableReplyColors: self.noColorOptions)

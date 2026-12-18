@@ -10,20 +10,6 @@ import ImageDecodeSizing
 import Postbox
 import AccountContext
 
-private let roundCorners = { () -> UIImage in
-    let diameter: CGFloat = 60.0
-    UIGraphicsBeginImageContextWithOptions(CGSize(width: diameter, height: diameter), false, 0.0)
-    let context = UIGraphicsGetCurrentContext()!
-    context.setBlendMode(.copy)
-    context.setFillColor(UIColor.black.cgColor)
-    context.fill(CGRect(origin: CGPoint(), size: CGSize(width: diameter, height: diameter)))
-    context.setFillColor(UIColor.clear.cgColor)
-    context.fillEllipse(in: CGRect(origin: CGPoint(), size: CGSize(width: diameter, height: diameter)))
-    let image = UIGraphicsGetImageFromCurrentImageContext()!.stretchableImage(withLeftCapWidth: Int(diameter / 2.0), topCapHeight: Int(diameter / 2.0))
-    UIGraphicsEndImageContext()
-    return image
-}()
-
 public enum PeerAvatarImageType {
     case blurred
     case complete
@@ -389,7 +375,7 @@ func peerAvatarRenderedImages(resourceId: String?, data: (Data, PeerAvatarImageT
                 case .round:
                     if displayDimensions.width == 60.0 {
                         context.setBlendMode(.destinationOut)
-                        if let roundCornersImage = roundCorners.cgImage {
+                        if let roundCornersImage = avatarCornerMask(diameter: 60) {
                             context.draw(roundCornersImage, in: CGRect(origin: CGPoint(), size: displayDimensions).insetBy(dx: inset, dy: inset))
                         }
                     }

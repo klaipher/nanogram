@@ -1,4 +1,5 @@
 #import <LegacyComponents/TGVideoMessageRingView.h>
+#import "TGImageRenderer.h"
 
 #import "TGColor.h"
 
@@ -34,41 +35,25 @@
         [_imageContainerView addSubview:_imageView];
         [self addSubview:_imageContainerView];
         
-        UIGraphicsBeginImageContextWithOptions(CGSizeMake(size, 16), false, 0.0f);
-        CGContextRef context = UIGraphicsGetCurrentContext();
+        UIImage *image = TGRenderImage(CGSizeMake(size, 16), NO, 0, ^(CGContextRef context) {
+            CGRect bounds = CGRectMake(0, 0, size, 16);
+            CGContextClearRect(context, bounds);
+            CGContextClipToRect(context, bounds);
+
+            const CGFloat components[] = {1, 1, 1, 0, 1, 1, 1, alpha, 1, 1, 1, 0};
+            const CGFloat locations[] = {0, 0.5, 1};
+            CGColorSpaceRef colorSpace = CGColorSpaceCreateDeviceRGB();
+            CGGradientRef gradient = CGGradientCreateWithColorComponents(colorSpace, components, locations, 3);
+            CGColorSpaceRelease(colorSpace);
+            if (gradient != NULL) {
+                CGContextDrawLinearGradient(context, gradient, CGPointZero, CGPointMake(size, 0), kNilOptions);
+                CGGradientRelease(gradient);
+            }
+        });
         
-        CGRect bounds = CGRectMake(0, 0, size, 16);
-        CGContextClearRect(context, bounds);
-        CGContextClipToRect(context, bounds);
-        
-        UIColor *transparentColor = [UIColor colorWithWhite:1.0 alpha:0.0];
-        UIColor *peakColor = [UIColor colorWithWhite:1.0 alpha:alpha];
-                
-        CGColorRef colors[3] = {
-            CGColorRetain(transparentColor.CGColor),
-            CGColorRetain(peakColor.CGColor),
-            CGColorRetain(transparentColor.CGColor)
-        };
-
-        CFArrayRef colorsArray = CFArrayCreate(kCFAllocatorDefault, (const void **)&colors, 3, NULL);
-        CGFloat locations[3] = {0.0f, 0.5, 1.0};
-
-        CGColorSpaceRef colorSpace = CGColorSpaceCreateDeviceRGB();
-        CGGradientRef gradient = CGGradientCreateWithColors(colorSpace, colorsArray, (CGFloat const *)&locations);
-
-        CGContextDrawLinearGradient(context, gradient, CGPointMake(0, 0), CGPointMake(size, 0), kNilOptions);
-
-        CFRelease(colorsArray);
-        CFRelease(colors[0]);
-        CFRelease(colors[1]);
-
-        CGColorSpaceRelease(colorSpace);
-        CFRelease(gradient);
-        
-        UIImage *image = [UIGraphicsGetImageFromCurrentImageContext() stretchableImageWithLeftCapWidth:25 topCapHeight:25];
-        UIGraphicsEndImageContext();
-        
-        _imageView.backgroundColor = [UIColor colorWithPatternImage:image];
+        if (image != nil) {
+            _imageView.backgroundColor = [UIColor colorWithPatternImage:image];
+        }
     }
     return self;
 }

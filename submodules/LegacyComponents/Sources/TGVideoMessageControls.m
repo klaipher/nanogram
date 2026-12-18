@@ -564,10 +564,6 @@ static CGRect viewFrame(UIView *view)
     [_recordIndicatorView.layer removeAnimationForKey:@"opacity-dot"];
 }
     
-static CGFloat floorToScreenPixels(CGFloat value) {
-    return TGScreenPixelFloor(value);
-}
-
 - (void)layoutSubviews
 {
     if (_slideToCancelLabel != nil)
@@ -584,8 +580,12 @@ static CGFloat floorToScreenPixels(CGFloat value) {
         _sendButton.layer.sublayerTransform = CATransform3DMakeScale(0.7575, 0.7575, 1.0);
         
         CGFloat defaultSendButtonSize = 25.0f;
-        CGFloat defaultOriginX = _sendButton.frame.origin.x + floorToScreenPixels((_sendButton.bounds.size.width - defaultSendButtonSize) / 2.0f);
-        CGFloat defaultOriginY = _sendButton.frame.origin.y + floorToScreenPixels((_sendButton.bounds.size.height - defaultSendButtonSize) / 2.0f);
+        CGFloat scale = self.traitCollection.displayScale;
+        if (scale <= 0.0f) {
+            scale = TGScreenScaling();
+        }
+        CGFloat defaultOriginX = _sendButton.frame.origin.x + CGFloor((_sendButton.bounds.size.width - defaultSendButtonSize) * 0.5f * scale) / scale;
+        CGFloat defaultOriginY = _sendButton.frame.origin.y + CGFloor((_sendButton.bounds.size.height - defaultSendButtonSize) * 0.5f * scale) / scale;
         
         CGRect radialStatusFrame = CGRectMake(defaultOriginX - 4.0f, defaultOriginY - 4.0f, 33.0f, 33.0f);
         

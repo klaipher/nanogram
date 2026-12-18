@@ -29,19 +29,11 @@
 #define TGModernGalleryItemPadding 20.0f
 
 static void adjustFrameRate(CAAnimation *animation, UIView *view) {
-    if (@available(iOS 15.0, *)) {
-        float maxFps = view.window.windowScene.screen.maximumFramesPerSecond;
-        if (maxFps > 61.0f) {
-            float preferredFps = maxFps;
-            if ([animation isKindOfClass:[CABasicAnimation class]]) {
-                CABasicAnimation *basicAnimation = (CABasicAnimation *)animation;
-                if ([basicAnimation.keyPath isEqualToString:@"opacity"]) {
-                    preferredFps = 60.0f;
-                }
-            }
-            animation.preferredFrameRateRange = CAFrameRateRangeMake(30.0, preferredFps, maxFps);
-        }
+    CGFloat maximum = view.window.windowScene.screen.maximumFramesPerSecond;
+    if (maximum <= 61 || ([animation isKindOfClass:[CABasicAnimation class]] && [((CABasicAnimation *)animation).keyPath isEqualToString:@"opacity"])) {
+        return;
     }
+    animation.preferredFrameRateRange = CAFrameRateRangeMake(30, maximum, maximum);
 }
 
 static bool TGModernGalleryViewHasFirstResponder(UIView *view) {

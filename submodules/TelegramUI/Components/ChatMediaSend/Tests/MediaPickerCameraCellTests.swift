@@ -2,6 +2,7 @@ import Foundation
 import UIKit
 import XCTest
 import ChatMediaSend
+import Display
 
 final class MediaPickerCameraCellTests: XCTestCase {
     func testCellBranchSelection() {
@@ -124,7 +125,7 @@ final class MediaPickerCameraCellTests: XCTestCase {
 
         let editor = mediaPickerCameraCellPreviewSize(branch: .editorCamera, layoutWidth: 402.0, screenWidth: 402.0)
         XCTAssertEqual(editor.width, 402.0)
-        XCTAssertEqual(editor.height, floor(402.0 * 1.77778 * UIScreen.main.scale) / UIScreen.main.scale)
+        XCTAssertEqual(editor.height, floor(402.0 * 1.77778 * UIScreenScale) / UIScreenScale)
 
         let landscapeChat = mediaPickerCameraCellPreviewSize(branch: .chatCamera, layoutWidth: 874.0, screenWidth: 402.0)
         XCTAssertEqual(landscapeChat.width, 402.0)

@@ -564,11 +564,12 @@ public func assertNotOnMainThread(_ file: String = #file, line: Int = #line) {
 }
 
 public extension UIImage {
-    func precomposed() -> UIImage {        
-        UIGraphicsBeginImageContextWithOptions(self.size, false, self.scale)
-        self.draw(at: CGPoint())
-        let result = UIGraphicsGetImageFromCurrentImageContext()!
-        UIGraphicsEndImageContext()
+    func precomposed() -> UIImage {
+        guard let result = renderStandardImage(size: self.size, scale: self.scale, draw: { _ in
+            self.draw(at: .zero)
+        }) else {
+            return self
+        }
         if self.capInsets != UIEdgeInsets() {
             return result.resizableImage(withCapInsets: self.capInsets, resizingMode: self.resizingMode)
         }
@@ -578,12 +579,9 @@ public extension UIImage {
     func fixedOrientation() -> UIImage {
         if self.imageOrientation == .up { return self }
         
-        UIGraphicsBeginImageContextWithOptions(self.size, false, self.scale)
-        self.draw(in: CGRect(origin: .zero, size: size))
-        let normalizedImage = UIGraphicsGetImageFromCurrentImageContext()
-        UIGraphicsEndImageContext()
-        
-        return normalizedImage ?? self
+        return renderStandardImage(size: self.size, scale: self.scale) { _ in
+            self.draw(in: CGRect(origin: .zero, size: self.size))
+        } ?? self
     }
 }
 

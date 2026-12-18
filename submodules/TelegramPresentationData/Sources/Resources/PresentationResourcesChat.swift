@@ -311,23 +311,19 @@ public struct PresentationResourcesChat {
     public static func chatInputTextFieldBackgroundImage(_ theme: PresentationTheme) -> UIImage? {
         return theme.image(PresentationResourceKey.chatInputTextFieldBackgroundImage.rawValue, { theme in
             let diameter: CGFloat = 35.0
-            UIGraphicsBeginImageContextWithOptions(CGSize(width: diameter, height: diameter), false, 0.0)
-            let context = UIGraphicsGetCurrentContext()!
-            context.setFillColor(theme.chat.inputPanel.panelBackgroundColor.cgColor)
-            context.fill(CGRect(x: 0.0, y: 0.0, width: diameter, height: diameter))
-            
-            context.setBlendMode(.clear)
-            context.setFillColor(UIColor.clear.cgColor)
-            context.fillEllipse(in: CGRect(x: 0.0, y: 0.0, width: diameter, height: diameter))
-            context.setBlendMode(.normal)
-            context.setStrokeColor(theme.chat.inputPanel.inputStrokeColor.cgColor)
-            let strokeWidth: CGFloat = 0.5
-            context.setLineWidth(strokeWidth)
-            context.strokeEllipse(in: CGRect(x: strokeWidth / 2.0, y: strokeWidth / 2.0, width: diameter - strokeWidth, height: diameter - strokeWidth))
-            let image = UIGraphicsGetImageFromCurrentImageContext()!.stretchableImage(withLeftCapWidth: Int(diameter / 2.0), topCapHeight: Int(diameter / 2.0))
-            UIGraphicsEndImageContext()
-            
-            return image
+            let size = CGSize(width: diameter, height: diameter)
+            let plate = renderStandardImage(size: size) { context in
+                let rect = CGRect(origin: .zero, size: size)
+                context.setFillColor(theme.chat.inputPanel.panelBackgroundColor.cgColor)
+                context.fill(rect)
+                context.setBlendMode(.clear)
+                context.fillEllipse(in: rect)
+                context.setBlendMode(.normal)
+                context.setStrokeColor(theme.chat.inputPanel.inputStrokeColor.cgColor)
+                context.setLineWidth(0.5)
+                context.strokeEllipse(in: rect.insetBy(dx: 0.25, dy: 0.25))
+            }
+            return plate?.stretchableImage(withLeftCapWidth: 17, topCapHeight: 17)
         })
     }
     

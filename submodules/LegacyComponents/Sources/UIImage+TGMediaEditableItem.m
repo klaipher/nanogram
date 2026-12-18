@@ -1,4 +1,5 @@
 #import <LegacyComponents/UIImage+TGMediaEditableItem.h>
+#import "TGImageRenderer.h"
 
 #import <LegacyComponents/LegacyComponents.h>
 
@@ -36,12 +37,10 @@
     
     return [[[SSignal alloc] initWithGenerator:^id<SDisposable>(SSubscriber *subscriber)
     {
-        UIGraphicsBeginImageContextWithOptions(size, true, 0.0f);
-        [self drawInRect:CGRectMake(0, 0, size.width, size.height)];
-        
-        UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
-        UIGraphicsEndImageContext();
-        
+        UIImage *image = TGRenderImage(size, YES, 0.0f, ^(__unused CGContextRef context) {
+            [self drawInRect:CGRectMake(0, 0, size.width, size.height)];
+        });
+
         [subscriber putNext:image];
         [subscriber putCompletion];
         
@@ -55,12 +54,10 @@
     
     return [[[SSignal alloc] initWithGenerator:^id<SDisposable>(SSubscriber *subscriber)
     {
-        UIGraphicsBeginImageContextWithOptions(size, true, 1.0f);
-        [self drawInRect:CGRectMake(0, 0, size.width, size.height)];
-        
-        UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
-        UIGraphicsEndImageContext();
-        
+        UIImage *image = TGRenderImage(size, YES, 1.0f, ^(__unused CGContextRef context) {
+            [self drawInRect:CGRectMake(0, 0, size.width, size.height)];
+        });
+
         [subscriber putNext:image];
         [subscriber putCompletion];
         

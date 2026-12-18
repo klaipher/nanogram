@@ -1,7 +1,28 @@
 import XCTest
+import UIKit
 import AVFoundation
 import CoreVideo
 @testable import MediaEditor
+
+final class MediaEditorGradientImageTests: XCTestCase {
+    func testGradientPreservesPixelDimensionsAndAlpha() throws {
+        let size = CGSize(width: 3, height: 128)
+        let image = try XCTUnwrap(mediaEditorGenerateGradientImage(size: size, colors: [.red, .clear]))
+        let pixels = try XCTUnwrap(image.cgImage)
+        XCTAssertEqual(image.scale, 1)
+        XCTAssertEqual(image.size, size)
+        XCTAssertEqual(pixels.width, 3)
+        XCTAssertEqual(pixels.height, 128)
+        XCTAssertEqual(pixels.bitsPerComponent, 8)
+        XCTAssertTrue([CGImageAlphaInfo.premultipliedFirst, .premultipliedLast, .first, .last].contains(pixels.alphaInfo))
+    }
+
+    func testEmptyAndInvalidInputsReturnNil() {
+        XCTAssertNil(mediaEditorGenerateGradientImage(size: .zero, colors: [.red, .blue]))
+        XCTAssertNil(mediaEditorGenerateGradientImage(size: CGSize(width: CGFloat.infinity, height: 128), colors: [.red, .blue]))
+        XCTAssertNil(mediaEditorGenerateGradientImage(size: CGSize(width: 3, height: 128), colors: []))
+    }
+}
 
 /// Edited videos (stories, edited video messages, avatars) were written without colour tags.
 /// VideoToolbox encodes the composer's BGRA frames with the BT.709 matrix, but Apple's decoders

@@ -1,4 +1,5 @@
 #import <LegacyComponents/TGHacks.h>
+#import "TGImageRenderer.h"
 
 #import "LegacyComponentsInternal.h"
 #import <LegacyComponents/TGAnimationBlockDelegate.h>
@@ -145,13 +146,10 @@ void InjectInstanceMethodFromAnotherClass(Class toClass, Class fromClass, SEL fr
 
 - (UIView *)TG_snapshotViewAfterScreenUpdates:(BOOL)__unused afterUpdates
 {
-    UIGraphicsBeginImageContextWithOptions(self.bounds.size, self.opaque, 0.0f);
-    
-    [self.layer renderInContext:UIGraphicsGetCurrentContext()];
-    
-    UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    
+    UIImage *image = TGRenderImage(self.bounds.size, self.opaque, self.traitCollection.displayScale, ^(CGContextRef context) {
+        [self.layer renderInContext:context];
+    });
+
     if (image != nil)
         return [[UIImageView alloc] initWithImage:image];
     

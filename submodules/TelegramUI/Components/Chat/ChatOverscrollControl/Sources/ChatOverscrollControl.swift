@@ -145,21 +145,14 @@ final class RadialProgressComponent: Component {
                 context.restoreGState()
             }
 
-            if #available(iOS 10.0, *) {
-                let renderer = UIGraphicsImageRenderer(bounds: CGRect(origin: CGPoint(), size: availableSize))
-                let image = renderer.image { context in
-                    UIGraphicsPushContext(context.cgContext)
-                    draw(context: context.cgContext)
-                    UIGraphicsPopContext()
-                }
-                self.layer.contents = image.cgImage
-            } else {
-                UIGraphicsBeginImageContextWithOptions(availableSize, false, 0.0)
-                draw(context: UIGraphicsGetCurrentContext()!)
-                self.layer.contents = UIGraphicsGetImageFromCurrentImageContext()?.cgImage
-                UIGraphicsEndImageContext()
+            guard availableSize.width.isFinite, availableSize.height.isFinite, availableSize.width > 0, availableSize.height > 0 else {
+                self.layer.contents = nil
+                return .zero
             }
-
+            let image = UIGraphicsImageRenderer(size: availableSize).image { context in
+                draw(context: context.cgContext)
+            }
+            self.layer.contents = image.cgImage
             return availableSize
         }
     }
@@ -261,20 +254,14 @@ final class CheckComponent: Component {
                 context.restoreGState()
             }
 
-            if #available(iOS 10.0, *) {
-                let renderer = UIGraphicsImageRenderer(bounds: CGRect(origin: CGPoint(), size: size))
-                let image = renderer.image { context in
-                    UIGraphicsPushContext(context.cgContext)
-                    draw(context: context.cgContext)
-                    UIGraphicsPopContext()
-                }
-                self.layer.contents = image.cgImage
-            } else {
-                UIGraphicsBeginImageContextWithOptions(size, false, 0.0)
-                draw(context: UIGraphicsGetCurrentContext()!)
-                self.layer.contents = UIGraphicsGetImageFromCurrentImageContext()?.cgImage
-                UIGraphicsEndImageContext()
+            guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0 else {
+                self.layer.contents = nil
+                return
             }
+            let image = UIGraphicsImageRenderer(size: size).image { context in
+                draw(context: context.cgContext)
+            }
+            self.layer.contents = image.cgImage
         }
 
         func update(component: CheckComponent, availableSize: CGSize, transition: ComponentTransition) -> CGSize {

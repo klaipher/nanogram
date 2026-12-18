@@ -1,4 +1,5 @@
 #import "TGAttachmentPhotoCell.h"
+#import "TGImageRenderer.h"
 #import <LegacyComponents/TGModernGalleryTransitionView.h>
 
 NSString *const TGAttachmentPhotoCellIdentifier = @"AttachmentPhotoCell";
@@ -11,6 +12,9 @@ NSString *const TGAttachmentPhotoCellIdentifier = @"AttachmentPhotoCell";
 
 - (UIImage *)transitionImage
 {
+    if (!TGDrawableSize(self.imageView.image.size) || !TGDrawableSize(self.frame.size)) {
+        return nil;
+    }
     CGFloat scale = 1.0f;
     CGSize scaledBoundsSize = CGSizeZero;
     CGSize scaledImageSize = CGSizeZero;
@@ -43,21 +47,15 @@ NSString *const TGAttachmentPhotoCellIdentifier = @"AttachmentPhotoCell";
     }
     
     CGRect rect = self.bounds;
-    UIGraphicsBeginImageContextWithOptions(rect.size, false, 0.0f);
-    
-    CGContextRef context = UIGraphicsGetCurrentContext();
-    [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, self.frame.size.width, self.frame.size.height) cornerRadius:TGAttachmentMenuCellCornerRadius] addClip];
-    
-    CGContextScaleCTM(context, scale, scale);
-    [self.imageView.image drawInRect:CGRectMake((scaledBoundsSize.width - self.imageView.image.size.width) / 2,
-                                                (scaledBoundsSize.height - self.imageView.image.size.height) / 2,
-                                                self.imageView.image.size.width,
-                                                self.imageView.image.size.height)];
-    
-    UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    
-    return image;
+    return TGRenderImage(rect.size, NO, self.traitCollection.displayScale, ^(CGContextRef context) {
+        [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, self.frame.size.width, self.frame.size.height) cornerRadius:TGAttachmentMenuCellCornerRadius] addClip];
+
+        CGContextScaleCTM(context, scale, scale);
+        [self.imageView.image drawInRect:CGRectMake((scaledBoundsSize.width - self.imageView.image.size.width) / 2,
+                                                    (scaledBoundsSize.height - self.imageView.image.size.height) / 2,
+                                                    self.imageView.image.size.width,
+                                                    self.imageView.image.size.height)];
+    });
 }
 
 @end

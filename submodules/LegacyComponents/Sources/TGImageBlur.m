@@ -1,4 +1,5 @@
 #import <LegacyComponents/TGImageBlur.h>
+#import "TGImageRenderer.h"
 
 #import "LegacyComponentsInternal.h"
 #import <LegacyComponents/LegacyComponentsGlobals.h>
@@ -1010,27 +1011,19 @@ static int16_t *secretMatrix(int32_t *outDivisor)
 
 UIImage *TGAverageColorImage(UIColor *color)
 {
-    UIGraphicsBeginImageContextWithOptions(CGSizeMake(1.0f, 1.0f), true, 1.0f);
-    CGContextRef context = UIGraphicsGetCurrentContext();
-    CGContextSetFillColorWithColor(context, [color CGColor]);
-    CGContextFillRect(context, CGRectMake(0.0f, 0.0f, 1.0f, 1.0f));
-    UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    
-    return image;
+    return TGRenderImage(CGSizeMake(1.0f, 1.0f), YES, 1.0f, ^(CGContextRef context) {
+        CGContextSetFillColorWithColor(context, color.CGColor);
+        CGContextFillRect(context, CGRectMake(0.0f, 0.0f, 1.0f, 1.0f));
+    });
 }
 
 UIImage *TGAverageColorRoundImage(UIColor *color, CGSize size)
 {
-    UIGraphicsBeginImageContextWithOptions(CGSizeMake(size.width, size.height), false, 0.0f);
-    CGContextRef context = UIGraphicsGetCurrentContext();
-    CGContextSetFillColorWithColor(context, [color CGColor]);
-    CGContextFillRect(context, CGRectMake(0.0f, 0.0f, 1.0f, 1.0f));
-    CGContextFillEllipseInRect(context, CGRectMake(0.0f, 0.0f, size.width, size.height));
-    UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    
-    return image;
+    return TGRenderImage(size, NO, 0.0f, ^(CGContextRef context) {
+        CGContextSetFillColorWithColor(context, color.CGColor);
+        CGContextFillRect(context, CGRectMake(0.0f, 0.0f, 1.0f, 1.0f));
+        CGContextFillEllipseInRect(context, CGRectMake(0.0f, 0.0f, size.width, size.height));
+    });
 }
 
 UIImage *TGAverageColorAttachmentImage(UIColor *color, bool attachmentBorder, int position)
@@ -1085,30 +1078,6 @@ UIImage *TGAverageColorAttachmentWithCornerRadiusImage(UIColor *color, bool atta
     
     CGContextRelease(targetContext);
     free(targetMemory);
-    
-    /*CGFloat matrix[16];
-    int32_t divisor = 256;
-    int16_t *integerMatrix = brightenMatrix(&divisor);
-    
-    for (int i = 0; i < 16; i++)
-    {
-        matrix[i] = integerMatrix[i] / (CGFloat)divisor;
-    }
-    
-    CGFloat vector[4];
-    [color getRed:&vector[3] green:&vector[2] blue:&vector[1] alpha:&vector[0]];
-    
-    CGFloat resultColor[4];
-    matrixVectorMul(matrix, vector, resultColor);
-    
-    UIImage *genericCircleImage = nil;
-    UIGraphicsBeginImageContextWithOptions(CGSizeMake(50.0f, 50.0f), false, scale);
-    CGContextRef circleContext = UIGraphicsGetCurrentContext();
-    CGContextSetFillColorWithColor(circleContext, [[UIColor alloc] initWithRed:vector[3] green:vector[2] blue:vector[1] alpha:vector[0]].CGColor);
-    CGContextFillEllipseInRect(circleContext, CGRectMake(0.0f, 0.0f, 50.0f, 50.0f));
-    genericCircleImage = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    [image setActionCircleImage:genericCircleImage];*/
     
     return image;
 }

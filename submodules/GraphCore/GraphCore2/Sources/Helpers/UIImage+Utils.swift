@@ -45,11 +45,15 @@ internal let deviceColorSpace: CGColorSpace = {
 }()
 #endif
 
+#if !os(macOS)
+private let graphRendererScale = UIGraphicsImageRendererFormat.preferred().scale
+#endif
+
 var deviceScale: CGFloat {
     #if os(macOS)
     return NSScreen.main?.backingScaleFactor ?? 1.0
     #else
-    return UIScreen.main.scale
+    return graphRendererScale
     #endif
 }
 

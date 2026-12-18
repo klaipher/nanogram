@@ -1,4 +1,5 @@
 #import <LegacyComponents/TGAttachmentCameraView.h>
+#import "TGImageRenderer.h"
 #import <LegacyComponents/TGImageUtils.h>
 
 #import "LegacyComponentsInternal.h"
@@ -82,20 +83,15 @@
             {
                 CGRect rect = CGRectMake(0, 0, TGAttachmentMenuCellCornerRadius * 2 + 1.0f, TGAttachmentMenuCellCornerRadius * 2 + 1.0f);
                 
-                UIGraphicsBeginImageContextWithOptions(rect.size, false, 0);
-                CGContextRef context = UIGraphicsGetCurrentContext();
-                
-                CGContextSetFillColorWithColor(context, [UIColor whiteColor].CGColor);
-                CGContextFillRect(context, rect);
-                
-                CGContextSetBlendMode(context, kCGBlendModeClear);
-                
-                CGContextSetFillColorWithColor(context, [UIColor clearColor].CGColor);
-                CGContextFillEllipseInRect(context, rect);
-                
-                cornersImage = [UIGraphicsGetImageFromCurrentImageContext() resizableImageWithCapInsets:UIEdgeInsetsMake(TGAttachmentMenuCellCornerRadius, TGAttachmentMenuCellCornerRadius, TGAttachmentMenuCellCornerRadius, TGAttachmentMenuCellCornerRadius)];
-                
-                UIGraphicsEndImageContext();
+                cornersImage = [TGRenderImage(rect.size, NO, 0, ^(CGContextRef context) {
+                    CGContextSetFillColorWithColor(context, [UIColor whiteColor].CGColor);
+                    CGContextFillRect(context, rect);
+
+                    CGContextSetBlendMode(context, kCGBlendModeClear);
+
+                    CGContextSetFillColorWithColor(context, [UIColor clearColor].CGColor);
+                    CGContextFillEllipseInRect(context, rect);
+                }) resizableImageWithCapInsets:UIEdgeInsetsMake(TGAttachmentMenuCellCornerRadius, TGAttachmentMenuCellCornerRadius, TGAttachmentMenuCellCornerRadius, TGAttachmentMenuCellCornerRadius)];
             });
             
             _cornersView = [[UIImageView alloc] initWithImage:cornersImage];

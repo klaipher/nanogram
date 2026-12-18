@@ -7,20 +7,6 @@ import Display
 import CoreSpotlight
 import UniformTypeIdentifiers
 
-private let roundCorners = { () -> UIImage in
-    let diameter: CGFloat = 60.0
-    UIGraphicsBeginImageContextWithOptions(CGSize(width: diameter, height: diameter), false, 0.0)
-    let context = UIGraphicsGetCurrentContext()!
-    context.setBlendMode(.copy)
-    context.setFillColor(UIColor.black.cgColor)
-    context.fill(CGRect(origin: CGPoint(), size: CGSize(width: diameter, height: diameter)))
-    context.setFillColor(UIColor.clear.cgColor)
-    context.fillEllipse(in: CGRect(origin: CGPoint(), size: CGSize(width: diameter, height: diameter)))
-    let image = UIGraphicsGetImageFromCurrentImageContext()!.stretchableImage(withLeftCapWidth: Int(diameter / 2.0), topCapHeight: Int(diameter / 2.0))
-    UIGraphicsEndImageContext()
-    return image
-}()
-
 private struct SpotlightIndexStorageItem: Codable, Equatable {
     var firstName: String
     var lastName: String
@@ -135,13 +121,13 @@ private final class SpotlightIndexStorage {
                     let avatarPath = path + "/avatar.png"
                     let _ = try? FileManager.default.removeItem(atPath: avatarPath)
                     
-                    if let updatedAvatarSourcePathValue = updatedAvatarSourcePath, let avatarData = try? Data(contentsOf: URL(fileURLWithPath: self.appBasePath + "/" + updatedAvatarSourcePathValue)), let image = UIImage(data: avatarData) {
+                    if let updatedAvatarSourcePathValue = updatedAvatarSourcePath, let avatarData = try? Data(contentsOf: URL(fileURLWithPath: self.appBasePath + "/" + updatedAvatarSourcePathValue)), let image = UIImage(data: avatarData)?.cgImage, let mask = avatarCornerMask(diameter: 60) {
                         let size = CGSize(width: 120.0, height: 120.0)
                         if let context = DrawingContext(size: size, scale: 1.0, clear: true) {
                             context.withFlippedContext { c in
-                                c.draw(image.cgImage!, in: CGRect(origin: CGPoint(), size: size))
+                                c.draw(image, in: CGRect(origin: CGPoint(), size: size))
                                 c.setBlendMode(.destinationOut)
-                                c.draw(roundCorners.cgImage!, in: CGRect(origin: CGPoint(), size: size))
+                                c.draw(mask, in: CGRect(origin: CGPoint(), size: size))
                             }
                             if let resultImage = context.generateImage(), let resultData = resultImage.pngData(), let _ = try? resultData.write(to: URL(fileURLWithPath: avatarPath)) {
                                 resolvedAvatarPath = avatarPath

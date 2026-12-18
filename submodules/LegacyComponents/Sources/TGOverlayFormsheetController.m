@@ -30,8 +30,7 @@ const CGSize TGOverlayFormsheetControllerReferenceSize = { 540.0f, 620.0f };
         [self.view addSubview:_dimView];
         
         _wrapperView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, TGOverlayFormsheetControllerReferenceSize.width, TGOverlayFormsheetControllerReferenceSize.height)];
-        CGFloat displayScale = self.view.traitCollection.displayScale;
-        _wrapperView.layer.rasterizationScale = displayScale > 0 ? displayScale : UIGraphicsImageRendererFormat.preferredFormat.scale;
+        _wrapperView.layer.rasterizationScale = (self.view.traitCollection.displayScale > 0 ? self.view.traitCollection.displayScale : UIGraphicsImageRendererFormat.preferredFormat.scale);
         [self.view addSubview:_wrapperView];
         
         _contentView = [[UIView alloc] initWithFrame:_wrapperView.bounds];

@@ -1,4 +1,5 @@
 #import "TGMediaAssetsGifCell.h"
+#import "TGMediaPickerShadow.h"
 
 #import "LegacyComponentsInternal.h"
 #import <LegacyComponents/TGFont.h>
@@ -19,40 +20,8 @@ NSString *const TGMediaAssetsGifCellKind = @"TGMediaAssetsGifCellKind";
     self = [super initWithFrame:frame];
     if (self != nil)
     {
-        static UIImage *shadowImage = nil;
-        static dispatch_once_t onceToken;
-        dispatch_once(&onceToken, ^
-        {
-            UIGraphicsBeginImageContextWithOptions(CGSizeMake(1.0f, 20.0f), false, 0.0f);
-            CGContextRef context = UIGraphicsGetCurrentContext();
-            
-            CGColorRef colors[2] = {
-                CGColorRetain(UIColorRGBA(0x000000, 0.0f).CGColor),
-                CGColorRetain(UIColorRGBA(0x000000, 0.8f).CGColor)
-            };
-            
-            CFArrayRef colorsArray = CFArrayCreate(kCFAllocatorDefault, (const void **)&colors, 2, NULL);
-            CGFloat locations[2] = {0.0f, 1.0f};
-            
-            CGColorSpaceRef colorSpace = CGColorSpaceCreateDeviceRGB();
-            CGGradientRef gradient = CGGradientCreateWithColors(colorSpace, colorsArray, (CGFloat const *)&locations);
-            
-            CFRelease(colorsArray);
-            CFRelease(colors[0]);
-            CFRelease(colors[1]);
-            
-            CGColorSpaceRelease(colorSpace);
-            
-            CGContextDrawLinearGradient(context, gradient, CGPointMake(0.0f, 0.0f), CGPointMake(0.0f, 20.0f), 0);
-            
-            CFRelease(gradient);
-            
-            shadowImage = UIGraphicsGetImageFromCurrentImageContext();
-            UIGraphicsEndImageContext();
-        });
-        
         _shadowView = [[UIImageView alloc] initWithFrame:CGRectMake(0, frame.size.height - 20, frame.size.width, 20)];
-        _shadowView.image = shadowImage;
+        _shadowView.image = TGMediaPickerShadowImage();
         [self addSubview:_shadowView];
         
         _typeLabel = [[UILabel alloc] init];

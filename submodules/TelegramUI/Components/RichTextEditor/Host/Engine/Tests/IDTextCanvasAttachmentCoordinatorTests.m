@@ -52,9 +52,13 @@ static NSString * const IDDemoAttachmentUTI = @"com.inputdec.demo.attachment";
 static void IDTask5DrawView(UIView *view) {
     CGSize size = CGSizeMake(MAX(CGRectGetWidth(view.bounds), 1),
                              MAX(CGRectGetHeight(view.bounds), 1));
-    UIGraphicsBeginImageContextWithOptions(size, NO, 1.0);
-    [view drawRect:view.bounds];
-    UIGraphicsEndImageContext();
+    UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
+    format.scale = 1.0;
+    format.preferredRange = UIGraphicsImageRendererFormatRangeStandard;
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:size format:format];
+    [renderer runDrawingActions:^(UIGraphicsImageRendererContext *context) {
+        [view drawRect:view.bounds];
+    } completionActions:nil error:NULL];
 }
 
 @interface IDTask5WindowHost : NSObject

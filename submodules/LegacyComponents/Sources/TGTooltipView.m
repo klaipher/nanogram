@@ -176,8 +176,7 @@
     
     self.transform = transform;
     
-    CGFloat displayScale = view.traitCollection.displayScale;
-    self.layer.rasterizationScale = displayScale > 0 ? displayScale : TGScreenScaling();
+    self.layer.rasterizationScale = (self.traitCollection.displayScale > 0 ? self.traitCollection.displayScale : TGScreenScaling());
     self.layer.shouldRasterize = true;
     
     self.alpha = 1.0f;

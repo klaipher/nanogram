@@ -885,18 +885,22 @@ static NSDictionary<NSString *, id> *IDStockInlinePredictionObservation(
 @end
 
 @interface IDStockOracleAppDelegate : UIResponder <UIApplicationDelegate>
+@end
+
+@implementation IDStockOracleAppDelegate
+@end
+
+@interface IDStockOracleSceneDelegate : UIResponder <UIWindowSceneDelegate>
 @property(nonatomic, strong) UIWindow *window;
 @property(nonatomic, strong) UITextView *editor;
 @property(nonatomic, strong) UITextField *releaseResponder;
 @property(nonatomic, strong) IDStockAutocorrectionObserver *autocorrectionObserver;
 @end
 
-@implementation IDStockOracleAppDelegate
+@implementation IDStockOracleSceneDelegate
 
-- (BOOL)application:(UIApplication *)application
-    didFinishLaunchingWithOptions:(NSDictionary<UIApplicationLaunchOptionsKey, id> *)options {
-    (void)application;
-    (void)options;
+- (void)scene:(UIScene *)scene willConnectToSession:(UISceneSession *)session options:(UISceneConnectionOptions *)options {
+    if (![scene isKindOfClass:UIWindowScene.class]) return;
     CGRect editorFrame = CGRectFromString(NSProcessInfo.processInfo.environment[@"IDStockEditorFrame"]);
     if (CGRectIsEmpty(editorFrame) || CGRectIsNull(editorFrame) || CGRectIsInfinite(editorFrame)) {
         editorFrame = CGRectMake(16, 198, 370, 360);
@@ -1294,7 +1298,10 @@ static NSDictionary<NSString *, id> *IDStockInlinePredictionObservation(
                       immediateReleaseStatus,
                       exactReleaseStatus, postLiftReleaseStatus];
                 UIWindow *oldWindow = weakSelf.window;
-                UIWindow *releasedWindow = [[UIWindow alloc] initWithFrame:oldWindow.bounds];
+                UIWindowScene *activeScene = oldWindow.windowScene;
+                if (!activeScene) return;
+                UIWindow *releasedWindow = [[UIWindow alloc] initWithWindowScene:activeScene];
+                releasedWindow.frame = oldWindow.bounds;
                 releasedWindow.rootViewController = releasedController;
                 weakSelf.window = releasedWindow;
                 [releasedWindow makeKeyAndVisible];
@@ -1412,7 +1419,7 @@ static NSDictionary<NSString *, id> *IDStockInlinePredictionObservation(
         controller.view.accessibilityElements = @[status, editor];
     }
 
-    self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
+    self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene];
     self.window.rootViewController = controller;
     [self.window makeKeyAndVisible];
     [editor becomeFirstResponder];
@@ -1439,7 +1446,6 @@ static NSDictionary<NSString *, id> *IDStockInlinePredictionObservation(
             [editor layoutIfNeeded];
         });
     }
-    return YES;
 }
 
 @end

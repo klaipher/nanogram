@@ -1,3 +1,4 @@
+#import "TGImageRenderer.h"
 #import <LegacyComponents/TGCameraShutterButton.h>
 #import <LegacyComponents/TGImageUtils.h>
 
@@ -34,17 +35,13 @@
         UIImage *ringImage = ringImages[key];
         if (ringImage == nil)
         {
-            UIGraphicsBeginImageContextWithOptions(CGSizeMake(frame.size.width, frame.size.height), false, 0.0f);
-            CGContextRef context = UIGraphicsGetCurrentContext();
-            
-            CGFloat thickness = 4.0 - TGScreenPixel;
-            
-            CGContextSetStrokeColorWithColor(context, [TGCameraInterfaceAssets normalColor].CGColor);
-            CGContextSetLineWidth(context, thickness);
-            CGContextStrokeEllipseInRect(context, CGRectMake(thickness / 2.0f, thickness / 2.0f, frame.size.width - thickness, frame.size.height - thickness));
-            
-            ringImage = UIGraphicsGetImageFromCurrentImageContext();
-            UIGraphicsEndImageContext();
+            ringImage = TGRenderImage(CGSizeMake(frame.size.width, frame.size.height), false, 0.0f, ^(CGContextRef context) {
+                CGFloat thickness = 4.0 - TGScreenPixel;
+
+                CGContextSetStrokeColorWithColor(context, [TGCameraInterfaceAssets normalColor].CGColor);
+                CGContextSetLineWidth(context, thickness);
+                CGContextStrokeEllipseInRect(context, CGRectMake(thickness / 2.0f, thickness / 2.0f, frame.size.width - thickness, frame.size.height - thickness));
+            });
             
             ringImages[key] = ringImage;
         }

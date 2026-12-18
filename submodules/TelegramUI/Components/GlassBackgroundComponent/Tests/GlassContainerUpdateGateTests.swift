@@ -3,6 +3,22 @@ import UIKit
 @testable import GlassBackgroundComponent
 
 final class GlassContainerUpdateGateTests: XCTestCase {
+    func testNativeEffectDoesNotDependOnGeometryOrInnerPlate() {
+        let first = GlassBackgroundView.Params(shape: .roundedRect(cornerRadius: 12), isDark: false, tintColor: .init(kind: .untinted), isInteractive: true, isVisible: true)
+        func next(_ tint: GlassBackgroundView.TintColor.Kind, dark: Bool = false, interactive: Bool = true, visible: Bool = true) -> GlassBackgroundView.Params {
+            GlassBackgroundView.Params(shape: .roundedRect(cornerRadius: 24), isDark: dark, tintColor: .init(kind: tint, innerColor: .blue), isInteractive: interactive, isVisible: visible)
+        }
+        XCTAssertTrue(first.needsEffect(after: nil))
+        XCTAssertFalse(next(.untinted).needsEffect(after: first))
+        XCTAssertTrue(next(.clear).needsEffect(after: first))
+        XCTAssertTrue(next(.panel).needsEffect(after: first))
+        XCTAssertTrue(next(.untinted, dark: true).needsEffect(after: first))
+        XCTAssertTrue(next(.untinted, interactive: false).needsEffect(after: first))
+        XCTAssertTrue(next(.untinted, visible: false).needsEffect(after: first))
+        XCTAssertTrue(first.needsEffect(after: next(.untinted, visible: false)))
+        XCTAssertFalse(next(.clear, visible: false).needsEffect(after: next(.panel, visible: false)))
+    }
+
     func testFirstUpdateAppliesEverything() {
         let changes = GlassContainerUpdateGate.changes(applied: nil, size: CGSize(width: 40.0, height: 40.0), isDark: false)
         XCTAssertTrue(changes.size)

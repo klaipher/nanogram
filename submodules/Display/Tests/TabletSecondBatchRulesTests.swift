@@ -14,6 +14,12 @@ final class TabletSecondBatchRulesTests: XCTestCase {
         return SystemEnergyConditions(thermalState: thermal, isLowPowerModeEnabled: lowPower, prefersReducedResourceUsage: reduced)
     }
 
+    func testDecelerationHintRespectsDisplayAndPower() {
+        XCTAssertNil(listDecelerationRate(maximum: 60, reduced: false))
+        XCTAssertNil(listDecelerationRate(maximum: 120, reduced: true))
+        XCTAssertEqual(listDecelerationRate(maximum: 120, reduced: false), CAFrameRateRange(minimum: 30, maximum: 120, preferred: 120))
+    }
+
     func test_eachSystemSignalRequestsEnergySaving() {
         XCTAssertFalse(systemRequestsEnergySaving(self.conditions()))
         XCTAssertFalse(systemRequestsEnergySaving(self.conditions(thermal: .fair)))

@@ -83,6 +83,10 @@ public func staticGlassCapturedTint(color: UIColor, isDark: Bool) -> String? {
     guard color.getRed(&r, green: &g, blue: &b, alpha: &a) else {
         return nil
     }
+    return staticGlassCapturedTint(r: r, g: g, b: b, a: a, isDark: isDark)
+}
+
+func staticGlassCapturedTint(r: CGFloat, g: CGFloat, b: CGFloat, a: CGFloat, isDark: Bool) -> String? {
     func near(_ x: CGFloat, _ y: CGFloat) -> Bool {
         return abs(x - y) < 0.01
     }
@@ -179,7 +183,7 @@ public func staticGlassCapsuleDistanceAndNormal(_ point: CGPoint, frame: CGRect)
 }
 
 /// A decoded asset (`Tools/make_static_glass.py` describes the format).
-public struct StaticGlassAssetData {
+public struct StaticGlassAssetData: Sendable {
     public let width: Int
     public let height: Int
     public let scale: Int
@@ -204,6 +208,10 @@ public struct StaticGlassAssetData {
         self.scale = Int(bytes[8])
         self.frame = CGRect(x: u16(9), y: u16(11), width: u16(13), height: u16(15))
         self.capInsets = UIEdgeInsets(top: CGFloat(u16(19)), left: CGFloat(u16(17)), bottom: CGFloat(u16(23)), right: CGFloat(u16(21)))
+        guard self.scale > 0, !self.frame.isEmpty, self.frame.maxX <= CGFloat(self.width), self.frame.maxY <= CGFloat(self.height),
+              self.capInsets.left + self.capInsets.right < CGFloat(self.width), self.capInsets.top + self.capInsets.bottom < CGFloat(self.height) else {
+            return nil
+        }
         guard let pixels = try? (data.subdata(in: headerLength ..< data.count) as NSData).decompressed(using: .zlib) as Data, pixels.count == self.width * self.height * 4 else {
             return nil
         }

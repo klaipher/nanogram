@@ -1,4 +1,5 @@
 #import "TGMediaPickerGalleryVideoTrimView.h"
+#import "TGImageRenderer.h"
 
 #import "LegacyComponentsInternal.h"
 
@@ -46,31 +47,25 @@
         static UIImage *border;
         dispatch_once(&onceToken, ^
         {
-            UIGraphicsBeginImageContextWithOptions(CGSizeMake(12.0f, 40.0f), false, 0.0f);
-            CGContextRef context = UIGraphicsGetCurrentContext();
+            handle = TGRenderImage(CGSizeMake(12.0f, 40.0f), NO, 0, ^(CGContextRef context) {
+                CGContextSetFillColorWithColor(context, normalColor.CGColor);
+                UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, 40, 40) cornerRadius:9.0];
+                CGContextAddPath(context, path.CGPath);
+                CGContextFillPath(context);
+
+                CGContextSetBlendMode(context, kCGBlendModeClear);
+
+                CGContextSetFillColorWithColor(context, [UIColor clearColor].CGColor);
+                path = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(11.0f, 1.0f + TGSeparatorHeight(), 20, 40.0f - (1.0f + TGSeparatorHeight()) * 2.0) cornerRadius:2.0];
+                CGContextAddPath(context, path.CGPath);
+                CGContextFillPath(context);
+            });
             
-            CGContextSetFillColorWithColor(context, normalColor.CGColor);
-            UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, 40, 40) cornerRadius:9.0];
-            CGContextAddPath(context, path.CGPath);
-            CGContextFillPath(context);
-            
-            CGContextSetBlendMode(context, kCGBlendModeClear);
-            
-            CGContextSetFillColorWithColor(context, [UIColor clearColor].CGColor);
-            path = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(11.0f, 1.0f + TGSeparatorHeight(), 20, 40.0f - (1.0f + TGSeparatorHeight()) * 2.0) cornerRadius:2.0];
-            CGContextAddPath(context, path.CGPath);
-            CGContextFillPath(context);
-            
-            handle = UIGraphicsGetImageFromCurrentImageContext();
-            UIGraphicsEndImageContext();
-            
-            UIGraphicsBeginImageContextWithOptions(CGSizeMake(1.0f, 40.0f), false, 0.0f);
-            context = UIGraphicsGetCurrentContext();
-            CGContextSetFillColorWithColor(context, normalColor.CGColor);
-            CGContextFillRect(context, CGRectMake(0, 0, 1, 1.0 + TGSeparatorHeight()));
-            CGContextFillRect(context, CGRectMake(0, 40.0 - 1.0 - TGSeparatorHeight(), 1, 1.0 + TGSeparatorHeight()));
-            border = UIGraphicsGetImageFromCurrentImageContext();
-            UIGraphicsEndImageContext();
+            border = TGRenderImage(CGSizeMake(1.0f, 40.0f), NO, 0, ^(CGContextRef context) {
+                CGContextSetFillColorWithColor(context, normalColor.CGColor);
+                CGContextFillRect(context, CGRectMake(0, 0, 1, 1.0 + TGSeparatorHeight()));
+                CGContextFillRect(context, CGRectMake(0, 40.0 - 1.0 - TGSeparatorHeight(), 1, 1.0 + TGSeparatorHeight()));
+            });
         });
         
         UIImage *leftImage = handle;

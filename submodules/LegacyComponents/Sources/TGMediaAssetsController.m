@@ -1,4 +1,5 @@
 #import <LegacyComponents/LegacyComponents.h>
+#import "TGImageRenderer.h"
 #import "TGMediaAssetsPickerController.h"
 
 #import <Photos/Photos.h>
@@ -1026,14 +1027,10 @@ static TGVideoEditAdjustments *TGMediaAssetsPatchedLivePhotoAdjustments(PGPhotoE
     static UIImage *blankImage;
     dispatch_once(&onceToken, ^
     {
-        UIGraphicsBeginImageContextWithOptions(CGSizeMake(1, 1), true, 0.0f);
-        
-        CGContextRef context = UIGraphicsGetCurrentContext();
-        CGContextSetFillColorWithColor(context, [UIColor blackColor].CGColor);
-        CGContextFillRect(context, CGRectMake(0, 0, 1, 1));
-        
-        blankImage = UIGraphicsGetImageFromCurrentImageContext();
-        UIGraphicsEndImageContext();
+        blankImage = TGRenderImage(CGSizeMake(1, 1), YES, 0.0f, ^(CGContextRef context) {
+            CGContextSetFillColorWithColor(context, [UIColor blackColor].CGColor);
+            CGContextFillRect(context, CGRectMake(0, 0, 1, 1));
+        });
     });
     
     CGSize fallbackThumbnailImageSize = CGSizeMake(256, 256);

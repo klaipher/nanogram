@@ -1,3 +1,4 @@
+#import "TGImageRenderer.h"
 #import <LegacyComponents/TGPhotoEditorInterfaceAssets.h>
 
 #import "LegacyComponentsInternal.h"
@@ -124,13 +125,10 @@
     dispatch_once(&onceToken, ^
     {
         CGRect rect = CGRectMake(0, 0, 40.0f, 40.0f);
-        UIGraphicsBeginImageContextWithOptions(rect.size, false, 0);
-        CGContextRef context = UIGraphicsGetCurrentContext();
-        CGContextSetFillColorWithColor(context, UIColorRGBA(0x000000, 0.5f).CGColor);
-        CGContextFillEllipseInRect(context, rect);
-        
-        muteBackground = UIGraphicsGetImageFromCurrentImageContext();
-        UIGraphicsEndImageContext();
+        muteBackground = TGRenderImage(rect.size, false, 0, ^(CGContextRef context) {
+            CGContextSetFillColorWithColor(context, UIColorRGBA(0x000000, 0.5f).CGColor);
+            CGContextFillEllipseInRect(context, rect);
+        });
     });
     return muteBackground;
 }
@@ -171,21 +169,18 @@
     static UIImage *backgroundImage;
     dispatch_once(&onceToken, ^
     {
-        UIGraphicsBeginImageContextWithOptions(CGSizeMake(38.0f, 38.0f), false, 0.0f);
-        CGContextRef context = UIGraphicsGetCurrentContext();
-        CGContextSetFillColorWithColor(context, UIColorRGBA(0x000000, 0.5f).CGColor);
-        
-        CGContextFillEllipseInRect(context, CGRectMake(3.5f, 1.0f, 31.0f, 31.0f));
-        
-        CGFloat lineWidth = 1.5f;
-        if (TGScreenScaling() == 3.0f)
-            lineWidth = 5.0f / 3.0f;
-        CGContextSetLineWidth(context, lineWidth);
-        CGContextSetStrokeColorWithColor(context, [UIColor whiteColor].CGColor);
-        CGContextStrokeEllipseInRect(context, CGRectMake(3.0f, 1.0f, 31.0f, 31.0f));
-        
-        backgroundImage = [UIGraphicsGetImageFromCurrentImageContext() resizableImageWithCapInsets:UIEdgeInsetsMake(38.0f / 4.0f, 38.0f / 4.0f, 38.0f / 4.0f, 38.0f / 4.0f)];
-        UIGraphicsEndImageContext();
+        backgroundImage = [TGRenderImage(CGSizeMake(38.0f, 38.0f), false, 0.0f, ^(CGContextRef context) {
+            CGContextSetFillColorWithColor(context, UIColorRGBA(0x000000, 0.5f).CGColor);
+
+            CGContextFillEllipseInRect(context, CGRectMake(3.5f, 1.0f, 31.0f, 31.0f));
+
+            CGFloat lineWidth = 1.5f;
+            if (TGScreenScaling() == 3.0f)
+                lineWidth = 5.0f / 3.0f;
+            CGContextSetLineWidth(context, lineWidth);
+            CGContextSetStrokeColorWithColor(context, [UIColor whiteColor].CGColor);
+            CGContextStrokeEllipseInRect(context, CGRectMake(3.0f, 1.0f, 31.0f, 31.0f));
+        }) resizableImageWithCapInsets:UIEdgeInsetsMake(38.0f / 4.0f, 38.0f / 4.0f, 38.0f / 4.0f, 38.0f / 4.0f)];
     });
     return backgroundImage;
 }
@@ -196,21 +191,18 @@
     static UIImage *backgroundImage;
     dispatch_once(&onceToken, ^
     {
-        UIGraphicsBeginImageContextWithOptions(CGSizeMake(38.0f, 38.0f), false, 0.0f);
-        CGContextRef context = UIGraphicsGetCurrentContext();
-        CGContextSetFillColorWithColor(context, UIColorRGBA(0x000000, 0.5f).CGColor);
-        
-        CGContextFillEllipseInRect(context, CGRectMake(3.5f, 1.0f, 31.0f, 31.0f));
-        
-        CGFloat lineWidth = 1.5f;
-        if (TGScreenScaling() == 3.0f)
-            lineWidth = 5.0f / 3.0f;
-        CGContextSetLineWidth(context, lineWidth);
-        CGContextSetStrokeColorWithColor(context, UIColorRGB(0x4cb4ff).CGColor);
-        CGContextStrokeEllipseInRect(context, CGRectMake(3.0f, 1.0f, 31.0f, 31.0f));
-        
-        backgroundImage = [UIGraphicsGetImageFromCurrentImageContext() resizableImageWithCapInsets:UIEdgeInsetsMake(38.0f / 4.0f, 38.0f / 4.0f, 38.0f / 4.0f, 38.0f / 4.0f)];
-        UIGraphicsEndImageContext();
+        backgroundImage = [TGRenderImage(CGSizeMake(38.0f, 38.0f), false, 0.0f, ^(CGContextRef context) {
+            CGContextSetFillColorWithColor(context, UIColorRGBA(0x000000, 0.5f).CGColor);
+
+            CGContextFillEllipseInRect(context, CGRectMake(3.5f, 1.0f, 31.0f, 31.0f));
+
+            CGFloat lineWidth = 1.5f;
+            if (TGScreenScaling() == 3.0f)
+                lineWidth = 5.0f / 3.0f;
+            CGContextSetLineWidth(context, lineWidth);
+            CGContextSetStrokeColorWithColor(context, UIColorRGB(0x4cb4ff).CGColor);
+            CGContextStrokeEllipseInRect(context, CGRectMake(3.0f, 1.0f, 31.0f, 31.0f));
+        }) resizableImageWithCapInsets:UIEdgeInsetsMake(38.0f / 4.0f, 38.0f / 4.0f, 38.0f / 4.0f, 38.0f / 4.0f)];
     });
     return backgroundImage;
 }
@@ -221,38 +213,30 @@
     
     CGSize size = CGSizeMake(26.0f, 22.0f);
     CGRect rect = CGRectInset(CGRectMake(0.0f, 0.0f, size.width, size.height), lineWidth / 2.0, lineWidth / 2.0);
-    UIGraphicsBeginImageContextWithOptions(size, false, 0.0f);
-    
-    CGContextRef context = UIGraphicsGetCurrentContext();
-    
-    UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:rect cornerRadius:5.0f];
-    
-    NSString *label = highQuality ? @"HD" : @"SD";
-  
-    CGContextAddPath(context, path.CGPath);
-    if (filled) {
-        CGContextSetFillColorWithColor(context, [UIColor whiteColor].CGColor);
-        CGContextFillPath(context);
-    } else {
-        CGContextSetStrokeColorWithColor(context, [UIColor whiteColor].CGColor);
-        CGContextSetLineWidth(context, lineWidth);
-        CGContextStrokePath(context);
-    }
-    
-    if (filled) {
-        CGContextSetBlendMode(context, kCGBlendModeClear);
-    }
-    
-    UIFont *font = [TGFont roundedFontOfSize:11];
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-    CGSize textSize = [label sizeWithFont:font];
-    [[UIColor whiteColor] setFill];
-    [label drawInRect:CGRectMake((size.width - textSize.width) / 2.0f + TGScreenPixel, 4.0f, textSize.width, textSize.height) withFont:font];
-#pragma clang diagnostic pop
-    
-    UIImage *result = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
+    UIImage *result = TGRenderImage(size, false, 0.0f, ^(CGContextRef context) {
+        UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:rect cornerRadius:5.0f];
+
+        NSString *label = highQuality ? @"HD" : @"SD";
+
+        CGContextAddPath(context, path.CGPath);
+        if (filled) {
+            CGContextSetFillColorWithColor(context, [UIColor whiteColor].CGColor);
+            CGContextFillPath(context);
+        } else {
+            CGContextSetStrokeColorWithColor(context, [UIColor whiteColor].CGColor);
+            CGContextSetLineWidth(context, lineWidth);
+            CGContextStrokePath(context);
+        }
+
+        if (filled) {
+            CGContextSetBlendMode(context, kCGBlendModeClear);
+        }
+
+        UIFont *font = [TGFont roundedFontOfSize:11];
+        NSDictionary *attributes = @{NSFontAttributeName:font, NSForegroundColorAttributeName:UIColor.whiteColor};
+        CGSize textSize = [label sizeWithAttributes:attributes];
+        [label drawInRect:CGRectMake((size.width - textSize.width) / 2.0f + TGScreenPixel, 4.0f, textSize.width, textSize.height) withAttributes:attributes];
+    });
     
     return result;
 }
@@ -263,55 +247,47 @@
     
     CGSize size = CGSizeMake(28.0f, 22.0f);
     CGRect rect = CGRectInset(CGRectMake(0.0f, 0.0f, size.width, size.height), lineWidth / 2.0, lineWidth / 2.0);
-    UIGraphicsBeginImageContextWithOptions(size, false, 0.0f);
-    
-    CGContextRef context = UIGraphicsGetCurrentContext();
-    
-    UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:rect cornerRadius:5.0f];
-    
-    NSString *label = @"";
-    switch (preset)
-    {
-        case TGMediaVideoConversionPresetCompressedVeryLow:
-            label = @"240";
-            break;
-            
-        case TGMediaVideoConversionPresetCompressedLow:
-            label = @"360";
-            break;
-            
-        case TGMediaVideoConversionPresetCompressedMedium:
-            label = @"480";
-            break;
-            
-        case TGMediaVideoConversionPresetCompressedHigh:
-            label = @"720";
-            break;
-            
-        case TGMediaVideoConversionPresetCompressedVeryHigh:
-            label = @"HD";
-            break;
-            
-        default:
-            label = @"480";
-            break;
-    }
+    UIImage *result = TGRenderImage(size, false, 0.0f, ^(CGContextRef context) {
+        UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:rect cornerRadius:5.0f];
 
-    CGContextAddPath(context, path.CGPath);
-    CGContextSetStrokeColorWithColor(context, [UIColor whiteColor].CGColor);
-    CGContextSetLineWidth(context, lineWidth);
-    CGContextStrokePath(context);
-    
-    UIFont *font = [TGFont roundedFontOfSize:11];
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-    CGSize textSize = [label sizeWithFont:font];
-    [[UIColor whiteColor] setFill];
-    [label drawInRect:CGRectMake((size.width - textSize.width) / 2.0f + TGScreenPixel, 4.0f, textSize.width, textSize.height) withFont:font];
-#pragma clang diagnostic pop
-    
-    UIImage *result = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
+        NSString *label = @"";
+        switch (preset)
+        {
+            case TGMediaVideoConversionPresetCompressedVeryLow:
+                label = @"240";
+                break;
+
+            case TGMediaVideoConversionPresetCompressedLow:
+                label = @"360";
+                break;
+
+            case TGMediaVideoConversionPresetCompressedMedium:
+                label = @"480";
+                break;
+
+            case TGMediaVideoConversionPresetCompressedHigh:
+                label = @"720";
+                break;
+
+            case TGMediaVideoConversionPresetCompressedVeryHigh:
+                label = @"HD";
+                break;
+
+            default:
+                label = @"480";
+                break;
+        }
+
+        CGContextAddPath(context, path.CGPath);
+        CGContextSetStrokeColorWithColor(context, [UIColor whiteColor].CGColor);
+        CGContextSetLineWidth(context, lineWidth);
+        CGContextStrokePath(context);
+
+        UIFont *font = [TGFont roundedFontOfSize:11];
+        NSDictionary *attributes = @{NSFontAttributeName:font, NSForegroundColorAttributeName:UIColor.whiteColor};
+        CGSize textSize = [label sizeWithAttributes:attributes];
+        [label drawInRect:CGRectMake((size.width - textSize.width) / 2.0f + TGScreenPixel, 4.0f, textSize.width, textSize.height) withAttributes:attributes];
+    });
     
     return result;
 }
@@ -326,27 +302,22 @@
     {
         UIImage *background = TGComponentsImageNamed(@"PhotoEditorTimer");
         
-        UIGraphicsBeginImageContextWithOptions(background.size, false, 0.0f);
-        CGContextRef context = UIGraphicsGetCurrentContext();
-        [background drawAtPoint:CGPointZero];
-        
-        CGContextSetBlendMode (context, kCGBlendModeSourceAtop);
-        CGContextSetFillColorWithColor(context, [self accentColor].CGColor);
-        CGContextFillRect(context, CGRectMake(0, 0, background.size.width, background.size.height));
-        
-        CGContextSetBlendMode(context, kCGBlendModeNormal);
-        
-        NSString *label = [NSString stringWithFormat:@"%ld", value];
-        
-        UIFont *font = [TGFont roundedFontOfSize:11];
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-        CGSize size = [label sizeWithFont:font];
-        [label drawInRect:CGRectMake(floor(background.size.width - size.width) / 2.0f, 9.0f, size.width, size.height) withFont:font];
-#pragma clang diagnostic pop
-        
-        UIImage *result = UIGraphicsGetImageFromCurrentImageContext();
-        UIGraphicsEndImageContext();
+        UIImage *result = TGRenderImage(background.size, false, 0.0f, ^(CGContextRef context) {
+            [background drawAtPoint:CGPointZero];
+
+            CGContextSetBlendMode (context, kCGBlendModeSourceAtop);
+            CGContextSetFillColorWithColor(context, [self accentColor].CGColor);
+            CGContextFillRect(context, CGRectMake(0, 0, background.size.width, background.size.height));
+
+            CGContextSetBlendMode(context, kCGBlendModeNormal);
+
+            NSString *label = [NSString stringWithFormat:@"%ld", value];
+
+            UIFont *font = [TGFont roundedFontOfSize:11];
+            NSDictionary *attributes = @{NSFontAttributeName:font, NSForegroundColorAttributeName:[self accentColor]};
+            CGSize size = [label sizeWithAttributes:attributes];
+            [label drawInRect:CGRectMake(floor(background.size.width - size.width) / 2.0f, 9.0f, size.width, size.height) withAttributes:attributes];
+        });
         
         return result;
     }
@@ -398,18 +369,15 @@
     static UIImage *image;
     dispatch_once(&onceToken, ^
     {
-        UIGraphicsBeginImageContextWithOptions(CGSizeMake(30.0f, 30.0f), false, 0.0f);
-        CGContextRef context = UIGraphicsGetCurrentContext();
-        CGContextSetFillColorWithColor(context, UIColorRGBA(0x000000, 0.5f).CGColor);
-        
-        UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(0.5f, 0.5f, 29.0f, 29.0f) cornerRadius:8.5f];
-        CGContextAddPath(context, path.CGPath);
-        CGContextFillPath(context);
-        
-        [TGComponentsImageNamed(@"PhotoEditorCamera.png") drawAtPoint:CGPointZero];
-        
-        image = UIGraphicsGetImageFromCurrentImageContext();
-        UIGraphicsEndImageContext();
+        image = TGRenderImage(CGSizeMake(30.0f, 30.0f), false, 0.0f, ^(CGContextRef context) {
+            CGContextSetFillColorWithColor(context, UIColorRGBA(0x000000, 0.5f).CGColor);
+
+            UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(0.5f, 0.5f, 29.0f, 29.0f) cornerRadius:8.5f];
+            CGContextAddPath(context, path.CGPath);
+            CGContextFillPath(context);
+
+            [TGComponentsImageNamed(@"PhotoEditorCamera.png") drawAtPoint:CGPointZero];
+        });
     });
     
     return image;

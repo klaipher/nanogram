@@ -30,12 +30,9 @@
 
 // The default .automatic range records every drawing, inspects it and replays it into the
 // format it picks. Telegram's colours are sRGB, so ask for the standard range directly.
-NS_AVAILABLE_IOS(10)
 NS_INLINE void ASConfigureExtendedRange(UIGraphicsImageRendererFormat *format)
 {
-  if (@available(iOS 12.0, tvOS 12.0, *)) {
-    format.preferredRange = UIGraphicsImageRendererFormatRangeStandard;
-  }
+  format.preferredRange = UIGraphicsImageRendererFormatRangeStandard;
 }
 
 UIImage *ASGraphicsCreateImageWithOptions(CGSize size, BOOL opaque, CGFloat scale, UIImage *sourceImage,
@@ -46,87 +43,52 @@ UIImage *ASGraphicsCreateImageWithOptions(CGSize size, BOOL opaque, CGFloat scal
 }
 
 UIImage *ASGraphicsCreateImage(ASPrimitiveTraitCollection traitCollection, CGSize size, BOOL opaque, CGFloat scale, UIImage * sourceImage, asdisplaynode_iscancelled_block_t NS_NOESCAPE isCancelled, void (NS_NOESCAPE ^work)()) {
-    if (@available(iOS 10.0, *)) {
-    if (true /*ASActivateExperimentalFeature(ASExperimentalDrawingGlobal)*/) {
-      // If they used default scale, reuse one of two preferred formats.
-      static UIGraphicsImageRendererFormat *defaultFormat;
-      static UIGraphicsImageRendererFormat *opaqueFormat;
-      static dispatch_once_t onceToken;
-      dispatch_once(&onceToken, ^{
-        if (AS_AVAILABLE_IOS_TVOS(11, 11)) {
-          defaultFormat = [UIGraphicsImageRendererFormat preferredFormat];
-          opaqueFormat = [UIGraphicsImageRendererFormat preferredFormat];
-        } else {
-          defaultFormat = [UIGraphicsImageRendererFormat defaultFormat];
-          opaqueFormat = [UIGraphicsImageRendererFormat defaultFormat];
-        }
-        opaqueFormat.opaque = YES;
-        ASConfigureExtendedRange(defaultFormat);
-        ASConfigureExtendedRange(opaqueFormat);
-      });
+  if (!isfinite(size.width) || !isfinite(size.height) || size.width <= 0 || size.height <= 0 || !isfinite(scale) || scale < 0) {
+    return nil;
+  }
+  static UIGraphicsImageRendererFormat *defaultFormat;
+  static UIGraphicsImageRendererFormat *opaqueFormat;
+  static dispatch_once_t onceToken;
+  dispatch_once(&onceToken, ^{
+    defaultFormat = [UIGraphicsImageRendererFormat preferredFormat];
+    opaqueFormat = [UIGraphicsImageRendererFormat preferredFormat];
+    opaqueFormat.opaque = YES;
+    ASConfigureExtendedRange(defaultFormat);
+    ASConfigureExtendedRange(opaqueFormat);
+  });
 
-      UIGraphicsImageRendererFormat *format;
-      if (sourceImage) {
-        if (sourceImage.renderingMode == UIImageRenderingModeAlwaysTemplate) {
-          // Template images will be black and transparent, so if we use
-          // sourceImage.imageRenderFormat it will assume a grayscale color space.
-          // This is not good because a template image should be able to tint to any color,
-          // so we'll just use the default here.
-          if (AS_AVAILABLE_IOS_TVOS(11, 11)) {
-            format = [UIGraphicsImageRendererFormat preferredFormat];
-          } else {
-            format = [UIGraphicsImageRendererFormat defaultFormat];
-          }
-        } else {
-          format = sourceImage.imageRendererFormat;
-        }
-        // We only want the private bits (color space and bits per component) from the image.
-        // We have our own ideas about opacity and scale.
-        format.opaque = opaque;
-        format.scale = scale;
-      } else if (scale == 0 || scale == ASScreenScale()) {
-        format = opaque ? opaqueFormat : defaultFormat;
-      } else {
-        if (AS_AVAILABLE_IOS_TVOS(11, 11)) {
-          format = [UIGraphicsImageRendererFormat preferredFormat];
-        } else {
-          format = [UIGraphicsImageRendererFormat defaultFormat];
-        }
-        if (opaque) format.opaque = YES;
-        format.scale = scale;
-        ASConfigureExtendedRange(format);
-      }
-      
-      // Avoid using the imageWithActions: method because it does not support cancellation at the
-      // last moment i.e. before actually creating the resulting image.
-      __block UIImage *image;
-      NSError *error;
-      [[[UIGraphicsImageRenderer alloc] initWithSize:size format:format]
-          runDrawingActions:^(UIGraphicsImageRendererContext *rendererContext) {
-            ASDisplayNodeCAssert(UIGraphicsGetCurrentContext(), @"Should have a context!");
-            ASPerformBlockWithTraitCollection(work, traitCollection);
-          }
-          completionActions:^(UIGraphicsImageRendererContext *rendererContext) {
-            if (isCancelled == nil || !isCancelled()) {
-              image = rendererContext.currentImage;
-            }
-          }
-          error:&error];
-      if (error) {
-        NSCAssert(NO, @"Error drawing: %@", error);
-      }
-      return image;
-    }
+  UIGraphicsImageRendererFormat *format;
+  if (sourceImage) {
+    format = sourceImage.renderingMode == UIImageRenderingModeAlwaysTemplate ? [UIGraphicsImageRendererFormat preferredFormat] : sourceImage.imageRendererFormat;
+    format.opaque = opaque;
+    format.scale = scale > 0 ? scale : defaultFormat.scale;
+  } else if (scale == 0 || scale == defaultFormat.scale) {
+    format = opaque ? opaqueFormat : defaultFormat;
+  } else {
+    format = [UIGraphicsImageRendererFormat preferredFormat];
+    format.opaque = opaque;
+    format.scale = scale;
+    ASConfigureExtendedRange(format);
   }
 
-  // Bad OS or experiment flag. Use UIGraphics* API.
-  UIGraphicsBeginImageContextWithOptions(size, opaque, scale);
-  ASPerformBlockWithTraitCollection(work, traitCollection)
-  UIImage *image = nil;
-  if (isCancelled == nil || !isCancelled()) {
-    image = UIGraphicsGetImageFromCurrentImageContext();
+  // Avoid using the imageWithActions: method because it does not support cancellation at the
+  // last moment i.e. before actually creating the resulting image.
+  __block UIImage *image = nil;
+  NSError *error = nil;
+  [[[UIGraphicsImageRenderer alloc] initWithSize:size format:format]
+      runDrawingActions:^(UIGraphicsImageRendererContext *rendererContext) {
+        ASDisplayNodeCAssert(UIGraphicsGetCurrentContext(), @"Should have a context!");
+        ASPerformBlockWithTraitCollection(work, traitCollection);
+      }
+      completionActions:^(UIGraphicsImageRendererContext *rendererContext) {
+        if (isCancelled == nil || !isCancelled()) {
+          image = rendererContext.currentImage;
+        }
+      }
+      error:&error];
+  if (error) {
+    NSCAssert(NO, @"Error drawing: %@", error);
   }
-  UIGraphicsEndImageContext();
   return image;
 }
 

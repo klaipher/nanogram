@@ -135,11 +135,9 @@ public class DrawingStickerEntityView: DrawingEntityView {
     func getRenderImage() -> UIImage? {
         if case let .file(_, type) = self.stickerEntity.content, case .reaction = type {
             let rect = self.bounds
-            UIGraphicsBeginImageContextWithOptions(rect.size, false, 2.0)
-            self.drawHierarchy(in: rect, afterScreenUpdates: true)
-            let image = UIGraphicsGetImageFromCurrentImageContext()
-            UIGraphicsEndImageContext()
-            return image
+            return renderStandardImage(size: rect.size, scale: 2.0) { _ in
+                self.drawHierarchy(in: rect, afterScreenUpdates: true)
+            }
         } else if case .message = self.stickerEntity.content {
             return self.animatedImageView?.image
         } else if case .gift = self.stickerEntity.content {

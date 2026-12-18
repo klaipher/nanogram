@@ -124,7 +124,7 @@ final class ASGraphicsRasterizationTests: XCTestCase {
     // MARK: - Formats and pixels
 
     func testTextNodePixelsMatchAutomaticRenderer() {
-        print("[ASRaster] displayGamut P3: \(UIScreen.main.traitCollection.displayGamut == .P3), scale \(self.scale)")
+        print("[ASRaster] displayGamut P3: \(mainWindowScreen.traitCollection.displayGamut == .P3), scale \(self.scale)")
         for testCase in self.cases {
             let node = self.makeTextNode(testCase.string)
             guard let reference = self.automaticRendererImage(for: node) else {

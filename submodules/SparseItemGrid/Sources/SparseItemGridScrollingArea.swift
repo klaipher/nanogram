@@ -650,19 +650,13 @@ public final class RollingText: Component {
             self.containerView.frame = CGRect(origin: CGPoint(), size: boundingRect.size)
             
             let measureState = MeasureState(attributedText: attributedText, availableSize: availableSize, size: boundingRect.size)
-            if #available(iOS 10.0, *) {
-                let renderer = UIGraphicsImageRenderer(bounds: CGRect(origin: CGPoint(), size: measureState.size))
-                let image = renderer.image { context in
-                    UIGraphicsPushContext(context.cgContext)
-                    measureState.attributedText.draw(at: CGPoint())
-                    UIGraphicsPopContext()
+            if measureState.size.width.isFinite, measureState.size.height.isFinite, measureState.size.width > 0, measureState.size.height > 0 {
+                let renderer = UIGraphicsImageRenderer(size: measureState.size)
+                self.containerView.image = renderer.image { _ in
+                    measureState.attributedText.draw(at: .zero)
                 }
-                self.containerView.image = image
             } else {
-                UIGraphicsBeginImageContextWithOptions(measureState.size, false, 0.0)
-                measureState.attributedText.draw(at: CGPoint())
-                self.containerView.image = UIGraphicsGetImageFromCurrentImageContext()
-                UIGraphicsEndImageContext()
+                self.containerView.image = nil
             }
 
             self.measureState = measureState

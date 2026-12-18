@@ -4,12 +4,17 @@ import UIKit
 import MozjpegBinding
 
 public func scaleImageToPixelSize(image: UIImage, size: CGSize) -> UIImage? {
-    UIGraphicsBeginImageContextWithOptions(size, true, 1.0)
-    image.draw(in: CGRect(origin: CGPoint(), size: size), blendMode: .copy, alpha: 1.0)
-    let result = UIGraphicsGetImageFromCurrentImageContext()
-    UIGraphicsEndImageContext()
-    
-    return result
+    guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0,
+          ceil(size.width) * ceil(size.height) < CGFloat(Int.max / 4) else {
+        return nil
+    }
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1.0
+    format.opaque = true
+    format.preferredRange = .standard
+    return UIGraphicsImageRenderer(size: size, format: format).image { _ in
+        image.draw(in: CGRect(origin: .zero, size: size), blendMode: .copy, alpha: 1.0)
+    }
 }
 
 public func extractImageExtraScans(_ data: Data) -> [Int] {

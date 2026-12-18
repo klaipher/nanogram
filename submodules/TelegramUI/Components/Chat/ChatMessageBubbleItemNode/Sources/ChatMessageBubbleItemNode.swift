@@ -8861,32 +8861,28 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
     }
     
     override public func makeContentSnapshot(scale: CGFloat) -> (UIImage, CGRect)? {
-        UIGraphicsBeginImageContextWithOptions(self.backgroundNode.view.bounds.size, false, scale)
-        let context = UIGraphicsGetCurrentContext()!
-        
-        context.translateBy(x: -self.backgroundNode.frame.minX, y: -self.backgroundNode.frame.minY)
-        
-        context.translateBy(x: -self.mainContextSourceNode.contentNode.view.frame.minX, y: -self.mainContextSourceNode.contentNode.view.frame.minY)
-        for subview in self.mainContextSourceNode.contentNode.view.subviews {
-            if subview.isHidden || subview.alpha == 0.0 {
-                continue
-            }
-            if subview === self.backgroundWallpaperNode.view {
-                context.saveGState()
-                context.translateBy(x: subview.frame.minX, y: subview.frame.minY)
-                let drawn = self.drawBackdrop(in: context, maskFromLayerTree: false)
-                context.restoreGState()
-                if !drawn {
+        let image = renderViewSnapshot(self.backgroundNode.view, scale: scale) { context in
+            context.translateBy(x: -self.backgroundNode.frame.minX, y: -self.backgroundNode.frame.minY)
+
+            context.translateBy(x: -self.mainContextSourceNode.contentNode.view.frame.minX, y: -self.mainContextSourceNode.contentNode.view.frame.minY)
+            for subview in self.mainContextSourceNode.contentNode.view.subviews {
+                if subview.isHidden || subview.alpha == 0.0 {
+                    continue
+                }
+                if subview === self.backgroundWallpaperNode.view {
+                    context.saveGState()
+                    context.translateBy(x: subview.frame.minX, y: subview.frame.minY)
+                    let drawn = self.drawBackdrop(in: context, maskFromLayerTree: false)
+                    context.restoreGState()
+                    if !drawn {
+                        subview.drawHierarchy(in: subview.frame, afterScreenUpdates: false)
+                    }
+                } else {
                     subview.drawHierarchy(in: subview.frame, afterScreenUpdates: false)
                 }
-            } else {
-                subview.drawHierarchy(in: subview.frame, afterScreenUpdates: false)
             }
+            return true
         }
-        
-        let image = UIGraphicsGetImageFromCurrentImageContext()
-        UIGraphicsEndImageContext()
-        
         guard let image else {
             return nil
         }
@@ -8963,11 +8959,10 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
         if size.width <= 0.0 || size.height <= 0.0 {
             return nil
         }
-        UIGraphicsBeginImageContextWithOptions(size, false, 0.0)
-        defer {
-            UIGraphicsEndImageContext()
+        let image = renderViewSnapshot(self.backgroundWallpaperNode.view) { context in
+            self.drawBackdrop(in: context, maskFromLayerTree: true)
         }
-        guard let context = UIGraphicsGetCurrentContext(), self.drawBackdrop(in: context, maskFromLayerTree: true), let image = UIGraphicsGetImageFromCurrentImageContext() else {
+        guard let image else {
             return nil
         }
         let view = UIImageView(image: image)

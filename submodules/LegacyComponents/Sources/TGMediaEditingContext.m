@@ -1,4 +1,5 @@
 #import <LegacyComponents/TGMediaEditingContext.h>
+#import "TGImageRenderer.h"
 
 #import "LegacyComponentsInternal.h"
 #import <LegacyComponents/TGStringUtils.h>
@@ -1212,14 +1213,10 @@
         
         CGSize size = TGScaleToFillSize(image.size, fillSize);
         
-        UIGraphicsBeginImageContextWithOptions(size, true, 0.0f);
-        CGContextRef context = UIGraphicsGetCurrentContext();
-        CGContextSetInterpolationQuality(context, kCGInterpolationMedium);
-        
-        [image drawInRect:CGRectMake(0, 0, size.width, size.height)];
-        
-        thumbnailImage = UIGraphicsGetImageFromCurrentImageContext();
-        UIGraphicsEndImageContext();
+        thumbnailImage = TGRenderImage(size, YES, 0.0f, ^(CGContextRef context) {
+            CGContextSetInterpolationQuality(context, kCGInterpolationMedium);
+            [image drawInRect:CGRectMake(0, 0, size.width, size.height)];
+        });
     }
     
     [_queue dispatchSync:^
@@ -1341,14 +1338,15 @@
             CGFloat thumbnailImageSide = TGPhotoThumbnailSizeForCurrentScreen().width;
             CGSize targetSize = TGScaleToSize(image.size, CGSizeMake(thumbnailImageSide, thumbnailImageSide));
             
-            UIGraphicsBeginImageContextWithOptions(targetSize, true, 0.0f);
-            [image drawInRect:CGRectMake(0, 0, targetSize.width, targetSize.height)];
-            UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
-            UIGraphicsEndImageContext();
-            
-            [_originalThumbnailImageCache setImage:image forKey:itemId attributes:NULL];
+            UIImage *thumbnail = TGRenderImage(targetSize, YES, 0.0f, ^(__unused CGContextRef context) {
+                [image drawInRect:CGRectMake(0, 0, targetSize.width, targetSize.height)];
+            });
+            if (thumbnail == nil)
+                return;
+
+            [_originalThumbnailImageCache setImage:thumbnail forKey:itemId attributes:NULL];
             NSString *originalThumbnailImageUri = [[self class] _originalThumbnailImageUriForItemId:itemId];
-            NSData *thumbnailImageData = UIImageJPEGRepresentation(image, 0.87f);
+            NSData *thumbnailImageData = UIImageJPEGRepresentation(thumbnail, 0.87f);
             [[self diskCache] setValue:thumbnailImageData forKey:[originalThumbnailImageUri dataUsingEncoding:NSUTF8StringEncoding]];
         }
     };

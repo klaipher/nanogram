@@ -252,21 +252,8 @@ typedef NSAttributedString* (^STPFormTextTransformationBlock)(NSAttributedString
     self.textColor = _validText ? self.defaultColor : self.errorColor;
 }
 
-// Workaround for http://www.openradar.appspot.com/19374610
 - (CGRect)editingRectForBounds:(CGRect)bounds {
-    if (UIDevice.currentDevice.systemVersion.integerValue != 8) {
-        return [self textRectForBounds:bounds];
-    }
-    
-    CGFloat const scale = UIScreen.mainScreen.scale;
-    CGFloat const preferred = self.attributedText.size.height;
-    CGFloat const delta = (CGFloat)ceil(preferred) - preferred;
-    CGFloat const adjustment = (CGFloat)floor(delta * scale) / scale;
-    
-    CGRect const textRect = [self textRectForBounds:bounds];
-    CGRect const editingRect = CGRectOffset(textRect, 0.0, adjustment);
-    
-    return editingRect;
+    return [self textRectForBounds:bounds];
 }
 
 // Fixes a weird issue related to our custom override of deleteBackwards. This only affects the simulator and iPads with custom keyboards.
