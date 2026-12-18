@@ -4,6 +4,17 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- Date and timer wheels (92501afba) use control-local light or dark appearance. Remove the
+  three callers of the retired UILabel hook and private text-color writes in four screens.
+  Import only Synchronization.Mutex so EditorWaveform uses SwiftSignalKit.Atomic for snapshots.
+- Text input (dfa56456e) aligns the Swift names of the Objective-C input bridge, checks
+  selectors, limits the legacy edit menu to older package clients, and reads scene geometry.
+  The iOS application now uses the path monitor without compiling legacy reachability
+  (9bb390871). Shared dependency records include the macOS-only Loom pin (bbd4aebe0).
+- Editor timeline (7e8020bea). Load clip duration asynchronously, discard obsolete results
+  and update paused previews when metadata arrives. Check empty, unreadable and replaced
+  clips as well as known dimensions and duration in the share extension.
+
 - Media access (392664c84). Use a narrow engine API for protected files in photo and video
   consumers. Preserve reader lifetime, range checks and the mapping policy for complete files.
 

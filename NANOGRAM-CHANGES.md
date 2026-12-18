@@ -8,6 +8,17 @@ History of builds: [CHANGELOG.md](CHANGELOG.md). Last checked against `git diff 
 This file is a first version assembled from docs/local-development.md, CHANGELOG.md and the former CLAUDE.md. Entries
 marked (check) were not re-verified against the code; correct them on the next change in that area.
 
+### Scene and media integration
+- Keep date wheels local to their host theme. The date, message, call and timer pickers must
+  work without a UILabel hook or private color key (92501afba). Verify dark media sheets
+  and light and dark chat themes. The native text color follows UIKit contrast.
+- Recheck text input selectors and active-scene orientation after merging upstream (dfa56456e).
+  The app target uses NWPathMonitor. The shared package can still supply LegacyReachability
+  on older deployment targets (9bb390871).
+- Timeline durations come from loaded metadata and the current AVPlayerItem. Replacing
+  a clip cancels pending work. Keep generator ownership per subscription and use the
+  window display scale when sizing its frames (e72bf9f44, 7e8020bea).
+
 ### Clocked video, camera and editor lifetimes
 - Photo and protected video loaders use EngineMediaResource.FileReader and readFile(atPath:complete:)
   at the module boundary (392664c84). Check MediaFileDataReadingTests, VideoReadRangeTests
