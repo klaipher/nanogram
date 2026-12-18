@@ -1410,3 +1410,10 @@ Entries below were in the code and CHANGELOG.md but not here; each was checked a
 - `SlowmodeCountdown` (fa5bc03ba) зберігає обидва правила округлення у панелі введення. `GenerateImage` та `ComponentFlow` (d6ab0fae1) використовують SDR і враховують масштаб, стиль і контраст при повторному малюванні.
 - UIClock і UIHitch (223364125, eea89df5c) доповнюють наявну діагностику без додаткового такту. Аналізатор для обох клієнтів читає тільки числові поля.
 - Зміни локальні для Nanogram. Після синхронізації перевірити DisplayTests, GlassBackgroundComponentTests, StaticGlassBackgroundTests, ComponentFlowTests, ChatTextInputPanelNodeTests, CrashReportingTests, `tools/dev/tests/test_ui_timing.py` та сценарії з [профілювання](docs/profiling.md).
+
+### Малювання UIKit і масштаб вікна
+
+- Display, CoreList і вузли списків (2794f1536, b23f02aa9, 3466a952b, 70f911359, 52808e671, 46229de1b, 082788416) беруть частоту і розміри дисплея сцени. Для фонового компонування DisplayScaleSnapshot передає лише число. Під час створення першого NativeWindow сцена ще не під’єднана. Резервний екран збережено в MainWindowScreen до реєстрації вікна, також для розширень без сцени.
+- Захоплення екрана (f1662c522) відстежується за ознаками контролера. Перевірити ScreenCaptureDetectionTests та початок і завершення запису екрана під час показу чату або галереї.
+- Спільний Swift-рендерер охоплює знімки чату, маски та редактор. Розширення не залежать від Display і мають спільний ExtensionAvatarRenderer (e94d2351d, 9369b0353, 9524808e5, 5d49d564a, 7b0d15210). Для SwiftMath зміна 405ad857b документована у VENDOR.md. На Mac використовується те саме дерево SwiftMath і GraphCore.
+- Зміни UI залежать від компонування Nanogram. Після імпорту upstream перевірити DisplayScaleSnapshotTests, StandardImageRendererTests, PhysicsScrollEngineRefreshRateTests, MediaEditorGradientImageTests, тести аватарів трьох розширень та відображення кольорів sRGB/P3. Зіставити записи кадрів звичайного і сповільненого гортання на двох дисплеях.
