@@ -72,3 +72,125 @@ final class MediaSourceLoadingTests: XCTestCase {
         XCTAssertTrue(mediaEditorFrameTimes(duration: 2, count: 0).isEmpty)
     }
 }
+
+final class EditorWaveformTests: XCTestCase {
+    private func audioFile() throws -> AVURLAsset {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension("wav")
+        self.addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1))
+        let file = try AVAudioFile(forWriting: url, settings: format.settings)
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 16000))
+        buffer.frameLength = buffer.frameCapacity
+        let channels = try XCTUnwrap(buffer.floatChannelData)
+        channels[0].update(repeating: -0.5, count: 16000)
+        try file.write(from: buffer)
+        return AVURLAsset(url: url)
+    }
+
+    func testPeaksUseUnsigned16BitWordsIncludingNegativeFullScale() {
+        var waveform = EditorWaveform()
+        waveform.append([])
+        waveform.append([0, 0])
+        waveform.append([-1500, 100, 250])
+        waveform.append([.max, .min])
+        let result = waveform.samples
+        XCTAssertEqual(result.samples, Data([0, 0, 0xdc, 0x05, 0, 0x80]))
+        XCTAssertEqual(result.peak, 32768)
+    }
+
+    func testNegativePCMProducesAVisibleWaveform() async throws {
+        let asset = try self.audioFile()
+        let result = try await EditorWaveform.read(asset: asset)
+        let samples = try XCTUnwrap(result).samples
+        XCTAssertFalse(samples.samples.isEmpty)
+        XCTAssertEqual(samples.samples.count % 2, 0)
+        XCTAssertEqual(Double(samples.peak), 16384, accuracy: 2)
+    }
+
+    func testEmptyAssetReturnsNoWaveform() async throws {
+        let result = try await EditorWaveform.read(asset: AVMutableComposition())
+        XCTAssertNil(result)
+    }
+
+    @MainActor
+    func testReplacingARequestDiscardsThePreviousResult() throws {
+        let asset = try self.audioFile()
+        let loaded = expectation(description: "current track")
+        let previous = expectation(description: "discarded track")
+        previous.isInverted = true
+        let request = EditorWaveform.Request()
+        request.start(asset: asset) { _ in previous.fulfill() }
+        request.start(asset: asset) { _ in loaded.fulfill() }
+        wait(for: [loaded], timeout: 5)
+        wait(for: [previous], timeout: 0.1)
+        request.cancel()
+    }
+}
+
+final class EditorPlaybackMixTests: XCTestCase {
+    @MainActor
+    func testPendingMixKeepsZeroVolumeSilentWithoutOverridingUserMute() {
+        let player = AVPlayer(playerItem: AVPlayerItem(asset: AVMutableComposition()))
+        let mix = EditorPlaybackMix(player: player, volume: 0)
+        XCTAssertTrue(player.isMuted)
+        mix.isMuted = true
+        mix.volume = nil
+        XCTAssertTrue(player.isMuted)
+        mix.isMuted = false
+        XCTAssertFalse(player.isMuted)
+        mix.volume = 0
+        XCTAssertTrue(player.isMuted)
+    }
+
+    func testAdditionalPlayerIndexRejectsMainAndOutOfBoundsTracks() {
+        XCTAssertNil(editorAdditionalPlayerIndex(.min, count: 3))
+        XCTAssertNil(editorAdditionalPlayerIndex(0, count: 3))
+        XCTAssertNil(editorAdditionalPlayerIndex(4, count: 3))
+        XCTAssertEqual(editorAdditionalPlayerIndex(3, count: 3), 2)
+    }
+}
+
+extension EditorWaveformTests {
+    @MainActor
+    func testAudioMixUsesLatestValueWhenMetadataArrives() async throws {
+        let asset = try self.audioFile()
+        let item = AVPlayerItem(asset: asset)
+        let player = AVPlayer(playerItem: item)
+        let mix = EditorPlaybackMix(player: player, volume: 0)
+        XCTAssertTrue(player.isMuted)
+        mix.volume = 0.25
+        mix.isMuted = true
+        let tracks = try await asset.loadTracks(withMediaType: .audio)
+        for _ in 0 ..< 200 where item.audioMix == nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let parameters = try XCTUnwrap(item.audioMix?.inputParameters.first)
+        XCTAssertEqual(parameters.trackID, tracks.first?.trackID)
+        XCTAssertNotEqual(parameters.trackID, kCMPersistentTrackID_Invalid)
+        XCTAssertTrue(player.isMuted)
+        mix.isMuted = false
+        XCTAssertFalse(player.isMuted)
+        var start: Float = 0
+        XCTAssertTrue(parameters.getVolumeRamp(for: .zero, startVolume: &start, endVolume: nil, timeRange: nil))
+        XCTAssertEqual(start, 0.25)
+        mix.volume = nil
+        for _ in 0 ..< 200 where item.audioMix != nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertNil(item.audioMix)
+    }
+
+    @MainActor
+    func testReleasingARequestCancelsItsPendingDelivery() throws {
+        let cancelled = expectation(description: "released waveform")
+        cancelled.isInverted = true
+        weak var released: EditorWaveform.Request?
+        do {
+            let request = EditorWaveform.Request()
+            released = request
+            request.start(asset: try self.audioFile()) { _ in cancelled.fulfill() }
+        }
+        XCTAssertNil(released)
+        wait(for: [cancelled], timeout: 0.1)
+    }
+}

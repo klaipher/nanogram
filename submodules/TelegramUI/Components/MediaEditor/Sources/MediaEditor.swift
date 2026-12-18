@@ -223,16 +223,20 @@ public final class MediaEditor {
     
     private var player: AVPlayer?
     private let playerPromise = Promise<AVPlayer?>()
-    private var playerAudioMix: AVMutableAudioMix?
+    private var playerAudioMix: EditorPlaybackMix?
     
     private var additionalPlayers: [AVPlayer] = []
     private let additionalPlayersPromise = Promise<[AVPlayer]>([])
-    private var additionalPlayerAudioMixes: [AVMutableAudioMix] = []
+    private var additionalPlayerAudioMixes: [EditorPlaybackMix] = []
     
     private var audioPlayer: AVPlayer?
     private let audioPlayerPromise = Promise<AVPlayer?>(nil)
-    private var audioPlayerAudioMix: AVMutableAudioMix?
+    private var audioPlayerAudioMix: EditorPlaybackMix?
     
+    private let audioWaveform = EditorWaveform.Request()
+    private let collageWaveform = EditorWaveform.Request()
+    private let additionalPlayback = MetaDisposable()
+
     private var volumeFadeIn: SwiftSignalKit.Timer?
     
     private var timeObserver: Any?
@@ -657,6 +661,7 @@ public final class MediaEditor {
     }
     
     deinit {
+        self.additionalPlayback.dispose()
         self.cutoutDisposable.dispose()
         self.textureSourceDisposable?.dispose()
         self.invalidateTimeObservers()
@@ -941,10 +946,10 @@ public final class MediaEditor {
                 }
             
                 self.player = textureSourceResult.player
-                self.playerPromise.set(.single(self.player))
-                if !self.values.collage.isEmpty {
-                    self.setVideoVolume(self.values.videoVolume)
+                self.playerAudioMix = self.player.map {
+                    EditorPlaybackMix(player: $0, volume: self.values.videoVolume)
                 }
+                self.playerPromise.set(.single(self.player))
                             
                 if let image = textureSourceResult.image {
                     if self.values.nightTheme, let nightImage = textureSourceResult.nightImage {
@@ -1022,7 +1027,7 @@ public final class MediaEditor {
                 }
                 
                 if let player {
-                    player.isMuted = self.values.videoIsMuted
+                    self.playerAudioMix?.isMuted = self.values.videoIsMuted
                     if let trimRange = self.values.videoTrimRange {
                         player.currentItem?.forwardPlaybackEndTime = CMTime(seconds: trimRange.upperBound, preferredTimescale: CMTimeScale(1000))
 //                        additionalPlayer?.currentItem?.forwardPlaybackEndTime = CMTime(seconds: trimRange.upperBound, preferredTimescale: CMTimeScale(1000))
@@ -1219,22 +1224,22 @@ public final class MediaEditor {
     
     private var hadSound = false
     public func maybeMuteVideo() {
-        guard let player = self.player else {
+        guard let mix = self.playerAudioMix else {
             return
         }
-        if !player.isMuted {
+        if !mix.isMuted {
             self.hadSound = true
-            player.isMuted = true
+            mix.isMuted = true
         }
     }
     
     public func maybeUnmuteVideo() {
-        guard let player = self.player else {
+        guard let mix = self.playerAudioMix else {
             return
         }
         if self.hadSound {
             self.hadSound = false
-            player.isMuted = false
+            mix.isMuted = false
         }
     }
     
@@ -1260,10 +1265,10 @@ public final class MediaEditor {
     }
     
     public func setVideoIsMuted(_ videoIsMuted: Bool) {
-        self.player?.isMuted = videoIsMuted
+        self.playerAudioMix?.isMuted = videoIsMuted
         if !self.values.collage.isEmpty {
-            for player in self.additionalPlayers {
-                player.isMuted = videoIsMuted
+            for mix in self.additionalPlayerAudioMixes {
+                mix.isMuted = videoIsMuted
             }
         }
         self.updateValues(mode: .skipRendering) { values in
@@ -1276,19 +1281,7 @@ public final class MediaEditor {
             return values.withUpdatedVideoVolume(volume)
         }
         
-        let audioMix: AVMutableAudioMix
-        if let current = self.playerAudioMix {
-            audioMix = current
-        } else {
-            audioMix = AVMutableAudioMix()
-            self.playerAudioMix = audioMix
-        }
-        if let asset = self.player?.currentItem?.asset {
-            let audioMixInputParameters = AVMutableAudioMixInputParameters(track: asset.tracks(withMediaType: .audio).first)
-            audioMixInputParameters.setVolume(Float(volume ?? 1.0), at: .zero)
-            audioMix.inputParameters = [audioMixInputParameters]
-            self.player?.currentItem?.audioMix = audioMix
-        }
+        self.playerAudioMix?.volume = volume
     }
     
     public func setVideoIsMirrored(_ videoIsMirrored: Bool) {
@@ -1706,6 +1699,9 @@ public final class MediaEditor {
     }
     
     public func invalidate() {
+        self.additionalPlayback.set(nil)
+        self.collageWaveform.cancel()
+        self.audioWaveform.cancel()
         self.player?.pause()
         self.additionalPlayers.forEach { $0.pause() }
         self.audioPlayer?.pause()
@@ -1860,9 +1856,7 @@ public final class MediaEditor {
         }
         
         if mainVideoIsMuted {
-            Queue.mainQueue().after(0.3) {
-                self.setVideoVolume(0.0)
-            }
+            self.setVideoVolume(0.0)
         }
                 
         self.setupAdditionalVideoPlayback()
@@ -1918,6 +1912,8 @@ public final class MediaEditor {
     }
     
     private func setupAdditionalVideoPlayback() {
+        self.additionalPlayback.set(nil)
+        self.collageWaveform.cancel()
         if !self.values.collage.isEmpty {
             var signals: [Signal<(UniversalTextureSource.Input, AVPlayer?, CGFloat?), NoError>] = []
             for item in self.values.collage {
@@ -1948,7 +1944,8 @@ public final class MediaEditor {
                             options.isNetworkAccessAllowed = true
                             options.deliveryMode = .highQualityFormat
             
-                            PHImageManager.default().requestAVAsset(forVideo: asset, options: options, resultHandler: { [weak self] avAsset, _, _ in
+                            let manager = PHImageManager.default()
+                            let request = manager.requestAVAsset(forVideo: asset, options: options, resultHandler: { [weak self] avAsset, _, _ in
                                 guard let self, let avAsset else {
                                     subscriber.putCompletion()
                                     return
@@ -1959,43 +1956,34 @@ public final class MediaEditor {
                                 }
                                 subscriber.putCompletion()
                             })
-                            
-                            return EmptyDisposable
+                            return ActionDisposable { manager.cancelImageRequest(request) }
                         })
                     }
                 }
             }
             
-            let _ = (combineLatest(signals)
+            self.additionalPlayback.set((combineLatest(signals)
             |> deliverOnMainQueue).start(next: { [weak self] results in
                 guard let self else {
                     return
                 }
                 var additionalInputs: [UniversalTextureSource.Input] = []
                 var additionalPlayers: [AVPlayer] = []
-                var audioMixes: [AVMutableAudioMix] = []
+                var audioMixes: [EditorPlaybackMix] = []
                 
                 for (input, player, volume) in results {
                     additionalInputs.append(input)
                     if let player {
                         additionalPlayers.append(player)
-                        
-                        if let asset = player.currentItem?.asset {
-                            let audioMix = AVMutableAudioMix()
-                            let audioMixInputParameters = AVMutableAudioMixInputParameters(track: asset.tracks(withMediaType: .audio).first)
-                            if let volume {
-                                audioMixInputParameters.setVolume(Float(volume), at: .zero)
-                            }
-                            audioMix.inputParameters = [audioMixInputParameters]
-                            player.currentItem?.audioMix = audioMix
-                            audioMixes.append(audioMix)
-                        }
+                        let mix = EditorPlaybackMix(player: player, volume: volume)
+                        mix.isMuted = self.values.videoIsMuted
+                        audioMixes.append(mix)
                     }
                 }
-                
+
                 self.additionalPlayers = additionalPlayers
-                self.additionalPlayersPromise.set(.single(additionalPlayers))
                 self.additionalPlayerAudioMixes = audioMixes
+                self.additionalPlayersPromise.set(.single(additionalPlayers))
                 
                 (self.renderer.textureSource as? UniversalTextureSource)?.setAdditionalInputs(additionalInputs)
 
@@ -2011,10 +1999,10 @@ public final class MediaEditor {
                     }
                 }
                 
-                if let asset = self.player?.currentItem?.asset {
-                    self.maybeGenerateAudioSamples(asset: asset, collage: true)
+                if let item = self.player?.currentItem {
+                    self.maybeGenerateAudioSamples(item: item, collage: true)
                 }
-            })
+            }))
         } else if let additionalVideoPath = self.values.additionalVideoPath {
             let asset = AVURLAsset(url: URL(fileURLWithPath: additionalVideoPath))
             let player = self.makePlayer(asset: asset)
@@ -2022,17 +2010,11 @@ public final class MediaEditor {
                 return
             }
                         
-            let audioMix = AVMutableAudioMix()
-            let audioMixInputParameters = AVMutableAudioMixInputParameters(track: asset.tracks(withMediaType: .audio).first)
-            if let volume = self.values.additionalVideoVolume {
-                audioMixInputParameters.setVolume(Float(volume), at: .zero)
-            }
-            audioMix.inputParameters = [audioMixInputParameters]
-            player.currentItem?.audioMix = audioMix
-            
+            let audioMix = EditorPlaybackMix(player: player, volume: self.values.additionalVideoVolume)
+
             self.additionalPlayers = [player]
-            self.additionalPlayersPromise.set(.single([player]))
             self.additionalPlayerAudioMixes = [audioMix]
+            self.additionalPlayersPromise.set(.single([player]))
             
             (self.renderer.textureSource as? UniversalTextureSource)?.setAdditionalInputs([.video(playerItem, nil, 1.0, .zero)])
         }
@@ -2077,11 +2059,7 @@ public final class MediaEditor {
     }
     
     public func playerIndexForTrackId(_ trackId: Int32) -> Int? {
-        let index = trackId - 1
-        if index >= self.additionalPlayers.count {
-            return nil
-        }
-        return Int(index)
+        return editorAdditionalPlayerIndex(trackId, count: self.additionalPlayers.count)
     }
     
     public func setAdditionalVideoPosition(_ position: CGPoint, scale: CGFloat, rotation: CGFloat) {
@@ -2146,20 +2124,11 @@ public final class MediaEditor {
         }
         
         if let trackId {
-            if let index = self.playerIndexForTrackId(trackId), index < self.additionalPlayerAudioMixes.count && index < self.additionalPlayers.count, let asset = self.additionalPlayers[index].currentItem?.asset {
-                let audioMix = self.additionalPlayerAudioMixes[index]
-                let audioMixInputParameters = AVMutableAudioMixInputParameters(track: asset.tracks(withMediaType: .audio).first)
-                audioMixInputParameters.setVolume(Float(volume ?? 1.0), at: .zero)
-                audioMix.inputParameters = [audioMixInputParameters]
-                self.additionalPlayers[index].currentItem?.audioMix = audioMix
+            if let index = self.playerIndexForTrackId(trackId), self.additionalPlayerAudioMixes.indices.contains(index) {
+                self.additionalPlayerAudioMixes[index].volume = volume
             }
         } else {
-            if let audioMix = self.additionalPlayerAudioMixes.first, let asset = self.additionalPlayers.first?.currentItem?.asset {
-                let audioMixInputParameters = AVMutableAudioMixInputParameters(track: asset.tracks(withMediaType: .audio).first)
-                audioMixInputParameters.setVolume(Float(volume ?? 1.0), at: .zero)
-                audioMix.inputParameters = [audioMixInputParameters]
-                self.additionalPlayers.first?.currentItem?.audioMix = audioMix
-            }
+            self.additionalPlayerAudioMixes.first?.volume = volume
         }
     }
     
@@ -2187,6 +2156,7 @@ public final class MediaEditor {
     }
         
     public func setAudioTrack(_ audioTrack: MediaAudioTrack?, trimRange: Range<Double>? = nil, offset: Double? = nil) {
+        self.audioWaveform.cancel()
         self.updateValues(mode: .skipRendering) { values in
             return values
                 .withUpdatedAudioTrack(audioTrack)
@@ -2221,21 +2191,14 @@ public final class MediaEditor {
         }
         let audioPath = fullDraftPath(peerId: self.context.account.peerId, path: audioTrack.path)
         let audioAsset = AVURLAsset(url: URL(fileURLWithPath: audioPath))
-        let audioPlayer = AVPlayer(playerItem: AVPlayerItem(asset: audioAsset))
+        let item = AVPlayerItem(asset: audioAsset)
+        let audioPlayer = AVPlayer(playerItem: item)
         audioPlayer.automaticallyWaitsToMinimizeStalling = false
-        
-        let audioMix = AVMutableAudioMix()
-        let audioMixInputParameters = AVMutableAudioMixInputParameters(track: audioAsset.tracks(withMediaType: .audio).first)
-        if let volume = self.values.audioTrackVolume {
-            audioMixInputParameters.setVolume(Float(volume), at: .zero)
-        }
-        audioMix.inputParameters = [audioMixInputParameters]
-        audioPlayer.currentItem?.audioMix = audioMix
-        
+
         self.audioPlayer = audioPlayer
+        self.audioPlayerAudioMix = EditorPlaybackMix(player: audioPlayer, volume: self.values.audioTrackVolume)
         self.audioPlayerPromise.set(.single(audioPlayer))
-        self.audioPlayerAudioMix = audioMix
-        self.maybeGenerateAudioSamples(asset: audioAsset, collage: false)
+        self.maybeGenerateAudioSamples(item: item, collage: false)
         
         self.setupTimeObservers()
     }
@@ -2274,12 +2237,7 @@ public final class MediaEditor {
             return values.withUpdatedAudioTrackVolume(volume)
         }
         
-        if let audioMix = self.audioPlayerAudioMix, let asset = self.audioPlayer?.currentItem?.asset {
-            let audioMixInputParameters = AVMutableAudioMixInputParameters(track: asset.tracks(withMediaType: .audio).first)
-            audioMixInputParameters.setVolume(Float(volume ?? 1.0), at: .zero)
-            audioMix.inputParameters = [audioMixInputParameters]
-            self.audioPlayer?.currentItem?.audioMix = audioMix
-        }
+        self.audioPlayerAudioMix?.volume = volume
     }
     
     public func setCoverImageTimestamp(_ coverImageTimestamp: Double?) {
@@ -2414,61 +2372,22 @@ public final class MediaEditor {
         }
     }
     
-    private func maybeGenerateAudioSamples(asset: AVAsset, collage: Bool) {
-        Queue.concurrentDefaultQueue().async {
-            guard let audioTrack = asset.tracks(withMediaType: .audio).first else {
-                return
-            }
-            
-            do {
-                let assetReader = try AVAssetReader(asset: asset)
-                let settings: [String: Any] = [
-                    AVFormatIDKey: kAudioFormatLinearPCM,
-                    AVLinearPCMBitDepthKey: 32,
-                    AVLinearPCMIsFloatKey: true,
-                    AVLinearPCMIsBigEndianKey: false,
-                    AVLinearPCMIsNonInterleaved: false
-                ]
-                
-                let assetReaderOutput = AVAssetReaderTrackOutput(track: audioTrack, outputSettings: settings)
-                assetReader.add(assetReaderOutput)
-                assetReader.startReading()
-                
-                var samplesData = Data()
-                var peak: Int32 = 0
-                
-                while let sampleBuffer = assetReaderOutput.copyNextSampleBuffer() {
-                    if let dataBuffer = CMSampleBufferGetDataBuffer(sampleBuffer) {
-                        let length = CMBlockBufferGetDataLength(dataBuffer)
-                        let bytes = UnsafeMutablePointer<Int32>.allocate(capacity: length)
-                        CMBlockBufferCopyDataBytes(dataBuffer, atOffset: 0, dataLength: length, destination: bytes)
-                                                               
-                        let samples = Array(UnsafeBufferPointer(start: bytes, count: length / MemoryLayout<Int32>.size))
-                        if var maxSample = samples.max() {
-                            if maxSample > peak {
-                                peak = maxSample
-                            }
-                            samplesData.append(Data(bytesNoCopy: &maxSample, count: 4, deallocator: .none))
-                        }
-                    
-                        bytes.deallocate()
-                    }
+    private func maybeGenerateAudioSamples(item: AVPlayerItem, collage: Bool) {
+        let request = collage ? self.collageWaveform : self.audioWaveform
+        request.start(asset: item.asset) { [weak self, weak item] samples in
+            guard let self, let item else { return }
+            let player = collage ? self.player : self.audioPlayer
+            guard player?.currentItem === item else { return }
+            self.updateValues(mode: .skipRendering) { values in
+                if collage {
+                    return values.withUpdatedCollageTrackSamples(samples)
+                } else {
+                    return values.withUpdatedAudioTrackSamples(samples)
                 }
-                Queue.mainQueue().async {
-                    self.updateValues(mode: .skipRendering) { values in
-                        let samples = MediaAudioTrackSamples(samples: samplesData, peak: peak)
-                        if collage {
-                            return values.withUpdatedCollageTrackSamples(samples)
-                        } else {
-                            return values.withUpdatedAudioTrackSamples(samples)
-                        }
-                    }
-                }
-            } catch {
             }
         }
     }
-    
+
     private func makePlayer(asset: AVAsset) -> AVPlayer {
         let player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
         if #available(iOS 15.0, *) {
