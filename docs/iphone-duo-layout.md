@@ -35,8 +35,10 @@ simulator; a temporary override of the window's layout size to a 669pt-tall pane
 
 - FP has a **side** inset in **portrait**: code that assumes "portrait has no side insets" is the main hazard.
 - `UIScreen.main` is the cover screen even while unfolded; use `mainWindowScreenBounds` / `mainWindowScreen`
-  (`Display/Source/MainWindowScreen.swift`) for the screen the app is on. Legacy code reads `TGScreenSize()`,
-  which follows the app window on the Duo.
+  (`Display/Source/MainWindowScreen.swift`) for the screen the app is on. The screen is optional and
+  only available on the main thread. Background code reads numeric snapshots. Before registration
+  bounds are empty. Legacy `TGScreenSize()` uses the same host. Duo detection uses the model and
+  the host display size so the inner screen does not require access to the cover screen.
 - The cover screen's corners differ: 8pt on the hinge side, 59pt outside (`layout.screenCornerRadii`); the inner
   screen is a uniform 55pt.
 - The fold cannot be driven from the command line (`simctl` has no posture command); unfolded checks need the
