@@ -82,33 +82,41 @@ public final class MediaEditorCollage {
         return self.mainItemId != nil
     }
 
+    static func playableVideo(_ asset: AVAsset) -> Signal<Bool, NoError> {
+        return Signal { subscriber in
+            let task = Task.detached(priority: .userInitiated) {
+                var playable = false
+                if (try? await asset.load(.isPlayable)) == true, !Task.isCancelled {
+                    playable = (try? await asset.loadTracks(withMediaType: .video).isEmpty) == false
+                }
+                guard !Task.isCancelled else { return }
+                subscriber.putNext(playable)
+                subscriber.putCompletion()
+            }
+            return ActionDisposable { task.cancel() }
+        }
+    }
+
     public func prepareVideoSources() -> Signal<Bool, NoError> {
         let signals: [Signal<Bool, NoError>] = self.items.compactMap { item in
             switch item.source {
             case let .videoFile(path):
-                return Signal { subscriber in
-                    Queue.concurrentDefaultQueue().async {
-                        let asset = AVURLAsset(url: URL(fileURLWithPath: path))
-                        subscriber.putNext(asset.isPlayable && !asset.tracks(withMediaType: .video).isEmpty)
-                        subscriber.putCompletion()
-                    }
-                    return EmptyDisposable
-                }
+                return Self.playableVideo(AVURLAsset(url: URL(fileURLWithPath: path)))
             case let .videoAsset(asset):
-                return Signal { subscriber in
+                let source = Signal<AVAsset?, NoError> { subscriber in
                     let options = PHVideoRequestOptions()
                     options.version = .current
                     options.deliveryMode = .highQualityFormat
                     options.isNetworkAccessAllowed = true
                     let requestId = PHImageManager.default().requestAVAsset(forVideo: asset, options: options) { asset, _, _ in
-                        Queue.concurrentDefaultQueue().async {
-                            subscriber.putNext(asset.map { $0.isPlayable && !$0.tracks(withMediaType: .video).isEmpty } ?? false)
-                            subscriber.putCompletion()
-                        }
+                        subscriber.putNext(asset)
+                        subscriber.putCompletion()
                     }
-                    return ActionDisposable {
-                        PHImageManager.default().cancelImageRequest(requestId)
-                    }
+                    return ActionDisposable { PHImageManager.default().cancelImageRequest(requestId) }
+                }
+                return source |> mapToSignal { asset -> Signal<Bool, NoError> in
+                    guard let asset else { return .single(false) }
+                    return Self.playableVideo(asset)
                 }
             case .image, .imageFile:
                 return nil

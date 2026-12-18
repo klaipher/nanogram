@@ -3025,6 +3025,8 @@ public final class MediaEditorScreenImpl: ViewController, MediaEditorScreen, UID
             
         private var weatherPromise: Promise<StickerPickerScreen.Weather>?
         
+        private let audioSelection = MetaDisposable()
+        private let audioImport = MetaDisposable()
         private var playbackPositionDisposable: Disposable?
         
         var recording: MediaEditorScreenImpl.Recording
@@ -3407,6 +3409,8 @@ public final class MediaEditorScreenImpl: ViewController, MediaEditorScreen, UID
             self.gradientColorsDisposable?.dispose()
             self.sourceLoadStateDisposable?.dispose()
             self.appInForegroundDisposable?.dispose()
+            self.audioSelection.dispose()
+            self.audioImport.dispose()
             self.playbackPositionDisposable?.dispose()
             self.availableReactionsDisposable?.dispose()
             self.stickerCutoutStatusDisposable?.dispose()
@@ -5188,38 +5192,18 @@ public final class MediaEditorScreenImpl: ViewController, MediaEditorScreen, UID
                     guard let self else {
                         return
                     }
-                    let _ = (fetchMediaData(
+                    self.audioImport.set(nil)
+                    self.audioSelection.set((fetchMediaData(
                         context: self.context,
                         userLocation: .other,
                         mediaReference: file
-                    ) |> deliverOnMainQueue).start(next: { [weak self] state, _ in
-                        guard let self else {
-                            return
-                        }
-                        if case let .data(data) = state {
-                            let path = data.path
-                            
-                            ensureStoryDraftDirectory(peerId: self.context.engine.account.peerId)
-                            
-                            var originalFileName: String = "audio_\(Int.random(in: 0 ..< .max)).mp3"
-                            if let file = file.media as? TelegramMediaFile {
-                                originalFileName = file.fileName ?? "\(file.fileId.id).mp3"
-                            }
-                            
-                            let fileName = "audio_\(originalFileName)"
-                            let copyPath = fullDraftPath(peerId: self.context.account.peerId, path: fileName)
-                            
-                            try? FileManager.default.removeItem(atPath: copyPath)
-                            do {
-                                try FileManager.default.copyItem(atPath: path, toPath: copyPath)
-                            } catch let e {
-                                Logger.shared.log("MediaEditor", "copy file error \(e)")
-                                return
-                            }
-                            
-                            self.insertAudio(path: copyPath, fileName: fileName, file: file.media as? TelegramMediaFile)
-                        }
-                    })
+                    )
+                    |> deliverOnMainQueue).start(next: { [weak self] state, _ in
+                        guard let self, case let .data(data) = state, data.isComplete else { return }
+                        let media = file.media as? TelegramMediaFile
+                        let name = media?.fileName ?? "\(media?.fileId.id ?? 0).mp3"
+                        self.insertAudio(source: URL(fileURLWithPath: data.path), name: name, file: media, coordinate: false)
+                    }))
                 }
             )
             controller.push(audioController)
@@ -5241,139 +5225,47 @@ public final class MediaEditorScreenImpl: ViewController, MediaEditorScreen, UID
                 }
                 isSettingTrack = true
                 
-                ensureStoryDraftDirectory(peerId: self.context.engine.account.peerId)
-                
-                let isScopedResource = url.startAccessingSecurityScopedResource()
-                Logger.shared.log("MediaEditor", "isScopedResource = \(isScopedResource)")
-                
-                let coordinator = NSFileCoordinator(filePresenter: nil)
-                var error: NSError?
-                coordinator.coordinate(readingItemAt: url, options: .forUploading, error: &error, byAccessor: { sourceUrl in
-                    let fileName = "audio_\(sourceUrl.lastPathComponent)"
-                    let copyPath = fullDraftPath(peerId: self.context.account.peerId, path: fileName)
-                    
-                    try? FileManager.default.removeItem(atPath: copyPath)
-                    do {
-                        try FileManager.default.copyItem(at: sourceUrl, to: URL(fileURLWithPath: copyPath))
-                    } catch let e {
-                        Logger.shared.log("MediaEditor", "copy file error \(e)")
-                        if isScopedResource {
-                            url.stopAccessingSecurityScopedResource()
-                        }
-                        return
-                    }
-                    
-                    Queue.mainQueue().async {
-                        self.insertAudio(path: copyPath, fileName: fileName, dispose: {
-                            if isScopedResource {
-                                url.stopAccessingSecurityScopedResource()
-                            }
-                        })
-                    }
-                })
-                
-                if let error {
-                    Logger.shared.log("MediaEditor", "coordinator error \(error)")
-                }
+                self.audioSelection.set(nil)
+                self.insertAudio(source: url, name: url.lastPathComponent, file: nil, coordinate: true)
             }), in: .window(.root))
         }
-        
-        private func insertAudio(path: String, fileName: String, file: TelegramMediaFile? = nil, dispose: (() -> Void)? = nil) {
-            guard let mediaEditor = self.mediaEditor else {
-                return
-            }
-            let audioAsset = AVURLAsset(url: URL(fileURLWithPath: path))
-            
-            func loadValues(asset: AVAsset, retryCount: Int, completion: @escaping () -> Void) {
-                asset.loadValuesAsynchronously(forKeys: ["tracks", "duration"], completionHandler: {
-                    if asset.statusOfValue(forKey: "tracks", error: nil) == .loading {
-                        if retryCount < 2 {
-                            Queue.mainQueue().after(0.1, {
-                                loadValues(asset: asset, retryCount: retryCount + 1, completion: completion)
-                            })
-                        } else {
-                            completion()
-                        }
-                    } else {
-                        completion()
-                    }
-                })
-            }
-            
-            loadValues(asset: audioAsset, retryCount: 0, completion: {
-                var audioDuration: Double = 0.0
-                guard let track = audioAsset.tracks(withMediaType: .audio).first else {
-                    Logger.shared.log("MediaEditor", "track is nil")
-                    dispose?()
-                    return
-                }
-                
-                audioDuration = track.timeRange.duration.seconds
-                if audioDuration.isZero {
-                    Logger.shared.log("MediaEditor", "duration is zero")
-                    dispose?()
-                    return
-                }
-                
-                func maybeFixMisencodedText(_ text: String) -> String {
-                    let charactersToSearchFor = CharacterSet(charactersIn: "àåèîóûþÿ")
-                    if text.lowercased().rangeOfCharacter(from: charactersToSearchFor) != nil {
-                        if let data = text.data(using: .windowsCP1252), let string = String(data: data, encoding: .windowsCP1251) {
-                            return string
-                        } else {
-                            return text
-                        }
-                    } else {
-                        return text
-                    }
-                }
-                
-                var artist: String?
-                var title: String?
-                for data in audioAsset.commonMetadata {
-                    if data.commonKey == .commonKeyArtist, let value = data.stringValue {
-                        artist = maybeFixMisencodedText(value)
-                    }
-                    if data.commonKey == .commonKeyTitle, let value = data.stringValue {
-                        title = maybeFixMisencodedText(value)
-                    }
-                }
-                
-                Queue.mainQueue().async {
-                    var audioTrimRange: Range<Double>?
-                    var audioOffset: Double?
-                    
-                    if let videoDuration = mediaEditor.originalCappedDuration {
-                        if let videoStart = mediaEditor.values.videoTrimRange?.lowerBound {
-                            audioOffset = -videoStart
-                        } else if let _ = mediaEditor.values.additionalVideoPath, let videoStart = mediaEditor.values.additionalVideoTrimRange?.lowerBound {
-                            audioOffset = -videoStart
-                        }
-                        audioTrimRange = 0 ..< min(videoDuration, audioDuration)
-                    } else {
-                        audioTrimRange = 0 ..< min(15, audioDuration)
-                    }
-                    
-                    var passFile = false
-                    if let file {
-                        for attribute in file.attributes {
-                            if case let .Audio(_, _, title, _, _) = attribute, let title, !title.isEmpty {
-                                passFile = true
-                            }
-                        }
-                    }
-                    mediaEditor.setAudioTrack(MediaAudioTrack(path: fileName, artist: artist, title: title, duration: audioDuration, file: passFile ? file : nil), trimRange: audioTrimRange, offset: audioOffset)
 
-                    mediaEditor.seek(mediaEditor.values.videoTrimRange?.lowerBound ?? 0.0, andPlay: true)
-                    
-                    self.requestUpdate(transition: .easeInOut(duration: 0.2))
-                    dispose?()
-                    
-                    mediaEditor.play()
+        private func insertAudio(source: URL, name: String, file: TelegramMediaFile?, coordinate: Bool) {
+            guard let editor = self.mediaEditor else { return }
+            ensureStoryDraftDirectory(peerId: self.context.engine.account.peerId)
+            let fileName = "audio_" + (name as NSString).lastPathComponent
+            let destination = URL(fileURLWithPath: fullDraftPath(peerId: self.context.account.peerId, path: fileName))
+            self.audioImport.set((EditorAudioImport.prepare(source: source, destination: destination, coordinate: coordinate)
+            |> deliverOnMainQueue).start(next: { [weak self, weak editor] result in
+                guard let self, let editor, self.mediaEditor === editor else { return }
+                guard let result, rename(result.url.path, destination.path) == 0 else {
+                    editor.play()
+                    return
                 }
-            })
+                let audioDuration = result.duration
+                var audioOffset: Double?
+                let upperBound: Double
+                if let duration = editor.originalCappedDuration, duration.isFinite, duration > 0 {
+                    if let start = editor.values.videoTrimRange?.lowerBound {
+                        audioOffset = -start
+                    } else if editor.values.additionalVideoPath != nil, let start = editor.values.additionalVideoTrimRange?.lowerBound {
+                        audioOffset = -start
+                    }
+                    upperBound = min(duration, audioDuration)
+                } else {
+                    upperBound = min(15, audioDuration)
+                }
+                let passFile = file?.attributes.contains { attribute in
+                    if case let .Audio(_, _, title, _, _) = attribute, let title { return !title.isEmpty }
+                    return false
+                } ?? false
+                editor.setAudioTrack(MediaAudioTrack(path: fileName, artist: result.artist, title: result.title, duration: audioDuration, file: passFile ? file : nil), trimRange: 0 ..< upperBound, offset: audioOffset)
+                editor.seek(editor.values.videoTrimRange?.lowerBound ?? 0.0, andPlay: true)
+                self.requestUpdate(transition: .easeInOut(duration: 0.2))
+                editor.play()
+            }))
         }
-        
+
         func presentVideoRemoveConfirmation() {
             guard let controller = self.controller else {
                 return

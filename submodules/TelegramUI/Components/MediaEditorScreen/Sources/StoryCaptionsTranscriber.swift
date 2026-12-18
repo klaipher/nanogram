@@ -65,9 +65,26 @@ func storyCaptionWords(_ words: [TinyASRWord]) -> [CaptionWord] {
 /// run it interrupts starts over after it. Disposal (on the main queue) cancels the reader and the transcriber and
 /// lets go of the models at once. Word times are asset seconds. `trimStart` (asset seconds) places the 300 s window.
 func storyCaptionsTranscribe(context: AccountContext, asset: AVAsset, trimStart: Double?) -> Signal<StoryCaptionsStatus, NoError> {
+    let duration = Signal<Double, NoError> { subscriber in
+        let task = Task.detached(priority: .userInitiated) {
+            let seconds = (try? await asset.load(.duration).seconds) ?? .nan
+            guard !Task.isCancelled else { return }
+            subscriber.putNext(seconds)
+            subscriber.putCompletion()
+        }
+        return ActionDisposable { task.cancel() }
+    }
+    return duration
+    |> deliverOnMainQueue
+    |> mapToSignal { seconds in
+        return storyCaptionsJob(context: context, asset: asset, duration: seconds, trimStart: trimStart)
+    }
+}
+
+private func storyCaptionsJob(context: AccountContext, asset: AVAsset, duration: Double, trimStart: Double?) -> Signal<StoryCaptionsStatus, NoError> {
     return Signal { subscriber in
-        let windowStart = storyCaptionsWindowStart(duration: asset.duration.seconds, trimStart: trimStart)
-        let job = StoryCaptionsJob(context: context, asset: asset, windowStart: windowStart, status: { status in
+        let windowStart = storyCaptionsWindowStart(duration: duration, trimStart: trimStart)
+        let job = StoryCaptionsJob(context: context, asset: asset, duration: duration, windowStart: windowStart, status: { status in
             subscriber.putNext(status)
             if case .done = status {
                 subscriber.putCompletion()
@@ -93,6 +110,7 @@ func storyCaptionsTranscribe(context: AccountContext, asset: AVAsset, trimStart:
 private final class StoryCaptionsJob {
     private let context: AccountContext
     private let asset: AVAsset
+    private let duration: Double
     /// Asset time of the first sample read; added to every word's time.
     private let windowStart: Double
     private let status: (StoryCaptionsStatus) -> Void
@@ -108,9 +126,10 @@ private final class StoryCaptionsJob {
     private var generation = 0
     private var transcription: ChatInputDictationMessageTranscription?
 
-    init(context: AccountContext, asset: AVAsset, windowStart: Double, status: @escaping (StoryCaptionsStatus) -> Void) {
+    init(context: AccountContext, asset: AVAsset, duration: Double, windowStart: Double, status: @escaping (StoryCaptionsStatus) -> Void) {
         self.context = context
         self.asset = asset
+        self.duration = duration
         self.windowStart = windowStart
         self.status = status
     }
@@ -130,7 +149,7 @@ private final class StoryCaptionsJob {
         })
 
         let start = CFAbsoluteTimeGetCurrent()
-        self.readDisposable = (storyCaptionsReadAudio(asset: self.asset, start: self.windowStart, maxDuration: storyCaptionsMaxDuration)
+        self.readDisposable = (storyCaptionsReadAudio(asset: self.asset, duration: self.duration, start: self.windowStart, maxDuration: storyCaptionsMaxDuration)
         |> deliverOnMainQueue).start(next: { [weak self] samples in
             guard let self, !self.isDone else {
                 return

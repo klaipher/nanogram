@@ -22,6 +22,16 @@ final class ChatMediaEditorVideoParametersTests: XCTestCase {
         XCTAssertEqual(result?.duration, 3.0)
     }
 
+    func testInvalidTrackGeometryFallsBackWithoutNarrowingInvalidNumbers() {
+        let expected = PixelDimensions(width: 640, height: 360)
+        for width in [CGFloat.nan, CGFloat.infinity, CGFloat.greatestFiniteMagnitude] {
+            let size = CGSize(width: width, height: 1080)
+            let result = chatMediaEditorResolveVideoParameters(trackSize: size, assetDuration: .nan, attribute: (expected, 3.5))
+            XCTAssertEqual(result?.dimensions, expected)
+            XCTAssertEqual(result?.duration, 3.5)
+        }
+    }
+
     func testNothingReadableIsNil() {
         XCTAssertNil(chatMediaEditorResolveVideoParameters(trackSize: nil, assetDuration: 0.0, attribute: nil))
     }

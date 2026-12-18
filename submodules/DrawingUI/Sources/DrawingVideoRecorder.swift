@@ -180,11 +180,17 @@ public final class EntityVideoRecorder {
         }
         self.recordingDisposable.set((self.camera.stopRecording()
         |> deliverOnMainQueue).startStrict(next: { [weak self] result in
-            guard let self, let mediaEditor = self.mediaEditor, let entitiesView = self.entitiesView, case let .finished(mainResult, _, _, positionChangeTimestamps, _) = result else {
-                return
-            }
+            guard let self, let mediaEditor = self.mediaEditor, let entitiesView = self.entitiesView else { return }
             if save {
-                let duration = AVURLAsset(url: URL(fileURLWithPath: mainResult.path)).duration
+                guard case let .finished(mainResult, _, recordedDuration, positionChangeTimestamps, _) = result,
+                      recordedDuration.isFinite, recordedDuration > 0 else {
+                    self.camera.stopCapture(invalidate: true)
+                    mediaEditor.maybeUnmuteVideo()
+                    entitiesView.remove(uuid: self.entity.uuid, animated: true)
+                    mediaEditor.setAdditionalVideo(nil, mirroringChanges: [], positionChanges: [])
+                    completion()
+                    return
+                }
                 let mirroringChanges = self.additionalVideoMirroringChanges(
                     initialPosition: self.recordingInitialPosition,
                     positionChangeTimestamps: positionChangeTimestamps
@@ -192,7 +198,7 @@ public final class EntityVideoRecorder {
                 
                 let start = mediaEditor.values.videoTrimRange?.lowerBound ?? 0.0
                 mediaEditor.setAdditionalVideoOffset(-start, apply: false)
-                mediaEditor.setAdditionalVideoTrimRange(0 ..< duration.seconds, apply: true)
+                mediaEditor.setAdditionalVideoTrimRange(0 ..< recordedDuration, apply: true)
                 mediaEditor.setAdditionalVideo(mainResult.path, mirroringChanges: mirroringChanges, positionChanges: [])
                 
                 mediaEditor.stop()

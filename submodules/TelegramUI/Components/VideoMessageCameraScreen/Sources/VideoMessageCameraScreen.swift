@@ -2467,7 +2467,7 @@ private func composition(with results: [VideoMessageCameraScreen.CaptureResult])
         guard case let .video(video) = result else {
             continue
         }
-        let asset = AVAsset(url: URL(fileURLWithPath: video.videoPath))
+        let asset = AVURLAsset(url: URL(fileURLWithPath: video.videoPath))
         let duration = asset.duration
         do {
             try composition.insertTimeRange(

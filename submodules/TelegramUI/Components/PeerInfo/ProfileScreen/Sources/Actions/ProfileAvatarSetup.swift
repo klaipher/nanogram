@@ -582,7 +582,7 @@ final class ProfileAvatarSetup: ProfileActionHandler {
 
         let videoResource: Signal<TelegramMediaResource?, UploadPeerPhotoError>
         if uploadVideo, let video, let values {
-            var exportSubject: Signal<(MediaEditorVideoExport.Subject, Double), NoError>?
+            var exportSubject: Signal<(MediaEditorVideoExport.Subject, Double), UploadPeerPhotoError>?
             switch video {
             case let .imageFile(path):
                 if let image = UIImage(contentsOfFile: path) {
@@ -590,68 +590,17 @@ final class ProfileAvatarSetup: ProfileActionHandler {
                 }
             case let .videoFile(path):
                 let asset = AVURLAsset(url: NSURL(fileURLWithPath: path) as URL)
-                exportSubject = .single((.video(asset: asset, isStory: false), asset.duration.seconds))
+                exportSubject = MediaEditorVideoExport.avatarVideo(asset: asset, isStory: false)
             case let .asset(localIdentifier):
-                exportSubject = Signal { subscriber in
-                    let fetchResult = PHAsset.fetchAssets(withLocalIdentifiers: [localIdentifier], options: nil)
-                    if fetchResult.count == 0 {
-                        subscriber.putCompletion()
-                    } else {
-                        let asset = fetchResult.object(at: 0)
-                        if asset.mediaType == .video {
-                            PHImageManager.default().requestAVAsset(forVideo: asset, options: nil) { avAsset, _, _ in
-                                if let avAsset {
-                                    subscriber.putNext((.video(asset: avAsset, isStory: true), avAsset.duration.seconds))
-                                }
-                                subscriber.putCompletion()
-                            }
-                        } else {
-                            let options = PHImageRequestOptions()
-                            options.deliveryMode = .highQualityFormat
-                            PHImageManager.default().requestImage(for: asset, targetSize: PHImageManagerMaximumSize, contentMode: .default, options: options) { image, _ in
-                                if let image {
-                                    subscriber.putNext((.image(image: image), 3.0))
-                                }
-                                subscriber.putCompletion()
-                            }
-                        }
-                    }
-                    return EmptyDisposable
-                }
+                exportSubject = MediaEditorVideoExport.avatarAsset(localIdentifier: localIdentifier)
             }
             if let exportSubject {
                 videoResource = exportSubject
-                |> castError(UploadPeerPhotoError.self)
+                |> deliverOnMainQueue
                 |> mapToSignal { [weak self] exportSubject, duration in
-                    return Signal<TelegramMediaResource?, UploadPeerPhotoError> { [weak self] subscriber in
-                        let configuration = recommendedVideoExportConfiguration(values: values, duration: duration, forceFullHd: true, frameRate: 60.0, isAvatar: true)
-                        let tempFile = EngineTempBox.shared.tempFile(fileName: "video.mp4")
-                        let videoExport = MediaEditorVideoExport(account: account, subject: exportSubject, configuration: configuration, outputPath: tempFile.path, textScale: 2.0)
-                        let _ = (videoExport.status
-                        |> deliverOnMainQueue).startStandalone(next: { [weak self] status in
-                            switch status {
-                            case .completed:
-                                if let data = try? Data(contentsOf: URL(fileURLWithPath: tempFile.path), options: .mappedIfSafe) {
-                                    let resource = LocalFileMediaResource(fileId: Int64.random(in: Int64.min ... Int64.max))
-                                    TelegramEngine(account: account).resources.storeResourceData(id: EngineMediaResource.Id(resource.id), data: data, synchronous: true)
-                                    subscriber.putNext(resource)
-                                    subscriber.putCompletion()
-                                } else {
-                                    subscriber.putError(.generic)
-                                }
-                                EngineTempBox.shared.dispose(tempFile)
-                            case let .progress(progress):
-                                // Today's: the export is the first 45 % of the ring.
-                                self?.onUploadProgress?(.value(CGFloat(progress * 0.45)))
-                            case .failed:
-                                // Final review: a failed export ends the upload (today's left its ring up).
-                                EngineTempBox.shared.dispose(tempFile)
-                                subscriber.putError(.generic)
-                            default:
-                                break
-                            }
-                        })
-                        return EmptyDisposable
+                    let configuration = recommendedVideoExportConfiguration(values: values, duration: duration, forceFullHd: true, frameRate: 60.0, isAvatar: true)
+                    return MediaEditorVideoExport.avatarResource(account: account, subject: exportSubject, configuration: configuration) { [weak self] progress in
+                        self?.onUploadProgress?(.value(CGFloat(progress * 0.45)))
                     }
                 }
             } else {

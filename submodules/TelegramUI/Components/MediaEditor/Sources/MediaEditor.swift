@@ -359,20 +359,17 @@ public final class MediaEditor {
         let duration: Double
         let position: Double
         let isPlaying: Bool
-        let hasAudio: Bool
         
         init() {
             self.duration = 0.0
             self.position = 0.0
             self.isPlaying = false
-            self.hasAudio = false
         }
-        
-        init(duration: Double, position: Double, isPlaying: Bool, hasAudio: Bool) {
+
+        init(duration: Double, position: Double, isPlaying: Bool) {
             self.duration = duration
             self.position = position
             self.isPlaying = isPlaying
-            self.hasAudio = hasAudio
         }
     }
     
@@ -648,13 +645,13 @@ public final class MediaEditor {
         }
         
         if case let .asset(asset) = subject {
-            self.playerPlaybackState = PlaybackState(duration: asset.duration, position: 0.0, isPlaying: false, hasAudio: asset.mediaType == .video)
+            self.playerPlaybackState = PlaybackState(duration: asset.duration, position: 0.0, isPlaying: false)
             self.playerPlaybackStatePromise.set(.single(self.playerPlaybackState))
         } else if case let .video(_, _, _, _, _, duration) = subject {
-            self.playerPlaybackState = PlaybackState(duration: duration, position: 0.0, isPlaying: false, hasAudio: true)
+            self.playerPlaybackState = PlaybackState(duration: duration, position: 0.0, isPlaying: false)
             self.playerPlaybackStatePromise.set(.single(self.playerPlaybackState))
         } else if case let .draft(mediaEditorDraft) = subject, mediaEditorDraft.isVideo {
-            self.playerPlaybackState = PlaybackState(duration: mediaEditorDraft.duration ?? 0.0, position: 0.0, isPlaying: false, hasAudio: true)
+            self.playerPlaybackState = PlaybackState(duration: mediaEditorDraft.duration ?? 0.0, position: 0.0, isPlaying: false)
             self.playerPlaybackStatePromise.set(.single(self.playerPlaybackState))
         }
     }
@@ -1107,14 +1104,10 @@ public final class MediaEditor {
                 guard let self, let observedPlayer, let duration = observedPlayer.currentItem?.duration.seconds else {
                     return
                 }
-                var hasAudio = false
-                if let audioTracks = observedPlayer.currentItem?.asset.tracks(withMediaType: .audio) {
-                    hasAudio = !audioTracks.isEmpty
-                }
                 if time.seconds > 20000 {
                     
                 } else {
-                    self.playerPlaybackState = PlaybackState(duration: duration, position: time.seconds, isPlaying: observedPlayer.rate > 0.0, hasAudio: hasAudio)
+                    self.playerPlaybackState = PlaybackState(duration: duration, position: time.seconds, isPlaying: observedPlayer.rate > 0.0)
                 }
             }
         }
@@ -2544,95 +2537,66 @@ public func videoFrames(asset: AVAsset?, count: Int, initialPlaceholder: UIImage
     guard count > 0 else {
         return .complete()
     }
-   
-   
-    var firstFrame: UIImage
 
-    var imageGenerator: AVAssetImageGenerator?
-    if let asset {
-        let scale = UIScreen.main.scale
-        
-        imageGenerator = AVAssetImageGenerator(asset: asset)
-        imageGenerator?.maximumSize = CGSize(width: 48.0 * scale, height: 36.0 * scale)
-        imageGenerator?.appliesPreferredTrackTransform = true
-        imageGenerator?.requestedTimeToleranceBefore = .zero
-        imageGenerator?.requestedTimeToleranceAfter = .zero
+    func placeholder(_ source: UIImage?) -> UIImage? {
+        guard let source else {
+            return generateSingleColorImage(size: CGSize(width: 24.0, height: 36.0), color: .black)
+        }
+        let scaled = generateScaledImage(image: source, size: source.size.aspectFitted(CGSize(width: 144.0, height: 144.0)), scale: 1.0) ?? source
+        return blurredImage(scaled) ?? scaled
     }
-    
-    if var initialPlaceholder {
-        initialPlaceholder = generateScaledImage(image: initialPlaceholder, size: initialPlaceholder.size.aspectFitted(CGSize(width: 144.0, height: 144.0)), scale: 1.0)!
-        if let blurred = blurredImage(initialPlaceholder) {
-            firstFrame = blurred
-        } else {
-            firstFrame = initialPlaceholder
-        }
-    } else if let imageGenerator {
-        if let cgImage = try? imageGenerator.copyCGImage(at: .zero, actualTime: nil) {
-            firstFrame = UIImage(cgImage: cgImage)
-            if let blurred = blurredImage(firstFrame) {
-                firstFrame = blurred
-            }
-        } else {
-            firstFrame = generateSingleColorImage(size: CGSize(width: 24.0, height: 36.0), color: .black)!
-        }
-    } else {
-        firstFrame = generateSingleColorImage(size: CGSize(width: 24.0, height: 36.0), color: .black)!
+
+    guard let asset else {
+        guard let image = placeholder(initialPlaceholder) else { return .complete() }
+        let first = mirroredVideoFrame(image, mirrored: videoFrameMirroring(at: 0.0, changes: mirroringChanges))
+        return .single((Array(repeating: first, count: count), CACurrentMediaTime()))
     }
-    firstFrame = mirroredVideoFrame(firstFrame, mirrored: videoFrameMirroring(at: 0.0, changes: mirroringChanges))
-    
-    if let asset {
-        return Signal { subscriber in
-            subscriber.putNext((Array(repeating: firstFrame, count: count), initialTimestamp ?? CACurrentMediaTime()))
-            
-            var timestamps: [NSValue] = []
-            var requestedTimes: [CMTime] = []
-            let duration = asset.duration.seconds
-            let interval = duration / Double(count)
-            for i in 0 ..< count {
-                let requestedTime = CMTime(seconds: Double(i) * interval, preferredTimescale: CMTimeScale(1000))
-                requestedTimes.append(requestedTime)
-                timestamps.append(NSValue(time: requestedTime))
+    let scale = UIScreen.main.scale
+    return Signal { subscriber in
+        // Each subscription owns its generator. Disposing one timeline must not stop another.
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.maximumSize = CGSize(width: 48.0 * scale, height: 36.0 * scale)
+        generator.appliesPreferredTrackTransform = true
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+        let task = Task.detached(priority: .userInitiated) {
+            defer {
+                if !Task.isCancelled { subscriber.putCompletion() }
             }
-            
-            var updatedFrames = Array(repeating: firstFrame, count: count)
-            var remainingFrames = count
-            imageGenerator?.generateCGImagesAsynchronously(forTimes: timestamps) { requestedTime, image, actualTime, _, _ in
-                guard let frameIndex = requestedTimes.firstIndex(where: { CMTimeCompare($0, requestedTime) == 0 }) else {
-                    return
-                }
-                if let image {
-                    let frameTimestamp = actualTime.seconds.isFinite ? actualTime.seconds : requestedTime.seconds
-                    updatedFrames[frameIndex] = mirroredVideoFrame(
-                        UIImage(cgImage: image),
-                        mirrored: videoFrameMirroring(at: frameTimestamp, changes: mirroringChanges)
-                    )
-                    remainingFrames -= 1
-                    if remainingFrames == 0 {
-                        subscriber.putNext((updatedFrames, CACurrentMediaTime()))
-                        subscriber.putCompletion()
-                    } else {
-                        subscriber.putNext((updatedFrames, CACurrentMediaTime()))
-                    }
-                } else if remainingFrames > 0 {
-                    remainingFrames -= 1
-                    if remainingFrames == 0 {
-                        subscriber.putNext((updatedFrames, CACurrentMediaTime()))
-                        subscriber.putCompletion()
-                    }
-                }
+            var source = initialPlaceholder
+            if source == nil, !Task.isCancelled, let result = try? await generator.image(at: .zero) {
+                source = UIImage(cgImage: result.image)
             }
-            
-            return ActionDisposable {
-                imageGenerator?.cancelAllCGImageGeneration()
+            guard !Task.isCancelled, let image = placeholder(source) else { return }
+            let first = mirroredVideoFrame(image, mirrored: videoFrameMirroring(at: 0.0, changes: mirroringChanges))
+            var frames = Array(repeating: first, count: count)
+            subscriber.putNext((frames, initialTimestamp ?? CACurrentMediaTime()))
+
+            guard !Task.isCancelled, let duration = try? await asset.load(.duration).seconds else { return }
+            let times = mediaEditorFrameTimes(duration: duration, count: count)
+            guard !Task.isCancelled, !times.isEmpty else { return }
+            var pending = Array(times.indices)
+            for await value in generator.images(for: times) {
+                guard !Task.isCancelled else { return }
+                guard case let .success(requested, image, actual) = value,
+                      let match = pending.firstIndex(where: { times[$0] == requested }) else { continue }
+                let index = pending.remove(at: match)
+                let timestamp = actual.seconds.isFinite ? actual.seconds : requested.seconds
+                frames[index] = mirroredVideoFrame(UIImage(cgImage: image), mirrored: videoFrameMirroring(at: timestamp, changes: mirroringChanges))
+                subscriber.putNext((frames, CACurrentMediaTime()))
             }
         }
-    } else {
-        var frames: [UIImage] = []
-        for _ in 0 ..< count {
-            frames.append(firstFrame)
+        return ActionDisposable {
+            task.cancel()
+            generator.cancelAllCGImageGeneration()
         }
-        return .single((frames, CACurrentMediaTime()))
     }
+}
+
+func mediaEditorFrameTimes(duration: Double, count: Int) -> [CMTime] {
+    guard duration.isFinite, duration > 0, count > 0 else { return [] }
+    let interval = duration / Double(count)
+    return (0 ..< count).map { CMTime(seconds: Double($0) * interval, preferredTimescale: 600_000) }
 }
 
 private func longestCollageItem(_ items: [MediaEditor.Subject.VideoCollageItem]) -> MediaEditor.Subject.VideoCollageItem? {

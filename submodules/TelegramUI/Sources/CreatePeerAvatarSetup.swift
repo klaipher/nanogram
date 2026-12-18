@@ -99,7 +99,7 @@ enum CreatePeerAvatarSetup {
         let account = context.account
         let videoResource: Signal<TelegramMediaResource?, UploadPeerPhotoError>
         
-        var exportSubject: Signal<(MediaEditorVideoExport.Subject, Double), NoError>?
+        var exportSubject: Signal<(MediaEditorVideoExport.Subject, Double), UploadPeerPhotoError>?
         switch video {
         case let .imageFile(path):
             if let image = UIImage(contentsOfFile: path) {
@@ -107,32 +107,9 @@ enum CreatePeerAvatarSetup {
             }
         case let .videoFile(path):
             let asset = AVURLAsset(url: NSURL(fileURLWithPath: path) as URL)
-            exportSubject = .single((.video(asset: asset, isStory: false), asset.duration.seconds))
+            exportSubject = MediaEditorVideoExport.avatarVideo(asset: asset, isStory: false)
         case let .asset(localIdentifier):
-            exportSubject = Signal { subscriber in
-                let fetchResult = PHAsset.fetchAssets(withLocalIdentifiers: [localIdentifier], options: nil)
-                if fetchResult.count != 0 {
-                    let asset = fetchResult.object(at: 0)
-                    if asset.mediaType == .video {
-                        PHImageManager.default().requestAVAsset(forVideo: asset, options: nil) { avAsset, _, _ in
-                            if let avAsset {
-                                subscriber.putNext((.video(asset: avAsset, isStory: true), avAsset.duration.seconds))
-                                subscriber.putCompletion()
-                            }
-                        }
-                    } else {
-                        let options = PHImageRequestOptions()
-                        options.deliveryMode = .highQualityFormat
-                        PHImageManager.default().requestImage(for: asset, targetSize: PHImageManagerMaximumSize, contentMode: .default, options: options) { image, _ in
-                            if let image {
-                                subscriber.putNext((.image(image: image), 3.0))
-                                subscriber.putCompletion()
-                            }
-                        }
-                    }
-                }
-                return EmptyDisposable
-            }
+            exportSubject = MediaEditorVideoExport.avatarAsset(localIdentifier: localIdentifier)
         }
         
         guard let exportSubject else {
@@ -147,32 +124,10 @@ enum CreatePeerAvatarSetup {
         }
         
         videoResource = exportSubject
-        |> castError(UploadPeerPhotoError.self)
+        |> deliverOnMainQueue
         |> mapToSignal { exportSubject, duration in
-            return Signal<TelegramMediaResource?, UploadPeerPhotoError> { subscriber in
-                let configuration = recommendedVideoExportConfiguration(values: values, duration: duration, forceFullHd: true, frameRate: 60.0, isAvatar: true)
-                let tempFile = EngineTempBox.shared.tempFile(fileName: "video.mp4")
-                let videoExport = MediaEditorVideoExport(postbox: context.account.postbox, subject: exportSubject, configuration: configuration, outputPath: tempFile.path, textScale: 2.0)
-                let _ = (videoExport.status
-                |> deliverOnMainQueue).startStandalone(next: { status in
-                    switch status {
-                    case .completed:
-                        if let data = try? Data(contentsOf: URL(fileURLWithPath: tempFile.path), options: .mappedIfSafe) {
-                            let resource = LocalFileMediaResource(fileId: Int64.random(in: Int64.min ... Int64.max))
-                            TelegramEngine(account: account).resources.storeResourceData(id: EngineMediaResource.Id(resource.id), data: data, synchronous: true)
-                            subscriber.putNext(resource)
-                            subscriber.putCompletion()
-                        }
-                        EngineTempBox.shared.dispose(tempFile)
-                    case .progress:
-                        break
-                    default:
-                        break
-                    }
-                })
-                
-                return EmptyDisposable
-            }
+            let configuration = recommendedVideoExportConfiguration(values: values, duration: duration, forceFullHd: true, frameRate: 60.0, isAvatar: true)
+            return MediaEditorVideoExport.avatarResource(account: account, subject: exportSubject, configuration: configuration)
         }
         
         var completedAvatar: CreatePendingPeerAvatar?

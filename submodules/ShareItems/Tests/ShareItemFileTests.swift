@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 import MtProtoKit
 import SwiftSignalKit
 import ShareItemsImpl
-import ShareItems
+@testable import ShareItems
 
 // I-11: attachments are loaded as files (NSItemProvider.loadFileRepresentation), cloned into a
 // directory the share owns, and read from there piece by piece; nothing large is read into memory.
@@ -416,6 +416,26 @@ final class SharedStoryVideoMetadataTests: XCTestCase {
     override func tearDown() {
         try? FileManager.default.removeItem(atPath: self.directory)
         super.tearDown()
+    }
+
+    func testPreparedVideoReadsDurationAndTransformedBounds() async throws {
+        let path = self.directory + "/prepared.mp4"
+        writeTestMovie(path: path, width: 320, height: 240, frameCount: 15)
+        let asset = AVURLAsset(url: URL(fileURLWithPath: path))
+        let result = try await preparedVideoMetadata(asset)
+        XCTAssertEqual(result.duration, 1.5, accuracy: 0.01)
+        XCTAssertEqual(result.size, CGSize(width: 320, height: 240))
+    }
+
+    func testPreparedVideoRejectsAudioOnlyInput() async throws {
+        let path = self.directory + "/audio.wav"
+        writeWav(path: path, seconds: 0.25)
+        do {
+            _ = try await preparedVideoMetadata(AVURLAsset(url: URL(fileURLWithPath: path)))
+            XCTFail("No video track")
+        } catch {
+            // An audio-only attachment must use the regular file path.
+        }
     }
 
     private func metadata(path: String) -> SharedStoryVideoMetadata? {

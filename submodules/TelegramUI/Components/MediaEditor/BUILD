@@ -89,10 +89,12 @@ swift_library(
     name = "MediaEditorTestsLib",
     testonly = True,
     srcs = [
+        "Tests/MediaSourceLoadingTests.swift",
         "Tests/MediaEditorExportColorTests.swift",
         "Tests/MediaEditorExportConfigurationColorTests.swift",
     ],
     deps = [
+        "//submodules/SSignalKit/SwiftSignalKit",
         ":MediaEditor",
         "//submodules/TelegramCore:TelegramCore",
     ],
@@ -120,6 +122,7 @@ swift_library(
         "Tests/**/*.swift",
     ], exclude = [
         "Tests/FixtureGenerator/**",
+        "Tests/MediaSourceLoadingTests.swift",
         "Tests/MediaEditorExportColorTests.swift",
         "Tests/MediaEditorExportConfigurationColorTests.swift",
         "Tests/MediaEditorExportTests.swift",

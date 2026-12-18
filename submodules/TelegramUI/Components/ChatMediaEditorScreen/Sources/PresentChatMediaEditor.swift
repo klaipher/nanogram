@@ -60,28 +60,31 @@ public func presentChatMediaEditor(
     present: @escaping (ViewController, Any?) -> Void
 ) {
     let _ = (fetchMediaData(context: context, userLocation: .other, mediaReference: media)
-    |> deliverOnMainQueue).start(next: { value, _ in
-        guard case let .data(data) = value, data.isComplete else {
-            return
-        }
-
-        let subject: ChatMediaEditorSubject
+    |> mapToSignal { value, _ -> Signal<ChatMediaEditorSubject, NoError> in
+        guard case let .data(data) = value, data.isComplete else { return .complete() }
         if let image = UIImage(contentsOfFile: data.path) {
-            subject = .image(image)
-        } else {
-            guard let file = media.media as? TelegramMediaFile else {
-                return
-            }
-            var path = data.path
-            if (path as NSString).pathExtension.isEmpty, let mp4Path = context.engine.resources.completedResourcePath(id: EngineMediaResource.Id(file.resource.id), pathExtension: "mp4") {
-                path = mp4Path
-            }
-            guard let parameters = chatMediaEditorVideoParameters(file: file, path: path) else {
-                return
-            }
-            subject = .video(path: path, dimensions: parameters.dimensions, duration: parameters.duration)
+            return .single(.image(image))
         }
-
+        guard let file = media.media as? TelegramMediaFile else { return .complete() }
+        var path = data.path
+        if (path as NSString).pathExtension.isEmpty, let mp4Path = context.engine.resources.completedResourcePath(id: EngineMediaResource.Id(file.resource.id), pathExtension: "mp4") {
+            path = mp4Path
+        }
+        let videoPath = path
+        return Signal { subscriber in
+            let task = Task.detached(priority: .userInitiated) {
+                let parameters = await chatMediaEditorVideoParameters(file: file, path: videoPath)
+                guard !Task.isCancelled else { return }
+                if let parameters {
+                    subscriber.putNext(.video(path: videoPath, dimensions: parameters.dimensions, duration: parameters.duration))
+                }
+                subscriber.putCompletion()
+            }
+            return ActionDisposable { task.cancel() }
+        }
+    }
+    |> take(1)
+    |> deliverOnMainQueue).start(next: { subject in
         let controller = ChatMediaEditorScreen(
             context: context,
             subject: subject,
@@ -103,7 +106,7 @@ public func presentChatMediaEditor(
     })
 }
 
-private func chatMediaEditorVideoParameters(file: TelegramMediaFile, path: String) -> (dimensions: PixelDimensions, duration: Double)? {
+private func chatMediaEditorVideoParameters(file: TelegramMediaFile, path: String) async -> (dimensions: PixelDimensions, duration: Double)? {
     var attributeParameters: (dimensions: PixelDimensions, duration: Double)?
     for attribute in file.attributes {
         if case let .Video(duration, size, _, _, _, _) = attribute {
@@ -112,20 +115,23 @@ private func chatMediaEditorVideoParameters(file: TelegramMediaFile, path: Strin
         }
     }
     let asset = AVURLAsset(url: URL(fileURLWithPath: path))
-    let trackSize = asset.tracks(withMediaType: .video).first.flatMap { track in
-        return track.naturalSize.applying(track.preferredTransform)
+    var trackSize: CGSize?
+    if let track = try? await asset.loadTracks(withMediaType: .video).first,
+       let (size, transform) = try? await track.load(.naturalSize, .preferredTransform) {
+        trackSize = size.applying(transform)
     }
-    return chatMediaEditorResolveVideoParameters(trackSize: trackSize, assetDuration: asset.duration.seconds, attribute: attributeParameters)
+    guard !Task.isCancelled else { return nil }
+    let duration = (try? await asset.load(.duration).seconds) ?? .nan
+    return chatMediaEditorResolveVideoParameters(trackSize: trackSize, assetDuration: duration, attribute: attributeParameters)
 }
 
 public func chatMediaEditorResolveVideoParameters(trackSize: CGSize?, assetDuration: Double, attribute: (dimensions: PixelDimensions, duration: Double)?) -> (dimensions: PixelDimensions, duration: Double)? {
     var dimensions: PixelDimensions?
-    if let trackSize {
-        let width = Int32(abs(trackSize.width).rounded())
-        let height = Int32(abs(trackSize.height).rounded())
-        if width > 0, height > 0 {
-            dimensions = PixelDimensions(width: width, height: height)
-        }
+    if let trackSize,
+       let width = Int32(exactly: abs(trackSize.width).rounded()),
+       let height = Int32(exactly: abs(trackSize.height).rounded()),
+       width > 0, height > 0 {
+        dimensions = PixelDimensions(width: width, height: height)
     }
     var duration: Double?
     if assetDuration.isFinite, assetDuration > 0.0 {

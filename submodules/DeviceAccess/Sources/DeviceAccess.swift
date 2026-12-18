@@ -124,7 +124,7 @@ public final class DeviceAccess {
     
     /// Whether `authorizeAccess(to: .microphone(...))` would show the system prompt.
     public static func isMicrophoneAccessUndetermined() -> Bool {
-        return AVAudioSession.sharedInstance().recordPermission == .undetermined
+        return AVAudioApplication.shared.recordPermission == .undetermined
     }
     
     /// Whether `authorizeAccess(to: .camera(...))` would show the system prompt.

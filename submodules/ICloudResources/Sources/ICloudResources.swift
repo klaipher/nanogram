@@ -86,43 +86,62 @@ private func validatedAudioArtworkData(_ data: Data?) -> Data? {
     return data
 }
 
-private func audioArtworkData(from metadataItem: AVMetadataItem) -> Data? {
-    if let data = validatedAudioArtworkData(metadataItem.value(forKey: "dataValue") as? Data) {
-        return data
-    }
-    if let data = metadataItem.value(forKey: "value") as? Data {
-        return validatedAudioArtworkData(data)
-    }
-    if let data = metadataItem.value(forKey: "value") as? NSData {
-        return validatedAudioArtworkData(data as Data)
-    }
-    return nil
-}
-
-private func audioArtworkData(from asset: AVURLAsset) -> Data? {
-    func firstArtworkData(in metadataItems: [AVMetadataItem]) -> Data? {
-        for item in metadataItems {
-            if item.commonKey == AVMetadataKey.commonKeyArtwork, let data = audioArtworkData(from: item) {
+func audioArtworkData(from asset: AVURLAsset, common: [AVMetadataItem]) async -> Data? {
+    func firstArtwork(in items: [AVMetadataItem]) async -> Data? {
+        for item in items where item.commonKey == .commonKeyArtwork {
+            guard !Task.isCancelled else { return nil }
+            if let data = try? await item.load(.dataValue), let image = validatedAudioArtworkData(data) {
+                return image
+            }
+            if let value = try? await item.load(.value), let data = validatedAudioArtworkData(value as? Data) {
                 return data
             }
         }
         return nil
     }
-
-    if let data = firstArtworkData(in: asset.commonMetadata) {
-        return data
-    }
-
-    for format in asset.availableMetadataFormats {
-        if let data = firstArtworkData(in: asset.metadata(forFormat: format)) {
+    if let data = await firstArtwork(in: common) { return data }
+    for format in (try? await asset.load(.availableMetadataFormats)) ?? [] {
+        guard !Task.isCancelled else { return nil }
+        if let items = try? await asset.loadMetadata(for: format), let data = await firstArtwork(in: items) {
             return data
         }
     }
-
     return nil
 }
 
-private func descriptionWithUrl(_ url: URL) -> ICloudFileDescription? {
+func iCloudAudioDuration(_ seconds: Double) -> Int? {
+    guard seconds.isFinite, seconds > 0 else { return nil }
+    return Int(exactly: seconds.rounded(.towardZero))
+}
+
+private func audioMetadata(url: URL, fileExtension: String) async -> ICloudFileDescription.AudioMetadata? {
+    guard ["mp3", "m4a", "flac"].contains(fileExtension), !Task.isCancelled else { return nil }
+    let asset = AVURLAsset(url: url)
+    guard let seconds = try? await asset.load(.duration).seconds, let duration = iCloudAudioDuration(seconds), !Task.isCancelled else {
+        return nil
+    }
+    let common = (try? await asset.load(.commonMetadata)) ?? []
+    let items: [AVMetadataItem]
+    if fileExtension == "flac" {
+        items = (try? await asset.loadMetadata(for: AVMetadataFormat(rawValue: "org.xiph.vorbis-comment"))) ?? []
+    } else {
+        items = common
+    }
+    var title: String?
+    var performer: String?
+    for item in items {
+        guard !Task.isCancelled else { return nil }
+        if item.commonKey == .commonKeyTitle, title == nil || fileExtension == "flac" {
+            title = try? await item.load(.stringValue)
+        } else if item.commonKey == .commonKeyArtist, performer == nil || fileExtension == "flac" {
+            performer = try? await item.load(.stringValue)
+        }
+    }
+    let artwork = await audioArtworkData(from: asset, common: common)
+    return ICloudFileDescription.AudioMetadata(title: title, performer: performer, duration: duration, hasAudioArtwork: artwork != nil)
+}
+
+private func descriptionWithUrl(_ url: URL) async -> ICloudFileDescription? {
     if #available(iOSApplicationExtension 9.0, iOS 9.0, *) {
         guard url.startAccessingSecurityScopedResource() else {
             return nil
@@ -144,50 +163,12 @@ private func descriptionWithUrl(_ url: URL) -> ICloudFileDescription? {
             return nil
         }
         
-        var audioMetadata: ICloudFileDescription.AudioMetadata?
-        let fileExtension = url.pathExtension.lowercased()
-        var hasAudioArtwork = false
-        let audioAsset: AVURLAsset?
-        if audioFileExtensions.contains(fileExtension) {
-            let asset = AVURLAsset(url: url)
-            audioAsset = asset
-            hasAudioArtwork = audioArtworkData(from: asset) != nil
-        } else {
-            audioAsset = nil
-        }
-        if ["mp3", "m4a"].contains(fileExtension), let asset = audioAsset {
-            let title = AVMetadataItem.metadataItems(from: asset.commonMetadata, withKey: AVMetadataKey.commonKeyTitle, keySpace: AVMetadataKeySpace.common).first?.stringValue
-            let performer = AVMetadataItem.metadataItems(from: asset.commonMetadata, withKey: AVMetadataKey.commonKeyArtist, keySpace: AVMetadataKeySpace.common).first?.stringValue
-            let duration = CMTimeGetSeconds(asset.duration)
-            if duration > 0 {
-                audioMetadata = ICloudFileDescription.AudioMetadata(title: title, performer: performer, duration: Int(duration), hasAudioArtwork: hasAudioArtwork)
-            }
-        } else if fileExtension == "flac", let asset = audioAsset {
-            var title: String?
-            var performer: String?
-            let vorbisComment = AVMetadataFormat(rawValue: "org.xiph.vorbis-comment")
-            if asset.availableMetadataFormats.contains(vorbisComment) {
-                let items = asset.metadata(forFormat: vorbisComment)
-                for item in items {
-                    if item.commonKey == AVMetadataKey.commonKeyTitle {
-                        title = item.stringValue
-                    }
-                    if item.commonKey == AVMetadataKey.commonKeyArtist {
-                        performer = item.stringValue
-                    }
-                }
-            }
-            let duration = CMTimeGetSeconds(asset.duration)
-            if duration > 0 {
-                audioMetadata = ICloudFileDescription.AudioMetadata(title: title, performer: performer, duration: Int(duration), hasAudioArtwork: hasAudioArtwork)
-            }
-        }
-        
+        let metadata = await audioMetadata(url: url, fileExtension: url.pathExtension.lowercased())
         let result = ICloudFileDescription(
             urlData: urlData.base64EncodedString(),
             fileName: fileName,
             fileSize: fileSize,
-            audioMetadata: audioMetadata
+            audioMetadata: metadata
         )
         
         return result
@@ -208,13 +189,20 @@ public func iCloudFileDescription(_ url: URL) -> Signal<ICloudFileDescription?, 
             }
         }
         
-        if !isRemote || isCurrent {
-            // A bookmark and synchronous AVAsset metadata reads: never on the picker's main queue.
-            Queue.concurrentDefaultQueue().async {
-                subscriber.putNext(descriptionWithUrl(url))
+        let loading = MetaDisposable()
+        func startDescription() {
+            let task = Task.detached(priority: .userInitiated) {
+                guard !Task.isCancelled else { return }
+                let result = await descriptionWithUrl(url)
+                guard !Task.isCancelled else { return }
+                subscriber.putNext(result)
                 subscriber.putCompletion()
             }
-            return EmptyDisposable
+            loading.set(ActionDisposable { task.cancel() })
+        }
+        if !isRemote || isCurrent {
+            startDescription()
+            return loading
         } else {
             final class WrappedQuery {
                 let query = NSMetadataQuery()
@@ -225,11 +213,13 @@ public func iCloudFileDescription(_ url: URL) -> Signal<ICloudFileDescription?, 
             query.query.predicate = NSPredicate(format: "%K.lastPathComponent == %@", NSMetadataItemFSNameKey, url.lastPathComponent)
             query.query.valueListAttributes = [NSMetadataItemFSSizeKey]
             
-            let observer = NotificationCenter.default.addObserver(forName: NSNotification.Name.NSMetadataQueryDidFinishGathering, object: query, queue: OperationQueue.main, using: { notification in
+            let observer = NotificationCenter.default.addObserver(forName: NSNotification.Name.NSMetadataQueryDidFinishGathering, object: query.query, queue: OperationQueue.main, using: { notification in
                 query.query.disableUpdates()
                 
                 guard let metadataItem = query.query.results.first as? NSMetadataItem else {
-                    query.query.enableUpdates()
+                    query.query.stop()
+                    subscriber.putNext(nil)
+                    subscriber.putCompletion()
                     return
                 }
                 
@@ -241,15 +231,16 @@ public func iCloudFileDescription(_ url: URL) -> Signal<ICloudFileDescription?, 
                     return
                 }
                 
-                Queue.concurrentDefaultQueue().async {
-                    subscriber.putNext(descriptionWithUrl(url))
-                    subscriber.putCompletion()
-                }
+                startDescription()
             })
             
-            query.query.start()
-            
+            if !query.query.start() {
+                subscriber.putNext(nil)
+                subscriber.putCompletion()
+            }
+
             return ActionDisposable {
+                loading.dispose()
                 Queue.mainQueue().async {
                     query.query.stop()
                     NotificationCenter.default.removeObserver(observer)
@@ -329,38 +320,57 @@ public func fetchICloudFileResource(resource: ICloudFileResource) -> Signal<Engi
             return EmptyDisposable
         }
         
+        let thumbnail = MetaDisposable()
         let complete = {
-            if resource.thumbnail {
-                let tempFile = EngineTempBox.shared.tempFile(fileName: "thumb.jpg")
-                var data = Data()
-                let fileExtension = url.pathExtension.lowercased()
-                let isAudioFile = audioFileExtensions.contains(fileExtension)
-
-                if isAudioFile, let artworkData = audioArtworkData(from: AVURLAsset(url: url)), let originalImage = UIImage(data: artworkData), let image = generateScaledImage(image: originalImage, size: originalImage.size.fitted(CGSize(width: 256, height: 256.0))), let jpegData = image.jpegData(compressionQuality: 0.5) {
-                    data = jpegData
-                } else if !isAudioFile {
-                    if let originalImage = downsampledImage(url: url, maxPixelSize: 256.0 * 3.0), let image = generateScaledImage(image: originalImage, size: originalImage.size.fitted(CGSize(width: 256, height: 256.0))), let jpegData = image.jpegData(compressionQuality: 0.5) {
-                        data = jpegData
-                    } else if let image = generatePdfPreviewImage(url: url, size: CGSize(width: 256, height: 256.0)), let jpegData = image.jpegData(compressionQuality: 0.5) {
-                        data = jpegData
-                    }
-                }
-                // The thumbnail is made; only the copy item (below) keeps the grant, until it is released.
-                url.stopAccessingSecurityScopedResource()
-                if let _ = try? data.write(to: URL(fileURLWithPath: tempFile.path)) {
-                    subscriber.putNext(.moveTempFile(file: tempFile))
-                }
-            } else {
+            guard resource.thumbnail else {
                 subscriber.putNext(.copyLocalItem(ICloudFileResourceCopyItem(url: url)))
+                subscriber.putCompletion()
+                return
             }
-            subscriber.putCompletion()
+            let task = Task.detached(priority: .userInitiated) {
+                defer { url.stopAccessingSecurityScopedResource() }
+                guard !Task.isCancelled else { return }
+                let image: UIImage?
+                if audioFileExtensions.contains(url.pathExtension.lowercased()) {
+                    let asset = AVURLAsset(url: url)
+                    let common = (try? await asset.load(.commonMetadata)) ?? []
+                    if let artwork = await audioArtworkData(from: asset, common: common) {
+                        image = UIImage(data: artwork)
+                    } else {
+                        image = nil
+                    }
+                } else {
+                    image = downsampledImage(url: url, maxPixelSize: 256.0 * 3.0)
+                }
+                guard !Task.isCancelled else { return }
+                let preview: UIImage?
+                if let image {
+                    preview = generateScaledImage(image: image, size: image.size.fitted(CGSize(width: 256, height: 256)))
+                } else if !audioFileExtensions.contains(url.pathExtension.lowercased()) {
+                    preview = generatePdfPreviewImage(url: url, size: CGSize(width: 256, height: 256))
+                } else {
+                    preview = nil
+                }
+                let data = preview?.jpegData(compressionQuality: 0.5) ?? Data()
+                guard !Task.isCancelled else { return }
+                let tempFile = EngineTempBox.shared.tempFile(fileName: "thumb.jpg")
+                do {
+                    try data.write(to: URL(fileURLWithPath: tempFile.path))
+                    try Task.checkCancellation()
+                    subscriber.putNext(.moveTempFile(file: tempFile))
+                } catch {
+                    EngineTempBox.shared.dispose(tempFile)
+                }
+                subscriber.putCompletion()
+            }
+            thumbnail.set(ActionDisposable { task.cancel() })
         }
-        
+
         if !isRemote || isCurrent {
             complete()
-            return EmptyDisposable
+            return thumbnail
         }
-        
+
         // A private queue: the thumbnail of a file that was not downloaded yet is decoded here, never on main.
         let coordinationQueue = OperationQueue()
         coordinationQueue.maxConcurrentOperationCount = 1
@@ -377,6 +387,7 @@ public func fetchICloudFileResource(resource: ICloudFileResource) -> Signal<Engi
         
         return ActionDisposable {
             // A cancelled coordination calls the accessor with an error, which gives the grant back.
+            thumbnail.dispose()
             fileCoordinator.cancel()
             withExtendedLifetime(coordinationQueue) {
             }

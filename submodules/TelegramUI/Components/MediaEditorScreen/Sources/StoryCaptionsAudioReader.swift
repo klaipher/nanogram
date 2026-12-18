@@ -36,31 +36,37 @@ private final class StoryCaptionsAudioReaderState: @unchecked Sendable {
 /// The first audio track of `asset` as 16 kHz mono Float32 samples (what tinyasr takes), at most `maxDuration` seconds
 /// from `start` (asset seconds): sample 0 is at `start`. Nil when the asset has no audio track or reading fails. Read on
 /// a background queue; disposal cancels the reader.
-func storyCaptionsReadAudio(asset: AVAsset, start: Double, maxDuration: Double) -> Signal<[Float]?, NoError> {
+func storyCaptionsReadAudio(asset: AVAsset, duration: Double, start: Double, maxDuration: Double) -> Signal<[Float]?, NoError> {
     return Signal { subscriber in
         let state = StoryCaptionsAudioReaderState()
-        DispatchQueue.global(qos: .userInitiated).async {
-            let samples = storyCaptionsReadAudioSync(asset: asset, start: start, maxDuration: maxDuration, state: state)
-            if state.isCancelled {
+        let task = Task.detached(priority: .userInitiated) {
+            let track = try? await asset.loadTracks(withMediaType: .audio).first
+            guard !Task.isCancelled, !state.isCancelled else { return }
+            guard let track else {
+                subscriber.putNext(nil)
+                subscriber.putCompletion()
                 return
             }
-            subscriber.putNext(samples)
-            subscriber.putCompletion()
+            // Keep synchronous PCM pulls off the cooperative executor.
+            Queue.concurrentDefaultQueue().justDispatch {
+                guard !state.isCancelled else { return }
+                let samples = storyCaptionsReadAudioSync(asset: asset, track: track, duration: duration, start: start, maxDuration: maxDuration, state: state)
+                guard !state.isCancelled else { return }
+                subscriber.putNext(samples)
+                subscriber.putCompletion()
+            }
         }
         return ActionDisposable {
+            task.cancel()
             state.cancel()
         }
     }
 }
 
-private func storyCaptionsReadAudioSync(asset: AVAsset, start: Double, maxDuration: Double, state: StoryCaptionsAudioReaderState) -> [Float]? {
-    guard let track = asset.tracks(withMediaType: .audio).first else {
-        return nil
-    }
+private func storyCaptionsReadAudioSync(asset: AVAsset, track: AVAssetTrack, duration: Double, start: Double, maxDuration: Double, state: StoryCaptionsAudioReaderState) -> [Float]? {
     guard let reader = try? AVAssetReader(asset: asset) else {
         return nil
     }
-    let duration = asset.duration.seconds
     let start = max(0.0, start)
     if start > 0.0 || (duration.isFinite && duration > maxDuration) {
         reader.timeRange = CMTimeRange(start: CMTime(seconds: start, preferredTimescale: 1000), duration: CMTime(seconds: maxDuration, preferredTimescale: 1000))
@@ -86,9 +92,10 @@ private func storyCaptionsReadAudioSync(asset: AVAsset, start: Double, maxDurati
         return nil
     }
 
-    let maxCount = Int(maxDuration * 16000.0)
+    guard let maxCount = Int(exactly: (maxDuration * 16000.0).rounded(.down)), maxCount > 0 else { return nil }
     var samples: [Float] = []
-    samples.reserveCapacity(min(maxCount, Int(max(0.0, (duration.isFinite ? duration - start : maxDuration)) * 16000.0)))
+    let expectedDuration = duration.isFinite ? min(maxDuration, max(0, duration - start)) : maxDuration
+    samples.reserveCapacity(Int(expectedDuration * 16000.0))
     var isFirstBuffer = true
     while !state.isCancelled, let sampleBuffer = output.copyNextSampleBuffer() {
         if isFirstBuffer {
@@ -97,7 +104,7 @@ private func storyCaptionsReadAudioSync(asset: AVAsset, start: Double, maxDurati
             // sample i stays at `start + i / 16000` and the words' times are not shifted early.
             let firstTime = CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds
             if firstTime.isFinite && firstTime > start {
-                let padding = min(maxCount, Int(((firstTime - start) * 16000.0).rounded()))
+                let padding = min(maxCount, Int((min(maxDuration, firstTime - start) * 16000.0).rounded()))
                 if padding > 0 {
                     samples.append(contentsOf: [Float](repeating: 0.0, count: padding))
                 }

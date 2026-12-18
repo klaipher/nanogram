@@ -340,7 +340,7 @@ public final class MediaEditorVideoExport {
     
     enum Input {
         case image(image: UIImage, rect: CGRect?, scale: CGFloat, offset: CGPoint)
-        case video(asset: AVAsset, rect: CGRect?, scale: CGFloat, offset: CGPoint, rotation: TextureRotation, duration: Double, trimRange: Range<Double>?, trimOffset: Double?, volume: CGFloat?)
+        case video(asset: SourceMetadata, rect: CGRect?, scale: CGFloat, offset: CGPoint, rotation: TextureRotation, duration: Double, trimRange: Range<Double>?, trimOffset: Double?, volume: CGFloat?)
         case sticker(TelegramMediaFile)
         
         var isVideo: Bool {
@@ -456,18 +456,69 @@ public final class MediaEditorVideoExport {
         return adjustedBuffer
     }
     
+    /// The media source stays alive with its tracks. Metadata is loaded once, off the writer queue.
+    struct SourceMetadata {
+        let asset: AVAsset
+        let duration: CMTime
+        let video: AVAssetTrack?
+        let transform: CGAffineTransform
+        let audio: AVAssetTrack?
+
+        static func load(_ asset: AVAsset, audioOnly: Bool = false) -> Signal<SourceMetadata, ExportError> {
+            return Signal { subscriber in
+                let task = Task.detached(priority: .userInitiated) {
+                    do {
+                        let (duration, tracks) = try await asset.load(.duration, .tracks)
+                        try Task.checkCancellation()
+                        let video = audioOnly ? nil : tracks.first(where: { $0.mediaType == .video })
+                        let audioTracks = tracks.filter { $0.mediaType == .audio }
+                        guard duration.isNumeric, duration > .zero, audioOnly ? !audioTracks.isEmpty : video != nil else {
+                            subscriber.putError(.noTracksFound)
+                            return
+                        }
+                        let transform: CGAffineTransform
+                        if let video {
+                            transform = try await video.load(.preferredTransform)
+                        } else {
+                            transform = .identity
+                        }
+                        let audio: AVAssetTrack?
+                        if audioOnly {
+                            audio = audioTracks.first
+                        } else {
+                            audio = await preferredAudioTrack(in: audioTracks)
+                        }
+                        try Task.checkCancellation()
+                        subscriber.putNext(SourceMetadata(asset: asset, duration: duration, video: video, transform: transform, audio: audio))
+                        subscriber.putCompletion()
+                    } catch {
+                        if !Task.isCancelled { subscriber.putError(.reading(error)) }
+                    }
+                }
+                return ActionDisposable { task.cancel() }
+            }
+        }
+    }
+
+    private let sourceLoading = MetaDisposable()
+    private var preparingSources = true
+
+    deinit {
+        self.sourceLoading.dispose()
+    }
+
+    private static func videoInput(asset: AVAsset, rect: CGRect?, scale: CGFloat, offset: CGPoint, trimRange: Range<Double>? = nil, trimOffset: Double? = nil, volume: CGFloat? = nil) -> Signal<Input, ExportError> {
+        return SourceMetadata.load(asset)
+        |> map { metadata in
+            return .video(asset: metadata, rect: rect, scale: scale, offset: offset, rotation: textureRotation(for: metadata.transform), duration: metadata.duration.seconds, trimRange: trimRange, trimOffset: trimOffset, volume: volume)
+        }
+    }
+
     private func setup() {
-        Logger.shared.log("VideoExport", "Setting up")
-        
-        
-        var mainAsset: AVAsset?
-        
-        var signals: [Signal<Input, NoError>] = []
-        
+        var signals: [Signal<Input, ExportError>] = []
         var mainRect: CGRect?
         var mainScale: CGFloat = 1.0
         var mainOffset: CGPoint = .zero
-        var additionalAsset: AVAsset?
         if !self.configuration.values.collage.isEmpty {
             for item in self.configuration.values.collage {
                 switch item.content {
@@ -476,109 +527,100 @@ public final class MediaEditorVideoExport {
                     mainScale = item.contentScale
                     mainOffset = item.contentOffset
                 case let .imageFile(path):
-                    if let image = UIImage(contentsOfFile: path) {
-                        signals.append(.single(.image(image: image, rect: item.frame, scale: item.contentScale, offset: item.contentOffset)))
+                    guard let image = UIImage(contentsOfFile: path) else {
+                        signals.append(.fail(.reading(nil)))
+                        continue
                     }
+                    signals.append(.single(.image(image: image, rect: item.frame, scale: item.contentScale, offset: item.contentOffset)))
                 case let .videoFile(path):
                     let asset = AVURLAsset(url: URL(fileURLWithPath: path))
-                    signals.append(.single(.video(asset: asset, rect: item.frame, scale: item.contentScale, offset: item.contentOffset, rotation: textureRotatonForAVAsset(asset, mirror: false), duration: asset.duration.seconds, trimRange: item.videoTrimRange, trimOffset: item.videoOffset, volume: item.videoVolume)))
+                    signals.append(Self.videoInput(asset: asset, rect: item.frame, scale: item.contentScale, offset: item.contentOffset, trimRange: item.videoTrimRange, trimOffset: item.videoOffset, volume: item.videoVolume))
                 case let .asset(localIdentifier, _):
-                    let fetchResult = PHAsset.fetchAssets(withLocalIdentifiers: [localIdentifier], options: nil)
-                    if fetchResult.count != 0 {
-                        let asset = fetchResult.object(at: 0)
-                        
-                        let signal: Signal<Input, NoError> = Signal { subscriber in
-                            let options = PHVideoRequestOptions()
-                            options.isNetworkAccessAllowed = true
-                            options.deliveryMode = .highQualityFormat
-            
-                            PHImageManager.default().requestAVAsset(forVideo: asset, options: options, resultHandler: { avAsset, _, _ in
-                                guard let avAsset else {
-                                    subscriber.putCompletion()
-                                    return
-                                }
-                                subscriber.putNext(.video(asset: avAsset, rect: item.frame, scale: item.contentScale, offset: item.contentOffset, rotation: textureRotatonForAVAsset(avAsset, mirror: false), duration: avAsset.duration.seconds, trimRange: item.videoTrimRange, trimOffset: item.videoOffset, volume: item.videoVolume))
-                                subscriber.putCompletion()
-                            })
-                            
+                    let source = Signal<AVAsset, ExportError> { subscriber in
+                        guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [localIdentifier], options: nil).firstObject else {
+                            subscriber.putError(.reading(nil))
                             return EmptyDisposable
                         }
-                        
-                        signals.append(signal)
+                        let options = PHVideoRequestOptions()
+                        options.isNetworkAccessAllowed = true
+                        options.deliveryMode = .highQualityFormat
+                        let manager = PHImageManager.default()
+                        let request = manager.requestAVAsset(forVideo: asset, options: options) { result, _, _ in
+                            guard let result else {
+                                subscriber.putError(.reading(nil))
+                                return
+                            }
+                            subscriber.putNext(result)
+                            subscriber.putCompletion()
+                        }
+                        return ActionDisposable { manager.cancelImageRequest(request) }
                     }
+                    signals.append(source
+                    |> runOn(Queue.concurrentDefaultQueue())
+                    |> mapToSignal { asset in
+                        return MediaEditorVideoExport.videoInput(asset: asset, rect: item.frame, scale: item.contentScale, offset: item.contentOffset, trimRange: item.videoTrimRange, trimOffset: item.videoOffset, volume: item.videoVolume)
+                    })
                 }
             }
-        } else if let additionalPath = self.configuration.values.additionalVideoPath {
-            let asset = AVURLAsset(url: URL(fileURLWithPath: additionalPath))
-            additionalAsset = asset
-            signals = [.single(.video(asset: asset, rect: nil, scale: 1.0, offset: .zero, rotation: textureRotatonForAVAsset(asset, mirror: false), duration: asset.duration.seconds, trimRange: nil, trimOffset: nil, volume: nil))]
+        } else if let path = self.configuration.values.additionalVideoPath {
+            signals.append(Self.videoInput(asset: AVURLAsset(url: URL(fileURLWithPath: path)), rect: nil, scale: 1.0, offset: .zero))
         }
 
-        var audioAsset: AVAsset?
+        let audio: Signal<SourceMetadata?, ExportError>
         if let audioTrack = self.configuration.values.audioTrack {
-            let audioPath = fullDraftPath(peerId: self.configuration.values.peerId, path: audioTrack.path)
-            audioAsset = AVURLAsset(url: URL(fileURLWithPath: audioPath))
+            let path = fullDraftPath(peerId: self.configuration.values.peerId, path: audioTrack.path)
+            audio = SourceMetadata.load(AVURLAsset(url: URL(fileURLWithPath: path)), audioOnly: true) |> map(Optional.init)
+        } else {
+            audio = .single(nil)
+        }
+        let main: Signal<Input, ExportError>
+        let isStory: Bool
+        switch self.subject {
+        case let .video(asset, story):
+            main = Self.videoInput(asset: asset, rect: mainRect, scale: mainScale, offset: mainOffset)
+            isStory = story
+        case let .image(image):
+            main = .single(.image(image: image, rect: nil, scale: 1.0, offset: .zero))
+            isStory = true
+        case let .sticker(file):
+            main = .single(.sticker(file))
+            isStory = true
         }
 
-        var mainInput: Input
-        var isStory = true
-        switch self.subject {
-        case let .video(asset, isStoryValue):
-            mainAsset = asset
-            mainInput = .video(asset: asset, rect: mainRect, scale: mainScale, offset: mainOffset, rotation: textureRotatonForAVAsset(asset), duration: asset.duration.seconds, trimRange: nil, trimOffset: nil, volume: nil)
-            isStory = isStoryValue
-        case let .image(image):
-            mainInput = .image(image: image, rect: nil, scale: 1.0, offset: .zero)
-        case let .sticker(file):
-            mainInput = .sticker(file)
-        }
-        
+        self.sourceLoading.set((combineLatest(main, combineLatest(signals), audio)
+        |> deliverOn(self.queue)).start(next: { [weak self] main, additional, audio in
+            guard let self, self.preparingSources, !self.cancelled else { return }
+            self.preparingSources = false
+            self.configureSources(main: main, additional: additional, audio: audio, isStory: isStory)
+        }, error: { [weak self] error in
+            guard let self, self.preparingSources else { return }
+            self.preparingSources = false
+            self.statusValue = .failed(self.cancelled ? .cancelled : error)
+        }))
+    }
+
+    private func configureSources(main: Input, additional: [Input], audio: SourceMetadata?, isStory: Bool) {
         let sourceDuration: CMTime
         if self.configuration.isSticker {
             sourceDuration = CMTime(seconds: self.configuration.preferredDuration ?? 3.0, preferredTimescale: CMTimeScale(NSEC_PER_SEC))
-        } else if let mainAsset {
-            if let trimmedDuration = self.configuration.timeRange?.duration {
-                sourceDuration = trimmedDuration
-            } else {
-                if isStory && mainAsset.duration.seconds > 60.0 {
-                    sourceDuration = CMTime(seconds: 60.0, preferredTimescale: CMTimeScale(NSEC_PER_SEC))
-                } else {
-                    sourceDuration = mainAsset.duration
-                }
-            }
-        } else if let additionalAsset {
-            if let trimmedDuration = self.configuration.additionalVideoTimeRange?.duration {
-                sourceDuration = trimmedDuration
-            } else {
-                if additionalAsset.duration.seconds > 60.0 {
-                    sourceDuration = CMTime(seconds: 60.0, preferredTimescale: CMTimeScale(NSEC_PER_SEC))
-                } else {
-                    sourceDuration = additionalAsset.duration
-                }
-            }
+        } else if case let .video(metadata, _, _, _, _, _, _, _, _) = main {
+            let limit = CMTime(seconds: 60.0, preferredTimescale: CMTimeScale(NSEC_PER_SEC))
+            sourceDuration = self.configuration.timeRange?.duration ?? (isStory && metadata.duration > limit ? limit : metadata.duration)
+        } else if self.configuration.values.collage.isEmpty, let first = additional.first, case let .video(metadata, _, _, _, _, _, _, _, _) = first {
+            let limit = CMTime(seconds: 60.0, preferredTimescale: CMTimeScale(NSEC_PER_SEC))
+            sourceDuration = self.configuration.additionalVideoTimeRange?.duration ?? (metadata.duration > limit ? limit : metadata.duration)
         } else {
-            if let audioDuration = self.configuration.audioTimeRange?.duration {
-                sourceDuration = audioDuration
-            } else {
-                sourceDuration = CMTime(seconds: mediaEditorImageExportDuration(values: self.configuration.values), preferredTimescale: CMTimeScale(NSEC_PER_SEC))
-            }
+            sourceDuration = self.configuration.audioTimeRange?.duration ?? CMTime(seconds: mediaEditorImageExportDuration(values: self.configuration.values), preferredTimescale: CMTimeScale(NSEC_PER_SEC))
+        }
+        guard sourceDuration.isNumeric, sourceDuration > .zero else {
+            self.statusValue = .failed(.invalid)
+            return
         }
         self.sourceDurationValue = sourceDuration
-        if self.isBounceEnabled {
-            self.durationValue = CMTimeAdd(sourceDuration, sourceDuration)
-        } else {
-            self.durationValue = sourceDuration
-        }
-        
-        let _ = (combineLatest(signals)
-        |> deliverOn(self.queue)).start(next: { [weak self] additionalInputs in
-            guard let self else {
-                return
-            }
-            self.setupWithInputs(main: mainInput, additional: additionalInputs, audio: audioAsset, isStory: isStory)
-        })
+        self.durationValue = self.isBounceEnabled ? CMTimeAdd(sourceDuration, sourceDuration) : sourceDuration
+        self.setupWithInputs(main: main, additional: additional, audio: audio, isStory: isStory)
     }
-        
+
     private func setupComposer() {
         guard self.composer == nil else {
             return
@@ -606,7 +648,7 @@ public final class MediaEditorVideoExport {
         self.composer?.debugCompositionTimeObserver = self.debugCompositionTimeObserver
     }
     
-    private func setupWithInputs(main: Input, additional: [Input], audio: AVAsset?, isStory: Bool) {
+    private func setupWithInputs(main: Input, additional: [Input], audio: SourceMetadata?, isStory: Bool) {
         var hasVideoOrAudio = false
         if main.isVideo || audio != nil {
             hasVideoOrAudio = true
@@ -658,15 +700,15 @@ public final class MediaEditorVideoExport {
                 self.mainVideoScale = scale
                 self.mainVideoOffset = offset
                 self.textureRotation = rotation
-                if let videoAssetTrack = asset.tracks(withMediaType: .video).first {
+                if let videoAssetTrack = asset.video {
                     if let compositionTrack = composition?.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) {
                         mainVideoTrack = compositionTrack
-                        compositionTrack.preferredTransform = videoAssetTrack.preferredTransform
+                        compositionTrack.preferredTransform = asset.transform
                         
                         try? compositionTrack.insertTimeRange(CMTimeRange(start: .zero, duration: asset.duration), of: videoAssetTrack, at: .zero)
                     }
                 }
-                if let audioAssetTrack = preferredAudioTrack(in: asset), !self.configuration.values.videoIsMuted, !self.isBounceEnabled {
+                if let audioAssetTrack = asset.audio, !self.configuration.values.videoIsMuted, !self.isBounceEnabled {
                     if let compositionTrack = composition?.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) {
                         try? compositionTrack.insertTimeRange(CMTimeRange(start: .zero, duration: asset.duration), of: audioAssetTrack, at: .zero)
                         
@@ -692,16 +734,16 @@ public final class MediaEditorVideoExport {
                         let startTime = videoStartTime(trimRange: trimRange, offset: trimOffset)
                         let timeRange = clampedRange(trackDuration: asset.duration, trackTrimRange: videoTimeRange(trimRange: trimRange), trackStart: startTime, maxDuration: readerRange.end)
                         
-                        if let videoAssetTrack = asset.tracks(withMediaType: .video).first {
+                        if let videoAssetTrack = asset.video {
                             if let compositionTrack = composition?.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) {
                                 additionalTracks.append(.video(track: compositionTrack, rect: rect, scale: scale, offset: offset, rotation: rotation, duration: duration, frameRate: frameRate(for: compositionTrack), startTime: startTime))
                                 
-                                compositionTrack.preferredTransform = videoAssetTrack.preferredTransform
+                                compositionTrack.preferredTransform = asset.transform
                                 
                                 try? compositionTrack.insertTimeRange(timeRange, of: videoAssetTrack, at: startTime)
                             }
                         }
-                        if let audioAssetTrack = preferredAudioTrack(in: asset), volume ?? 1.0 > 0.01, !self.isBounceEnabled {
+                        if let audioAssetTrack = asset.audio, volume ?? 1.0 > 0.01, !self.isBounceEnabled {
                             if let compositionTrack = composition?.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) {
                                 try? compositionTrack.insertTimeRange(timeRange, of: audioAssetTrack, at: startTime)
                                 
@@ -728,16 +770,16 @@ public final class MediaEditorVideoExport {
                     timeRange = clampedRange(trackDuration: asset.duration, trackTrimRange: self.configuration.additionalVideoTimeRange, trackStart: startTime, maxDuration: readerRange.end)
                 }
                 
-                if let videoAssetTrack = asset.tracks(withMediaType: .video).first {
+                if let videoAssetTrack = asset.video {
                     if let compositionTrack = composition?.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) {
                         additionalTracks.append(.video(track: compositionTrack, rect: nil, scale: 1.0, offset: .zero, rotation: rotation, duration: duration, frameRate: frameRate(for: compositionTrack), startTime: self.configuration.additionalVideoStartTime))
                         
-                        compositionTrack.preferredTransform = videoAssetTrack.preferredTransform
+                        compositionTrack.preferredTransform = asset.transform
                         
                         try? compositionTrack.insertTimeRange(timeRange, of: videoAssetTrack, at: startTime)
                     }
                 }
-                if let audioAssetTrack = preferredAudioTrack(in: asset), self.configuration.values.additionalVideoVolume ?? 1.0 > 0.01, !self.isBounceEnabled {
+                if let audioAssetTrack = asset.audio, self.configuration.values.additionalVideoVolume ?? 1.0 > 0.01, !self.isBounceEnabled {
                     if let compositionTrack = composition?.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) {
                         try? compositionTrack.insertTimeRange(timeRange, of: audioAssetTrack, at: startTime)
                         
@@ -754,7 +796,7 @@ public final class MediaEditorVideoExport {
                 }
             }
             
-            if let audio, let audioAssetTrack = audio.tracks(withMediaType: .audio).first {
+            if let audio, let audioAssetTrack = audio.audio {
                 let startTime: CMTime
                 if mainVideoTrack == nil && additionalTracks.isEmpty {
                     startTime = .zero
@@ -1388,8 +1430,13 @@ public final class MediaEditorVideoExport {
             self.resume()
         }
         self.cancelled = true
-        
+        self.sourceLoading.dispose()
+
         self.queue.async {
+            if self.preparingSources {
+                self.preparingSources = false
+                self.statusValue = .failed(.cancelled)
+            }
             if let reader = self.reader, reader.status == .reading {
                 reader.cancelReading()
             }

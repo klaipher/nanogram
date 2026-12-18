@@ -193,7 +193,7 @@ private final class CameraContext {
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(self.sessionRuntimeError),
-            name: .AVCaptureSessionRuntimeError,
+            name: AVCaptureSession.runtimeErrorNotification,
             object: self.session.session
         )
     }

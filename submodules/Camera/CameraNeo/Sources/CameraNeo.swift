@@ -139,19 +139,19 @@ final class CameraNeo: NSObject, CameraProtocol {
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(self.sessionRuntimeError(_:)),
-            name: .AVCaptureSessionRuntimeError,
+            name: AVCaptureSession.runtimeErrorNotification,
             object: self.session
         )
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(self.sessionInterruptionEnded(_:)),
-            name: .AVCaptureSessionInterruptionEnded,
+            name: AVCaptureSession.interruptionEndedNotification,
             object: self.session
         )
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(self.sessionDidStartRunning(_:)),
-            name: .AVCaptureSessionDidStartRunning,
+            name: AVCaptureSession.didStartRunningNotification,
             object: self.session
         )
 

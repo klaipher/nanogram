@@ -49,38 +49,42 @@ extension AVPlayer {
 func textureRotatonForAVAsset(_ asset: AVAsset, mirror: Bool = false) -> TextureRotation {
     for track in asset.tracks {
         if track.mediaType == .video {
-            let t = track.preferredTransform
-            if t.a == -1.0 && t.d == -1.0 {
-                return .rotate180Degrees
-            } else if t.a == 1.0 && t.d == 1.0 {
-                return .rotate0Degrees
-            } else if t.b == -1.0 && t.c == 1.0 {
-                return .rotate270Degrees
-            }  else if t.a == -1.0 && t.d == 1.0 {
-                return .rotate270Degrees
-            } else if t.a == 1.0 && t.d == -1.0  {
-                return .rotate180Degrees
-            } else {
-                return mirror ? .rotate90DegreesMirrored : .rotate90Degrees
-            }
+            return textureRotation(for: track.preferredTransform, mirror: mirror)
         }
     }
     return .rotate0Degrees
+}
+
+func textureRotation(for t: CGAffineTransform, mirror: Bool = false) -> TextureRotation {
+    if t.a == -1.0 && t.d == -1.0 {
+        return .rotate180Degrees
+    } else if t.a == 1.0 && t.d == 1.0 {
+        return .rotate0Degrees
+    } else if t.b == -1.0 && t.c == 1.0 {
+        return .rotate270Degrees
+    }  else if t.a == -1.0 && t.d == 1.0 {
+        return .rotate270Degrees
+    } else if t.a == 1.0 && t.d == -1.0  {
+        return .rotate180Degrees
+    } else {
+        return mirror ? .rotate90DegreesMirrored : .rotate90Degrees
+    }
 }
 
 /// The audio track to export. Videos recorded with Spatial Audio carry an AAC stereo track next to the APAC
 /// one, and after a trim in Photos the APAC one comes first. Exporting from the AAC track skips rendering the
 /// APAC one to stereo, so an AAC track is taken when there is one; other tracks are still exported (see
 /// `linearPCMAudioSettings(matching:)`).
-func preferredAudioTrack(in asset: AVAsset) -> AVAssetTrack? {
-    let tracks = asset.tracks(withMediaType: .audio)
-    let aacTrack = tracks.first(where: { track in
-        guard let description = track.formatDescriptions.first else {
-            return false
+func preferredAudioTrack(in tracks: [AVAssetTrack]) async -> AVAssetTrack? {
+    guard tracks.count > 1 else { return tracks.first }
+    for track in tracks {
+        guard !Task.isCancelled else { return nil }
+        if let description = try? await track.load(.formatDescriptions).first,
+           CMFormatDescriptionGetMediaSubType(description) == kAudioFormatMPEG4AAC {
+            return track
         }
-        return CMFormatDescriptionGetMediaSubType(description as! CMFormatDescription) == kAudioFormatMPEG4AAC
-    })
-    return aacTrack ?? tracks.first
+    }
+    return tracks.first
 }
 
 /// Reader settings that decode audio straight to the channel count of the AAC encoder (`encoderSettings`).

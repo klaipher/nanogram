@@ -335,26 +335,25 @@ private func preparedShareItem(postbox: Postbox, network: Network, to peerId: Pe
                 adjustments = TGVideoEditAdjustments(originalSize: size, cropRect: cropRect, cropOrientation: .up, cropRotation: 0.0, cropLockedAspectRatio: 1.0, cropMirrored: false, trimStartValue: 0.0, trimEndValue: 0.0, toolValues: nil, paintingData: nil, sendAsGif: false, preset: TGMediaVideoConversionPresetVideoMessage)
             }
         }
-        func loadValues(_ avAsset: AVURLAsset) -> Signal<AVURLAsset, PreparedShareItemError> {
+        func loadValues(_ avAsset: AVURLAsset) -> Signal<(duration: Double, size: CGSize), PreparedShareItemError> {
             return Signal { subscriber in
-                avAsset.loadValuesAsynchronously(forKeys: ["tracks", "duration", "playable"]) {
-                    var error: NSError?
-                    if avAsset.statusOfValue(forKey: "duration", error: &error) == .failed {
-                        subscriber.putError(.generic)
-                    } else {
-                        subscriber.putNext(avAsset)
+                let task = Task.detached(priority: .userInitiated) {
+                    do {
+                        let metadata = try await preparedVideoMetadata(avAsset)
+                        guard !Task.isCancelled else { return }
+                        subscriber.putNext(metadata)
                         subscriber.putCompletion()
+                    } catch {
+                        if !Task.isCancelled { subscriber.putError(.generic) }
                     }
                 }
-                return ActionDisposable {
-                    avAsset.cancelLoading()
-                }
+                return ActionDisposable { task.cancel() }
             }
         }
-        
+
         func getThumbnail(_ avAsset: AVURLAsset) -> Signal<UIImage?, NoError> {
             return Signal { subscriber in
-                let imageGenerator = AVAssetImageGenerator(asset: asset)
+                let imageGenerator = AVAssetImageGenerator(asset: avAsset)
                 imageGenerator.appliesPreferredTrackTransform = true
                 imageGenerator.maximumSize = CGSize(width: 640, height: 640)
                 imageGenerator.generateCGImagesAsynchronously(forTimes: [NSValue(time: CMTime(seconds: 0, preferredTimescale: CMTimeScale(30.0)))]) { _, image, _, _, _ in
@@ -371,14 +370,13 @@ private func preparedShareItem(postbox: Postbox, network: Network, to peerId: Pe
         return .single(.preparing(true))
         |> then(
             loadValues(asset)
-            |> mapToSignal { asset -> Signal<PreparedShareItem, PreparedShareItemError> in
+            |> mapToSignal { metadata -> Signal<PreparedShareItem, PreparedShareItemError> in
                 return getThumbnail(asset)
                 |> castError(PreparedShareItemError.self)
                 |> mapToSignal { thumbnail -> Signal<PreparedShareItem, PreparedShareItemError> in
-                    // Read once the values above have loaded, never on the item provider's queue.
-                    var finalDuration: Double = CMTimeGetSeconds(asset.duration)
+                    var finalDuration = metadata.duration
                     let preset = adjustments?.preset ?? TGMediaVideoConversionPresetCompressedMedium
-                    let finalDimensions = TGMediaVideoConverter.dimensions(for: asset.originalSize, adjustments: adjustments, preset: preset)
+                    let finalDimensions = TGMediaVideoConverter.dimensions(for: metadata.size, adjustments: adjustments, preset: preset)
                     
                     var resourceAdjustments: VideoMediaResourceAdjustments?
                     if let adjustments = adjustments {
@@ -393,12 +391,17 @@ private func preparedShareItem(postbox: Postbox, network: Network, to peerId: Pe
                         }
                     }
                     
+                    guard finalDuration.isFinite, finalDuration > 0,
+                          let width = Int32(exactly: finalDimensions.width), let height = Int32(exactly: finalDimensions.height),
+                          width > 0, height > 0 else {
+                        return .fail(.generic)
+                    }
                     let estimatedSize = TGMediaVideoConverter.estimatedSize(for: preset, duration: finalDuration, hasAudio: true)
                     
                     let thumbnailData = thumbnail?.jpegData(compressionQuality: 0.6)
                     
                     let resource = LocalFileVideoMediaResource(randomId: Int64.random(in: Int64.min ... Int64.max), path: asset.url.path, adjustments: resourceAdjustments)
-                    return standaloneUploadedFile(postbox: postbox, network: network, peerId: peerId, text: "", source: .resource(.standalone(resource: resource)), thumbnailData: thumbnailData, mimeType: "video/mp4", attributes: [.Video(duration: finalDuration, size: PixelDimensions(width: Int32(finalDimensions.width), height: Int32(finalDimensions.height)), flags: flags, preloadSize: nil, coverTime: 0.0, videoCodec: nil)], hintFileIsLarge: estimatedSize > 10 * 1024 * 1024)
+                    return standaloneUploadedFile(postbox: postbox, network: network, peerId: peerId, text: "", source: .resource(.standalone(resource: resource)), thumbnailData: thumbnailData, mimeType: "video/mp4", attributes: [.Video(duration: finalDuration, size: PixelDimensions(width: width, height: height), flags: flags, preloadSize: nil, coverTime: 0.0, videoCodec: nil)], hintFileIsLarge: estimatedSize > 10 * 1024 * 1024)
                     |> mapError { _ -> PreparedShareItemError in
                         return .generic
                     }
@@ -945,3 +948,18 @@ public func sentShareItems(accountPeerId: PeerId, postbox: Postbox, network: Net
     }
 }
 
+
+func preparedVideoMetadata(_ asset: AVURLAsset) async throws -> (duration: Double, size: CGSize) {
+    guard let track = try await asset.loadTracks(withMediaType: .video).first else {
+        throw CocoaError(.fileReadCorruptFile)
+    }
+    try Task.checkCancellation()
+    let (size, transform) = try await track.load(.naturalSize, .preferredTransform)
+    let dimensions = CGRect(origin: .zero, size: size).applying(transform).size
+    let duration = try await asset.load(.duration).seconds
+    guard duration.isFinite, duration > 0, dimensions.width.isFinite, dimensions.height.isFinite,
+          dimensions.width > 0, dimensions.height > 0 else {
+        throw CocoaError(.fileReadCorruptFile)
+    }
+    return (duration, dimensions)
+}

@@ -1239,10 +1239,21 @@ private class ChatQrCodeScreenNode: ViewControllerTracingNode, ASScrollViewDeleg
         if self.segmentedNode.selectedIndex == 0 {
             self.contentNode.generateVideo { [weak self] url in
                 if let strongSelf = self {
+                    guard let url else {
+                        strongSelf.doneButton.view?.isUserInteractionEnabled = true
+                        return
+                    }
+                    // Keep the historical .mp4 share name: ShareToInstagramActivity uses it to identify video.
                     let tempFilePath = NSTemporaryDirectory() + "\(strongSelf.fileName).mp4"
                     try? FileManager.default.removeItem(atPath: tempFilePath)
                     let tempFileUrl = URL(fileURLWithPath: tempFilePath)
-                    try? FileManager.default.moveItem(at: url, to: tempFileUrl)
+                    do {
+                        try FileManager.default.moveItem(at: url, to: tempFileUrl)
+                    } catch {
+                        try? FileManager.default.removeItem(at: url)
+                        strongSelf.doneButton.view?.isUserInteractionEnabled = true
+                        return
+                    }
 
                     let activityController = UIActivityViewController(activityItems: [tempFileUrl], applicationActivities: [ShareToInstagramActivity(context: strongSelf.context)])
                     activityController.completionWithItemsHandler = { [weak self] _, finished, _, _ in
@@ -1686,7 +1697,7 @@ private protocol ContentNode: ASDisplayNode {
     var hasVideo: Bool { get }
     
     func generateImage(completion: @escaping (UIImage?) -> Void)
-    func generateVideo(completion: @escaping (URL) -> Void)
+    func generateVideo(completion: @escaping (URL?) -> Void)
     func update(theme: PresentationTheme, wallpaper: TelegramWallpaper, isDarkAppearance: Bool, selectedEmoticon: String?)
     func updateLayout(size: CGSize, topInset: CGFloat, bottomInset: CGFloat, transition: ContainedViewLayoutTransition)
     /// The side safe insets; content is centered in the band between them.
@@ -2047,7 +2058,8 @@ private class QrContentNode: ASDisplayNode, ContentNode {
         })
     }
     
-    func generateVideo(completion: @escaping(URL) -> Void) {
+    func generateVideo(completion: @escaping (URL?) -> Void) {
+        completion(nil)
     }
         
     func update(theme: PresentationTheme, wallpaper: TelegramWallpaper, isDarkAppearance: Bool, selectedEmoticon: String?) {
@@ -2344,6 +2356,7 @@ private class MessageContentNode: ASDisplayNode, ContentNode {
     
     func generateImage(size: CGSize, completion: @escaping (UIImage?, CGRect?) -> Void) {
         guard let (theme, wallpaper, isDarkAppearance, selectedEmoticon) = self.currentParams else {
+            completion(nil, nil)
             return
         }
         
@@ -2393,21 +2406,19 @@ private class MessageContentNode: ASDisplayNode, ContentNode {
         })
     }
         
-    func generateVideo(completion: @escaping(URL) -> Void) {
+    func generateVideo(completion: @escaping (URL?) -> Void) {
         guard let message = self.messages.first, let media = message.media.first(where: { $0 is TelegramMediaFile }) as? TelegramMediaFile else {
-           return
+            completion(nil)
+            return
         }
         
         let context = self.context
         self.generateImage(size: CGSize(width: 475.0, height: 844.0), completion: { image, videoFrame in
             guard let image = image, let videoFrame = videoFrame else {
+                completion(nil)
                 return
             }
-            renderVideo(context: context, backgroundImage: image, userLocation: .peer(message.id.peerId), media: media, videoFrame: videoFrame, completion: { url in
-                if let url = url {
-                    completion(url)
-                }
-            })
+            renderVideo(context: context, backgroundImage: image, userLocation: .peer(message.id.peerId), media: media, videoFrame: videoFrame, completion: completion)
         })
     }
     
@@ -2653,91 +2664,80 @@ private enum RenderVideoResult {
 }
 
 private func renderVideo(context: AccountContext, backgroundImage: UIImage, userLocation: MediaResourceUserLocation, media: TelegramMediaFile, videoFrame: CGRect, completion: @escaping (URL?) -> Void) {
+    var started = false
     let _ = (fetchMediaData(context: context, userLocation: userLocation, mediaReference: AnyMediaReference.standalone(media: media))
-    |> deliverOnMainQueue).startStandalone(next: { value, isImage in
-        guard case let .data(data) = value, data.isComplete else {
-            return
-        }
-        
-        let asset = AVURLAsset(url: URL(fileURLWithPath: data.path))
-        let composition = AVMutableComposition()
-        
-        guard let compositionTrack = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid), let assetTrack = asset.tracks(withMediaType: .video).first else {
-            completion(nil)
-            return
-        }
-        
-        do {
-            let duration = CMTimeMinimum(CMTimeSubtract(asset.duration, CMTime(seconds: 0.1, preferredTimescale: CMTimeScale(30.0))), CMTime(seconds: 15.0, preferredTimescale: CMTimeScale(30.0)))
-            let timeRange = CMTimeRange(start: .zero, duration: duration)
-            try compositionTrack.insertTimeRange(timeRange, of: assetTrack, at: .zero)
-        } catch {
-            completion(nil)
-            return
-        }
-        
-        let outputSize = CGSize(width: 1080.0, height: 1920.0)
-        
-        let backgroundLayer = CALayer()
-        backgroundLayer.frame = CGRect(origin: .zero, size: outputSize)
-        backgroundLayer.contents = backgroundImage.cgImage
-        
-        let ratio = 1080.0 / 475.0
-        let offset = videoFrame.minY * ratio
-        
-        let videoLayer = CALayer()
-        videoLayer.frame = CGRect(origin: CGPoint(x: 61.0, y: 1920.0 - offset - 960.0), size: CGSize(width: 960.0, height: 960.0))
-        
-        let outputLayer = CALayer()
-        outputLayer.frame = CGRect(origin: .zero, size: outputSize)
-        outputLayer.addSublayer(backgroundLayer)
-        outputLayer.addSublayer(videoLayer)
-        
-        func compositionLayerInstruction(for track: AVCompositionTrack, assetTrack: AVAssetTrack) -> AVMutableVideoCompositionLayerInstruction {
-            let instruction = AVMutableVideoCompositionLayerInstruction(assetTrack: track)
-            let fixTransform = CGAffineTransform(scaleX: outputSize.width / track.naturalSize.width, y: outputSize.height / track.naturalSize.height)
-            instruction.setTransform(fixTransform, at: .zero)
-            return instruction
-        }
+    |> filter { value, _ in
+        if case let .data(data) = value { return data.isComplete }
+        return false
+    }
+    |> take(1)
+    |> deliverOnMainQueue).startStandalone(next: { value, _ in
+        guard case let .data(data) = value else { return }
+        started = true
 
-        let videoComposition = AVMutableVideoComposition()
-        videoComposition.renderSize = outputSize
-        videoComposition.frameDuration = CMTime(value: 1, timescale: 30)
-        videoComposition.animationTool = AVVideoCompositionCoreAnimationTool(postProcessingAsVideoLayer: videoLayer, in: outputLayer)
-
-        let instruction = AVMutableVideoCompositionInstruction()
-        instruction.timeRange = CMTimeRange(start: .zero, duration: composition.duration)
-        videoComposition.instructions = [instruction]
-        let layerInstruction = compositionLayerInstruction(for: compositionTrack, assetTrack: assetTrack)
-        instruction.layerInstructions = [layerInstruction]
-
-        guard let exportValue = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetHighestQuality) else {
-            completion(nil)
-            return
-        }
-        #if compiler(>=6.0) // Xcode 16
-        nonisolated(unsafe) let export = exportValue
-        #else
-        let export = exportValue
-        #endif
-
-        let videoName = UUID().uuidString
-        let exportURL = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(videoName).appendingPathExtension("mp4")
-        export.videoComposition = videoComposition
-        export.outputFileType = .mov
-        export.outputURL = exportURL
-        
-        export.exportAsynchronously {
-            Queue.mainQueue().async {
-                switch export.status {
-                case .completed:
-                    completion(exportURL)
-                default:
+        Task { @MainActor in
+            let asset = AVURLAsset(url: URL(fileURLWithPath: data.path))
+            let composition = AVMutableComposition()
+            let exportURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension("mov")
+            do {
+                guard let assetTrack = try await asset.loadTracks(withMediaType: .video).first,
+                      let compositionTrack = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else {
                     completion(nil)
-                    break
+                    return
                 }
+                let assetDuration = try await asset.load(.duration)
+                let duration = CMTimeMinimum(CMTimeSubtract(assetDuration, CMTime(seconds: 0.1, preferredTimescale: 30)), CMTime(seconds: 15.0, preferredTimescale: 30))
+                guard assetDuration.isNumeric, duration.isNumeric, duration > .zero else {
+                    completion(nil)
+                    return
+                }
+                let timeRange = CMTimeRange(start: .zero, duration: duration)
+                try compositionTrack.insertTimeRange(timeRange, of: assetTrack, at: .zero)
+                let size = try await compositionTrack.load(.naturalSize)
+                guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0 else {
+                    completion(nil)
+                    return
+                }
+
+                let outputSize = CGSize(width: 1080.0, height: 1920.0)
+                let backgroundLayer = CALayer()
+                backgroundLayer.frame = CGRect(origin: .zero, size: outputSize)
+                backgroundLayer.contents = backgroundImage.cgImage
+                let offset = videoFrame.minY * (1080.0 / 475.0)
+                let videoLayer = CALayer()
+                videoLayer.frame = CGRect(x: 61.0, y: 1920.0 - offset - 960.0, width: 960.0, height: 960.0)
+                let outputLayer = CALayer()
+                outputLayer.frame = CGRect(origin: .zero, size: outputSize)
+                outputLayer.addSublayer(backgroundLayer)
+                outputLayer.addSublayer(videoLayer)
+
+                var layer = AVVideoCompositionLayerInstruction.Configuration(assetTrack: compositionTrack)
+                layer.setTransform(CGAffineTransform(scaleX: outputSize.width / size.width, y: outputSize.height / size.height), at: .zero)
+                let instruction = AVVideoCompositionInstruction(configuration: .init(
+                    layerInstructions: [AVVideoCompositionLayerInstruction(configuration: layer)],
+                    timeRange: timeRange
+                ))
+                let tool = AVVideoCompositionCoreAnimationTool(configuration: .init(postProcessingAsVideoLayer: videoLayer, containingLayer: outputLayer))
+                let videoComposition = AVVideoComposition(configuration: .init(
+                    animationTool: tool,
+                    frameDuration: CMTime(value: 1, timescale: 30),
+                    instructions: [instruction],
+                    renderSize: outputSize
+                ))
+                guard let export = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetHighestQuality) else {
+                    completion(nil)
+                    return
+                }
+                export.videoComposition = videoComposition
+                try await export.export(to: exportURL, as: .mov)
+                completion(exportURL)
+            } catch {
+                try? FileManager.default.removeItem(at: exportURL)
+                completion(nil)
             }
         }
+    }, completed: {
+        if !started { completion(nil) }
     })
 }
 

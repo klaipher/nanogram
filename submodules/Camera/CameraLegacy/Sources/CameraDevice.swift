@@ -127,11 +127,11 @@ final class CameraDevice {
     }
     
     private func subscribeForChanges(_ device: AVCaptureDevice) {
-        NotificationCenter.default.addObserver(self, selector: #selector(self.subjectAreaChanged), name: Notification.Name.AVCaptureDeviceSubjectAreaDidChange, object: device)
+        NotificationCenter.default.addObserver(self, selector: #selector(self.subjectAreaChanged), name: AVCaptureDevice.subjectAreaDidChangeNotification, object: device)
     }
     
     private func unsubscribeFromChanges(_ device: AVCaptureDevice) {
-        NotificationCenter.default.removeObserver(self, name: Notification.Name.AVCaptureDeviceSubjectAreaDidChange, object: device)
+        NotificationCenter.default.removeObserver(self, name: AVCaptureDevice.subjectAreaDidChangeNotification, object: device)
     }
     
     @objc private func subjectAreaChanged() {

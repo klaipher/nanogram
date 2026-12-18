@@ -1,5 +1,6 @@
 import Foundation
 import UIKit
+import AVFoundation
 import SwiftSignalKit
 import TelegramCore
 import Photos
@@ -156,13 +157,26 @@ public func saveToCameraRoll(context: AccountContext, userLocation: MediaResourc
                     if isImage, let videoData, let imageData = try? Data(contentsOf: URL(fileURLWithPath: mainData.path)) {
                         let id = UUID().uuidString
 
-                        let jpegWithID = addAssetIdentifierToJPEG(imageData, assetIdentifier: id)!
+                        guard let jpegWithID = addAssetIdentifierToJPEG(imageData, assetIdentifier: id) else {
+                            subscriber.putCompletion()
+                            return
+                        }
                         let outputVideoURL = URL(fileURLWithPath: NSTemporaryDirectory() + "\(id).mov")
 
-                        try? FileManager.default.copyItem(atPath: videoData.path, toPath: tempVideoPath)
+                        do {
+                            try FileManager.default.copyItem(atPath: videoData.path, toPath: tempVideoPath)
+                        } catch {
+                            subscriber.putCompletion()
+                            return
+                        }
 
                         addAssetIdentifierToVideo(inputURL: URL(fileURLWithPath: tempVideoPath), outputURL: outputVideoURL, assetIdentifier: id) { success in
-                            guard success else { return }
+                            try? FileManager.default.removeItem(atPath: tempVideoPath)
+                            guard success else {
+                                try? FileManager.default.removeItem(at: outputVideoURL)
+                                subscriber.putCompletion()
+                                return
+                            }
 
                             PHPhotoLibrary.shared().performChanges({
                                 let request = PHAssetCreationRequest.forAsset()
@@ -170,7 +184,7 @@ public func saveToCameraRoll(context: AccountContext, userLocation: MediaResourc
                                 request.addResource(with: .photo, data: jpegWithID, options: nil)
                                 request.addResource(with: .pairedVideo, fileURL: outputVideoURL, options: nil)
                             }, completionHandler: { _, error in
-                                let _ = try? FileManager.default.removeItem(atPath: tempVideoPath)
+                                try? FileManager.default.removeItem(at: outputVideoURL)
                                 subscriber.putNext(1.0)
                                 subscriber.putCompletion()
                             })
@@ -253,7 +267,7 @@ private func addAssetIdentifierToJPEG(_ imageData: Data, assetIdentifier: String
 }
 
 private func addAssetIdentifierToVideo(inputURL: URL, outputURL: URL, assetIdentifier: String, completion: @escaping (Bool) -> Void) {
-    let asset = AVAsset(url: inputURL)
+    let asset = AVURLAsset(url: inputURL)
 
     guard let exportSession = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetPassthrough) else {
         completion(false)
@@ -273,12 +287,15 @@ private func addAssetIdentifierToVideo(inputURL: URL, outputURL: URL, assetIdent
     stillImageTimeItem.value = 0 as (NSCopying & NSObjectProtocol)?
     stillImageTimeItem.dataType = "com.apple.metadata.datatype.int8"
 
-    exportSession.outputURL = outputURL
-    exportSession.outputFileType = .mov
     exportSession.metadata = [identifierItem, stillImageTimeItem]
     exportSession.shouldOptimizeForNetworkUse = true
 
-    exportSession.exportAsynchronously {
-        completion(exportSession.status == .completed)
+    Task {
+        do {
+            try await exportSession.export(to: outputURL, as: .mov)
+            completion(true)
+        } catch {
+            completion(false)
+        }
     }
 }
