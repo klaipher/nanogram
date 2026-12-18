@@ -11,7 +11,6 @@ import AlertUI
 import PresentationDataUtils
 import CountrySelectionUI
 import PhoneNumberFormat
-import CoreTelephony
 import MessageUI
 import AuthorizationUI
 
@@ -105,8 +104,7 @@ public func ChangePhoneNumberController(context: AccountContext) -> ViewControll
                 guard let codeController else {
                     return
                 }
-                let carrier = CTCarrier()
-                let mnc = carrier.mobileNetworkCode ?? "none"
+                let mnc = AuthorizationSequenceController.unavailableMobileNetworkCode
                 let _ = context.engine.auth.reportMissingCode(phoneNumber: phoneNumber, phoneCodeHash: next.hash, mnc: mnc).start()
                 
                 AuthorizationSequenceController.presentDidNotGetCodeUI(sharedContext: context.sharedContext, controller: codeController, presentationData: context.sharedContext.currentPresentationData.with({ $0 }), phoneNumber: phoneNumber, mnc: mnc)
@@ -142,8 +140,7 @@ public func ChangePhoneNumberController(context: AccountContext) -> ViewControll
                     let appVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "unknown"
                     let systemVersion = UIDevice.current.systemVersion
                     let locale = Locale.current.identifier
-                    let carrier = CTCarrier()
-                    let mnc = carrier.mobileNetworkCode ?? "none"
+                    let mnc = AuthorizationSequenceController.unavailableMobileNetworkCode
                     
                     if MFMailComposeViewController.canSendMail() {
                         let composeController = MFMailComposeViewController()

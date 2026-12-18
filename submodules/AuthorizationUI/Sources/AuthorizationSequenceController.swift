@@ -6,7 +6,6 @@ import TelegramCore
 import SwiftSignalKit
 import MtProtoKit
 import MessageUI
-import CoreTelephony
 import TelegramPresentationData
 import PresentationDataUtils
 import TextFormat
@@ -34,6 +33,9 @@ private enum InnerState: Equatable {
 }
 
 public final class AuthorizationSequenceController: NavigationController, ASAuthorizationControllerDelegate, ASAuthorizationControllerPresentationContextProviding {
+    /// CoreTelephony no longer supplies a mobile network code. Keep the missing-value marker expected by support and auth.reportMissingCode.
+    public static let unavailableMobileNetworkCode = "none"
+
     static func navigationBarTheme(_ theme: PresentationTheme) -> NavigationBarTheme {
         return NavigationBarTheme(overallDarkAppearance: theme.overallDarkAppearance, buttonColor: theme.chat.inputPanel.panelControlColor, disabledButtonColor: theme.intro.disabledTextColor, primaryTextColor: theme.intro.primaryTextColor, badgeBackgroundColor: theme.rootController.navigationBar.badgeBackgroundColor, badgeTextColor: theme.rootController.navigationBar.badgeTextColor, edgeEffectColor: .clear, accentButtonColor: theme.list.itemCheckColors.fillColor, accentDisabledButtonColor: theme.chat.inputPanel.panelControlDisabledColor, accentForegroundColor: theme.list.itemCheckColors.foregroundColor)
     }
@@ -246,8 +248,7 @@ public final class AuthorizationSequenceController: NavigationController, ASAuth
                                             let appVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "unknown"
                                             let systemVersion = UIDevice.current.systemVersion
                                             let locale = Locale.current.identifier
-                                            let carrier = CTCarrier()
-                                            let mnc = carrier.mobileNetworkCode ?? "none"
+                                            let mnc = AuthorizationSequenceController.unavailableMobileNetworkCode
                                             
                                             AuthorizationSequenceController.presentEmailComposeController(sharedContext: strongSelf.sharedContext, address: "recover@telegram.org", subject: strongSelf.presentationData.strings.Login_InvalidPhoneEmailSubject(formattedNumber).string, body: strongSelf.presentationData.strings.Login_InvalidPhoneEmailBody(formattedNumber, appVersion, systemVersion, locale, mnc).string, from: controller, presentationData: strongSelf.presentationData)
                                         }))
@@ -272,8 +273,7 @@ public final class AuthorizationSequenceController: NavigationController, ASAuth
                                             let appVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "unknown"
                                             let systemVersion = UIDevice.current.systemVersion
                                             let locale = Locale.current.identifier
-                                            let carrier = CTCarrier()
-                                            let mnc = carrier.mobileNetworkCode ?? "none"
+                                            let mnc = AuthorizationSequenceController.unavailableMobileNetworkCode
                                             
                                             AuthorizationSequenceController.presentEmailComposeController(sharedContext: strongSelf.sharedContext, address: "recover@telegram.org", subject: strongSelf.presentationData.strings.Login_PhoneBannedEmailSubject(formattedNumber).string, body: strongSelf.presentationData.strings.Login_PhoneBannedEmailBody(formattedNumber, appVersion, systemVersion, locale, mnc).string, from: controller, presentationData: strongSelf.presentationData)
                                         }))
@@ -288,8 +288,7 @@ public final class AuthorizationSequenceController: NavigationController, ASAuth
                                             let appVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "unknown"
                                             let systemVersion = UIDevice.current.systemVersion
                                             let locale = Locale.current.identifier
-                                            let carrier = CTCarrier()
-                                            let mnc = carrier.mobileNetworkCode ?? "none"
+                                            let mnc = AuthorizationSequenceController.unavailableMobileNetworkCode
                                             let errorString: String
                                             if let (code, description) = info {
                                                 errorString = "\(code): \(description)"
@@ -674,8 +673,7 @@ public final class AuthorizationSequenceController: NavigationController, ASAuth
                 
                 if nextType == nil {
                     if let controller {
-                        let carrier = CTCarrier()
-                        let mnc = carrier.mobileNetworkCode ?? "none"
+                        let mnc = AuthorizationSequenceController.unavailableMobileNetworkCode
                         let _ = strongSelf.engine.auth.reportMissingCode(phoneNumber: number, phoneCodeHash: phoneCodeHash, mnc: mnc).start()
                         
                         AuthorizationSequenceController.presentDidNotGetCodeUI(sharedContext: strongSelf.sharedContext, controller: controller, presentationData: strongSelf.presentationData, phoneNumber: number, mnc: mnc)
