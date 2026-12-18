@@ -15,3 +15,17 @@ class MenuOverrideTests(unittest.TestCase):
         for path in RUNTIME.glob("*.m"):
             with self.subTest(path=path.name):
                 self.assertEqual(hooks.findall(path.read_text()), [])
+
+    def test_date_picker_styles_stay_local_and_public(self):
+        sources = Path(__file__).resolve().parents[3] / "submodules"
+        for path in (
+            "DatePickerNode/Sources/DatePickerNode.swift",
+            "TelegramUI/Components/ChatScheduleTimeController/Sources/ChatScheduleTimeController.swift",
+            "TelegramCallsUI/Sources/ScheduleVideoChatSheetScreen.swift",
+            "TelegramUI/Components/ChatTimerScreen/Sources/ChatTimerScreen.swift",
+        ):
+            with self.subTest(path=path):
+                code = (sources / path).read_text()
+                self.assertNotRegex(code, r"UILabel\s*\.\s*setDateLabel\s*\(")
+                self.assertNotRegex(code, r'pickerView\.setValue\([^\n]*forKey:\s*"textColor"')
+                self.assertIn("overrideUserInterfaceStyle", code)

@@ -1,7 +1,7 @@
 import AVFoundation
 import Foundation
 import SwiftSignalKit
-import Synchronization
+import struct Synchronization.Mutex
 
 /// AudioWaveformComponent reads one native UInt16 magnitude per peak.
 struct EditorWaveform {

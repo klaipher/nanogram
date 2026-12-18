@@ -1191,14 +1191,11 @@ private final class TimePickerNode: ASDisplayNode {
     
     init(theme: DatePickerTheme, date: Date, valueChanged: @escaping (Date) -> Void) {
         self.theme = theme
-        UILabel.setDateLabel(theme.textColor)
-        
         self.valueChanged = valueChanged
         
         self.pickerView = UIDatePicker()
-        if #available(iOS 13.4, *) {
-            self.pickerView.preferredDatePickerStyle = .wheels
-        }
+        self.pickerView.overrideUserInterfaceStyle = theme.overallDarkAppearance ? .dark : .light
+        self.pickerView.preferredDatePickerStyle = .wheels
         
         super.init()
         

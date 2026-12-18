@@ -294,6 +294,16 @@ public final class ChatTimerPickerContentComponent: Component {
             fatalError("init(coder:) has not been implemented")
         }
 
+        private func pickerInterfaceStyle(configuration: ChatTimerScreen.Configuration, theme: PresentationTheme) -> UIUserInterfaceStyle {
+            if case .media = configuration.style {
+                return .dark
+            }
+            if self.pickerTextColor(configuration: configuration, theme: theme).isEqual(UIColor.white) {
+                return .dark
+            }
+            return theme.overallDarkAppearance ? .dark : .light
+        }
+
         private func pickerTextColor(configuration: ChatTimerScreen.Configuration, theme: PresentationTheme) -> UIColor {
             if let pickerTextColor = configuration.pickerTextColor {
                 return pickerTextColor(theme)
@@ -414,10 +424,8 @@ public final class ChatTimerPickerContentComponent: Component {
                 pickerView.datePickerMode = .time
                 pickerView.timeZone = TimeZone(secondsFromGMT: 0)
                 pickerView.locale = Locale.current
-                if #available(iOS 13.4, *) {
-                    pickerView.preferredDatePickerStyle = .wheels
-                }
-                pickerView.setValue(self.pickerTextColor(configuration: configuration, theme: theme), forKey: "textColor")
+                pickerView.preferredDatePickerStyle = .wheels
+                pickerView.overrideUserInterfaceStyle = self.pickerInterfaceStyle(configuration: configuration, theme: theme)
                 pickerView.selectorColor = self.pickerTextColor(configuration: configuration, theme: theme).withMultipliedAlpha(0.18)
                 pickerView.addTarget(self, action: #selector(self.datePickerChanged), for: .valueChanged)
                 let initialTimestamp: Int32
@@ -435,12 +443,10 @@ public final class ChatTimerPickerContentComponent: Component {
                 pickerView.datePickerMode = .date
                 pickerView.timeZone = TimeZone(secondsFromGMT: 0)
                 pickerView.locale = localeWithStrings(strings)
-                if #available(iOS 13.4, *) {
-                    pickerView.preferredDatePickerStyle = .wheels
-                }
+                pickerView.preferredDatePickerStyle = .wheels
                 pickerView.minimumDate = configuration.minimumDate
                 pickerView.maximumDate = configuration.maximumDate ?? Date(timeIntervalSince1970: Double(Int32.max - 1))
-                pickerView.setValue(self.pickerTextColor(configuration: configuration, theme: theme), forKey: "textColor")
+                pickerView.overrideUserInterfaceStyle = self.pickerInterfaceStyle(configuration: configuration, theme: theme)
                 pickerView.selectorColor = self.pickerTextColor(configuration: configuration, theme: theme).withMultipliedAlpha(0.18)
                 pickerView.addTarget(self, action: #selector(self.datePickerChanged), for: .valueChanged)
                 let initialTimestamp: Int32
@@ -465,10 +471,8 @@ public final class ChatTimerPickerContentComponent: Component {
                 pickerView.locale = localeWithStrings(strings)
                 pickerView.minimumDate = configuration.minimumDate ?? Date()
                 pickerView.maximumDate = configuration.maximumDate
-                if #available(iOS 13.4, *) {
-                    pickerView.preferredDatePickerStyle = .wheels
-                }
-                pickerView.setValue(self.pickerTextColor(configuration: configuration, theme: theme), forKey: "textColor")
+                pickerView.preferredDatePickerStyle = .wheels
+                pickerView.overrideUserInterfaceStyle = self.pickerInterfaceStyle(configuration: configuration, theme: theme)
                 pickerView.setValue(false, forKey: "highlightsToday")
                 pickerView.selectorColor = self.pickerTextColor(configuration: configuration, theme: theme).withMultipliedAlpha(0.18)
                 pickerView.addTarget(self, action: #selector(self.datePickerChanged), for: .valueChanged)

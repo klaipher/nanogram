@@ -119,9 +119,6 @@ private final class ChatScheduleTimeContentComponent: Component {
                 pickerView.removeFromSuperview()
             }
 
-            let textColor = theme.list.itemPrimaryTextColor
-            UILabel.setDateLabel(textColor)
-
             let pickerView = UIDatePicker()
             pickerView.timeZone = TimeZone(secondsFromGMT: 0)
             pickerView.datePickerMode = .countDownTimer
@@ -130,7 +127,7 @@ private final class ChatScheduleTimeContentComponent: Component {
             pickerView.timeZone = TimeZone.current
             pickerView.minuteInterval = 1
             pickerView.preferredDatePickerStyle = .wheels
-            pickerView.setValue(textColor, forKey: "textColor")
+            pickerView.overrideUserInterfaceStyle = theme.overallDarkAppearance ? .dark : .light
             pickerView.addTarget(self, action: #selector(self.datePickerUpdated), for: .valueChanged)
             self.addSubview(pickerView)
             self.pickerView = pickerView

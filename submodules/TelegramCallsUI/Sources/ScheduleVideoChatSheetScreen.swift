@@ -173,9 +173,6 @@ private final class ScheduleVideoChatSheetContentComponent: Component {
             if let current = self.pickerView {
                 pickerView = current
             } else {
-                let textColor = UIColor.white
-                UILabel.setDateLabel(textColor)
-                
                 pickerView = UIDatePicker()
                 pickerView.timeZone = TimeZone(secondsFromGMT: 0)
                 pickerView.datePickerMode = .countDownTimer
@@ -183,12 +180,9 @@ private final class ScheduleVideoChatSheetContentComponent: Component {
                 pickerView.locale = Locale.current
                 pickerView.timeZone = TimeZone.current
                 pickerView.minuteInterval = 1
-                self.addSubview(pickerView)
                 pickerView.addTarget(self, action: #selector(self.scheduleDatePickerUpdated), for: .valueChanged)
-                if #available(iOS 13.4, *) {
-                    pickerView.preferredDatePickerStyle = .wheels
-                }
-                pickerView.setValue(textColor, forKey: "textColor")
+                pickerView.preferredDatePickerStyle = .wheels
+                pickerView.overrideUserInterfaceStyle = .dark
                 self.pickerView = pickerView
                 self.addSubview(pickerView)
                 
