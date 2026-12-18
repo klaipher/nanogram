@@ -8,39 +8,19 @@ import MetalEngine
 import EmojiTextAttachmentView
 
 /// The gift's symbol for its drop's stars (slice 8a, F §6.5): the `.pattern` file's first frame, as an alpha atlas of 64,
-/// 32 and 16 px levels in a row, 2 px apart (118 × 64, the shaders' `liquid::stars`). Made once per file and kept.
+/// 32 and 16 px levels in a row, 2 px apart (118 × 64, the shaders' `liquid::stars`). Recent textures are shared by file.
 final class ProfileGiftSymbolAtlas {
-    private static var textures: [Int64: MTLTexture] = [:]
-    private static var pending: [Int64: [(MTLTexture?) -> Void]] = [:]
-    private static var disposables: [Int64: Disposable] = [:]
+    private static let cache = ProfileGiftSymbolCache<MTLTexture>()
 
     static func texture(context: AccountContext, file: TelegramMediaFile, completion: @escaping (MTLTexture?) -> Void) {
-        let id = file.fileId.id
-        if let texture = ProfileGiftSymbolAtlas.textures[id] {
-            completion(texture)
-            return
-        }
-        if ProfileGiftSymbolAtlas.pending[id] != nil {
-            ProfileGiftSymbolAtlas.pending[id]?.append(completion)
-            return
-        }
-        ProfileGiftSymbolAtlas.pending[id] = [completion]
-        let fetch = animationCacheFetchFile(context: context, userLocation: .other, userContentType: .sticker, resource: .media(media: .standalone(media: file), resource: file.resource), type: AnimationCacheAnimationType(file: file), keyframeOnly: true, customColor: nil)
-        ProfileGiftSymbolAtlas.disposables[id] = context.animationRenderer.loadFirstFrameAsImage(cache: context.animationCache, itemId: file.resource.id.stringRepresentation, size: CGSize(width: 64.0, height: 64.0), fetch: fetch, completion: { image in
-            Queue.mainQueue().async {
-                let texture = image.flatMap { ProfileGiftSymbolAtlas.makeAtlas($0) }
-                if let texture {
-                    ProfileGiftSymbolAtlas.textures[id] = texture
+        self.cache.get(id: file.fileId.id, load: { resolve in
+            let fetch = animationCacheFetchFile(context: context, userLocation: .other, userContentType: .sticker, resource: .media(media: .standalone(media: file), resource: file.resource), type: AnimationCacheAnimationType(file: file), keyframeOnly: true, customColor: nil)
+            return context.animationRenderer.loadFirstFrameAsImage(cache: context.animationCache, itemId: file.resource.id.stringRepresentation, size: CGSize(width: 64.0, height: 64.0), fetch: fetch, completion: { image, isFinal in
+                Queue.mainQueue().async {
+                    resolve(image.flatMap { ProfileGiftSymbolAtlas.makeAtlas($0) }, isFinal)
                 }
-                // A strict disposable: disposed before it is let go.
-                ProfileGiftSymbolAtlas.disposables.removeValue(forKey: id)?.dispose()
-                let completions = ProfileGiftSymbolAtlas.pending[id] ?? []
-                ProfileGiftSymbolAtlas.pending[id] = nil
-                for completion in completions {
-                    completion(texture)
-                }
-            }
-        })
+            })
+        }, completion: completion)
     }
 
     private static func makeAtlas(_ image: CGImage) -> MTLTexture? {

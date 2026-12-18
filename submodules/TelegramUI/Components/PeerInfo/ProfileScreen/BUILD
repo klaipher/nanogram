@@ -222,10 +222,12 @@ swift_library(
         "Sources/ProfilePhotoMaskPath.swift",
         "Sources/ProfileCardResampleCache.swift",
         "Sources/ProfileCardColorCache.swift",
+        "Sources/ProfileGiftSymbolCache.swift",
     ] + glob([
         "Tests/**/*.swift",
     ]),
     deps = [
+        "//submodules/SSignalKit/SwiftSignalKit",
         "//submodules/TelegramUI/Components/CoreList",
         "//submodules/TelegramUI/Components/PeerInfo/ProfileModel",
     ],

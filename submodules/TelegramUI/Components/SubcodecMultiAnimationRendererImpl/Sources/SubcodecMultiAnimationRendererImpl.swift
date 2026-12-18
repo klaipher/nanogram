@@ -595,11 +595,12 @@ public final class SubcodecMultiAnimationRendererImpl: MultiAnimationRenderer {
         }).strict()
     }
 
-    public func loadFirstFrameAsImage(cache: AnimationCache, itemId: String, size: CGSize, fetch: ((AnimationCacheFetchOptions) -> Disposable)?, completion: @escaping (CGImage?) -> Void) -> Disposable {
+    public func loadFirstFrameAsImage(cache: AnimationCache, itemId: String, size: CGSize, fetch: ((AnimationCacheFetchOptions) -> Disposable)?, completion: @escaping (CGImage?, Bool) -> Void) -> Disposable {
         return cache.getFirstFrame(queue: .mainQueue(), sourceId: itemId, size: size, fetch: fetch, completion: { result in
+            let isFinal = result.isFinal
             guard let item = result.item else {
                 Queue.mainQueue().async {
-                    completion(nil)
+                    completion(nil, isFinal)
                 }
                 return
             }
@@ -612,9 +613,9 @@ public final class SubcodecMultiAnimationRendererImpl: MultiAnimationRenderer {
                             data.withUnsafeBytes { bytes -> Void in
                                 memcpy(context.bytes, bytes.baseAddress!, height * bytesPerRow)
                             }
-                            completion(context.generateImage()?.cgImage)
+                            completion(context.generateImage()?.cgImage, isFinal)
                         } else {
-                            completion(nil)
+                            completion(nil, isFinal)
                         }
                     }
                     return
@@ -624,7 +625,7 @@ public final class SubcodecMultiAnimationRendererImpl: MultiAnimationRenderer {
             }
 
             Queue.mainQueue().async {
-                completion(nil)
+                completion(nil, isFinal)
             }
         }).strict()
     }

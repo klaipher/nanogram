@@ -23,6 +23,7 @@ private extension BgraPixelBufferPools {
 private final class ColourDiscCache: AnimationCache {
     let side: Int
     let frameCount: Int
+    var reportsCacheMiss = false
 
     init(side: Int, frameCount: Int = 8) {
         self.side = side
@@ -97,7 +98,11 @@ private final class ColourDiscCache: AnimationCache {
 
     func getFirstFrame(queue: Queue, sourceId: String, size: CGSize, fetch: ((AnimationCacheFetchOptions) -> Disposable)?, completion: @escaping (AnimationCacheItemResult) -> Void) -> Disposable {
         let item = self.makeItem()
+        let reportsCacheMiss = self.reportsCacheMiss
         queue.async {
+            if reportsCacheMiss {
+                completion(AnimationCacheItemResult(item: nil, isFinal: false))
+            }
             completion(AnimationCacheItemResult(item: item, isFinal: true))
         }
         return EmptyDisposable
@@ -404,6 +409,22 @@ final class DCTFrameSurfaceTests: XCTestCase {
         self.spin(until: { target.delivered > beforeClear }, timeout: 2.0)
         XCTAssertFalse(isAlphaOnly(try shownBytes()), "an untinted target kept the alpha surface (a white silhouette)")
         disposable.dispose()
+    }
+
+    func testFirstFrameImageReportsMissSeparatelyFromTerminalImage() {
+        let renderer = DCTMultiAnimationRendererImpl(tickScheduler: SurfaceTestTicker().makeScheduler())
+        let cache = ColourDiscCache(side: 64)
+        cache.reportsCacheMiss = true
+        var finalFlags: [Bool] = []
+        var widths: [Int?] = []
+        let request = renderer.loadFirstFrameAsImage(cache: cache, itemId: "cold", size: CGSize(width: 64, height: 64), fetch: nil, completion: { image, isFinal in
+            widths.append(image?.width)
+            finalFlags.append(isFinal)
+        })
+        self.spin(until: { finalFlags.last == true })
+        request.dispose()
+        XCTAssertEqual(finalFlags, [false, true])
+        XCTAssertEqual(widths, [nil, 64])
     }
 
     func testFirstFramePathsGiveSurfaceTargetsSurfaces() {

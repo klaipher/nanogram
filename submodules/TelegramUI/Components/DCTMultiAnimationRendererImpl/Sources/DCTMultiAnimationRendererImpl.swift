@@ -1417,11 +1417,12 @@ public final class DCTMultiAnimationRendererImpl: MultiAnimationRenderer {
             }).strict()
         }
 
-        func loadFirstFrameAsImage(cache: AnimationCache, itemId: String, size: CGSize, fetch: ((AnimationCacheFetchOptions) -> Disposable)?, completion: @escaping (CGImage?) -> Void) -> Disposable {
-            return cache.getFirstFrame(queue: self.firstFrameQueue, sourceId: itemId, size: size, fetch: fetch, completion: { item in
-                guard let item = item.item else {
+        func loadFirstFrameAsImage(cache: AnimationCache, itemId: String, size: CGSize, fetch: ((AnimationCacheFetchOptions) -> Disposable)?, completion: @escaping (CGImage?, Bool) -> Void) -> Disposable {
+            return cache.getFirstFrame(queue: self.firstFrameQueue, sourceId: itemId, size: size, fetch: fetch, completion: { result in
+                let isFinal = result.isFinal
+                guard let item = result.item else {
                     Queue.mainQueue().async {
-                        completion(nil)
+                        completion(nil, isFinal)
                     }
                     return
                 }
@@ -1436,12 +1437,12 @@ public final class DCTMultiAnimationRendererImpl: MultiAnimationRenderer {
                 Queue.mainQueue().async {
                     if let loadedFrame = loadedFrame {
                         if let cgImage = loadedFrame.contentsAsImage?.cgImage {
-                            completion(cgImage)
+                            completion(cgImage, isFinal)
                         } else {
-                            completion(nil)
+                            completion(nil, isFinal)
                         }
                     } else {
-                        completion(nil)
+                        completion(nil, isFinal)
                     }
                 }
             }).strict()
@@ -1667,7 +1668,7 @@ public final class DCTMultiAnimationRendererImpl: MultiAnimationRenderer {
         return groupContext.loadFirstFrame(target: target, cache: cache, itemId: itemId, size: size, fetch: fetch, completion: completion).strict()
     }
 
-    public func loadFirstFrameAsImage(cache: AnimationCache, itemId: String, size: CGSize, fetch: ((AnimationCacheFetchOptions) -> Disposable)?, completion: @escaping (CGImage?) -> Void) -> Disposable {
+    public func loadFirstFrameAsImage(cache: AnimationCache, itemId: String, size: CGSize, fetch: ((AnimationCacheFetchOptions) -> Disposable)?, completion: @escaping (CGImage?, Bool) -> Void) -> Disposable {
         let groupContext: GroupContext
         if let current = self.groupContext {
             groupContext = current
