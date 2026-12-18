@@ -1,9 +1,9 @@
 import Foundation
 import UIKit
+import AVFAudio
 import Display
 import SwiftSignalKit
 import TelegramCore
-import AVFoundation
 import TelegramPresentationData
 import ItemListUI
 import PresentationDataUtils
@@ -11,7 +11,6 @@ import AccountContext
 import TelegramStringFormatting
 import AppBundle
 import LegacyMediaPickerUI
-import AVFoundation
 import UndoUI
 
 private struct NotificationSoundSelectionArguments {
@@ -504,123 +503,26 @@ public func presentCustomNotificationSoundFilePicker(context: AccountContext, co
             return
         }
         
-        if !url.startAccessingSecurityScopedResource() {
-            Logger.shared.log("NotificationSoundSelection", "startAccessingSecurityScopedResource failed")
-            return
+        let fileName = url.lastPathComponent
+        let upload = NotificationSoundImport.prepare(url: url, maxSize: settings.maxSize, maxDuration: settings.maxDuration)
+        |> deliverOnMainQueue
+        |> mapToSignal { data -> Signal<Void, NotificationSoundImportError> in
+            return context.engine.peers.uploadNotificationSound(title: fileName, data: data)
+            |> map { _ in () }
+            |> mapError { _ in NotificationSoundImportError.upload }
         }
-        
-        let coordinator = NSFileCoordinator(filePresenter: nil)
-        var error: NSError?
-        coordinator.coordinate(readingItemAt: url, options: .forUploading, error: &error, byAccessor: { souceUrl in
-            let fileName = url.lastPathComponent
-            
-            var maybeUrl: URL?
-            let tempFile = EngineTempBox.shared.tempFile(fileName: "file.mp3")
-            do {
-                try FileManager.default.copyItem(at: url, to: URL(fileURLWithPath: tempFile.path))
-                maybeUrl = URL(fileURLWithPath: tempFile.path)
-            } catch let e {
-                Logger.shared.log("NotificationSoundSelection", "copy file error \(e)")
-                EngineTempBox.shared.dispose(tempFile)
-                souceUrl.stopAccessingSecurityScopedResource()
-                return
+        |> deliverOnMainQueue
+        disposable.set(upload.start(next: { _ in
+            presentUndo(.notificationSoundAdded(title: presentationData.strings.Notifications_UploadSuccess_Title, text: presentationData.strings.Notifications_UploadSuccess_Text(fileName).string, action: nil))
+        }, error: { error in
+            switch error {
+            case .tooLarge:
+                presentUndo(.info(title: presentationData.strings.Notifications_UploadError_TooLarge_Title, text: presentationData.strings.Notifications_UploadError_TooLarge_Text(dataSizeString(Int64(settings.maxSize), formatting: DataSizeStringFormatting(presentationData: presentationData))).string, timeout: nil, customUndoText: nil))
+            case .tooLong:
+                presentUndo(.info(title: presentationData.strings.Notifications_UploadError_TooLong_Title(fileName).string, text: presentationData.strings.Notifications_UploadError_TooLong_Text(stringForDuration(Int32(clamping: settings.maxDuration))).string, timeout: nil, customUndoText: nil))
+            case .invalid, .upload:
+                Logger.shared.log("NotificationSoundSelection", "Sound import failed: \(error)")
             }
-            
-            guard let url = maybeUrl else {
-                Logger.shared.log("NotificationSoundSelection", "temp url is nil")
-                EngineTempBox.shared.dispose(tempFile)
-                souceUrl.stopAccessingSecurityScopedResource()
-                return
-            }
-            
-            Queue.mainQueue().async {
-                do {
-                    let asset = AVAsset(url: url)
-                    
-                    let data = try Data(contentsOf: url)
-                    
-                    if data.count > settings.maxSize {
-                        presentUndo(.info(title: presentationData.strings.Notifications_UploadError_TooLarge_Title, text: presentationData.strings.Notifications_UploadError_TooLarge_Text(dataSizeString(Int64(settings.maxSize), formatting: DataSizeStringFormatting(presentationData: presentationData))).string, timeout: nil, customUndoText: nil))
-                        
-                        souceUrl.stopAccessingSecurityScopedResource()
-                        EngineTempBox.shared.dispose(tempFile)
-                        
-                        return
-                    }
-                    
-                    func loadValues(asset: AVAsset, retryCount: Int, completion: @escaping () -> Void) {
-                        asset.loadValuesAsynchronously(forKeys: ["tracks", "duration"], completionHandler: {
-                            if asset.statusOfValue(forKey: "tracks", error: nil) == .loading {
-                                if retryCount < 2 {
-                                    Queue.mainQueue().after(0.1, {
-                                        loadValues(asset: asset, retryCount: retryCount + 1, completion: completion)
-                                    })
-                                } else {
-                                    completion()
-                                }
-                            } else {
-                                completion()
-                            }
-                        })
-                    }
-                    
-                    loadValues(asset: asset, retryCount: 0, completion: {
-                        var duration = 0.0
-                        
-                        guard let track = asset.tracks(withMediaType: .audio).first else {
-                            Logger.shared.log("NotificationSoundSelection", "track is nil")
-                            
-                            url.stopAccessingSecurityScopedResource()
-                            EngineTempBox.shared.dispose(tempFile)
-                            
-                            return
-                        }
-                        
-                        duration = track.timeRange.duration.seconds
-
-                        if duration.isZero {
-                            Logger.shared.log("NotificationSoundSelection", "duration is zero")
-                            
-                            souceUrl.stopAccessingSecurityScopedResource()
-                            EngineTempBox.shared.dispose(tempFile)
-                            
-                            return
-                        }
-                        
-                        EngineTempBox.shared.dispose(tempFile)
-                        
-                        Queue.mainQueue().async {
-                            if duration > Double(settings.maxDuration) {
-                                souceUrl.stopAccessingSecurityScopedResource()
-                                
-                                presentUndo(.info(title: presentationData.strings.Notifications_UploadError_TooLong_Title(fileName).string, text: presentationData.strings.Notifications_UploadError_TooLong_Text(stringForDuration(Int32(settings.maxDuration))).string, timeout: nil, customUndoText: nil))
-                            } else {
-                                Logger.shared.log("NotificationSoundSelection", "Uploading sound")
-                                
-                                disposable.set((context.engine.peers.uploadNotificationSound(title: fileName, data: data)
-                                |> deliverOnMainQueue).start(next: { _ in
-                                    Logger.shared.log("NotificationSoundSelection", "Upload done")
-                                    
-                                    presentUndo(.notificationSoundAdded(title: presentationData.strings.Notifications_UploadSuccess_Title, text: presentationData.strings.Notifications_UploadSuccess_Text(fileName).string, action: nil))
-                                }, error: { _ in
-                                    Logger.shared.log("NotificationSoundSelection", "Upload error")
-                                    
-                                    souceUrl.stopAccessingSecurityScopedResource()
-                                }, completed: {
-                                    souceUrl.stopAccessingSecurityScopedResource()
-                                }))
-                            }
-                        }
-                    })
-                } catch let e {
-                    Logger.shared.log("NotificationSoundSelection", "Error: \(e)")
-                }
-            }
-        })
-        
-        if let error = error {
-            url.stopAccessingSecurityScopedResource()
-            Logger.shared.log("NotificationSoundSelection", "Error: \(error)")
-        }
+        }))
     }), in: .window(.root))
 }
