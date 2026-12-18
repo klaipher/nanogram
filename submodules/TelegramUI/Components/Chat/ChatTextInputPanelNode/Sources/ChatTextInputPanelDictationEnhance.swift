@@ -535,7 +535,7 @@ final class ChatInputDictationMenuReferenceSource: ContextReferenceContentSource
     }
 
     func transitionInfo() -> ContextControllerReferenceViewInfo? {
-        return ContextControllerReferenceViewInfo(referenceView: self.sourceView, contentAreaInScreenSpace: UIScreen.main.bounds, actionsPosition: .top)
+        return ContextControllerReferenceViewInfo(referenceView: self.sourceView, contentAreaInScreenSpace: self.sourceView.window?.windowScene?.screen.bounds ?? mainWindowScreenBounds, actionsPosition: .top)
     }
 }
 

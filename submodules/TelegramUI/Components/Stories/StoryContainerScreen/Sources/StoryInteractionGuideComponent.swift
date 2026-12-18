@@ -351,7 +351,7 @@ private final class GuideItemComponent: Component {
                         placeholderColor: nil,
                         startingPosition: .begin,
                         size: CGSize(width: 60.0, height: 60.0),
-                        renderingScale: UIScreen.main.scale,
+                        renderingScale: self.nanogramDisplayScale,
                         loop: false
                     )
                 ),

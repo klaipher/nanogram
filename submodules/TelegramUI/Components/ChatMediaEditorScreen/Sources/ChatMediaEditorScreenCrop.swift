@@ -270,7 +270,7 @@ extension ChatMediaEditorScreen.Node {
         let placement = chatMediaEditorCropPreviewPlacement(state: state, frameSize: size)
         let mediaSize = CGSize(width: state.originalSize.width * placement.scale, height: state.originalSize.height * placement.scale)
 
-        let screenScale = self.view.window?.screen.scale ?? UIScreen.main.scale
+        let screenScale = self.view.nanogramDisplayScale
         let maxSide = max(mediaSize.width, mediaSize.height)
         let contentScale = maxSide > 0.0 ? min(screenScale, chatMediaEditorPreviewMaxDrawableSide / maxSide) : screenScale
         if abs(self.previewView.contentScaleFactor - contentScale) > 0.001 {

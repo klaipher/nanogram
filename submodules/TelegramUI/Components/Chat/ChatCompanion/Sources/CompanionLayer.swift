@@ -67,7 +67,7 @@ public final class CompanionLayer: MetalEngineSubjectLayer, MetalEngineSubject {
 
     public func update(context: MetalEngineSubjectContext) {
         guard self.active, let renderer = self.renderer, self.bounds.width > 0, self.bounds.height > 0 else { return }
-        let scale = min(UIScreen.main.scale, 2.0)
+        let scale = min(companionRendererScale, 2.0)
         let width = min(2048, Int(self.bounds.width * scale))
         let height = min(2048, Int(self.bounds.height * scale))
         let delta = self.deltaTime
@@ -84,3 +84,5 @@ public final class CompanionLayer: MetalEngineSubjectLayer, MetalEngineSubject {
         }
     }
 }
+
+private let companionRendererScale = UIGraphicsImageRendererFormat.preferred().scale
