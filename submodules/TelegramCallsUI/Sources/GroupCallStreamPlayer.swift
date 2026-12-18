@@ -68,8 +68,9 @@ final class GroupCallStreamPlayer {
                 return nil
             }
             var output: CVPixelBuffer?
-            CVPixelBufferPoolCreatePixelBuffer(nil, pool, &output)
-            guard let output else {
+            let capacity = min(33, 3 + StreamPreviews<CVPixelBuffer>.budget / (outWidth * outHeight * 4))
+            let limits = [kCVPixelBufferPoolAllocationThresholdKey as String: capacity] as CFDictionary
+            guard CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(nil, pool, limits, &output) == kCVReturnSuccess, let output else {
                 return nil
             }
             let scaled = CIImage(cvPixelBuffer: image).transformed(by: CGAffineTransform(scaleX: CGFloat(outWidth) / CGFloat(width), y: CGFloat(outHeight) / CGFloat(height)))
@@ -78,8 +79,6 @@ final class GroupCallStreamPlayer {
             return (pts, output)
         }
     }
-
-    private static let maxPendingFrames = 30
 
     private final class Token: BroadcastCancellable {
         var cancelled = false
@@ -174,7 +173,7 @@ final class GroupCallStreamPlayer {
     private let networkStatePromise = ValuePromise<OngoingGroupCallContext.NetworkState>(OngoingGroupCallContext.NetworkState(isConnected: false, isTransitioningFromBroadcastToRtc: false, isBroadcast: true), ignoreRepeated: true)
     private var statusDisposable: Disposable?
     private var networkTypeDisposable: Disposable?
-    private let pendingFrames: Atomic<[(pts: Double, value: CVPixelBuffer)]>
+    private let pendingFrames: Atomic<StreamPreviews<CVPixelBuffer>>
     private let videoFrames = ValuePipe<OngoingGroupCallContext.VideoFrameData>()
     // Nanogram: subscribers of `video`. With none (the stream sheet closed, the app in the background) no frame is scaled
     // and the frame timer is off: the scaling is GPU work for every frame and the timer a main-queue wake 15 times a second,
@@ -239,7 +238,7 @@ final class GroupCallStreamPlayer {
         self.rejoinNeeded = rejoinNeeded
         self.playerNode = MediaPlayerNode()
         self.source = BroadcastStreamPlayerSource()
-        let pendingFrames = Atomic<[(pts: Double, value: CVPixelBuffer)]>(value: [])
+        let pendingFrames = Atomic(value: StreamPreviews<CVPixelBuffer>())
         self.pendingFrames = pendingFrames
         let scaler = FrameScaler()
         let videoSubscriberCount = Atomic<Int>(value: 0)
@@ -264,18 +263,19 @@ final class GroupCallStreamPlayer {
                         videoAspectPromise.set(aspect)
                     }
                 }
-                if videoSubscriberCount.with({ $0 }) == 0 {
+                if videoSubscriberCount.with({ $0 }) == 0 || pendingFrames.with({ $0.stopped }) {
                     return
                 }
+                let generation = pendingFrames.with { $0.generation }
                 guard let frame = scaler.scaled(sampleBuffer) else {
                     return
                 }
                 let _ = pendingFrames.modify { current in
-                    var updated = current
-                    updated.append((frame.pts, frame.buffer))
-                    if updated.count > GroupCallStreamPlayer.maxPendingFrames {
-                        updated.removeFirst(updated.count - GroupCallStreamPlayer.maxPendingFrames)
+                    guard current.generation == generation, videoSubscriberCount.with({ $0 }) > 0 else {
+                        return current
                     }
+                    var updated = current
+                    updated.append(frame.buffer, pts: frame.pts, bytes: CVPixelBufferGetDataSize(frame.buffer))
                     return updated
                 }
             },
@@ -334,7 +334,7 @@ final class GroupCallStreamPlayer {
         self.networkTypeDisposable = nil
         self.frameTimer?.invalidate()
         self.frameTimer = nil
-        let _ = self.pendingFrames.swap([])
+        self.clearPreviews(stop: true)
     }
 
     // The frame timer runs while `video` has subscribers; the frames scaled for the last one are dropped when it goes.
@@ -351,7 +351,7 @@ final class GroupCallStreamPlayer {
         } else if let frameTimer = self.frameTimer {
             frameTimer.invalidate()
             self.frameTimer = nil
-            let _ = self.pendingFrames.swap([])
+            self.clearPreviews()
         }
     }
 
@@ -366,12 +366,20 @@ final class GroupCallStreamPlayer {
         return value
     }
 
+    private func clearPreviews(stop: Bool = false) {
+        let _ = self.pendingFrames.modify { current in
+            var updated = current
+            updated.reset(stop: stop)
+            return updated
+        }
+    }
+
     private func emitDueFrame() {
         let now = self.player.currentTime
         var due: CVPixelBuffer?
         let _ = self.pendingFrames.modify { current in
             var updated = current
-            due = GroupCallStreamPlayer.takeDueFrame(pending: &updated, now: now)
+            due = updated.take(at: now)
             return updated
         }
         if let due {
@@ -450,6 +458,7 @@ final class GroupCallStreamPlayer {
     }
 
     private func setPosition(_ positionMs: Int64) {
+        self.clearPreviews()
         self.hasPosition = true
         self.player.seek(timestamp: Double(positionMs) / 1000.0, play: true)
     }

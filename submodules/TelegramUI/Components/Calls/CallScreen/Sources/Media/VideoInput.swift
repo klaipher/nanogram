@@ -54,11 +54,13 @@ public final class VideoSourceOutput {
     
     public final class NativeDataBuffer: DataBuffer {
         private let pixelBufferValue: CVPixelBuffer
+        private let textureReferences: [CVMetalTexture]
         override public var pixelBuffer: CVPixelBuffer? {
             return self.pixelBufferValue
         }
         
-        public init(pixelBuffer: CVPixelBuffer) {
+        public init(pixelBuffer: CVPixelBuffer, textureReferences: [CVMetalTexture] = []) {
+            self.textureReferences = textureReferences
             self.pixelBufferValue = pixelBuffer
         }
     }
@@ -188,17 +190,18 @@ public final class FileVideoSource: VideoSource {
             return false
         }
         
-        let width = CVPixelBufferGetWidth(buffer)
-        let height = CVPixelBufferGetHeight(buffer)
+        guard let textureCache = self.textureCache, CVPixelBufferGetPlaneCount(buffer) == 2 else { return false }
+        let width = CVPixelBufferGetWidthOfPlane(buffer, 0)
+        let height = CVPixelBufferGetHeightOfPlane(buffer, 0)
         
         var cvMetalTextureY: CVMetalTexture?
-        var status = CVMetalTextureCacheCreateTextureFromImage(nil, self.textureCache!, buffer, nil, .r8Unorm, width, height, 0, &cvMetalTextureY)
-        guard status == kCVReturnSuccess, let yTexture = CVMetalTextureGetTexture(cvMetalTextureY!) else {
+        var status = CVMetalTextureCacheCreateTextureFromImage(nil, textureCache, buffer, nil, .r8Unorm, width, height, 0, &cvMetalTextureY)
+        guard status == kCVReturnSuccess, let cvMetalTextureY, let yTexture = CVMetalTextureGetTexture(cvMetalTextureY) else {
             return false
         }
         var cvMetalTextureUV: CVMetalTexture?
-        status = CVMetalTextureCacheCreateTextureFromImage(nil, self.textureCache!, buffer, nil, .rg8Unorm, width / 2, height / 2, 1, &cvMetalTextureUV)
-        guard status == kCVReturnSuccess, let uvTexture = CVMetalTextureGetTexture(cvMetalTextureUV!) else {
+        status = CVMetalTextureCacheCreateTextureFromImage(nil, textureCache, buffer, nil, .rg8Unorm, CVPixelBufferGetWidthOfPlane(buffer, 1), CVPixelBufferGetHeightOfPlane(buffer, 1), 1, &cvMetalTextureUV)
+        guard status == kCVReturnSuccess, let cvMetalTextureUV, let uvTexture = CVMetalTextureGetTexture(cvMetalTextureUV) else {
             return false
         }
         
@@ -216,7 +219,7 @@ public final class FileVideoSource: VideoSource {
                 y: yTexture,
                 uv: uvTexture
             )),
-            dataBuffer: Output.NativeDataBuffer(pixelBuffer: buffer),
+            dataBuffer: Output.NativeDataBuffer(pixelBuffer: buffer, textureReferences: [cvMetalTextureY, cvMetalTextureUV]),
             rotationAngle: rotationAngle,
             followsDeviceOrientation: false,
             mirrorDirection: [],

@@ -1192,82 +1192,83 @@ final class AdaptedCallVideoSource: VideoSource {
         
         CVMetalTextureCacheCreate(nil, nil, MetalEngine.shared.device, nil, &self.textureCache)
         
-        self.videoFrameDisposable = (videoStreamSignal
-        |> deliverOnMainQueue).start(next: { [weak self] videoFrameData in
-            guard let self, let textureCache = self.textureCache else {
-                return
-            }
-            
-            let rotationAngle: Float
-            switch videoFrameData.deviceRelativeOrientation ?? videoFrameData.orientation {
-            case .rotation0:
-                rotationAngle = 0.0
-            case .rotation90:
-                rotationAngle = Float.pi * 0.5
-            case .rotation180:
-                rotationAngle = Float.pi
-            case .rotation270:
-                rotationAngle = Float.pi * 3.0 / 2.0
-            }
-            
-            let followsDeviceOrientation = videoFrameData.deviceRelativeOrientation != nil
-            
-            var mirrorDirection: Output.MirrorDirection = []
-            
-            var sourceId: Int = 0
-            if videoFrameData.mirrorHorizontally || videoFrameData.mirrorVertically {
-                sourceId = 1
-            }
-            
-            if let deviceRelativeOrientation = videoFrameData.deviceRelativeOrientation, deviceRelativeOrientation != videoFrameData.orientation {
-                let shouldMirror = videoFrameData.mirrorHorizontally || videoFrameData.mirrorVertically
-                
-                var mirrorHorizontally = false
-                var mirrorVertically = false
-                
-                if shouldMirror {
-                    switch deviceRelativeOrientation {
-                    case .rotation0:
-                        mirrorHorizontally = true
-                    case .rotation90:
-                        mirrorVertically = true
-                    case .rotation180:
-                        mirrorHorizontally = true
-                    case .rotation270:
-                        mirrorVertically = true
+        guard let textureCache = self.textureCache else { return }
+        let incoming = LatestCallFrame<OngoingGroupCallContext.VideoFrameData>()
+        let ready = LatestCallFrame<Output>()
+        self.videoFrameDisposable = videoStreamSignal.start(next: { [weak self] frame in
+            guard incoming.submit(frame) else { return }
+            AdaptedCallVideoSource.queue.async { [weak self] in
+                guard self != nil, let videoFrameData = incoming.take() else { return }
+                let rotationAngle: Float
+                switch videoFrameData.deviceRelativeOrientation ?? videoFrameData.orientation {
+                case .rotation0:
+                    rotationAngle = 0.0
+                case .rotation90:
+                    rotationAngle = Float.pi * 0.5
+                case .rotation180:
+                    rotationAngle = Float.pi
+                case .rotation270:
+                    rotationAngle = Float.pi * 3.0 / 2.0
+                }
+
+                let followsDeviceOrientation = videoFrameData.deviceRelativeOrientation != nil
+
+                var mirrorDirection: Output.MirrorDirection = []
+
+                var sourceId: Int = 0
+                if videoFrameData.mirrorHorizontally || videoFrameData.mirrorVertically {
+                    sourceId = 1
+                }
+
+                if let deviceRelativeOrientation = videoFrameData.deviceRelativeOrientation, deviceRelativeOrientation != videoFrameData.orientation {
+                    let shouldMirror = videoFrameData.mirrorHorizontally || videoFrameData.mirrorVertically
+
+                    var mirrorHorizontally = false
+                    var mirrorVertically = false
+
+                    if shouldMirror {
+                        switch deviceRelativeOrientation {
+                        case .rotation0:
+                            mirrorHorizontally = true
+                        case .rotation90:
+                            mirrorVertically = true
+                        case .rotation180:
+                            mirrorHorizontally = true
+                        case .rotation270:
+                            mirrorVertically = true
+                        }
+                    }
+
+                    if mirrorHorizontally {
+                        mirrorDirection.insert(.horizontal)
+                    }
+                    if mirrorVertically {
+                        mirrorDirection.insert(.vertical)
+                    }
+                } else {
+                    if videoFrameData.mirrorHorizontally {
+                        mirrorDirection.insert(.horizontal)
+                    }
+                    if videoFrameData.mirrorVertically {
+                        mirrorDirection.insert(.vertical)
                     }
                 }
-                
-                if mirrorHorizontally {
-                    mirrorDirection.insert(.horizontal)
-                }
-                if mirrorVertically {
-                    mirrorDirection.insert(.vertical)
-                }
-            } else {
-                if videoFrameData.mirrorHorizontally {
-                    mirrorDirection.insert(.horizontal)
-                }
-                if videoFrameData.mirrorVertically {
-                    mirrorDirection.insert(.vertical)
-                }
-            }
-            
-            AdaptedCallVideoSource.queue.async { [weak self] in
+
                 let output: Output
                 switch videoFrameData.buffer {
                 case let .native(nativeBuffer):
-                    let width = CVPixelBufferGetWidth(nativeBuffer.pixelBuffer)
-                    let height = CVPixelBufferGetHeight(nativeBuffer.pixelBuffer)
+                    guard CVPixelBufferGetPlaneCount(nativeBuffer.pixelBuffer) == 2 else { return }
+                    let width = CVPixelBufferGetWidthOfPlane(nativeBuffer.pixelBuffer, 0)
+                    let height = CVPixelBufferGetHeightOfPlane(nativeBuffer.pixelBuffer, 0)
                     
                     var cvMetalTextureY: CVMetalTexture?
                     var status = CVMetalTextureCacheCreateTextureFromImage(nil, textureCache, nativeBuffer.pixelBuffer, nil, .r8Unorm, width, height, 0, &cvMetalTextureY)
-                    guard status == kCVReturnSuccess, let yTexture = CVMetalTextureGetTexture(cvMetalTextureY!) else {
+                    guard status == kCVReturnSuccess, let cvMetalTextureY, let yTexture = CVMetalTextureGetTexture(cvMetalTextureY) else {
                         return
                     }
                     var cvMetalTextureUV: CVMetalTexture?
-                    status = CVMetalTextureCacheCreateTextureFromImage(nil, textureCache, nativeBuffer.pixelBuffer, nil, .rg8Unorm, width / 2, height / 2, 1, &cvMetalTextureUV)
-                    guard status == kCVReturnSuccess, let uvTexture = CVMetalTextureGetTexture(cvMetalTextureUV!) else {
+                    status = CVMetalTextureCacheCreateTextureFromImage(nil, textureCache, nativeBuffer.pixelBuffer, nil, .rg8Unorm, CVPixelBufferGetWidthOfPlane(nativeBuffer.pixelBuffer, 1), CVPixelBufferGetHeightOfPlane(nativeBuffer.pixelBuffer, 1), 1, &cvMetalTextureUV)
+                    guard status == kCVReturnSuccess, let cvMetalTextureUV, let uvTexture = CVMetalTextureGetTexture(cvMetalTextureUV) else {
                         return
                     }
                     
@@ -1277,7 +1278,7 @@ final class AdaptedCallVideoSource: VideoSource {
                             y: yTexture,
                             uv: uvTexture
                         )),
-                        dataBuffer: Output.NativeDataBuffer(pixelBuffer: nativeBuffer.pixelBuffer),
+                        dataBuffer: Output.NativeDataBuffer(pixelBuffer: nativeBuffer.pixelBuffer, textureReferences: [cvMetalTextureY, cvMetalTextureUV]),
                         rotationAngle: rotationAngle,
                         followsDeviceOrientation: followsDeviceOrientation,
                         mirrorDirection: mirrorDirection,
@@ -1319,12 +1320,12 @@ final class AdaptedCallVideoSource: VideoSource {
                     
                     var cvMetalTextureY: CVMetalTexture?
                     var status = CVMetalTextureCacheCreateTextureFromImage(nil, textureCache, pixelBuffer, nil, .r8Unorm, width, height, 0, &cvMetalTextureY)
-                    guard status == kCVReturnSuccess, let yTexture = CVMetalTextureGetTexture(cvMetalTextureY!) else {
+                    guard status == kCVReturnSuccess, let cvMetalTextureY, let yTexture = CVMetalTextureGetTexture(cvMetalTextureY) else {
                         return
                     }
                     var cvMetalTextureUV: CVMetalTexture?
-                    status = CVMetalTextureCacheCreateTextureFromImage(nil, textureCache, pixelBuffer, nil, .rg8Unorm, width / 2, height / 2, 1, &cvMetalTextureUV)
-                    guard status == kCVReturnSuccess, let uvTexture = CVMetalTextureGetTexture(cvMetalTextureUV!) else {
+                    status = CVMetalTextureCacheCreateTextureFromImage(nil, textureCache, pixelBuffer, nil, .rg8Unorm, CVPixelBufferGetWidthOfPlane(pixelBuffer, 1), CVPixelBufferGetHeightOfPlane(pixelBuffer, 1), 1, &cvMetalTextureUV)
+                    guard status == kCVReturnSuccess, let cvMetalTextureUV, let uvTexture = CVMetalTextureGetTexture(cvMetalTextureUV) else {
                         return
                     }
                     
@@ -1334,7 +1335,7 @@ final class AdaptedCallVideoSource: VideoSource {
                             y: yTexture,
                             uv: uvTexture
                         )),
-                        dataBuffer: Output.NativeDataBuffer(pixelBuffer: pixelBuffer),
+                        dataBuffer: Output.NativeDataBuffer(pixelBuffer: pixelBuffer, textureReferences: [cvMetalTextureY, cvMetalTextureUV]),
                         rotationAngle: rotationAngle,
                         followsDeviceOrientation: followsDeviceOrientation,
                         mirrorDirection: mirrorDirection,
@@ -1344,8 +1345,9 @@ final class AdaptedCallVideoSource: VideoSource {
                     return
                 }
                 
-                DispatchQueue.main.async {
-                    guard let self else {
+                guard ready.submit(output) else { return }
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, let output = ready.take() else {
                         return
                     }
                     self.currentOutput = output
