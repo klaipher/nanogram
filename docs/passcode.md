@@ -35,7 +35,7 @@ explicitly disabled. Every query specifies an access group.
 
 | Service / account | Contents | Access group and accessibility |
 | --- | --- | --- |
-| `org.nanogram.session.v1` / installation UUID (iOS) | SQLCipher key and salt, independent AES-256-GCM key, migration phase. | Shared app group, `AfterFirstUnlockThisDeviceOnly`. |
+| `org.nanogram.session.v1` / installation UUID (iOS) | SQLCipher key and salt, independent AES-256-GCM key, migration phase. | Dedicated `TEAM.bundle.sessions` group, `AfterFirstUnlockThisDeviceOnly`. |
 | `org.telegram.passcode.v1` / `credential` | Versioned JSON credential, wrappers, protection settings, and biometric cleanup journal. | Shared `group.<baseAppBundleId>`; `WhenUnlockedThisDeviceOnly`. |
 | `org.telegram.passcode.v1` / `device` | Random 32-byte device secret used in passcode derivation. | Same shared group and accessibility. |
 | `org.telegram.passcode.v1` / `attempts` | JSON failure count, boot identity, and monotonic cooldown deadline. | Same shared group and accessibility. |
@@ -69,8 +69,9 @@ remain in the private group. These are distinct boundaries: sharing the credenti
 does not mean sharing the wallet's secret records.
 
 The operating system enforces this boundary: every `ios_extension` in `Telegram/BUILD` signs with explicit
-entitlements (`Telegram/entitlements.bzl`) holding only the App Group and the extension's own application
-identifier. No extension inherits the provisioning profile's `TEAM.*` keychain group, so the main app's private
+entitlements (`Telegram/entitlements.bzl`) holding the App Group and the extension's own application
+identifier. Notification Service, Share, Widget and Siri also have the session group after their private
+identifier. Broadcast Upload exchanges screen and audio samples through the App Group only. No extension inherits the provisioning profile's `TEAM.*` keychain group, so the main app's private
 group is unreachable from extension processes even if their code asked for it.
 
 ## Credential format and key hierarchy
@@ -534,30 +535,48 @@ RAM erasure.
 The threat is a copy of app-group files without Keychain access. A compromised process, a malicious
 entitled extension, rollback of a complete valid snapshot and a previously copied live authorization
 remain outside that protection. The app passcode and the wallet retain their independent policies.
-The notification service opens Postbox to synchronize accounts. All processes with the shared group
-are in the trust boundary. This change grants no additional entitlements.
+The notification service opens Postbox to synchronize accounts. The session trust boundary is the
+main app, Notification Service, Share, Siri and Widget. Their first Keychain access group is their own
+identifier. The second is the sessions group (bec0fb9e2). Inspect the effective entitlements of the signed
+targets before deployment. The earlier local branch draft used an App Group item. It was never released.
+Use separate disposable profiles when testing the two drafts.
 
 [Apple Keychain accessibility](https://developer.apple.com/documentation/security/restricting-keychain-item-accessibility)
 and SecItem.h in SDK 27.3 support background access after the first unlock and prevent restoring this item
-to another device. [App groups](https://developer.apple.com/documentation/security/sharing-access-to-keychain-items-among-a-collection-of-apps)
-allow the existing extensions to query the item. [SecItemCopyMatching](https://developer.apple.com/documentation/security/secitemcopymatching(_:_:))
+to another device. [Keychain sharing](https://developer.apple.com/documentation/security/sharing-access-to-keychain-items-among-a-collection-of-apps)
+allows only the selected extensions to query the item. [SecItemCopyMatching](https://developer.apple.com/documentation/security/secitemcopymatching(_:_:))
 can block, so the app opens the vault off the main thread. The synchronous extension entry points still
 need timing on a device. [CryptoKit AES.GCM](https://developer.apple.com/documentation/cryptokit/aes/gcm)
 authenticates file purpose or account and row name with each fresh nonce.
 
 The main app serializes adoption with the old key lock. It verifies the Keychain item and the random
 lookup ID before adopting the two JSON files. Only a pending Keychain item may import plaintext.
-The owner verifies each atomic replacement, removes the old key file and commits the phase. On restart
-it can resume between any two of those steps. A completed item rejects a reappearing legacy key.
-The old BuildConfig API remains for source compatibility. No production iOS caller should invoke it.
-The SQLCipher conversion uses the existing Postbox space and recovery policy. A conversion skipped for
-space can leave the database plaintext. Credential rows are sealed separately on open in a single
-transaction. Old copies, SQLite free pages and backups are not guaranteed to be erased. A known leaked
+The owner verifies each atomic replacement and removes the old key file. It checks SQLCipher conversion
+of metadata, the guard database and existing account databases before committing the phase. The operation
+resumes after interruption. A missing or failed conversion of an existing database blocks enrollment and
+leaves its original files in place. A completed item rejects a reappearing legacy key. The deprecated
+BuildConfig selector returns nil and never creates key material. Only the owner enrolls a container.
+Credential rows are sealed separately on open in a single transaction. Old copies, SQLite free pages and backups are not guaranteed to be erased. A known leaked
 session must be revoked from a trusted device. No automatic session revocation is performed.
+
+[Apple advises against putting sensitive data in iCloud key-value storage](https://developer.apple.com/documentation/foundation/nsubiquitouskeyvaluestore).
+Future-login tokens now come from the protected local list. An iCloud-enabled build requests removal of the
+old list and never imports it. The MTProto archive keeps its historical field names. Its
+[secure decoder](https://developer.apple.com/documentation/foundation/nskeyedunarchiver)
+restricts decoded classes by record type and does not retry with unrestricted decoding.
+
+On iOS the session cipher derives distinct MediaBox keys with HKDF-SHA256. The existing MediaBox file format
+supports random access and authenticates the header. It does not authenticate each content block. Existing
+media migrate in the background. Legacy path-only clients can create temporary decrypted copies with the
+completeUnlessOpen protection class and a timed lease. Purge abandoned process directories on launch.
+AVFoundation receives ranges of at most 256 KiB from a retained reader. Respect the
+[requested offset and end-of-resource flag](https://developer.apple.com/documentation/avfoundation/avassetresourceloadingdatarequest/requestsalldatatoendofresource)
+and yield between chunks to allow cancellation.
 
 ### Verification before release
 
-- Run SessionStorageTests and SessionRowTests plus existing account-manager, passcode, SQLCipher
+- Run SessionStorageTests, SessionRowTests, MTSessionArchiveTests, VideoReadRangeTests, MediaBoxContentTests
+  and MediaBoxEncryptionMigrationTests plus existing account-manager, passcode, SQLCipher
   rotation, extension and PushKit suites in the combined pipeline. Use disposable test accounts.
 - Upgrade with several accounts and both network engines. Interrupt adoption after every durable step.
   Verify the same account IDs and keys survive. Confirm no raw test secrets in logical database rows
@@ -565,6 +584,10 @@ session must be revoked from a trusted device. No automatic session revocation i
 - Confirm the owner's first upgraded launch precedes extension access. Test a cold VoIP push, background
   wake, Share, Siri and widgets. Test notification fallback before first unlock, then re-lock the phone
   and check preview policy, media and actions. Test opening links while the owner is still starting.
+- Check encrypted photos, animated stickers, previews, voice, Share, large files and local video playback.
+  Seek backwards and to EOF, cancel during a seek, background the player, then inspect temporary copy lifetime.
+  Test both MtProtoKit and Rust with an account enrolled by a previous release. Check that Broadcast Upload
+  can still share the screen and cannot query the session group.
 - Restore to a different phone. An absent vault key must preserve the old files and offer retry. A clean
   installation may be required. Do not downgrade in place or remove the only copy of local data.
 - Compare first upgrade and subsequent cold launches separately against the prior build with matching

@@ -4,6 +4,13 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- Session and media protection (bec0fb9e2). Reserve the device-only session access group for the iOS app
+  and four account clients. Stop importing future-login tokens from iCloud. Validate keyed MTProto archives
+  with NSSecureCoding. Retire the file-key writer. Verify SQLCipher conversion before completing enrollment.
+  Derive per-account MediaBox keys, migrate older files in the background and provide encrypted video ranges to
+  AVFoundation. Expose the same authenticated file format to Mac Direct, Mac App Store and Share. Verify
+  deployment with the signed-device matrix in docs/passcode.md before release.
+
 - iOS session storage (9e681005b). The app adopts the existing database key and a new AES-GCM key into a
   non-synchronizing, device-only Keychain item. Encrypt account snapshots, login tokens and Postbox keychain
   rows. Request SQLCipher conversion on owner open. Extensions use the same protected storage after adoption.

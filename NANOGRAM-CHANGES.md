@@ -1386,11 +1386,16 @@ Entries below were in the code and CHANGELOG.md but not here; each was checked a
 ### iOS session storage (9e681005b)
 - What changed. The owner enrols the container in Keychain and encrypts the account snapshot, login tokens
   and Postbox keychain table. A successful migration removes the old file key. A new phone needs its own login.
+  In bec0fb9e2 a dedicated Keychain group excludes Broadcast Upload, the owner verifies SQLCipher enrollment
+  before extensions may open the profile, and MtProtoKit uses secure coding for stored session objects.
+  MediaBox derives per-account keys and migrates old files. TelegramUniversalVideoContent supplies AVFoundation
+  with ranges. Honor the storage-path and readable-path distinction when importing new media consumers.
 - Why. A copy of the app group should not be sufficient to reuse an authorization.
 - Where. TelegramCore AccountManager/SessionStorage.swift and AccountManagerImpl, Postbox ValueBox,
   SqliteValueBox and KeychainTable, PasscodeCore, AppDelegate, Share, Widget, Siri and Notification Service.
 - Upstream applicability. The row and file protection interfaces are reusable. Enrollment and shared Keychain
-  policy depend on the iOS app group. Mac callers retain their existing policy until explicitly configured.
+  policy depend on the app and its entitlements. Mac Direct, MAS and Share opt into the same file and row
+  interfaces through sec/mac-session-protection after the core bump. Mac retains its own media key provider.
 - Sync. Keep every caller on the protected parameters, including the Siri snapshot read. Check
   tools/dev/tests/test_session_storage.py, SessionStorageTests and SessionRowTests. See docs/passcode.md for
   release checks. Do not run an older binary against a migrated container.
