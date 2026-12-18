@@ -224,17 +224,17 @@ class ItemListRecentSessionItemNode: ItemListRevealOptionsItemNode {
         self.titleNode = TextNode()
         self.titleNode.isUserInteractionEnabled = false
         self.titleNode.contentMode = .left
-        self.titleNode.contentsScale = UIScreen.main.scale
+        self.titleNode.contentsScale = mainWindowDisplayScale
         
         self.appNode = TextNode()
         self.appNode.isUserInteractionEnabled = false
         self.appNode.contentMode = .left
-        self.appNode.contentsScale = UIScreen.main.scale
+        self.appNode.contentsScale = mainWindowDisplayScale
         
         self.locationNode = TextNode()
         self.locationNode.isUserInteractionEnabled = false
         self.locationNode.contentMode = .left
-        self.locationNode.contentsScale = UIScreen.main.scale
+        self.locationNode.contentsScale = mainWindowDisplayScale
     
         self.highlightedBackgroundNode = ASDisplayNode()
         self.highlightedBackgroundNode.isLayerBacked = true

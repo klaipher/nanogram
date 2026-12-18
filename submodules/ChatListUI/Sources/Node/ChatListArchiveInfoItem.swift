@@ -60,7 +60,7 @@ class ChatListArchiveInfoItem: ListViewItem {
     }
 }
 
-private let separatorHeight = 1.0 / UIScreen.main.scale
+private let separatorHeight = UIScreenPixel
 
 private let titleFont = Font.regular(20.0)
 private let textFont = Font.regular(15.0)

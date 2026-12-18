@@ -185,7 +185,7 @@ final class ChatListFilterPresetListItemNode: ItemListRevealOptionsItemNode {
         self.titleNode = TextNodeWithEntities()
         self.titleNode.textNode.isUserInteractionEnabled = false
         self.titleNode.textNode.contentMode = .left
-        self.titleNode.textNode.contentsScale = UIScreen.main.scale
+        self.titleNode.textNode.contentsScale = mainWindowDisplayScale
         self.titleNode.resetEmojiToFirstFrameAutomatically = true
         
         self.labelNode = TextNode()

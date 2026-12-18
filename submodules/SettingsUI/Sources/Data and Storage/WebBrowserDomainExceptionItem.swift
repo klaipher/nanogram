@@ -145,7 +145,7 @@ final class WebBrowserDomainExceptionItemNode: ItemListRevealOptionsItemNode, It
         self.iconPlaceholderTextNode = TextNode()
         self.iconPlaceholderTextNode.isUserInteractionEnabled = false
         self.iconPlaceholderTextNode.contentMode = .center
-        self.iconPlaceholderTextNode.contentsScale = UIScreen.main.scale
+        self.iconPlaceholderTextNode.contentsScale = mainWindowDisplayScale
 
         self.titleNode = TextNode()
         self.titleNode.isUserInteractionEnabled = false

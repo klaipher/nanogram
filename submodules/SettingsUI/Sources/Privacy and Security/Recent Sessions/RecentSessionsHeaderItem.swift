@@ -88,7 +88,7 @@ class RecentSessionsHeaderItemNode: ListViewItemNode {
         self.titleNode = TextNode()
         self.titleNode.isUserInteractionEnabled = true
         self.titleNode.contentMode = .left
-        self.titleNode.contentsScale = UIScreen.main.scale
+        self.titleNode.contentsScale = mainWindowDisplayScale
         
         self.animationNode = DefaultAnimatedStickerNodeImpl()
         

@@ -117,7 +117,7 @@ class UserInfoEditingPhoneItemNode: ItemListRevealOptionsItemNode, ItemListItemN
         self.labelNode = TextNode()
         self.labelNode.isUserInteractionEnabled = false
         self.labelNode.contentMode = .left
-        self.labelNode.contentsScale = UIScreen.main.scale
+        self.labelNode.contentsScale = mainWindowDisplayScale
         
         self.labelButtonNode = HighlightTrackingButtonNode()
         

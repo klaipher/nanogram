@@ -162,12 +162,12 @@ private final class ProxySettingsServerItemNode: ItemListRevealOptionsItemNode {
         self.titleNode = TextNode()
         self.titleNode.isUserInteractionEnabled = false
         self.titleNode.contentMode = .left
-        self.titleNode.contentsScale = UIScreen.main.scale
+        self.titleNode.contentsScale = mainWindowDisplayScale
         
         self.statusNode = TextNode()
         self.statusNode.isUserInteractionEnabled = false
         self.statusNode.contentMode = .left
-        self.statusNode.contentsScale = UIScreen.main.scale
+        self.statusNode.contentsScale = mainWindowDisplayScale
         
         self.activityNode = ActivityIndicator(type: .custom(.blue, activitySize.width, 2.0, false))
         self.activityNode.isHidden = true

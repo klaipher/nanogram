@@ -404,7 +404,7 @@ private final class TooltipScreenNode: ViewControllerTracingNode {
             self.arrowContainer.layer.addSublayer(maskLayer)
             
             self.backgroundMaskNode.layer.shouldRasterize = true
-            self.backgroundMaskNode.layer.rasterizationScale = UIScreen.main.scale
+            self.backgroundMaskNode.layer.rasterizationScale = mainWindowDisplayScale
         }
         
         self.fontSize = fontSize
