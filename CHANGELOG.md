@@ -17,6 +17,9 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
   biometric state on the authenticating context and require a valid matching state. Bound sound
   imports, release the original security scope and clean temporary files. Handle missing images
   from camera and editor generators.
+- Shared HTTP lifetime (90e43999d). One locked handoff transfers the subscriber to the URLSession
+  completion or releases it on cancellation. Avoid staging a file after disposal won the race.
+  The lock protects the transfer only. Network work and callbacks run outside it.
 
 ## 13.5 (202612181440) — 2026-12-18 — 33ab63218 (TestFlight, since 202612172215 / 6a11f0250)
 
