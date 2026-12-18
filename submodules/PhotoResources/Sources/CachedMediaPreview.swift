@@ -4,7 +4,6 @@ import ImageIO
 import UniformTypeIdentifiers
 import Display
 import ImageBlur
-import Postbox
 import SwiftSignalKit
 
 public enum CachedMediaPreview {
@@ -30,7 +29,7 @@ public enum CachedMediaPreview {
         }
     }
 
-    public func render(path: String) -> Signal<CachedMediaResourceRepresentationResult, NoError> {
+    public func render(path: String) -> Signal<String, NoError> {
         return Signal { subscriber in
             defer { subscriber.putCompletion() }
             guard let data = readMediaFileData(path: path, complete: true), let image = self.image(data: data) else {
@@ -46,7 +45,7 @@ public enum CachedMediaPreview {
                 try? FileManager.default.removeItem(at: url)
                 return EmptyDisposable
             }
-            subscriber.putNext(.temporaryPath(url.path))
+            subscriber.putNext(url.path)
             return EmptyDisposable
         } |> runOn(Queue.concurrentDefaultQueue())
     }

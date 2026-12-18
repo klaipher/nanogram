@@ -2,7 +2,6 @@ import Foundation
 import XCTest
 import CoreGraphics
 import ImageIO
-import Postbox
 import SwiftSignalKit
 @testable import PhotoResources
 
@@ -21,10 +20,7 @@ final class CachedMediaPreviewTests: XCTestCase {
     private func render(_ preview: CachedMediaPreview, from url: URL) -> [String] {
         let done = expectation(description: "preview request completed")
         let paths = Atomic<[String]>(value: [])
-        let request = preview.render(path: url.path).start(next: { result in
-            guard case let .temporaryPath(path) = result else {
-                return XCTFail("Unexpected cache event")
-            }
+        let request = preview.render(path: url.path).start(next: { path in
             let _ = paths.modify { $0 + [path] }
         }, completed: {
             done.fulfill()

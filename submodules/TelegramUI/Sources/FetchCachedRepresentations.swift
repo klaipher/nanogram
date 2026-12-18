@@ -47,7 +47,7 @@ public func fetchCachedResourceRepresentation(account: Account, resource: MediaR
             }
             return TelegramEngine(account: account).resources.cachedRepresentation(resource: EngineMediaResource(resource), representation: CachedVideoFirstFrameRepresentation(), complete: true)
             |> mapToSignal { firstFrame in
-                return CachedMediaPreview.scaledVideoFrame(representation.size).render(path: firstFrame.path)
+                return CachedMediaPreview.scaledVideoFrame(representation.size).render(path: firstFrame.path) |> map { .temporaryPath($0) }
             }
         }
     } else if representation is CachedBlurredWallpaperRepresentation {
@@ -56,7 +56,7 @@ public func fetchCachedResourceRepresentation(account: Account, resource: MediaR
             if !data.complete {
                 return .complete()
             }
-            return CachedMediaPreview.blurredWallpaper.render(path: data.path)
+            return CachedMediaPreview.blurredWallpaper.render(path: data.path) |> map { .temporaryPath($0) }
         }
     } else if let representation = representation as? CachedAlbumArtworkRepresentation {
         return TelegramEngine(account: account).resources.data(resource: EngineMediaResource(resource), waitUntilFetchStatus: false)
@@ -335,7 +335,7 @@ public func fetchCachedSharedResourceRepresentation(accountManager: AccountManag
             if !data.complete {
                 return .complete()
             }
-            return CachedMediaPreview.blurredWallpaper.render(path: data.path)
+            return CachedMediaPreview.blurredWallpaper.render(path: data.path) |> map { .temporaryPath($0) }
         }
     } else {
         return .never()
