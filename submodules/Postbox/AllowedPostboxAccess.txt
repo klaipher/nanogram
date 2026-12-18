@@ -135,7 +135,6 @@ submodules/TelegramUI/Components/Chat/ReplyAccessoryPanelNode/Sources/ReplyAcces
 submodules/TelegramUI/Components/ChatEntityKeyboardInputNode/Sources/ChatEntityKeyboardInputNode.swift
 submodules/TelegramUI/Components/ChatFolderLinkPreviewScreen/Sources/ChatFolderLinkPreviewScreen.swift
 submodules/TelegramUI/Components/ChatThemeScreen/Sources/ChatThemeScreen.swift
-submodules/TelegramUI/Components/Communities/CommunityEditScreen/Sources/CommunityEditScreen.swift
 submodules/TelegramUI/Components/Communities/CommunityViewScreen/Sources/CommunityViewScreen.swift
 submodules/TelegramUI/Components/ComposePollScreen/Sources/ComposePollScreen.swift
 submodules/TelegramUI/Components/EmojiStatusComponent/Sources/EmojiStatusComponent.swift
@@ -206,7 +205,6 @@ submodules/TelegramUI/Sources/ChatControllerOpenMessageShareMenu.swift
 submodules/TelegramUI/Sources/ChatHistoryListNode.swift
 submodules/TelegramUI/Sources/ChatPinnedMessageTitlePanelNode.swift
 submodules/TelegramUI/Sources/CreateGroupController.swift
-submodules/TelegramUI/Sources/CreatePeerAvatarSetup.swift
 submodules/TelegramUI/Sources/DocumentPreviewController.swift
 submodules/TelegramUI/Sources/EditAccessoryPanelNode.swift
 submodules/TelegramUI/Sources/FetchCachedRepresentations.swift
