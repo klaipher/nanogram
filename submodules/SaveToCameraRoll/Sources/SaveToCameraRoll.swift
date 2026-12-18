@@ -154,7 +154,7 @@ public func saveToCameraRoll(context: AccountContext, userLocation: MediaResourc
                     }
 
                     let tempVideoPath = NSTemporaryDirectory() + "\(Int64.random(in: Int64.min ... Int64.max)).mp4"
-                    if isImage, let videoData, let imageData = try? Data(contentsOf: URL(fileURLWithPath: mainData.path)) {
+                    if isImage, let videoData, let imageData = mainData.read() {
                         let id = UUID().uuidString
 
                         guard let jpegWithID = addAssetIdentifierToJPEG(imageData, assetIdentifier: id) else {
@@ -192,7 +192,7 @@ public func saveToCameraRoll(context: AccountContext, userLocation: MediaResourc
                     } else {
                         PHPhotoLibrary.shared().performChanges({
                             if isImage {
-                                if let imageData = try? Data(contentsOf: URL(fileURLWithPath: mainData.path)) {
+                                if let imageData = mainData.read() {
                                     PHAssetCreationRequest.forAsset().addResource(with: .photo, data: imageData, options: nil)
                                 }
                             } else {
@@ -228,7 +228,7 @@ public func copyToPasteboard(context: AccountContext, userLocation: MediaResourc
                 let pasteboard = UIPasteboard.general
 
                 if mediaReference.media is TelegramMediaImage {
-                    if let fileData = try? Data(contentsOf: URL(fileURLWithPath: data.path), options: .mappedIfSafe) {
+                    if let fileData = data.read() {
                         pasteboard.setData(fileData, forPasteboardType: UTType.jpeg.identifier)
                     }
                 }

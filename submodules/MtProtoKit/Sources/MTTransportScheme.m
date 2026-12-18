@@ -14,6 +14,10 @@
 
 @implementation MTTransportScheme
 
++ (BOOL)supportsSecureCoding {
+    return YES;
+}
+
 - (instancetype)initWithTransportClass:(Class)transportClass address:(MTDatacenterAddress *)address media:(bool)media
 {
     self = [super init];
@@ -31,8 +35,12 @@
     self = [super init];
     if (self != nil)
     {
-        _transportClass = NSClassFromString([aDecoder decodeObjectForKey:@"transportClass"]);
-        _address = [aDecoder decodeObjectForKey:@"address"];
+        NSString *name = [aDecoder decodeObjectOfClass:[NSString class] forKey:@"transportClass"];
+        if (![name isEqualToString:NSStringFromClass([MTTcpTransport class])]) {
+            return nil;
+        }
+        _transportClass = [MTTcpTransport class];
+        _address = [aDecoder decodeObjectOfClass:[MTDatacenterAddress class] forKey:@"address"];
         _media = [aDecoder decodeBoolForKey:@"media"];
     }
     return self;

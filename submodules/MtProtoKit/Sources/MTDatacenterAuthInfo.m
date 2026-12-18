@@ -3,6 +3,10 @@
 
 @implementation MTDatacenterAuthKey
 
++ (BOOL)supportsSecureCoding {
+    return YES;
+}
+
 - (instancetype)initWithAuthKey:(NSData *)authKey authKeyId:(int64_t)authKeyId validUntilTimestamp:(int32_t)validUntilTimestamp notBound:(bool)notBound {
     self = [super init];
     if (self != nil) {
@@ -20,7 +24,7 @@
         validUntilTimestamp = INT32_MAX;
     }
     
-    return [self initWithAuthKey:[aDecoder decodeObjectForKey:@"key"] authKeyId:[aDecoder decodeInt64ForKey:@"keyId"] validUntilTimestamp:validUntilTimestamp notBound:[aDecoder decodeBoolForKey:@"notBound"]];
+    return [self initWithAuthKey:[aDecoder decodeObjectOfClass:[NSData class] forKey:@"key"] authKeyId:[aDecoder decodeInt64ForKey:@"keyId"] validUntilTimestamp:validUntilTimestamp notBound:[aDecoder decodeBoolForKey:@"notBound"]];
 }
 
 - (void)encodeWithCoder:(NSCoder *)aCoder {
@@ -33,6 +37,10 @@
 @end
 
 @implementation MTDatacenterAuthInfo
+
++ (BOOL)supportsSecureCoding {
+    return YES;
+}
 
 - (instancetype)initWithAuthKey:(NSData *)authKey authKeyId:(int64_t)authKeyId validUntilTimestamp:(int32_t)validUntilTimestamp saltSet:(NSArray *)saltSet authKeyAttributes:(NSDictionary *)authKeyAttributes
 {
@@ -53,14 +61,22 @@
     self = [super init];
     if (self != nil)
     {
-        _authKey = [aDecoder decodeObjectForKey:@"authKey"];
+        _authKey = [aDecoder decodeObjectOfClass:[NSData class] forKey:@"authKey"];
+        if (_authKey.length == 0) {
+            return nil;
+        }
         _authKeyId = [aDecoder decodeInt64ForKey:@"authKeyId"];
         
         int32_t validUntilTimestamp = [aDecoder decodeInt32ForKey:@"validUntilTimestamp"];
         _validUntilTimestamp = validUntilTimestamp;
         
-        _saltSet = [aDecoder decodeObjectForKey:@"saltSet"];
-        _authKeyAttributes = [aDecoder decodeObjectForKey:@"authKeyAttributes"];
+        _saltSet = [aDecoder decodeObjectOfClasses:[NSSet setWithObjects:[NSArray class], [MTDatacenterSaltInfo class], nil] forKey:@"saltSet"];
+        for (id salt in _saltSet) {
+            if (![salt isKindOfClass:[MTDatacenterSaltInfo class]]) {
+                return nil;
+            }
+        }
+        _authKeyAttributes = [aDecoder decodeObjectOfClasses:[NSSet setWithObjects:[NSDictionary class], [NSString class], [NSNumber class], [NSData class], [MTDatacenterAuthKey class], nil] forKey:@"authKeyAttributes"];
     }
     return self;
 }

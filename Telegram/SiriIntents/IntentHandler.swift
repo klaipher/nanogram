@@ -102,7 +102,17 @@ private func completing<T, E>(_ signal: Signal<Never, E>, with value: T) -> Sign
 /// shared logger. Upstream 13.5 fixed the same race with its own `extensionEnvironment` global; this one is kept
 /// because it also shares the account manager and opens it failably.
 private final class SiriExtensionEnvironment {
-    static let shared: SiriExtensionEnvironment? = SiriExtensionEnvironment()
+    private static let environmentLock = NSLock()
+    private static var cached: SiriExtensionEnvironment?
+
+    static var shared: SiriExtensionEnvironment? {
+        self.environmentLock.lock()
+        defer { self.environmentLock.unlock() }
+        if self.cached == nil {
+            self.cached = SiriExtensionEnvironment()
+        }
+        return self.cached
+    }
     
     let buildConfig: BuildConfig
     let appGroupUrl: URL
@@ -141,8 +151,10 @@ private final class SiriExtensionEnvironment {
         
         initializeAccountManagement()
         
-        let deviceSpecificEncryptionParameters = BuildConfig.deviceSpecificEncryptionParameters(rootPath, baseAppBundleId: baseAppBundleId)
-        self.encryptionParameters = ValueBoxEncryptionParameters(forceEncryptionIfNoSet: false, key: ValueBoxEncryptionParameters.Key(data: deviceSpecificEncryptionParameters.key)!, salt: ValueBoxEncryptionParameters.Salt(data: deviceSpecificEncryptionParameters.salt)!)
+        guard let parameters = try? SessionStorage.open(rootPath: rootPath, accessGroup: BuildConfig.sessionAccessGroup, owner: false) else {
+            return nil
+        }
+        self.encryptionParameters = parameters
     }
     
     /// Opened by the first request that needs it and kept for the process. Nil while it cannot be opened (the app
@@ -155,7 +167,7 @@ private final class SiriExtensionEnvironment {
         if let accountManagerValue = self.accountManagerValue {
             return accountManagerValue
         }
-        let accountManager: AccountManager<TelegramAccountManagerTypes>? = setupExtensionAccountManager(basePath: self.rootPath + "/accounts-metadata", isTemporary: true, isReadOnly: false, useCaches: false)
+        let accountManager: AccountManager<TelegramAccountManagerTypes>? = setupExtensionAccountManager(basePath: self.rootPath + "/accounts-metadata", isTemporary: true, isReadOnly: false, useCaches: false, encryptionParameters: self.encryptionParameters)
         self.accountManagerValue = accountManager
         return accountManager
     }
@@ -1028,7 +1040,7 @@ private final class WidgetIntentHandler {
         // no shared state, so handlers made at the same time may each do it.
         // Nil (no account yet, or the file is still protected before the first unlock) is
         // answered as no accounts.
-        guard let view = AccountManager<TelegramAccountManagerTypes>.getCurrentRecords(basePath: rootPath + "/accounts-metadata") else {
+        guard let view = AccountManager<TelegramAccountManagerTypes>.getCurrentRecords(basePath: rootPath + "/accounts-metadata", encryptionParameters: environment.encryptionParameters) else {
             self.allAccounts.set(.single([]))
             return
         }
@@ -1371,7 +1383,7 @@ func avatarViewLettersImage(size: CGSize, peer: Peer, availableReplyColors: Engi
 }
 
 private func avatarImage(path: String?, peer: Peer, availableReplyColors: EngineAvailableColorOptions, size: CGSize, style: AvatarClipStyle) -> UIImage {
-    if let path = path, let image = UIImage(contentsOfFile: path), let roundImage = avatarRoundImage(size: size, source: image, style: style) {
+    if let path, let bytes = MediaBoxContent.read(path: path), let image = UIImage(data: bytes), let roundImage = avatarRoundImage(size: size, source: image, style: style) {
         return roundImage
     } else {
         return avatarViewLettersImage(size: size, peer: peer, availableReplyColors: availableReplyColors)!
@@ -1458,66 +1470,24 @@ private func mapPeersToFriends(accountId: AccountRecordId, accountPeerId: PeerId
                 isForum = true
             }
             
+            let size = CGSize(width: 50, height: 50)
+            let style: AvatarClipStyle = isForum ? .roundedRect : .round
             if peer.id == accountPeerId {
-                let cachedPath = mediaBox.cachedRepresentationPathForId("savedMessagesAvatar50x50", representationId: "intents.png", keepDuration: .shortLived)
-                if let _ = fileSize(cachedPath) {
-                    do {
-                        let data = try Data(contentsOf: URL(fileURLWithPath: cachedPath), options: .alwaysMapped)
-                        profileImage = INImage(imageData: data)
-                    } catch {
-                    }
-                } else {
-                    let image = savedMessagesImage(size: CGSize(width: 50.0, height: 50.0))
-                    if let data = image?.pngData() {
-                        let _ = try? data.write(to: URL(fileURLWithPath: cachedPath), options: .atomic)
-                    }
-                    do {
-                        let data = try Data(contentsOf: URL(fileURLWithPath: cachedPath), options: .alwaysMapped)
-                        profileImage = INImage(imageData: data)
-                    } catch {
-                    }
-                }
-            } else if let resource = smallestImageRepresentation(peer.profileImageRepresentations)?.resource, let path = mediaBox.completedResourcePath(resource) {
-                let cachedPath = mediaBox.cachedRepresentationPathForId(resource.id.stringRepresentation, representationId: "intents.png", keepDuration: .shortLived)
-                if let _ = fileSize(cachedPath) {
-                    do {
-                        let data = try Data(contentsOf: URL(fileURLWithPath: cachedPath), options: .alwaysMapped)
-                        profileImage = INImage(imageData: data)
-                    } catch {
-                    }
-                } else {
-                    let image = avatarImage(path: path, peer: peer, availableReplyColors: availableReplyColors, size: CGSize(width: 50.0, height: 50.0), style: isForum ? .roundedRect : .round)
-                    if let data = image.pngData() {
-                        let _ = try? data.write(to: URL(fileURLWithPath: cachedPath), options: .atomic)
-                    }
-                    do {
-                        let data = try Data(contentsOf: URL(fileURLWithPath: cachedPath), options: .alwaysMapped)
-                        profileImage = INImage(imageData: data)
-                    } catch {
-                    }
-                }
+                profileImage = mediaBox.cachedImageData("savedMessagesAvatar50x50", representationId: "intents.png") {
+                    savedMessagesImage(size: size)?.pngData()
+                }.map { INImage(imageData: $0) }
+            } else if let resource = smallestImageRepresentation(peer.profileImageRepresentations)?.resource, let path = mediaBox.completedResourceStoragePath(resource) {
+                profileImage = mediaBox.cachedImageData(resource.id.stringRepresentation, representationId: "intents.png") {
+                    avatarImage(path: path, peer: peer, availableReplyColors: availableReplyColors, size: size, style: style).pngData()
+                }.map { INImage(imageData: $0) }
             }
             if profileImage == nil {
-                let cachedPath = mediaBox.cachedRepresentationPathForId(intentsLettersAvatarCacheKey(letters: peer.displayLetters, gradientIndex: intentsAvatarGradientIndex(peer: peer, availableReplyColors: availableReplyColors)), representationId: "intents.png", keepDuration: .shortLived)
-                if let _ = fileSize(cachedPath) {
-                    do {
-                        let data = try Data(contentsOf: URL(fileURLWithPath: cachedPath), options: .alwaysMapped)
-                        profileImage = INImage(imageData: data)
-                    } catch {
-                    }
-                } else {
-                    let image = avatarImage(path: nil, peer: peer, availableReplyColors: availableReplyColors, size: CGSize(width: 50.0, height: 50.0), style: isForum ? .roundedRect : .round)
-                    if let data = image.pngData() {
-                        let _ = try? data.write(to: URL(fileURLWithPath: cachedPath), options: .atomic)
-                    }
-                    do {
-                        let data = try Data(contentsOf: URL(fileURLWithPath: cachedPath), options: .alwaysMapped)
-                        profileImage = INImage(imageData: data)
-                    } catch {
-                    }
-                }
+                let id = intentsLettersAvatarCacheKey(letters: peer.displayLetters, gradientIndex: intentsAvatarGradientIndex(peer: peer, availableReplyColors: availableReplyColors))
+                profileImage = mediaBox.cachedImageData(id, representationId: "intents.png") {
+                    avatarImage(path: nil, peer: peer, availableReplyColors: availableReplyColors, size: size, style: style).pngData()
+                }.map { INImage(imageData: $0) }
             }
-            
+
             var displayTitle = peer.debugDisplayTitle
             if peer.id == accountPeerId {
                 displayTitle = WidgetPresentationData.getForExtension().chatSavedMessages

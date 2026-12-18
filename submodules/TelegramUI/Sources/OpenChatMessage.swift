@@ -142,7 +142,7 @@ func openChatMessageImpl(_ params: OpenChatMessageParams) -> Bool {
                     guard let navigationController = params.navigationController else {
                         return
                     }
-                    if data.isComplete, let content = try? Data(contentsOf: URL(fileURLWithPath: data.path)) {
+                    if data.isComplete, let content = data.read() {
                         if let pass = try? PKPass(data: content), let controller = PKAddPassesViewController(pass: pass) {
                             if let window = navigationController.view.window {
                                 controller.popoverPresentationController?.sourceView = window

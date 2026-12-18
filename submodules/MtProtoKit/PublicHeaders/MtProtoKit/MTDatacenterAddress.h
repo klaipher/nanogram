@@ -2,7 +2,7 @@
 
 #import <Foundation/Foundation.h>
 
-@interface MTDatacenterAddress : NSObject <NSCoding, NSCopying>
+@interface MTDatacenterAddress : NSObject <NSSecureCoding, NSCopying>
 
 @property (nonatomic, strong, readonly) NSString * _Nullable host;
 @property (nonatomic, strong, readonly) NSString * _Nullable ip;

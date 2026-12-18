@@ -497,7 +497,7 @@ private func youtubeEmbedStoryboardData(account: Account, resource: YoutubeEmbed
     return Signal<Data?, NoError> { subscriber in
         let dataDisposable = TelegramEngine(account: account).resources.cachedRepresentation(resource: EngineMediaResource(resource), representation: YoutubeEmbedStoryboardMediaResourceRepresentation(), complete: true).start(next: { next in
             if next.availableSize != 0 {
-                subscriber.putNext(next.availableSize == 0 ? nil : try? Data(contentsOf: URL(fileURLWithPath: next.path), options: []))
+                subscriber.putNext(next.availableSize == 0 ? nil : next.read())
             }
         }, error: subscriber.putError, completed: subscriber.putCompletion)
         

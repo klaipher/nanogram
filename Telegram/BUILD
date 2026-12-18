@@ -314,6 +314,8 @@ filegroup(
 filegroup(
     name = "AppStringResources",
     srcs = [
+        "Telegram-iOS/en.lproj/SessionRecovery.strings",
+        "Telegram-iOS/uk.lproj/SessionRecovery.strings",
         "Telegram-iOS/en.lproj/Localizable.strings",
     ] + [
         "{}.lproj/Localizable.strings".format(language) for language in empty_languages
@@ -615,6 +617,11 @@ app_groups_fragment = """
     </array>
     <key>application-identifier</key>
     <string>{telegram_team_id}.{telegram_bundle_id}</string>
+    <key>keychain-access-groups</key>
+    <array>
+        <string>{telegram_team_id}.{telegram_bundle_id}</string>
+        <string>{telegram_team_id}.{telegram_bundle_id}.sessions</string>
+    </array>
 """.format(
     telegram_team_id=telegram_team_id,
     telegram_bundle_id=telegram_bundle_id

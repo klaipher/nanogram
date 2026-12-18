@@ -157,6 +157,7 @@ private final class PlatformVideoContentNode: ASDisplayNode, UniversalVideoConte
     
     private let imageNode: TransformImageNode
     
+    private var protectedVideoLoader: ProtectedVideoLoader?
     private var playerItem: AVPlayerItem?
     private let player: AVPlayer
     private let playerNode: ASDisplayNode
@@ -235,14 +236,23 @@ private final class PlatformVideoContentNode: ASDisplayNode, UniversalVideoConte
         
         self._bufferingStatus.set(.single(nil))
         
-        let playerItem: AVPlayerItem
         switch content {
         case let .file(file):
-            playerItem = AVPlayerItem(url: URL(string: postbox.mediaBox.completedResourcePath(file.media.resource, pathExtension: "mov") ?? "")!)
+            if let path = postbox.mediaBox.completedResourceStoragePath(file.media.resource, pathExtension: "mov"),
+               let reader = MediaBoxContent.reader(path: path) {
+                if reader.isEncrypted {
+                    let loader = ProtectedVideoLoader(reader: reader)
+                    self.protectedVideoLoader = loader
+                    self.setPlayerItem(loader.makeItem())
+                } else {
+                    self.setPlayerItem(AVPlayerItem(url: URL(fileURLWithPath: path)))
+                }
+            }
         case let .url(url):
-            playerItem = AVPlayerItem(url: URL(string: url)!)
+            if let remoteURL = URL(string: url) {
+                self.setPlayerItem(AVPlayerItem(url: remoteURL))
+            }
         }
-        self.setPlayerItem(playerItem)
         
         self.didBecomeActiveObserver = NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: nil, using: { [weak self] _ in
             guard let strongSelf = self, let layer = strongSelf.playerNode.layer as? AVPlayerLayer else {

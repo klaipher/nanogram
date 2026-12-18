@@ -746,7 +746,7 @@ final class ChunkMediaPlayerDirectFetchSourceImpl: ChunkMediaPlayerSourceImpl {
             },
             availableRanges: self.availableRanges,
             completedResourcePath: {
-                return resource.postbox.mediaBox.completedResourcePath(id: resource.reference.resource.id)
+                return resource.postbox.mediaBox.completedResourceStoragePath(id: resource.reference.resource.id)
             },
             size: resourceSize
         )

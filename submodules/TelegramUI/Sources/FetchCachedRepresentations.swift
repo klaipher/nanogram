@@ -61,7 +61,7 @@ public func fetchCachedResourceRepresentation(account: Account, resource: MediaR
     } else if let representation = representation as? CachedAlbumArtworkRepresentation {
         return TelegramEngine(account: account).resources.data(resource: EngineMediaResource(resource), waitUntilFetchStatus: false)
         |> mapToSignal { data -> Signal<CachedMediaResourceRepresentationResult, NoError> in
-            if data.isComplete, let fileData = try? Data(contentsOf: URL(fileURLWithPath: data.path)) {
+            if data.isComplete, let fileData = data.read() {
                 return fetchCachedAlbumArtworkRepresentation(resource: resource, data: fileData, representation: representation)
                 |> `catch` { _ -> Signal<CachedMediaResourceRepresentationResult, NoError> in
                     return .complete()
@@ -185,7 +185,7 @@ private func fetchCachedStickerAJpegRepresentation(resource: MediaResource, reso
                 subscriber.putCompletion()
             }
         }
-        if let data = try? Data(contentsOf: URL(fileURLWithPath: resourceData.path), options: [.mappedIfSafe]) {
+        if let data = resourceData.read() {
             var image: UIImage?
             // Decoded straight to the size it is used at; a sticker never needs more than 512 pixels.
             if let webpImage = WebP.convert(fromWebP: data, fittingPixelSize: representation.size ?? CGSize(width: 512.0, height: 512.0)) {
@@ -274,7 +274,7 @@ private func fetchCachedStickerAJpegRepresentation(resource: MediaResource, reso
 
 private func fetchCachedScaledImageRepresentation(resource: MediaResource, resourceData: MediaResourceData, representation: CachedScaledImageRepresentation) -> Signal<CachedMediaResourceRepresentationResult, NoError> {
     return Signal({ subscriber in
-        if let data = try? Data(contentsOf: URL(fileURLWithPath: resourceData.path), options: [.mappedIfSafe]) {
+        if let data = resourceData.read() {
             // An image document is the sender's file (this also scales photos and wallpapers): its dimensions are
             // checked before decoding, and it is decoded only as large as the representation.
             let decodedImage: CGImage?
@@ -391,7 +391,7 @@ private func fetchCachedAlbumArtworkRepresentation(resource: MediaResource, data
 
 private func fetchAnimatedStickerFirstFrameRepresentation(resource: MediaResource, resourceData: MediaResourceData, representation: CachedAnimatedStickerFirstFrameRepresentation) -> Signal<CachedMediaResourceRepresentationResult, NoError> {
     return Signal({ subscriber in
-        if let data = try? Data(contentsOf: URL(fileURLWithPath: resourceData.path), options: [.mappedIfSafe]) {
+        if let data = resourceData.read() {
             return fetchCompressedLottieFirstFrameAJpeg(data: data, size: CGSize(width: CGFloat(representation.width), height: CGFloat(representation.height)), fitzModifier: representation.fitzModifier).start(next: { file in
                 subscriber.putNext(.tempFile(file))
                 subscriber.putCompletion()
@@ -405,7 +405,7 @@ private func fetchAnimatedStickerFirstFrameRepresentation(resource: MediaResourc
 
 private func fetchAnimatedStickerRepresentation(resource: MediaResource, resourceData: MediaResourceData, representation: CachedAnimatedStickerRepresentation) -> Signal<CachedMediaResourceRepresentationResult, NoError> {
     return Signal({ subscriber in
-        if let data = try? Data(contentsOf: URL(fileURLWithPath: resourceData.path), options: [.mappedIfSafe]) {
+        if let data = resourceData.read() {
             return cacheAnimatedStickerFrames(data: data, size: CGSize(width: CGFloat(representation.width), height: CGFloat(representation.height)), fitzModifier: representation.fitzModifier).start(next: { value in
                 subscriber.putNext(value)
             }, completed: {
@@ -431,7 +431,7 @@ private func fetchVideoStickerRepresentation(resource: MediaResource, resourceDa
 
 private func fetchPreparedPatternWallpaperRepresentation(resource: MediaResource, resourceData: MediaResourceData, representation: CachedPreparedPatternWallpaperRepresentation) -> Signal<CachedMediaResourceRepresentationResult, NoError> {
     return Signal({ subscriber in
-        if let data = try? Data(contentsOf: URL(fileURLWithPath: resourceData.path), options: [.mappedIfSafe]) {
+        if let data = resourceData.read() {
             if let unpackedData = TGGUnzipData(data, 2 * 1024 * 1024), let data = prepareSvgImage(unpackedData, true) {
                 let path = NSTemporaryDirectory() + "\(Int64.random(in: Int64.min ... Int64.max))"
                 let url = URL(fileURLWithPath: path)
@@ -446,7 +446,7 @@ private func fetchPreparedPatternWallpaperRepresentation(resource: MediaResource
 
 private func fetchPreparedSvgRepresentation(resource: MediaResource, resourceData: MediaResourceData, representation: CachedPreparedSvgRepresentation) -> Signal<CachedMediaResourceRepresentationResult, NoError> {
     return Signal({ subscriber in
-        if let data = try? Data(contentsOf: URL(fileURLWithPath: resourceData.path), options: [.mappedIfSafe]) {
+        if let data = resourceData.read() {
             if let data = prepareSvgImage(data, true) {
                 let path = NSTemporaryDirectory() + "\(Int64.random(in: Int64.min ... Int64.max))"
                 let url = URL(fileURLWithPath: path)

@@ -819,12 +819,12 @@ func openResolvedUrlImpl(
                         let maybeFetched = context.sharedContext.accountManager.resources.data(resource: EngineMediaResource(resource))
                         |> mapToSignal { maybeData -> Signal<Data?, NoError> in
                             if maybeData.isComplete {
-                                let loadedData = try? Data(contentsOf: URL(fileURLWithPath: maybeData.path), options: [])
+                                let loadedData = maybeData.read()
                                 return .single(loadedData)
                             } else {
                                 return context.engine.resources.data(resource: EngineMediaResource(resource))
                                 |> map { next -> Data? in
-                                    if next.availableSize > 0, let data = try? Data(contentsOf: URL(fileURLWithPath: next.path), options: []) {
+                                    if next.availableSize > 0, let data = next.read() {
                                         context.sharedContext.accountManager.resources.storeResourceData(id: EngineMediaResource.Id(resource.id), data: data)
                                         return data
                                     } else {

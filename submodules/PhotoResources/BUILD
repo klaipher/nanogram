@@ -47,6 +47,7 @@ swift_library(
     ]),
     deps = [
         ":PhotoResources",
+        "//submodules/Postbox:Postbox",
         "//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit",
     ],
 )

@@ -59,7 +59,7 @@
 
 @end
 
-@interface MTTransportSchemeKey : NSObject<NSCoding, NSCopying>
+@interface MTTransportSchemeKey : NSObject<NSSecureCoding, NSCopying>
 
 @property (nonatomic, readonly) NSInteger datacenterId;
 @property (nonatomic, readonly) bool isProxy;
@@ -68,6 +68,10 @@
 @end
 
 @implementation MTTransportSchemeKey
+
++ (BOOL)supportsSecureCoding {
+    return YES;
+}
 
 - (instancetype)initWithDatacenterId:(NSInteger)datacenterId isProxy:(bool)isProxy isMedia:(bool)isMedia {
     self = [super init];
@@ -112,6 +116,60 @@
         return false;
     }
     return true;
+}
+
+@end
+
+@implementation MTKeychainArchive
+
++ (NSDictionary *)dictionaryFromData:(NSData *)data forKey:(NSString *)key {
+    // Keep the original class names and coder keys. Old keyed archives can be
+    // decoded securely once every member of their graph adopts NSSecureCoding.
+    NSMutableSet<Class> *classes = [NSMutableSet setWithObjects:[NSDictionary class], [NSNumber class], nil];
+    BOOL isAuth = [key isEqualToString:@"datacenterAuthInfoById"];
+    if (isAuth) {
+        [classes addObject:[MTDatacenterAuthInfo class]];
+    } else if ([key isEqualToString:@"datacenterAddressSetById"]) {
+        [classes addObject:[MTDatacenterAddressSet class]];
+    } else if ([key isEqualToString:@"datacenterManuallySelectedSchemeById_v1"]) {
+        [classes addObject:[MTTransportSchemeKey class]];
+        [classes addObject:[MTTransportScheme class]];
+    } else if ([key isEqualToString:@"transportSchemeStats_v1"]) {
+        [classes addObject:[MTDatacenterAddress class]];
+        [classes addObject:[MTTransportSchemeStats class]];
+    } else {
+        [classes addObjectsFromArray:@[[NSArray class], [NSString class], [NSData class]]];
+    }
+
+    @try {
+        id result = [NSKeyedUnarchiver unarchivedObjectOfClasses:classes fromData:data error:NULL];
+        if (![result isKindOfClass:[NSDictionary class]]) {
+            return nil;
+        }
+        NSDictionary *dict = result;
+        for (id entry in dict) {
+            id value = dict[entry];
+            if (isAuth && (![entry isKindOfClass:[NSNumber class]] || ![value isKindOfClass:[MTDatacenterAuthInfo class]])) {
+                return nil;
+            }
+            if ([key isEqualToString:@"datacenterAddressSetById"] && (![entry isKindOfClass:[NSNumber class]] || ![value isKindOfClass:[MTDatacenterAddressSet class]])) {
+                return nil;
+            }
+            if ([key isEqualToString:@"transportSchemeStats_v1"]) {
+                if (![entry isKindOfClass:[NSNumber class]] || ![value isKindOfClass:[NSDictionary class]]) {
+                    return nil;
+                }
+                for (id address in value) {
+                    if (![address isKindOfClass:[MTDatacenterAddress class]] || ![value[address] isKindOfClass:[MTTransportSchemeStats class]]) {
+                        return nil;
+                    }
+                }
+            }
+        }
+        return dict;
+    } @catch (__unused NSException *exception) {
+        return nil;
+    }
 }
 
 @end

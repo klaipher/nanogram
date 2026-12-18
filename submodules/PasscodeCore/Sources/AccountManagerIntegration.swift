@@ -73,16 +73,26 @@ public func setupAccountManager<Types: AccountManagerTypes>(basePath: String, is
     )
 }
 
+@available(macOS 10.15, *)
+public func setupProtectedAccountManager<Types: AccountManagerTypes>(basePath: String, encryptionParameters: EngineValueBoxEncryptionParameters, resetLocalSecrets: @escaping () throws -> Void) -> AccountManager<Types>? {
+    return AccountManager<Types>.openProtected(
+        basePath: basePath,
+        accessChallenge: passcodeAccessChallenge(basePath: basePath, isTemporary: false, isReadOnly: false, resetLocalSecrets: resetLocalSecrets),
+        encryptionParameters: encryptionParameters
+    )
+}
+
 /// An extension's account manager, or nil when its databases cannot be opened right now (the app holds them,
 /// protected data is unavailable): the extension then answers as with no account instead of crashing.
 @available(macOS 10.15, *)
-public func setupExtensionAccountManager<Types: AccountManagerTypes>(basePath: String, isTemporary: Bool, isReadOnly: Bool, useCaches: Bool) -> AccountManager<Types>? {
+public func setupExtensionAccountManager<Types: AccountManagerTypes>(basePath: String, isTemporary: Bool, isReadOnly: Bool, useCaches: Bool, encryptionParameters: EngineValueBoxEncryptionParameters? = nil) -> AccountManager<Types>? {
     return AccountManager<Types>.openForExtension(
         basePath: basePath,
         isTemporary: isTemporary,
         isReadOnly: isReadOnly,
         useCaches: useCaches,
-        accessChallenge: passcodeAccessChallenge(basePath: basePath, isTemporary: isTemporary, isReadOnly: isReadOnly, resetLocalSecrets: nil)
+        accessChallenge: passcodeAccessChallenge(basePath: basePath, isTemporary: isTemporary, isReadOnly: isReadOnly, resetLocalSecrets: nil),
+        encryptionParameters: encryptionParameters
     )
 }
 

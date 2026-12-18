@@ -61,7 +61,7 @@ private func venueIconData(engine: TelegramEngine, resource: VenueIconResource) 
     |> take(1)
     |> mapToSignal { maybeData -> Signal<Data?, NoError> in
         if maybeData.isComplete {
-            return .single(try? Data(contentsOf: URL(fileURLWithPath: maybeData.path)))
+            return .single(maybeData.read())
         } else {
             return .single(nil)
         }

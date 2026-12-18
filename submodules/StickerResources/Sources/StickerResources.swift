@@ -59,14 +59,14 @@ private func chatMessageStickerDatas(postbox: Postbox, userLocation: MediaResour
     |> take(1)
     |> mapToSignal { maybeData in
         if maybeData.complete {
-            let loadedData: Data? = try? Data(contentsOf: URL(fileURLWithPath: maybeData.path), options: [])
+            let loadedData: Data? = maybeData.read()
             
             return .single(Tuple(nil, loadedData, true))
         } else {
             let thumbnailData = postbox.mediaBox.cachedResourceRepresentation(thumbnailResource, representation: CachedStickerAJpegRepresentation(size: nil), complete: false)
             let fullSizeData = postbox.mediaBox.cachedResourceRepresentation(resource, representation: CachedStickerAJpegRepresentation(size: small ? CGSize(width: 160.0, height: 160.0) : nil), complete: onlyFullSize)
             |> map { next in
-                return (next.size == 0 ? nil : try? Data(contentsOf: URL(fileURLWithPath: next.path), options: .mappedIfSafe), next.complete)
+                return (next.size == 0 ? nil : next.read(), next.complete)
             }
             
             return Signal { subscriber in
@@ -81,7 +81,7 @@ private func chatMessageStickerDatas(postbox: Postbox, userLocation: MediaResour
                 }
                 let disposable = (combineLatest(thumbnailData, fullSizeData)
                 |> map { thumbnailData, fullSizeData -> Tuple3<Data?, Data?, Bool> in
-                    return Tuple(thumbnailData.complete ? try? Data(contentsOf: URL(fileURLWithPath: thumbnailData.path)) : nil, fullSizeData.0, fullSizeData.1)
+                    return Tuple(thumbnailData.complete ? thumbnailData.read() : nil, fullSizeData.0, fullSizeData.1)
                 }).start(next: { next in
                     subscriber.putNext(next)
                 }, error: { _ in
@@ -110,14 +110,14 @@ public func chatMessageAnimatedStickerDatas(postbox: Postbox, userLocation: Medi
     |> take(1)
     |> mapToSignal { maybeData in
         if maybeData.complete {
-            let loadedData: Data? = try? Data(contentsOf: URL(fileURLWithPath: maybeData.path), options: [])
+            let loadedData: Data? = maybeData.read()
             
             return .single(Tuple(nil, loadedData, true))
         } else {
             let thumbnailData = postbox.mediaBox.cachedResourceRepresentation(thumbnailResource, representation: CachedStickerAJpegRepresentation(size: nil), complete: false)
             let fullSizeData = postbox.mediaBox.cachedResourceRepresentation(resource, representation: firstFrameRepresentation, complete: onlyFullSize)
             |> map { next in
-                return (next.size == 0 ? nil : try? Data(contentsOf: URL(fileURLWithPath: next.path), options: .mappedIfSafe), next.complete)
+                return (next.size == 0 ? nil : next.read(), next.complete)
             }
             
             return Signal { subscriber in
@@ -132,7 +132,7 @@ public func chatMessageAnimatedStickerDatas(postbox: Postbox, userLocation: Medi
                 }
                 let disposable = (combineLatest(thumbnailData, fullSizeData)
                     |> map { thumbnailData, fullSizeData -> Tuple3<Data?, Data?, Bool> in
-                        return Tuple(thumbnailData.complete ? try? Data(contentsOf: URL(fileURLWithPath: thumbnailData.path)) : nil, fullSizeData.0, fullSizeData.1)
+                        return Tuple(thumbnailData.complete ? thumbnailData.read() : nil, fullSizeData.0, fullSizeData.1)
                     }).start(next: { next in
                         subscriber.putNext(next)
                     }, error: { _ in
@@ -159,7 +159,7 @@ private func chatMessageStickerThumbnailData(postbox: Postbox, userLocation: Med
     |> take(1)
     |> mapToSignal { maybeData in
         if maybeData.complete {
-            let loadedData: Data? = try? Data(contentsOf: URL(fileURLWithPath: maybeData.path), options: [])
+            let loadedData: Data? = maybeData.read()
             return .single(loadedData)
         } else {
             let thumbnailData = postbox.mediaBox.cachedResourceRepresentation(thumbnailResource, representation: CachedStickerAJpegRepresentation(size: nil), complete: false)
@@ -169,7 +169,7 @@ private func chatMessageStickerThumbnailData(postbox: Postbox, userLocation: Med
 
                 let disposable = (thumbnailData
                 |> map { thumbnailData -> Data? in
-                    return thumbnailData.complete ? try? Data(contentsOf: URL(fileURLWithPath: thumbnailData.path)) : nil
+                    return thumbnailData.complete ? thumbnailData.read() : nil
                 }).start(next: { next in
                     subscriber.putNext(next)
                 }, error: { _ in
@@ -200,12 +200,12 @@ private func chatMessageStickerPackThumbnailData(postbox: Postbox, resource: Med
     |> take(1)
     |> mapToSignal { maybeData in
         if maybeData.complete {
-            let loadedData: Data? = try? Data(contentsOf: URL(fileURLWithPath: maybeData.path), options: [])
+            let loadedData: Data? = maybeData.read()
             return .single(loadedData)
         } else {
             let fullSizeData = postbox.mediaBox.cachedResourceRepresentation(resource, representation: representation, complete: false)
             |> map { next in
-                return ((next.size == 0 || !next.complete) ? nil : try? Data(contentsOf: URL(fileURLWithPath: next.path), options: .mappedIfSafe), next.complete)
+                return ((next.size == 0 || !next.complete) ? nil : next.read(), next.complete)
             }
             
             return Signal { subscriber in
@@ -248,12 +248,12 @@ public func chatMessageAnimatedStickerBackingData(postbox: Postbox, fileReferenc
     |> take(1)
     |> mapToSignal { maybeData in
         if maybeData.complete {
-            let loadedData: Data? = try? Data(contentsOf: URL(fileURLWithPath: maybeData.path), options: [])
+            let loadedData: Data? = maybeData.read()
             return .single(Tuple(loadedData, true))
         } else {
             let fullSizeData = postbox.mediaBox.resourceData(resource, option: .complete(waitUntilFetchStatus: false), attemptSynchronously: synchronousLoad)
             |> map { next -> Tuple2<Data?, Bool> in
-                return Tuple(next.size == 0 ? nil : try? Data(contentsOf: URL(fileURLWithPath: next.path), options: []), next.complete)
+                return Tuple(next.size == 0 ? nil : next.read(), next.complete)
             }
             return fullSizeData
         }

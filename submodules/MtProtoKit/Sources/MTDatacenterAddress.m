@@ -5,6 +5,10 @@
 
 @implementation MTDatacenterAddress
 
++ (BOOL)supportsSecureCoding {
+    return YES;
+}
+
 - (instancetype)initWithIp:(NSString *)ip port:(uint16_t)port preferForMedia:(bool)preferForMedia restrictToTcp:(bool)restrictToTcp cdn:(bool)cdn preferForProxy:(bool)preferForProxy secret:(NSData *)secret
 {
     self = [super init];
@@ -26,14 +30,14 @@
     self = [super init];
     if (self != nil)
     {
-        _ip = [aDecoder decodeObjectForKey:@"ip"];
-        _host = [aDecoder decodeObjectForKey:@"host"];
+        _ip = [aDecoder decodeObjectOfClass:[NSString class] forKey:@"ip"];
+        _host = [aDecoder decodeObjectOfClass:[NSString class] forKey:@"host"];
         _port = (uint16_t)[aDecoder decodeIntForKey:@"port"];
         _preferForMedia = [aDecoder decodeBoolForKey:@"preferForMedia"];
         _restrictToTcp = [aDecoder decodeBoolForKey:@"restrictToTcp"];
         _cdn = [aDecoder decodeBoolForKey:@"cdn"];
         _preferForProxy = [aDecoder decodeBoolForKey:@"preferForProxy"];
-        _secret = [aDecoder decodeObjectForKey:@"secret"];
+        _secret = [aDecoder decodeObjectOfClass:[NSData class] forKey:@"secret"];
     }
     return self;
 }

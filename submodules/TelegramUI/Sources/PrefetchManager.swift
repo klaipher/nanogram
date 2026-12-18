@@ -77,7 +77,7 @@ private final class PrefetchManagerInnerImpl {
                     for emoji in popularEmoji {
                         if let sticker = animatedEmojiStickers[emoji] {
                             let stickerFile = sticker.file._parse()
-                            if let _ = TelegramEngine(account: account).resources.completedResourcePath(id: EngineMediaResource.Id(stickerFile.resource.id)) {
+                            if let _ = TelegramEngine(account: account).resources.completedResourceStoragePath(id: EngineMediaResource.Id(stickerFile.resource.id)) {
                             } else {
                                 stickerItems.append(.animatedEmojiSticker(stickerFile))
                             }

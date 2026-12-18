@@ -819,12 +819,6 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         performAppGroupUpgrades(appGroupPath: appGroupUrl.path, rootPath: rootPath)
         #endif
         
-        let deviceSpecificEncryptionParameters = BuildConfig.deviceSpecificEncryptionParameters(rootPath, baseAppBundleId: baseAppBundleId)
-        guard let encryptionKey = ValueBoxEncryptionParameters.Key(data: deviceSpecificEncryptionParameters.key), let encryptionSalt = ValueBoxEncryptionParameters.Salt(data: deviceSpecificEncryptionParameters.salt) else {
-            preconditionFailure("The device database key or salt has the wrong length")
-        }
-        let encryptionParameters = ValueBoxEncryptionParameters(forceEncryptionIfNoSet: false, key: encryptionKey, salt: encryptionSalt)
-        
         TempBox.initializeShared(basePath: rootPath, processType: "app", launchSpecificId: Int64.random(in: Int64.min ... Int64.max))
         // Attachment copies a killed share extension left behind (up to a whole video each), on a
         // background queue.
@@ -1164,9 +1158,103 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             }
         }, chatReadsHeld: self.chatReadHold.isHeld)
         
-        let accountManager: AccountManager<TelegramAccountManagerTypes> = setupAccountManager(basePath: rootPath + "/accounts-metadata", isTemporary: false, isReadOnly: false, useCaches: true, removeDatabaseOnError: true, resetLocalSecrets: {
-            try resetWalletLocalSecrets()
+        let pushRegistry = PKPushRegistry(queue: .main)
+        self.pushRegistry = pushRegistry
+        pushRegistry.delegate = self
+
+        if buildConfig.isICloudEnabled {
+            Queue.concurrentDefaultQueue().async {
+                // Never import the old token list, even on a restored device.
+                NSUbiquitousKeyValueStore.default.removeObject(forKey: "T_SLTokens")
+            }
+        }
+        self.registerDatabaseCleanup(baseAppBundleId: baseAppBundleId)
+        self.openSessionStorage(rootPath: rootPath) { parameters, manager in
+            self.finishSessionLaunch(application: application, appGroupUrl: appGroupUrl, rootPath: rootPath, baseAppBundleId: baseAppBundleId, buildConfig: buildConfig, isUITest: isUITest, launchStartTime: launchStartTime, clearNotificationsManager: clearNotificationsManager, applicationBindings: applicationBindings, networkArguments: networkArguments, encryptionParameters: parameters, accountManager: manager)
+        }
+        return true
+    }
+
+    private func openSessionStorage(rootPath: String, retryOnce: Bool = true, completion: @escaping (ValueBoxEncryptionParameters, AccountManager<TelegramAccountManagerTypes>) -> Void) {
+        Queue.concurrentDefaultQueue().async {
+            MediaBoxPlaintextLeaseStore.shared.removeAbandonedProcessDirectories()
+            let result = Result {
+                try SessionStorage.open(rootPath: rootPath, accessGroup: BuildConfig.sessionAccessGroup, owner: true)
+            }
+            let parameters = try? result.get()
+            let manager: AccountManager<TelegramAccountManagerTypes>? = parameters.flatMap { parameters in
+                setupProtectedAccountManager(basePath: rootPath + "/accounts-metadata", encryptionParameters: parameters, resetLocalSecrets: {
+                    try resetWalletLocalSecrets()
+                })
+            }
+            Queue.mainQueue().async {
+                guard let parameters, let manager else {
+                    let retry: () -> Void = { [weak self] in
+                        self?.openSessionStorage(rootPath: rootPath, completion: completion)
+                    }
+                    if !UIApplication.shared.isProtectedDataAvailable {
+                        self.pendingSessionUnlock = retry
+                        return
+                    }
+                    if retryOnce {
+                        Queue.mainQueue().after(0.4) {
+                            self.openSessionStorage(rootPath: rootPath, retryOnce: false, completion: completion)
+                        }
+                        return
+                    }
+                    if case let .failure(SessionStorageError.missingProfileKey(id)) = result {
+                        self.confirmSessionRecovery(rootPath: rootPath, expectedID: id, retry: retry)
+                    } else {
+                        let alert = UIAlertController(title: "Nanogram", message: String(localized: "Protected account data is unavailable. Check free space and try again.", table: "SessionRecovery"), preferredStyle: .alert)
+                        alert.addAction(UIAlertAction(title: String(localized: "Retry", table: "SessionRecovery"), style: .default, handler: { _ in retry() }))
+                        self.mainWindow?.presentNative(alert)
+                    }
+                    return
+                }
+                completion(parameters, manager)
+            }
+        }
+    }
+
+    private func confirmSessionRecovery(rootPath: String, expectedID: String, retry: @escaping () -> Void) {
+        let alert = UIAlertController(
+            title: String(localized: "Account key missing", table: "SessionRecovery"),
+            message: String(localized: "Try again to open this profile, or sign in to a new one. The encrypted files will stay on this iPhone. Secret chats and other local data from this profile won’t appear in the new one.", table: "SessionRecovery"),
+            preferredStyle: .alert
+        )
+        let retryAction = UIAlertAction(title: String(localized: "Retry", table: "SessionRecovery"), style: .cancel) { _ in retry() }
+        alert.addAction(retryAction)
+        alert.preferredAction = retryAction
+        alert.addAction(UIAlertAction(title: String(localized: "Sign In Again", table: "SessionRecovery"), style: .destructive) { [weak self] _ in
+            guard let self else { return }
+            guard UIApplication.shared.isProtectedDataAvailable else {
+                self.pendingSessionUnlock = retry
+                return
+            }
+            Queue.concurrentDefaultQueue().async {
+                do {
+                    try SessionStorage.startNewProfile(rootPath: rootPath, accessGroup: BuildConfig.sessionAccessGroup, expectedID: expectedID)
+                    Logger.shared.closeFilesAfterProfileChange()
+                    TempBox.initializeShared(basePath: rootPath, processType: "app", launchSpecificId: Int64.random(in: Int64.min ... Int64.max))
+                } catch {
+                    // Retry the normal open. The former key may now be accessible.
+                    Logger.shared.log("SessionStorage", "Profile exchange did not complete")
+                }
+                Queue.mainQueue().async { retry() }
+            }
         })
+        self.mainWindow?.presentNative(alert)
+    }
+
+    private var pendingSessionUnlock: (() -> Void)?
+
+    func applicationProtectedDataDidBecomeAvailable(_ application: UIApplication) {
+        let resume = self.pendingSessionUnlock
+        self.pendingSessionUnlock = nil
+        resume?()
+    }
+
+    private func finishSessionLaunch(application: UIApplication, appGroupUrl: URL, rootPath: String, baseAppBundleId: String, buildConfig: BuildConfig, isUITest: Bool, launchStartTime: CFAbsoluteTime, clearNotificationsManager: ClearNotificationsManager, applicationBindings: TelegramApplicationBindings, networkArguments: NetworkInitializationArguments, encryptionParameters: ValueBoxEncryptionParameters, accountManager: AccountManager<TelegramAccountManagerTypes>) {
         self.accountManager = accountManager
 
         telegramUIDeclareEncodables()
@@ -1205,18 +1293,13 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 }
             })
 
-            return true
+            return
         }
         #endif
 
-        let pushRegistry = PKPushRegistry(queue: .main)
-        if #available(iOS 9.0, *) {
-            pushRegistry.desiredPushTypes = Set([.voIP])
-        }
-        self.pushRegistry = pushRegistry
-        pushRegistry.delegate = self
-
         self.accountManagerState = extractAccountManagerState(records: accountManager._internalAccountRecordsSync())
+        // Assign the delegate first and request delivery when the account keys are ready.
+        self.pushRegistry?.desiredPushTypes = [.voIP]
         let _ = (accountManager.accountRecords()
         |> deliverOnMainQueue).start(next: { view in
             self.accountManagerState = extractAccountManagerState(records: view)
@@ -1224,7 +1307,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
 
         var systemUserInterfaceStyle: WindowUserInterfaceStyle = .light
         if #available(iOS 13.0, *) {
-            if let traitCollection = window.rootViewController?.traitCollection {
+            if let traitCollection = self.window?.rootViewController?.traitCollection {
                 systemUserInterfaceStyle = WindowUserInterfaceStyle(style: traitCollection.userInterfaceStyle)
             }
         }
@@ -1852,7 +1935,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             Logger.shared.log("App \(self.episodeId)", "chatReadsHeld = \(value)")
         })
         
-        if application.applicationState == .active {
+        if application.applicationState == .active && !self.isActiveValue {
             let _ = self.censusAppIsActive.swap(true)
             self.isInForegroundValue = true
             self.isInForegroundPromise.set(true)
@@ -1871,103 +1954,6 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             }
         }
         
-        
-        if #available(iOS 13.0, *) {
-            let cleanupTaskId = "\(baseAppBundleId).cleanup"
-            
-            BGTaskScheduler.shared.register(forTaskWithIdentifier: cleanupTaskId, using: DispatchQueue.main) { task in
-                Logger.shared.log("App \(self.episodeId)", "Executing cleanup task")
-                
-                // Main queue from here on. `expired` is also read on the Postbox queue (VACUUM gate).
-                let expired = Atomic<Bool>(value: false)
-                var isFinished = false
-                var wakeupManager: SharedWakeupManager?
-                // The release that waits for the running transaction after the task finished normally; the expiration
-                // ends it at once (the task's own deadline), see below.
-                var cleanupDrain: BackgroundTaskRelease.Drain?
-                let disposable = MetaDisposable()
-                
-                // Ends the task after writes are paused: the running transaction commits first (or the drain
-                // timeout passes), so the app is not suspended with a database file locked.
-                let finish: (Bool) -> Void = { success in
-                    if isFinished {
-                        return
-                    }
-                    isFinished = true
-                    let end = {
-                        task.setTaskCompleted(success: success)
-                    }
-                    if let wakeupManager {
-                        // A finished task waits for the running transaction for as long as the background time allows
-                        // (a 3 s cap ended it under a chat-list refresh, 14 Dec 2026); after the expiration there is
-                        // no time to spare.
-                        let maximumWait = (expired.with { $0 }) ? BackgroundTaskRelease.completionMaximumWait : BackgroundTaskRelease.taskMaximumWait
-                        cleanupDrain = wakeupManager.endCleanupProcessingTask(maximumWait: maximumWait, end)
-                    } else {
-                        end()
-                    }
-                }
-                
-                task.expirationHandler = {
-                    let _ = expired.swap(true)
-                    // A VACUUM that is running rolls back now instead of holding the file lock into suspension.
-                    self.interruptDatabaseMaintenance()
-                    disposable.dispose()
-                    let wasFinished = isFinished
-                    finish(false)
-                    if wasFinished {
-                        // The task finished earlier and still waits for a transaction: its expiration is the deadline.
-                        cleanupDrain?.endNow()
-                    }
-                }
-                
-                let _ = (self.sharedContextPromise.get()
-                |> take(1)
-                |> deliverOnMainQueue).start(next: { sharedApplicationContext in
-                    if isFinished {
-                        return
-                    }
-                    wakeupManager = sharedApplicationContext.wakeupManager
-                    sharedApplicationContext.wakeupManager.beginCleanupProcessingTask()
-                    // iOS runs this task several times a day on a charger; the media cache is rescanned at most once in
-                    // `CacheReindexSchedule.backgroundMinimumInterval` (the database optimization runs every time).
-                    let lastIndexTimestamp = (UserDefaults.standard.object(forKey: CacheReindexSchedule.timestampKey) as? NSNumber)?.intValue
-                    let reindex = CacheReindexSchedule.isDueInBackground(lastIndexTimestamp: lastIndexTimestamp, now: Int(CFAbsoluteTimeGetCurrent()))
-                    Logger.shared.log("App \(self.episodeId)", "Cleanup task: cache reindex \(reindex ? "due" : "skipped, last \(lastIndexTimestamp.map { "\($0)" } ?? "never")")")
-                    disposable.set(self.runCacheReindexTasks(lowImpact: true, reindexCache: reindex, optimizeDatabase: true, maintenanceExpired: expired, reindexCompleted: {
-                        // The full reindex finished, so the launch check need not repeat it for two days. Only a run that
-                        // got to the end counts: on expiry the signal is disposed and this closure never runs.
-                        if reindex {
-                            UserDefaults.standard.set(Int(CFAbsoluteTimeGetCurrent()) as NSNumber, forKey: CacheReindexSchedule.timestampKey)
-                        }
-                    }, completion: {
-                        // The last signal (the database optimization) completes on the Postbox queue; `finish` ends the
-                        // background task, which is main-queue work, and reads state the expiry handler writes on main.
-                        Queue.mainQueue().async {
-                            Logger.shared.log("App \(self.episodeId)", "Completed cleanup task")
-
-                            finish(true)
-                        }
-                    }))
-                })
-            }
-            
-            BGTaskScheduler.shared.getPendingTaskRequests(completionHandler: { tasks in
-                if tasks.contains(where: { $0.identifier == cleanupTaskId }) {
-                    Logger.shared.log("App \(self.episodeId)", "Already have a cleanup task pending")
-                    return
-                }
-                let request = BGProcessingTaskRequest(identifier: cleanupTaskId)
-                request.requiresExternalPower = true
-                request.requiresNetworkConnectivity = false
-                
-                do {
-                    try BGTaskScheduler.shared.submit(request)
-                } catch let e {
-                    Logger.shared.log("App \(self.episodeId)", "Error submitting background task request: \(e)")
-                }
-            })
-        }
         
         let timestamp = Int(CFAbsoluteTimeGetCurrent())
         let lastIndexTimestamp = (UserDefaults.standard.object(forKey: CacheReindexSchedule.timestampKey) as? NSNumber)?.intValue
@@ -2088,8 +2074,105 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 }))
             }
         })
-                
-        return true
+    }
+
+    private func registerDatabaseCleanup(baseAppBundleId: String) {
+        if #available(iOS 13.0, *) {
+            let cleanupTaskId = "\(baseAppBundleId).cleanup"
+
+            BGTaskScheduler.shared.register(forTaskWithIdentifier: cleanupTaskId, using: DispatchQueue.main) { task in
+                Logger.shared.log("App \(self.episodeId)", "Executing cleanup task")
+
+                // Main queue from here on. `expired` is also read on the Postbox queue (VACUUM gate).
+                let expired = Atomic<Bool>(value: false)
+                var isFinished = false
+                var wakeupManager: SharedWakeupManager?
+                // The release that waits for the running transaction after the task finished normally; the expiration
+                // ends it at once (the task's own deadline), see below.
+                var cleanupDrain: BackgroundTaskRelease.Drain?
+                let disposable = MetaDisposable()
+
+                // Ends the task after writes are paused: the running transaction commits first (or the drain
+                // timeout passes), so the app is not suspended with a database file locked.
+                let finish: (Bool) -> Void = { success in
+                    if isFinished {
+                        return
+                    }
+                    isFinished = true
+                    let end = {
+                        task.setTaskCompleted(success: success)
+                    }
+                    if let wakeupManager {
+                        // A finished task waits for the running transaction for as long as the background time allows
+                        // (a 3 s cap ended it under a chat-list refresh, 14 Dec 2026); after the expiration there is
+                        // no time to spare.
+                        let maximumWait = (expired.with { $0 }) ? BackgroundTaskRelease.completionMaximumWait : BackgroundTaskRelease.taskMaximumWait
+                        cleanupDrain = wakeupManager.endCleanupProcessingTask(maximumWait: maximumWait, end)
+                    } else {
+                        end()
+                    }
+                }
+
+                task.expirationHandler = {
+                    let _ = expired.swap(true)
+                    // A VACUUM that is running rolls back now instead of holding the file lock into suspension.
+                    self.interruptDatabaseMaintenance()
+                    disposable.dispose()
+                    let wasFinished = isFinished
+                    finish(false)
+                    if wasFinished {
+                        // The task finished earlier and still waits for a transaction: its expiration is the deadline.
+                        cleanupDrain?.endNow()
+                    }
+                }
+
+                let _ = (self.sharedContextPromise.get()
+                |> take(1)
+                |> deliverOnMainQueue).start(next: { sharedApplicationContext in
+                    if isFinished {
+                        return
+                    }
+                    wakeupManager = sharedApplicationContext.wakeupManager
+                    sharedApplicationContext.wakeupManager.beginCleanupProcessingTask()
+                    // iOS runs this task several times a day on a charger; the media cache is rescanned at most once in
+                    // `CacheReindexSchedule.backgroundMinimumInterval` (the database optimization runs every time).
+                    let lastIndexTimestamp = (UserDefaults.standard.object(forKey: CacheReindexSchedule.timestampKey) as? NSNumber)?.intValue
+                    let reindex = CacheReindexSchedule.isDueInBackground(lastIndexTimestamp: lastIndexTimestamp, now: Int(CFAbsoluteTimeGetCurrent()))
+                    Logger.shared.log("App \(self.episodeId)", "Cleanup task: cache reindex \(reindex ? "due" : "skipped, last \(lastIndexTimestamp.map { "\($0)" } ?? "never")")")
+                    disposable.set(self.runCacheReindexTasks(lowImpact: true, reindexCache: reindex, optimizeDatabase: true, maintenanceExpired: expired, reindexCompleted: {
+                        // The full reindex finished, so the launch check need not repeat it for two days. Only a run that
+                        // got to the end counts: on expiry the signal is disposed and this closure never runs.
+                        if reindex {
+                            UserDefaults.standard.set(Int(CFAbsoluteTimeGetCurrent()) as NSNumber, forKey: CacheReindexSchedule.timestampKey)
+                        }
+                    }, completion: {
+                        // The last signal (the database optimization) completes on the Postbox queue; `finish` ends the
+                        // background task, which is main-queue work, and reads state the expiry handler writes on main.
+                        Queue.mainQueue().async {
+                            Logger.shared.log("App \(self.episodeId)", "Completed cleanup task")
+
+                            finish(true)
+                        }
+                    }))
+                })
+            }
+
+            BGTaskScheduler.shared.getPendingTaskRequests(completionHandler: { tasks in
+                if tasks.contains(where: { $0.identifier == cleanupTaskId }) {
+                    Logger.shared.log("App \(self.episodeId)", "Already have a cleanup task pending")
+                    return
+                }
+                let request = BGProcessingTaskRequest(identifier: cleanupTaskId)
+                request.requiresExternalPower = true
+                request.requiresNetworkConnectivity = false
+
+                do {
+                    try BGTaskScheduler.shared.submit(request)
+                } catch let e {
+                    Logger.shared.log("App \(self.episodeId)", "Error submitting background task request: \(e)")
+                }
+            })
+        }
     }
     
     func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {

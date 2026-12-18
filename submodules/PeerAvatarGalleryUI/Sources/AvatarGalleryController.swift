@@ -991,7 +991,7 @@ public class AvatarGalleryController: ViewController, StandalonePresentableContr
                 guard let representation = largestImageRepresentation(entry.representations.map({ $0.representation })) else {
                     return false
                 }
-                return resources.completedResourcePath(id: EngineMediaResource.Id(representation.resource.id)) != nil
+                return resources.completedResourceStoragePath(id: EngineMediaResource.Id(representation.resource.id)) != nil
             }))
 
             var centralItemIndex = 0

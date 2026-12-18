@@ -158,10 +158,10 @@ func chatMessagePhotoDatas(mediaBox: MediaBox, userLocation: MediaResourceUserLo
         |> take(1)
         |> mapToSignal { maybeData, maybeLargestData -> Signal<Tuple4<Data?, Data?, ChatMessagePhotoQuality, Bool>, NoError> in
             if maybeData.complete {
-                let loadedData: Data? = readMediaFileData(path: maybeData.path, complete: true)
+                let loadedData: Data? = readMediaFileData(path: maybeData.storagePath, complete: true)
                 return .single(Tuple(nil, loadedData, .full, true))
             } else if maybeLargestData.complete {
-                let loadedData: Data? = readMediaFileData(path: maybeLargestData.path, complete: true)
+                let loadedData: Data? = readMediaFileData(path: maybeLargestData.storagePath, complete: true)
                 return .single(Tuple(nil, loadedData, .full, true))
             } else {
                 let decodedThumbnailData = photoReference.media.immediateThumbnailData.flatMap(decodeTinyThumbnail)
@@ -200,7 +200,7 @@ func chatMessagePhotoDatas(mediaBox: MediaBox, userLocation: MediaResourceUserLo
                     } else {
                         let fetchedDisposable = fetchedThumbnail.start()
                         let thumbnailDisposable = mediaBox.resourceData(smallestRepresentation.resource, attemptSynchronously: synchronousLoad).start(next: { next in
-                            subscriber.putNext(next.size == 0 ? nil : try? Data(contentsOf: URL(fileURLWithPath: next.path), options: []))
+                            subscriber.putNext(next.size == 0 ? nil : next.read())
                         }, error: subscriber.putError, completed: subscriber.putCompletion)
                         
                         return ActionDisposable {
@@ -213,7 +213,7 @@ func chatMessagePhotoDatas(mediaBox: MediaBox, userLocation: MediaResourceUserLo
                 let thumbnail = combineLatest(anyThumbnail)
                 |> mapToSignal { thumbnails -> Signal<(Data, ChatMessagePhotoQuality)?, NoError> in
                     for (thumbnail, quality) in thumbnails {
-                        if thumbnail.size != 0, let data = try? Data(contentsOf: URL(fileURLWithPath: thumbnail.path), options: []) {
+                        if thumbnail.size != 0, let data = thumbnail.read() {
                             return .single((data, quality))
                         }
                     }
@@ -229,7 +229,7 @@ func chatMessagePhotoDatas(mediaBox: MediaBox, userLocation: MediaResourceUserLo
                     fullSizeData = Signal<Tuple2<Data?, Bool>, NoError> { subscriber in
                         let fetchedFullSizeDisposable = fetchedFullSize.start()
                         let fullSizeDisposable = mediaBox.resourceData(largestRepresentation.resource, option: .complete(waitUntilFetchStatus: false), attemptSynchronously: synchronousLoad).start(next: { next in
-                            subscriber.putNext(Tuple(next.size == 0 ? nil : readMediaFileData(path: next.path, complete: next.complete), next.complete))
+                            subscriber.putNext(Tuple(next.size == 0 ? nil : readMediaFileData(path: next.storagePath, complete: next.complete), next.complete))
                         }, error: subscriber.putError, completed: subscriber.putCompletion)
                         
                         return ActionDisposable {
@@ -240,7 +240,7 @@ func chatMessagePhotoDatas(mediaBox: MediaBox, userLocation: MediaResourceUserLo
                 } else {
                     fullSizeData = mediaBox.resourceData(largestRepresentation.resource, option: .complete(waitUntilFetchStatus: false), attemptSynchronously: synchronousLoad)
                     |> map { next -> Tuple2<Data?, Bool> in
-                        return Tuple(next.size == 0 ? nil : readMediaFileData(path: next.path, complete: next.complete), next.complete)
+                        return Tuple(next.size == 0 ? nil : readMediaFileData(path: next.storagePath, complete: next.complete), next.complete)
                     }
                 }
                 
@@ -273,7 +273,7 @@ func chatMessagePhotoDatas(mediaBox: MediaBox, userLocation: MediaResourceUserLo
     }
 }
 
-public func chatMessageFileDatas(account: Account, userLocation: MediaResourceUserLocation, fileReference: FileMediaReference, pathExtension: String? = nil, progressive: Bool = false, fetched: Bool = false) -> Signal<Tuple3<Data?, String?, Bool>, NoError> {
+public func chatMessageFileDatas(account: Account, userLocation: MediaResourceUserLocation, fileReference: FileMediaReference, pathExtension: String? = nil, progressive: Bool = false, fetched: Bool = false) -> Signal<Tuple3<Data?, EngineMediaResource.ResourceData?, Bool>, NoError> {
     let thumbnailResource = fetched ? nil : smallestImageRepresentation(fileReference.media.previewRepresentations)?.resource
     let fullSizeResource = fileReference.media.resource
     
@@ -282,9 +282,9 @@ public func chatMessageFileDatas(account: Account, userLocation: MediaResourceUs
     
     let signal = maybeFullSize
     |> take(1)
-    |> mapToSignal { maybeData -> Signal<Tuple3<Data?, String?, Bool>, NoError> in
+    |> mapToSignal { maybeData -> Signal<Tuple3<Data?, EngineMediaResource.ResourceData?, Bool>, NoError> in
         if maybeData.isComplete {
-            return .single(Tuple(nil, maybeData.path, true))
+            return .single(Tuple(nil, maybeData, true))
         } else {
             let fetchedThumbnail: Signal<FetchResourceSourceType, FetchResourceError>
             if !fetched, let _ = decodedThumbnailData {
@@ -302,7 +302,7 @@ public func chatMessageFileDatas(account: Account, userLocation: MediaResourceUs
                 thumbnail = Signal { subscriber in
                     let fetchedDisposable = fetchedThumbnail.start()
                     let thumbnailDisposable = TelegramEngine(account: account).resources.data(resource: EngineMediaResource(thumbnailResource), pathExtension: pathExtension).start(next: { next in
-                        if next.availableSize != 0, let data = try? Data(contentsOf: URL(fileURLWithPath: next.path), options: []) {
+                        if next.availableSize != 0, let data = next.read() {
                             subscriber.putNext(data)
                         } else {
                             subscriber.putNext(nil)
@@ -318,15 +318,15 @@ public func chatMessageFileDatas(account: Account, userLocation: MediaResourceUs
                 thumbnail = .single(nil)
             }
             
-            let fullSizeDataAndPath = TelegramEngine(account: account).resources.data(resource: EngineMediaResource(fullSizeResource), waitUntilFetchStatus: false, incremental: progressive) |> map { next -> Tuple2<String?, Bool> in
-                return Tuple(next.availableSize == 0 ? nil : next.path, next.isComplete)
+            let fullSizeResourceData = TelegramEngine(account: account).resources.data(resource: EngineMediaResource(fullSizeResource), waitUntilFetchStatus: false, incremental: progressive) |> map { next -> Tuple2<EngineMediaResource.ResourceData?, Bool> in
+                return Tuple(next.availableSize == 0 ? nil : next, next.isComplete)
             }
             
             return thumbnail
             |> mapToSignal { thumbnailData in
-                return fullSizeDataAndPath
-                |> map { value -> Tuple3<Data?, String?, Bool> in
-                    return Tuple3<Data?, String?, Bool>(thumbnailData, value._0, value._1)
+                return fullSizeResourceData
+                |> map { value -> Tuple3<Data?, EngineMediaResource.ResourceData?, Bool> in
+                    return Tuple3<Data?, EngineMediaResource.ResourceData?, Bool>(thumbnailData, value._0, value._1)
                 }
             }
         }
@@ -344,7 +344,7 @@ private let thumbnailGenerationMimeTypes: Set<String> = Set([
     "image/heic"
 ])
 
-private func chatMessageImageFileThumbnailDatas(account: Account, userLocation: MediaResourceUserLocation, fileReference: FileMediaReference, pathExtension: String? = nil, progressive: Bool = false, autoFetchFullSizeThumbnail: Bool = false) -> Signal<Tuple3<Data?, String?, Bool>, NoError> {
+private func chatMessageImageFileThumbnailDatas(account: Account, userLocation: MediaResourceUserLocation, fileReference: FileMediaReference, pathExtension: String? = nil, progressive: Bool = false, autoFetchFullSizeThumbnail: Bool = false) -> Signal<Tuple3<Data?, EngineMediaResource.ResourceData?, Bool>, NoError> {
     let thumbnailRepresentation = smallestImageRepresentation(fileReference.media.previewRepresentations)
     let thumbnailResource = thumbnailRepresentation?.resource
     let decodedThumbnailData = fileReference.media.immediateThumbnailData.flatMap(decodeTinyThumbnail)
@@ -355,7 +355,7 @@ private func chatMessageImageFileThumbnailDatas(account: Account, userLocation: 
                 return Signal { subscriber in
                     let fetchedDisposable = TelegramEngine(account: account).resources.fetch(reference: fileReference.resourceReference(thumbnailRepresentation.resource), userLocation: userLocation, userContentType: MediaResourceUserContentType(file: fileReference.media), statsCategory: .video).start()
                     let thumbnailDisposable = TelegramEngine(account: account).resources.data(resource: EngineMediaResource(thumbnailRepresentation.resource), attemptSynchronously: false).start(next: { next in
-                        let data: Data? = next.availableSize == 0 ? nil : try? Data(contentsOf: URL(fileURLWithPath: next.path), options: [])
+                        let data: Data? = next.availableSize == 0 ? nil : next.read()
                         subscriber.putNext(Tuple(data ?? decodedThumbnailData, nil, false))
                     }, error: subscriber.putError, completed: subscriber.putCompletion)
                     
@@ -372,7 +372,7 @@ private func chatMessageImageFileThumbnailDatas(account: Account, userLocation: 
             return Signal { subscriber in
                 let fetchedDisposable = fetchedThumbnail.start()
                 let thumbnailDisposable = TelegramEngine(account: account).resources.data(resource: EngineMediaResource(thumbnailResource), pathExtension: pathExtension).start(next: { next in
-                    if next.availableSize != 0, let data = try? Data(contentsOf: URL(fileURLWithPath: next.path), options: []) {
+                    if next.availableSize != 0, let data = next.read() {
                         subscriber.putNext(Tuple(data, nil, false))
                     } else {
                         subscriber.putNext(Tuple(nil, nil, false))
@@ -396,9 +396,9 @@ private func chatMessageImageFileThumbnailDatas(account: Account, userLocation: 
     
     let signal = maybeFullSize
     |> take(1)
-    |> mapToSignal { maybeData -> Signal<Tuple3<Data?, String?, Bool>, NoError> in
+    |> mapToSignal { maybeData -> Signal<Tuple3<Data?, EngineMediaResource.ResourceData?, Bool>, NoError> in
         if maybeData.isComplete {
-            return .single(Tuple(nil, maybeData.path, true))
+            return .single(Tuple(nil, maybeData, true))
         } else {
             let fetchedThumbnail: Signal<FetchResourceSourceType, FetchResourceError>
             if let _ = fileReference.media.immediateThumbnailData {
@@ -416,7 +416,7 @@ private func chatMessageImageFileThumbnailDatas(account: Account, userLocation: 
                 thumbnail = Signal { subscriber in
                     let fetchedDisposable = fetchedThumbnail.start()
                     let thumbnailDisposable = TelegramEngine(account: account).resources.data(resource: EngineMediaResource(thumbnailResource), pathExtension: pathExtension).start(next: { next in
-                        if next.availableSize != 0, let data = try? Data(contentsOf: URL(fileURLWithPath: next.path), options: []) {
+                        if next.availableSize != 0, let data = next.read() {
                             subscriber.putNext(data)
                         } else {
                             subscriber.putNext(nil)
@@ -432,14 +432,14 @@ private func chatMessageImageFileThumbnailDatas(account: Account, userLocation: 
                 thumbnail = .single(nil)
             }
             
-            let fullSizeDataAndPath = fetchedFullSize
-            |> map { next -> Tuple2<String?, Bool>in
-                return Tuple(next.availableSize == 0 ? nil : next.path, next.isComplete)
+            let fullSizeResourceData = fetchedFullSize
+            |> map { next -> Tuple2<EngineMediaResource.ResourceData?, Bool>in
+                return Tuple(next.availableSize == 0 ? nil : next, next.isComplete)
             }
             
             return thumbnail
             |> mapToSignal { thumbnailData in
-                return fullSizeDataAndPath
+                return fullSizeResourceData
                 |> map { value in
                     return Tuple(thumbnailData, value._0, value._1)
                 }
@@ -480,7 +480,7 @@ private func fileQualityPreloadData(postbox: Postbox, playlistFile: FileMediaRef
                 }
                 return
             }
-            guard let data = try? Data(contentsOf: URL(fileURLWithPath: data.path)), let text = String(data: data, encoding: .utf8), let playlist = try? HLSMediaPlaylist.parse(text) else {
+            guard let data = data.read(), let text = String(data: data, encoding: .utf8), let playlist = try? HLSMediaPlaylist.parse(text) else {
                 subscriber.putNext(nil)
                 subscriber.putCompletion()
                 return
@@ -521,7 +521,7 @@ private func minimizedHLSQuality(hlsFiles: [(playlist: TelegramMediaFile, video:
     return nil
 }
 
-private func chatMessageVideoDatas(postbox: Postbox, userLocation: MediaResourceUserLocation, customUserContentType: MediaResourceUserContentType? = nil, fileReference: FileMediaReference, hlsFiles: [(playlist: TelegramMediaFile, video: TelegramMediaFile)] = [], previewSourceFileReference: FileMediaReference?, alternativeFileAndRange: Signal<(TelegramMediaFile, Range<Int64>), NoError>? = nil, thumbnailSize: Bool = false, onlyFullSize: Bool = false, useLargeThumbnail: Bool = false, synchronousLoad: Bool = false, autoFetchFullSizeThumbnail: Bool = false, forceThumbnail: Bool = false, preferredHLSQualityFileId: Int64? = nil) -> Signal<Tuple3<Data?, Tuple2<Data, String>?, Bool>, NoError> {
+private func chatMessageVideoDatas(postbox: Postbox, userLocation: MediaResourceUserLocation, customUserContentType: MediaResourceUserContentType? = nil, fileReference: FileMediaReference, hlsFiles: [(playlist: TelegramMediaFile, video: TelegramMediaFile)] = [], previewSourceFileReference: FileMediaReference?, alternativeFileAndRange: Signal<(TelegramMediaFile, Range<Int64>), NoError>? = nil, thumbnailSize: Bool = false, onlyFullSize: Bool = false, useLargeThumbnail: Bool = false, synchronousLoad: Bool = false, autoFetchFullSizeThumbnail: Bool = false, forceThumbnail: Bool = false, preferredHLSQualityFileId: Int64? = nil) -> Signal<Tuple3<Data?, Data?, Bool>, NoError> {
     if !hlsFiles.isEmpty {
         var possibleFiles: [TelegramMediaFile] = [fileReference.media]
         
@@ -555,11 +555,11 @@ private func chatMessageVideoDatas(postbox: Postbox, userLocation: MediaResource
             }
         }
         return combineLatest(possibleReadyFiles)
-        |> mapToSignal { possibleReadyFiles -> Signal<Tuple3<Data?, Tuple2<Data, String>?, Bool>, NoError> in
+        |> mapToSignal { possibleReadyFiles -> Signal<Tuple3<Data?, Data?, Bool>, NoError> in
             for possibleReadyFile in possibleReadyFiles {
                 if possibleReadyFile.complete {
-                    if let data = try? Data(contentsOf: URL(fileURLWithPath: possibleReadyFile.path), options: .mappedIfSafe) {
-                        return .single(Tuple(nil, Tuple(data, possibleReadyFile.path), true))
+                    if let data = possibleReadyFile.read() {
+                        return .single(Tuple(nil, data, true))
                     }
                 }
             }
@@ -570,7 +570,7 @@ private func chatMessageVideoDatas(postbox: Postbox, userLocation: MediaResource
             })
 
             let loadSignal = previewPrefixes
-            |> mapToSignal { previewPrefixes -> Signal<Tuple3<Data?, Tuple2<Data, String>?, Bool>, NoError> in
+            |> mapToSignal { previewPrefixes -> Signal<Tuple3<Data?, Data?, Bool>, NoError> in
                 let possibleReadyPrefixes = previewPrefixes.compactMap { possiblePrefix -> Signal<MediaResourceData, NoError>? in
                     guard let possiblePrefix, possiblePrefix.1.lowerBound == 0 else {
                         return nil
@@ -581,11 +581,11 @@ private func chatMessageVideoDatas(postbox: Postbox, userLocation: MediaResource
                 }
 
                 return combineLatest(possibleReadyPrefixes)
-                |> mapToSignal { possibleReadyPrefixes -> Signal<Tuple3<Data?, Tuple2<Data, String>?, Bool>, NoError> in
+                |> mapToSignal { possibleReadyPrefixes -> Signal<Tuple3<Data?, Data?, Bool>, NoError> in
                     for possibleReadyPrefix in possibleReadyPrefixes {
                         if possibleReadyPrefix.complete {
-                            if let data = try? Data(contentsOf: URL(fileURLWithPath: possibleReadyPrefix.path), options: .mappedIfSafe) {
-                                return .single(Tuple(nil, Tuple(data, possibleReadyPrefix.path), true))
+                            if let data = possibleReadyPrefix.read() {
+                                return .single(Tuple(nil, data, true))
                             }
                         }
                     }
@@ -600,15 +600,15 @@ private func chatMessageVideoDatas(postbox: Postbox, userLocation: MediaResource
                     }
                     
                     return fileQualityPreloadData(postbox: postbox, playlistFile: fileReference.withMedia(playlist), videoFile: fileReference.withMedia(video), userLocation: userLocation, autofetchPlaylist: true, isOnce: false)
-                    |> mapToSignal { preloadData -> Signal<Tuple3<Data?, Tuple2<Data, String>?, Bool>, NoError> in
+                    |> mapToSignal { preloadData -> Signal<Tuple3<Data?, Data?, Bool>, NoError> in
                         guard let preloadData else {
                             return .never()
                         }
                         return Signal { subscriber in
                             let fetchedFilePrefix = fetchedResourceRangeUntilOnDisk(mediaBox: postbox.mediaBox, resource: video.resource, range: preloadData.1, fetch: fetchedMediaResource(mediaBox: postbox.mediaBox, userLocation: userLocation, userContentType: .video, reference: fileReference.withMedia(video).resourceReference(video.resource), range: (preloadData.1, .default), statsCategory: .image)).start()
                             let fetchedFrame = postbox.mediaBox.cachedResourceRepresentation(preloadData.0.media.resource, representation: CachedVideoPrefixFirstFrameRepresentation(prefixLength: Int32(preloadData.1.upperBound)), complete: true, fetch: true, attemptSynchronously: false).start(next: { resourceData in
-                                if resourceData.complete, let data = try? Data(contentsOf: URL(fileURLWithPath: resourceData.path), options: .mappedIfSafe) {
-                                    subscriber.putNext(Tuple(nil, Tuple(data, resourceData.path), true))
+                                if resourceData.complete, let data = resourceData.read() {
+                                    subscriber.putNext(Tuple(nil, data, true))
                                 }
                             }, completed: subscriber.putCompletion)
                             
@@ -621,7 +621,7 @@ private func chatMessageVideoDatas(postbox: Postbox, userLocation: MediaResource
                 }
             }
             
-            var resultSignal: Signal<Tuple3<Data?, Tuple2<Data, String>?, Bool>, NoError> = .complete()
+            var resultSignal: Signal<Tuple3<Data?, Data?, Bool>, NoError> = .complete()
             if let decodedThumbnailData = fileReference.media.immediateThumbnailData.flatMap(decodeTinyThumbnail) {
                 resultSignal = .single(Tuple(decodedThumbnailData, nil, false))
             }
@@ -676,10 +676,10 @@ private func chatMessageVideoDatas(postbox: Postbox, userLocation: MediaResource
         }
     }
     |> take(1)
-    |> mapToSignal { maybeData -> Signal<Tuple3<Data?, Tuple2<Data, String>?, Bool>, NoError> in
+    |> mapToSignal { maybeData -> Signal<Tuple3<Data?, Data?, Bool>, NoError> in
         if maybeData.complete && !forceThumbnail {
-            let loadedData: Data? = readMediaFileData(path: maybeData.path, complete: true)
-            return .single(Tuple(nil, loadedData == nil ? nil : Tuple(loadedData!, maybeData.path), true))
+            let loadedData: Data? = readMediaFileData(path: maybeData.storagePath, complete: true)
+            return .single(Tuple(nil, loadedData, true))
         } else {
             let thumbnail: Signal<Data?, NoError>
             if onlyFullSize {
@@ -689,7 +689,7 @@ private func chatMessageVideoDatas(postbox: Postbox, userLocation: MediaResource
                     thumbnail = Signal { subscriber in
                         let fetchedDisposable = fetchedMediaResource(mediaBox: postbox.mediaBox, userLocation: userLocation, userContentType: customUserContentType ?? MediaResourceUserContentType(file: fileReference.media), reference: fileReference.resourceReference(thumbnailRepresentation.resource), statsCategory: .video).start()
                         let thumbnailDisposable = postbox.mediaBox.resourceData(thumbnailRepresentation.resource, attemptSynchronously: synchronousLoad).start(next: { next in
-                            let data: Data? = next.size == 0 ? nil : try? Data(contentsOf: URL(fileURLWithPath: next.path), options: [])
+                            let data: Data? = next.size == 0 ? nil : next.read()
                             if let data {
                                 subscriber.putNext(data)
                             } else {
@@ -710,7 +710,7 @@ private func chatMessageVideoDatas(postbox: Postbox, userLocation: MediaResource
                     thumbnail = Signal { subscriber in
                         let fetchedDisposable = fetchedMediaResource(mediaBox: postbox.mediaBox, userLocation: userLocation, userContentType: customUserContentType ?? MediaResourceUserContentType(file: fileReference.media), reference: fileReference.resourceReference(thumbnailRepresentation.resource), statsCategory: .video).start()
                         let thumbnailDisposable = postbox.mediaBox.resourceData(thumbnailRepresentation.resource, attemptSynchronously: synchronousLoad).start(next: { next in
-                            let data: Data? = next.size == 0 ? nil : try? Data(contentsOf: URL(fileURLWithPath: next.path), options: [])
+                            let data: Data? = next.size == 0 ? nil : next.read()
                             if let data {
                                 subscriber.putNext(data)
                             } else {
@@ -727,7 +727,7 @@ private func chatMessageVideoDatas(postbox: Postbox, userLocation: MediaResource
                     thumbnail = Signal { subscriber in
                         let fetchedDisposable = fetchedMediaResource(mediaBox: postbox.mediaBox, userLocation: userLocation, userContentType: customUserContentType ?? MediaResourceUserContentType(file: fileReference.media), reference: fileReference.resourceReference(thumbnailResource), statsCategory: .video).start()
                         let thumbnailDisposable = postbox.mediaBox.resourceData(thumbnailResource, attemptSynchronously: synchronousLoad).start(next: { next in
-                            subscriber.putNext(next.size == 0 ? nil : try? Data(contentsOf: URL(fileURLWithPath: next.path), options: []))
+                            subscriber.putNext(next.size == 0 ? nil : next.read())
                         }, error: subscriber.putError, completed: subscriber.putCompletion)
                         
                         return ActionDisposable {
@@ -740,60 +740,23 @@ private func chatMessageVideoDatas(postbox: Postbox, userLocation: MediaResource
                 thumbnail = .single(nil)
             }
             
-            let fullSizeDataAndPath = Signal<MediaResourceData, NoError> { subscriber in
-                let dataDisposable = fetchedFullSize.start(next: { next in
-                    subscriber.putNext(next)
-                }, completed: {
-                    subscriber.putCompletion()
-                })
-                //let fetchedDisposable = fetchedPartialVideoThumbnailData(postbox: postbox, fileReference: fileReference).start()
-                return ActionDisposable {
-                    dataDisposable.dispose()
-                    //fetchedDisposable.dispose()
-                }
+            let readFrame: (MediaResourceData) -> Tuple2<Data?, Bool> = { resource in
+                return Tuple(resource.size == 0 ? nil : resource.read(), resource.complete)
             }
-            |> map { next -> Tuple2<Tuple2<Data, String>?, Bool> in
-                let data = next.size == 0 ? nil : try? Data(contentsOf: URL(fileURLWithPath: next.path), options: .mappedIfSafe)
-                return Tuple(data == nil ? nil : Tuple(data!, next.path), next.complete)
-            }
-            
-            let reducedSizeDataAndPath = Signal<MediaResourceData, NoError> { subscriber in
-                let dataDisposable = fetchedReducedSize.start(next: { next in
-                    subscriber.putNext(next)
-                }, completed: {
-                    subscriber.putCompletion()
-                })
-                return ActionDisposable {
-                    dataDisposable.dispose()
-                }
-            }
-            |> map { next -> Tuple2<Tuple2<Data, String>?, Bool> in
-                let data = next.size == 0 ? nil : try? Data(contentsOf: URL(fileURLWithPath: next.path), options: .mappedIfSafe)
-                return Tuple(data == nil ? nil : Tuple(data!, next.path), next.complete)
-            }
-            
+            let frames = combineLatest(fetchedFullSize |> map(readFrame), fetchedReducedSize |> map(readFrame))
             return thumbnail
-            |> mapToSignal { thumbnailData in
-                if synchronousLoad, let thumbnailData = thumbnailData {
-                    return .single(Tuple(thumbnailData, nil, false))
-                    |> then(
-                        combineLatest(fullSizeDataAndPath, reducedSizeDataAndPath)
-                        |> map { fullSize, reducedSize in
-                            if !fullSize._1 && reducedSize._1 {
-                                return Tuple(thumbnailData, reducedSize._0, false)
-                            }
-                            return Tuple(thumbnailData, fullSize._0, fullSize._1)
-                        }
-                    )
-                } else {
-                    return combineLatest(fullSizeDataAndPath, reducedSizeDataAndPath)
-                    |> map { fullSize, reducedSize in
-                        if !fullSize._1 && reducedSize._1 {
-                            return Tuple(thumbnailData, reducedSize._0, false)
-                        }
-                        return Tuple(thumbnailData, fullSize._0, fullSize._1)
+            |> mapToSignal { thumbnailData -> Signal<Tuple3<Data?, Data?, Bool>, NoError> in
+                let updates = frames
+                |> map { fullSize, reducedSize -> Tuple3<Data?, Data?, Bool> in
+                    if !fullSize._1 && reducedSize._1 {
+                        return Tuple(thumbnailData, reducedSize._0, false)
                     }
+                    return Tuple(thumbnailData, fullSize._0, fullSize._1)
                 }
+                if synchronousLoad, let thumbnailData {
+                    return .single(Tuple(thumbnailData, nil, false)) |> then(updates)
+                }
+                return updates
             }
         }
     } |> filter({
@@ -1042,7 +1005,7 @@ private func chatMessagePhotoThumbnailDatas(account: Account, userLocation: Medi
         |> take(1)
         |> mapToSignal { maybeData -> Signal<Tuple3<(Data, Bool)?, Data?, Bool>, NoError> in
             if maybeData.isComplete, !forceThumbnail {
-                let loadedData: Data? = readMediaFileData(path: maybeData.path, complete: true)
+                let loadedData: Data? = readMediaFileData(path: maybeData.storagePath, complete: true)
                 return .single(Tuple(nil, loadedData, true))
             } else {
                 let fetchedThumbnail = TelegramEngine(account: account).resources.fetch(reference: photoReference.resourceReference(smallestRepresentation.resource), userLocation: userLocation, userContentType: .image, statsCategory: .image)
@@ -1052,7 +1015,7 @@ private func chatMessagePhotoThumbnailDatas(account: Account, userLocation: Medi
                     let thumbnailDisposable = TelegramEngine(account: account).resources.data(resource: EngineMediaResource(smallestRepresentation.resource)).start(next: { next in
                         if next.availableSize == 0 {
                             subscriber.putNext(nil)
-                        } else if let data = try? Data(contentsOf: URL(fileURLWithPath: next.path), options: []) {
+                        } else if let data = next.read() {
                             subscriber.putNext((data, false))
                         } else {
                             subscriber.putNext(nil)
@@ -1067,7 +1030,7 @@ private func chatMessagePhotoThumbnailDatas(account: Account, userLocation: Medi
                 
                 let fullSizeData: Signal<Tuple2<Data?, Bool>, NoError> = fetchedFullSize
                 |> map { next -> Tuple2<Data?, Bool> in
-                    return Tuple(next.availableSize == 0 ? nil : readMediaFileData(path: next.path, complete: next.isComplete), next.isComplete)
+                    return Tuple(next.availableSize == 0 ? nil : readMediaFileData(path: next.storagePath, complete: next.isComplete), next.isComplete)
                 }
                 
                 return thumbnail
@@ -1219,7 +1182,7 @@ public func chatMessageVideoThumbnail(account: Account, userLocation: MediaResou
             
             var fullSizeImage: CGImage?
             var imageOrientation: UIImage.Orientation = .up
-            if let fullSizeData = fullSizeData?._0, !blurred {
+            if let fullSizeData, !blurred {
                 if fullSizeComplete {
                     if let imageSource = CGImageSourceCreateWithData(fullSizeData as CFData, nil), let decoded = displayDecodedImage(imageSource: imageSource, fittedSize: fittedSize, scale: arguments.scale) {
                         imageOrientation = decoded.orientation
@@ -1471,7 +1434,7 @@ private func avatarGalleryThumbnailDatas(postbox: Postbox, representations: [Ima
         |> take(1)
         |> mapToSignal { maybeData -> Signal<Tuple3<Data?, Data?, Bool>, NoError> in
             if maybeData.complete {
-                let loadedData: Data? = readMediaFileData(path: maybeData.path, complete: true)
+                let loadedData: Data? = readMediaFileData(path: maybeData.storagePath, complete: true)
                 return .single(Tuple(nil, loadedData, true))
             } else {
                 let fetchedThumbnail = fetchedMediaResource(mediaBox: postbox.mediaBox, userLocation: .other, userContentType: .image, reference: representations[smallestIndex].reference, statsCategory: .image)
@@ -1480,7 +1443,7 @@ private func avatarGalleryThumbnailDatas(postbox: Postbox, representations: [Ima
                 let thumbnail = Signal<Data?, NoError> { subscriber in
                     let fetchedDisposable = fetchedThumbnail.start()
                     let thumbnailDisposable = postbox.mediaBox.resourceData(smallestRepresentation.resource).start(next: { next in
-                        subscriber.putNext(next.size == 0 ? nil : try? Data(contentsOf: URL(fileURLWithPath: next.path), options: []))
+                        subscriber.putNext(next.size == 0 ? nil : next.read())
                     }, error: subscriber.putError, completed: subscriber.putCompletion)
                     
                     return ActionDisposable {
@@ -1495,7 +1458,7 @@ private func avatarGalleryThumbnailDatas(postbox: Postbox, representations: [Ima
                     fullSizeData = Signal<Tuple2<Data?, Bool>, NoError> { subscriber in
                         let fetchedFullSizeDisposable = fetchedFullSize.start()
                         let fullSizeDisposable = postbox.mediaBox.resourceData(largestRepresentation.resource).start(next: { next in
-                            subscriber.putNext(Tuple(next.size == 0 ? nil : readMediaFileData(path: next.path, complete: next.complete), next.complete))
+                            subscriber.putNext(Tuple(next.size == 0 ? nil : readMediaFileData(path: next.storagePath, complete: next.complete), next.complete))
                         }, error: subscriber.putError, completed: subscriber.putCompletion)
                         
                         return ActionDisposable {
@@ -1506,7 +1469,7 @@ private func avatarGalleryThumbnailDatas(postbox: Postbox, representations: [Ima
                 } else {
                     fullSizeData = postbox.mediaBox.resourceData(largestRepresentation.resource)
                     |> map { next -> Tuple2<Data?, Bool> in
-                        return Tuple(next.size == 0 ? nil : readMediaFileData(path: next.path, complete: next.complete), next.complete)
+                        return Tuple(next.size == 0 ? nil : readMediaFileData(path: next.storagePath, complete: next.complete), next.complete)
                     }
                 }
                 
@@ -1736,14 +1699,14 @@ public func mediaGridMessageVideo(postbox: Postbox, userLocation: MediaResourceU
 }
 
 public func internalMediaGridMessageVideo(postbox: Postbox, userLocation: MediaResourceUserLocation, customUserContentType: MediaResourceUserContentType? = nil, videoReference: FileMediaReference, hlsFiles: [(playlist: TelegramMediaFile, video: TelegramMediaFile)] = [],previewSourceFileReference: FileMediaReference? = nil, imageReference: ImageMediaReference? = nil, alternativeFileAndRange: Signal<(TelegramMediaFile, Range<Int64>), NoError>? = nil, onlyFullSize: Bool = false, useLargeThumbnail: Bool = false, synchronousLoad: Bool = false, autoFetchFullSizeThumbnail: Bool = false, overlayColor: UIColor? = nil, nilForEmptyResult: Bool = false, useMiniThumbnailIfAvailable: Bool = false, blurred: Bool = false, preferredHLSQualityFileId: Int64? = nil) -> Signal<(() -> CGSize?, (TransformImageArguments) -> DrawingContext?), NoError> {
-    let signal: Signal<Tuple3<Data?, Tuple2<Data, String>?, Bool>, NoError>
+    let signal: Signal<Tuple3<Data?, Data?, Bool>, NoError>
     if let imageReference = imageReference {
         signal = chatMessagePhotoDatas(postbox: postbox, userLocation: userLocation, customUserContentType: customUserContentType, photoReference: imageReference, tryAdditionalRepresentations: true, synchronousLoad: synchronousLoad, forceThumbnail: blurred)
-        |> map { value -> Tuple3<Data?, Tuple2<Data, String>?, Bool> in
+        |> map { value -> Tuple3<Data?, Data?, Bool> in
             let thumbnailData = value._0
             let fullSizeData = value._1
             let fullSizeComplete = value._3
-            return Tuple(thumbnailData, fullSizeData.flatMap({ Tuple($0, "") }), fullSizeComplete)
+            return Tuple(thumbnailData, fullSizeData, fullSizeComplete)
         }
     } else {
         signal = chatMessageVideoDatas(postbox: postbox, userLocation: userLocation, customUserContentType: customUserContentType, fileReference: videoReference, hlsFiles: hlsFiles, previewSourceFileReference: previewSourceFileReference, alternativeFileAndRange: alternativeFileAndRange, onlyFullSize: onlyFullSize, useLargeThumbnail: useLargeThumbnail, synchronousLoad: synchronousLoad, autoFetchFullSizeThumbnail: autoFetchFullSizeThumbnail, forceThumbnail: blurred, preferredHLSQualityFileId: preferredHLSQualityFileId)
@@ -1758,7 +1721,7 @@ public func internalMediaGridMessageVideo(postbox: Postbox, userLocation: MediaR
             if let fullSizeData = fullSizeData {
                 if fullSizeComplete {
                     // Only the pixel size is wanted here: read it from the header, no decode (r1215 CR-3).
-                    if let imageSource = CGImageSourceCreateWithData(fullSizeData._0 as CFData, nil), let size = ImageDecodeSizing.sourcePixelSize(imageSource) {
+                    if let imageSource = CGImageSourceCreateWithData(fullSizeData as CFData, nil), let size = ImageDecodeSizing.sourcePixelSize(imageSource) {
                         return CGSize(width: CGFloat(size.width), height: CGFloat(size.height))
                     }
                 }
@@ -1794,13 +1757,13 @@ public func internalMediaGridMessageVideo(postbox: Postbox, userLocation: MediaR
             var imageOrientation: UIImage.Orientation = .up
             if let fullSizeData = fullSizeData {
                 if fullSizeComplete {
-                    if let imageSource = CGImageSourceCreateWithData(fullSizeData._0 as CFData, nil), let decoded = displayDecodedImage(imageSource: imageSource, fittedSize: drawingSize, scale: arguments.scale) {
+                    if let imageSource = CGImageSourceCreateWithData(fullSizeData as CFData, nil), let decoded = displayDecodedImage(imageSource: imageSource, fittedSize: drawingSize, scale: arguments.scale) {
                         imageOrientation = decoded.orientation
                         fullSizeImage = decoded.image
                     }
                 } else {
                     let imageSource = CGImageSourceCreateIncremental(nil)
-                    CGImageSourceUpdateData(imageSource, fullSizeData._0 as CFData, fullSizeComplete)
+                    CGImageSourceUpdateData(imageSource, fullSizeData as CFData, fullSizeComplete)
                     
                     let options = NSMutableDictionary()
                     options[kCGImageSourceShouldCache as NSString] = false as NSNumber
@@ -2042,7 +2005,7 @@ public func chatMessageWebFileCancelInteractiveFetch(account: Account, image: Te
 public func chatWebpageSnippetFileData(account: Account, userLocation: MediaResourceUserLocation, mediaReference: AnyMediaReference, resource: MediaResource, automaticFetch: Bool = true) -> Signal<Data?, NoError> {
     let resourceData = TelegramEngine(account: account).resources.data(resource: EngineMediaResource(resource))
     |> map { next in
-        return next.availableSize == 0 ? nil : try? Data(contentsOf: URL(fileURLWithPath: next.path), options: .mappedIfSafe)
+        return next.availableSize == 0 ? nil : next.read()
     }
     
     return Signal { subscriber in
@@ -2071,7 +2034,7 @@ public func chatWebpageSnippetPhotoData(account: Account, userLocation: MediaRes
     if let closestRepresentation = photoReference.media.representationForDisplayAtSize(PixelDimensions(width: 120, height: 120)) {
         let resourceData = TelegramEngine(account: account).resources.data(resource: EngineMediaResource(closestRepresentation.resource))
         |> map { next in
-            return next.availableSize == 0 ? nil : try? Data(contentsOf: URL(fileURLWithPath: next.path), options: .mappedIfSafe)
+            return next.availableSize == 0 ? nil : next.read()
         }
         
         return Signal { subscriber in
@@ -2264,7 +2227,7 @@ private func chatSecretMessageVideoData(account: Account, userLocation: MediaRes
         let thumbnail = Signal<Data?, NoError> { subscriber in
             let fetchedDisposable = fetchedThumbnail.start()
             let thumbnailDisposable = TelegramEngine(account: account).resources.data(resource: EngineMediaResource(thumbnailResource), attemptSynchronously: synchronousLoad).start(next: { next in
-                let data = next.availableSize == 0 ? nil : try? Data(contentsOf: URL(fileURLWithPath: next.path), options: [])
+                let data = next.availableSize == 0 ? nil : next.read()
                 subscriber.putNext(data ?? decodedThumbnailData)
             }, error: subscriber.putError, completed: subscriber.putCompletion)
             
@@ -2514,7 +2477,7 @@ public func drawImage(context: CGContext, image: CGImage, orientation: UIImage.O
 }
 
 public func chatMessageImageFile(account: Account, userLocation: MediaResourceUserLocation, fileReference: FileMediaReference, thumbnail: Bool, fetched: Bool = false, autoFetchFullSizeThumbnail: Bool = false) -> Signal<(TransformImageArguments) -> DrawingContext?, NoError> {
-    let signal: Signal<Tuple3<Data?, String?, Bool>, NoError>
+    let signal: Signal<Tuple3<Data?, EngineMediaResource.ResourceData?, Bool>, NoError>
     if thumbnail {
         signal = chatMessageImageFileThumbnailDatas(account: account, userLocation: userLocation, fileReference: fileReference, autoFetchFullSizeThumbnail: true)
     } else {
@@ -2524,7 +2487,7 @@ public func chatMessageImageFile(account: Account, userLocation: MediaResourceUs
     return signal
     |> map { value in
         let thumbnailData = value._0
-        let fullSizePath = value._1
+        let fullSizeResource = value._1
         let fullSizeComplete = value._2
         return { arguments in
             assertNotOnMainThread()
@@ -2542,12 +2505,12 @@ public func chatMessageImageFile(account: Account, userLocation: MediaResourceUs
             
             var fullSizeImage: CGImage?
             var imageOrientation: UIImage.Orientation = .up
-            if let fullSizePath = fullSizePath {
+            if let fullSizeResource {
                 if fullSizeComplete {
                     let options = NSMutableDictionary()
                     options.setValue(max(fittedSize.width * context.scale, fittedSize.height * context.scale) as NSNumber, forKey: kCGImageSourceThumbnailMaxPixelSize as String)
                     options.setValue(true as NSNumber, forKey: kCGImageSourceCreateThumbnailFromImageAlways as String)
-                    if let imageSource = CGImageSourceCreateWithURL(URL(fileURLWithPath: fullSizePath) as CFURL, nil), let image = CGImageSourceCreateThumbnailAtIndex(imageSource, 0, options) {
+                    if let imageSource = mediaImageSource(fullSizeResource.reader()), let image = CGImageSourceCreateThumbnailAtIndex(imageSource, 0, options) {
                         imageOrientation = imageOrientationFromSource(imageSource)
                         fullSizeImage = image
                         if thumbnail {
@@ -2557,7 +2520,7 @@ public func chatMessageImageFile(account: Account, userLocation: MediaResourceUs
                 }
                 
                 if fullSizeImage == nil, fileReference.media.mimeType == "image/jxl" {
-                    if let data = try? Data(contentsOf: URL(fileURLWithPath: fullSizePath), options: [.mappedIfSafe]), let image = decompressImageFromJPEGXL(data: data) {
+                    if let data = fullSizeResource.read(), let image = decompressImageFromJPEGXL(data: data) {
                         fullSizeImage = image.cgImage
                     }
                 }
@@ -2660,7 +2623,7 @@ public func chatMessageImageFile(account: Account, userLocation: MediaResourceUs
 public func instantPageImageFile(account: Account, userLocation: MediaResourceUserLocation, fileReference: FileMediaReference, fetched: Bool = false) -> Signal<(TransformImageArguments) -> DrawingContext?, NoError> {
     return chatMessageFileDatas(account: account, userLocation: userLocation, fileReference: fileReference, progressive: false, fetched: fetched)
     |> map { value in
-        let fullSizePath = value._1
+        let fullSizeResource = value._1
         let fullSizeComplete = value._2
         return { arguments in
             assertNotOnMainThread()
@@ -2673,12 +2636,12 @@ public func instantPageImageFile(account: Account, userLocation: MediaResourceUs
             
             var fullSizeImage: CGImage?
             var imageOrientation: UIImage.Orientation = .up
-            if let fullSizePath = fullSizePath {
+            if let fullSizeResource {
                 if fullSizeComplete {
                     let options = NSMutableDictionary()
                     options.setValue(max(fittedSize.width * context.scale, fittedSize.height * context.scale) as NSNumber, forKey: kCGImageSourceThumbnailMaxPixelSize as String)
                     options.setValue(true as NSNumber, forKey: kCGImageSourceCreateThumbnailFromImageAlways as String)
-                    if let imageSource = CGImageSourceCreateWithURL(URL(fileURLWithPath: fullSizePath) as CFURL, nil), let image = CGImageSourceCreateThumbnailAtIndex(imageSource, 0, options) {
+                    if let imageSource = mediaImageSource(fullSizeResource.reader()), let image = CGImageSourceCreateThumbnailAtIndex(imageSource, 0, options) {
                         imageOrientation = imageOrientationFromSource(imageSource)
                         fullSizeImage = image
                     }
@@ -2722,7 +2685,6 @@ public func svgIconImageFile(account: Account, fileReference: FileMediaReference
     
     return data
     |> map { value in
-        let fullSizePath = value.path
         let fullSizeComplete = value.isComplete
         return { arguments in
             guard let context = DrawingContext(size: arguments.drawingSize, clear: true) else {
@@ -2735,7 +2697,7 @@ public func svgIconImageFile(account: Account, fileReference: FileMediaReference
             var fullSizeImage: UIImage?
             let imageOrientation: UIImage.Orientation = .up
             
-            if fullSizeComplete, let data = try? Data(contentsOf: URL(fileURLWithPath: fullSizePath)) {
+            if fullSizeComplete, let data = value.read() {
                 let renderSize: CGSize
                 if stickToTop {
                     renderSize = .zero
@@ -2777,7 +2739,7 @@ private func avatarGalleryPhotoDatas(account: Account, fileReference: FileMediaR
         |> take(1)
         |> mapToSignal { maybeData -> Signal<Tuple3<Data?, Data?, Bool>, NoError> in
             if maybeData.isComplete {
-                let loadedData: Data? = readMediaFileData(path: maybeData.path, complete: true)
+                let loadedData: Data? = readMediaFileData(path: maybeData.storagePath, complete: true)
                 return .single(Tuple(nil, loadedData, true))
             } else {
                 let decodedThumbnailData = immediateThumbnailData.flatMap(decodeTinyThumbnail)
@@ -2797,7 +2759,7 @@ private func avatarGalleryPhotoDatas(account: Account, fileReference: FileMediaR
                     } else {
                         let fetchedDisposable = fetchedThumbnail.start()
                         let thumbnailDisposable = TelegramEngine(account: account).resources.data(resource: EngineMediaResource(smallestRepresentation.resource), attemptSynchronously: attemptSynchronously).start(next: { next in
-                            subscriber.putNext(next.availableSize == 0 ? nil : try? Data(contentsOf: URL(fileURLWithPath: next.path), options: []))
+                            subscriber.putNext(next.availableSize == 0 ? nil : next.read())
                         }, error: subscriber.putError, completed: subscriber.putCompletion)
                         
                         return ActionDisposable {
@@ -2813,7 +2775,7 @@ private func avatarGalleryPhotoDatas(account: Account, fileReference: FileMediaR
                     fullSizeData = Signal<Tuple2<Data?, Bool>, NoError> { subscriber in
                         let fetchedFullSizeDisposable = fetchedFullSize.start()
                         let fullSizeDisposable = TelegramEngine(account: account).resources.data(resource: EngineMediaResource(largestRepresentation.resource), attemptSynchronously: attemptSynchronously).start(next: { next in
-                            subscriber.putNext(Tuple(next.availableSize == 0 ? nil : readMediaFileData(path: next.path, complete: next.isComplete), next.isComplete))
+                            subscriber.putNext(Tuple(next.availableSize == 0 ? nil : readMediaFileData(path: next.storagePath, complete: next.isComplete), next.isComplete))
                         }, error: subscriber.putError, completed: subscriber.putCompletion)
                         
                         return ActionDisposable {
@@ -2824,7 +2786,7 @@ private func avatarGalleryPhotoDatas(account: Account, fileReference: FileMediaR
                 } else {
                     fullSizeData = TelegramEngine(account: account).resources.data(resource: EngineMediaResource(largestRepresentation.resource))
                     |> map { next -> Tuple2<Data?, Bool> in
-                        return Tuple(next.availableSize == 0 ? nil : readMediaFileData(path: next.path, complete: next.isComplete), next.isComplete)
+                        return Tuple(next.availableSize == 0 ? nil : readMediaFileData(path: next.storagePath, complete: next.isComplete), next.isComplete)
                     }
                 }
                 
@@ -2980,7 +2942,7 @@ public func chatWebFileImage(account: Account, file: TelegramMediaWebFile) -> Si
             var imageOrientation: UIImage.Orientation = .up
             if fullSizeData.isComplete {
                 var sourceSize = CGSize()
-                if let imageSource = CGImageSourceCreateWithURL(URL(fileURLWithPath: fullSizeData.path) as CFURL, nil), let decoded = webFileDisplayDecodedImage(imageSource: imageSource, boundingSize: arguments.drawingRect.size, scale: arguments.scale) {
+                if let imageSource = mediaImageSource(fullSizeData.reader()), let decoded = webFileDisplayDecodedImage(imageSource: imageSource, boundingSize: arguments.drawingRect.size, scale: arguments.scale) {
                     imageOrientation = decoded.orientation
                     fullSizeImage = decoded.image
                     sourceSize = decoded.sourceSize
@@ -3041,7 +3003,7 @@ public func albumArtThumbnailData(engine: TelegramEngine, thumbnail: ExternalMus
     )
     |> mapToSignal { data in
         if data.isComplete {
-            let loadedData: Data? = readMediaFileData(path: data.path, complete: true)
+            let loadedData: Data? = readMediaFileData(path: data.storagePath, complete: true)
             return .single(loadedData)
         } else {
             return .single(nil)
@@ -3065,7 +3027,7 @@ private func albumArtFullSizeDatas(engine: TelegramEngine, file: FileMediaRefere
     |> take(1)
     |> mapToSignal { data in
         if data.isComplete {
-            let loadedData: Data? = readMediaFileData(path: data.path, complete: true)
+            let loadedData: Data? = readMediaFileData(path: data.storagePath, complete: true)
             return .single(Tuple(nil, loadedData, true))
         } else {
             return combineLatest(
@@ -3086,10 +3048,10 @@ private func albumArtFullSizeDatas(engine: TelegramEngine, file: FileMediaRefere
             )
             |> mapToSignal { thumbnail, fullSize in
                 if fullSize.isComplete {
-                    let loadedData: Data? = readMediaFileData(path: fullSize.path, complete: true)
+                    let loadedData: Data? = readMediaFileData(path: fullSize.storagePath, complete: true)
                     return .single(Tuple(nil, loadedData, true))
                 } else if thumbnail.isComplete {
-                    let loadedData: Data? = readMediaFileData(path: thumbnail.path, complete: true)
+                    let loadedData: Data? = readMediaFileData(path: thumbnail.storagePath, complete: true)
                     return .single(Tuple(loadedData, nil, false))
                 } else {
                     return .single(Tuple(nil, nil, false))
@@ -3154,7 +3116,7 @@ public func playerAlbumArt(engine: TelegramEngine, fileReference: FileMediaRefer
         |> then(
             postbox.mediaBox.cachedResourceRepresentation(fileReference.media.resource, representation: CachedAlbumArtworkRepresentation(size: size), complete: false, fetch: true)
             |> map { data -> Data? in
-                if data.complete, let fileData = try? Data(contentsOf: URL(fileURLWithPath: data.path), options: .mappedRead) {
+                if data.complete, let fileData = data.read() {
                     return fileData
                 } else {
                     return nil
@@ -3174,7 +3136,7 @@ public func playerAlbumArt(engine: TelegramEngine, fileReference: FileMediaRefer
         return Signal<Data?, NoError> { subscriber in
             let fetchedDisposable = fetchedThumbnail.start()
             let thumbnailDisposable = postbox.mediaBox.resourceData(thumbnailResource, attemptSynchronously: attemptSynchronously).start(next: { next in
-                subscriber.putNext(next.size == 0 ? nil : try? Data(contentsOf: URL(fileURLWithPath: next.path), options: []))
+                subscriber.putNext(next.size == 0 ? nil : next.read())
             }, error: subscriber.putError, completed: subscriber.putCompletion)
 
             return ActionDisposable {

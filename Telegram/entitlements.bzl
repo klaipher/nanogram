@@ -2,6 +2,12 @@ def _plist_key(key, value):
     return "<key>%s</key>\n%s\n" % (key, value)
 
 def extension_entitlements(team_id, bundle_id, suffix, extras = []):
+    session = []
+    if suffix in ["Share", "Widget", "SiriIntents", "NotificationService"]:
+        session = [_plist_key(
+            "keychain-access-groups",
+            "<array>\n    <string>%s.%s.%s</string>\n    <string>%s.%s.sessions</string>\n</array>" % (team_id, bundle_id, suffix, team_id, bundle_id),
+        )]
     return "".join([
         _plist_key(
             "com.apple.security.application-groups",
@@ -11,7 +17,7 @@ def extension_entitlements(team_id, bundle_id, suffix, extras = []):
             "application-identifier",
             "<string>%s.%s.%s</string>" % (team_id, bundle_id, suffix),
         ),
-    ] + extras)
+    ] + session + extras)
 
 def enhanced_security_fragment():
     return "".join([

@@ -17,6 +17,28 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
   biometric state on the authenticating context and require a valid matching state. Bound sound
   imports, release the original security scope and clean temporary files. Handle missing images
   from camera and editor generators.
+- Protected account recovery (02e1b7920). Stop before resetting passcode and wallet credentials when
+  the snapshot is inaccessible or missing alongside existing account directories. Check directories
+  only on a candidate fresh install.
+
+- iOS recovery and media policy (c3943d7c5). Offer a separate profile after a confirmed missing
+  session key. Verify the same missing item again before swapping directories and retain the old files.
+  Keep new media under iOS Data Protection, read previously encrypted media without converting the cache,
+  and read images, stickers, HLS data, avatars and previews directly. Route image decoding through ImageIO
+  range requests. Keep session rows, snapshots and SQLCipher protection in place.
+
+- Session and media protection (bec0fb9e2). Reserve the device-only session access group for the iOS app
+  and four account clients. Stop importing future-login tokens from iCloud. Validate keyed MTProto archives
+  with NSSecureCoding. Retire the file-key writer. Verify SQLCipher conversion before completing enrollment.
+  Derive per-account MediaBox keys, migrate older files in the background and provide encrypted video ranges to
+  AVFoundation. Expose the same authenticated file format to Mac Direct, Mac App Store and Share. Verify
+  deployment with the signed-device matrix in docs/passcode.md before release.
+
+- iOS session storage (9e681005b). The app adopts the existing database key and a new AES-GCM key into a
+  non-synchronizing, device-only Keychain item. Encrypt account snapshots, login tokens and Postbox keychain
+  rows. Request SQLCipher conversion on owner open. Extensions use the same protected storage after adoption.
+  A lost device key can require a fresh sign-in. Signed-device migration, push and performance tests are pending.
+
 - Shared HTTP lifetime (90e43999d). One locked handoff transfers the subscriber to the URLSession
   completion or releases it on cancellation. Avoid staging a file after disposal won the race.
   The lock protects the transfer only. Network work and callbacks run outside it.

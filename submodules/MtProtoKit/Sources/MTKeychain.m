@@ -3,14 +3,14 @@
 @implementation MTDeprecated
 
 + (id)unarchiveDeprecatedWithData:(NSData *)data {
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    // Older video edit adjustments store geometry as NSValue and their tools
+    // as nested Foundation dictionaries. Never accept application classes here.
+    NSSet<Class> *classes = [NSSet setWithObjects:[NSDictionary class], [NSArray class], [NSString class], [NSNumber class], [NSValue class], [NSData class], [NSNull class], nil];
     @try {
-        return [NSKeyedUnarchiver unarchiveObjectWithData:data];
-    } @catch(NSException *e) {
+        return [NSKeyedUnarchiver unarchivedObjectOfClasses:classes fromData:data error:NULL];
+    } @catch (__unused NSException *exception) {
         return nil;
     }
-#pragma clang diagnostic pop
 }
 
 @end

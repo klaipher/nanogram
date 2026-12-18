@@ -54,15 +54,18 @@ class ExtensionEntitlementTests(unittest.TestCase):
     def entitlements(self, suffix, **kwargs):
         return plist_of(self.bzl['extension_entitlements'](TEAM, BUNDLE, suffix, **kwargs))
 
-    def test_extension_gets_only_the_app_group_and_its_own_identifier(self):
-        plist = self.entitlements('Widget')
-        self.assertEqual(plist, {
-            'com.apple.security.application-groups': [GROUP],
-            'application-identifier': TEAM + '.' + BUNDLE + '.Widget',
-        })
+    def test_only_account_extensions_share_the_session_group(self):
+        private_group = TEAM + '.' + BUNDLE
+        for suffix in ('NotificationService', 'Share', 'Widget', 'SiriIntents'):
+            plist = self.entitlements(suffix)
+            identifier = private_group + '.' + suffix
+            self.assertEqual(plist['application-identifier'], identifier)
+            self.assertEqual(plist['com.apple.security.application-groups'], [GROUP])
+            self.assertEqual(plist.get(KEYCHAIN), [identifier, private_group + '.sessions'])
+            self.assertNotIn(private_group, plist[KEYCHAIN])
 
-    def test_no_extension_inherits_a_keychain_group(self):
-        for suffix in ('NotificationService', 'Share', 'Widget', 'SiriIntents', 'BroadcastUpload'):
+    def test_broadcast_and_unknown_extensions_get_no_session_group(self):
+        for suffix in ('BroadcastUpload', 'Unregistered'):
             self.assertNotIn(KEYCHAIN, self.entitlements(suffix))
 
     def test_extra_fragments_are_added_after_the_base_keys(self):

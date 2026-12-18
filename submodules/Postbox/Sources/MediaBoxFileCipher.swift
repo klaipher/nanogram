@@ -5,12 +5,15 @@ public struct MediaBoxEncryptionKey: Equatable {
     public let id: UInt32
     public let key: Data
 
-    public init?(id: UInt32, key: Data) {
+    public let readExistingOnly: Bool
+
+    public init?(id: UInt32, key: Data, readExistingOnly: Bool = false) {
         if key.count != 32 {
             return nil
         }
         self.id = id
         self.key = key
+        self.readExistingOnly = readExistingOnly
     }
 }
 

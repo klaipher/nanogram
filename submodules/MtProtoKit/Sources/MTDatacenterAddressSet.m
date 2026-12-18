@@ -4,6 +4,10 @@
 
 @implementation MTDatacenterAddressSet
 
++ (BOOL)supportsSecureCoding {
+    return YES;
+}
+
 - (instancetype)initWithAddressList:(NSArray *)addressList
 {
     self = [super init];
@@ -19,7 +23,12 @@
     self = [super init];
     if (self != nil)
     {
-        _addressList = [aDecoder decodeObjectForKey:@"addressList"];
+        _addressList = [aDecoder decodeObjectOfClasses:[NSSet setWithObjects:[NSArray class], [MTDatacenterAddress class], nil] forKey:@"addressList"];
+        for (id address in _addressList) {
+            if (![address isKindOfClass:[MTDatacenterAddress class]]) {
+                return nil;
+            }
+        }
     }
     return self;
 }

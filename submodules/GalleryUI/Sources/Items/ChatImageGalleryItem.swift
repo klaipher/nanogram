@@ -1002,7 +1002,7 @@ final class ChatImageGalleryItemNode: ZoomableContentGalleryItemNode {
             } else {
                 let _ = (chatMessageFileDatas(account: context.account, userLocation: userLocation, fileReference: fileReference, progressive: false, fetched: true)
                 |> mapToSignal { value -> Signal<UIImage?, NoError> in
-                    if value._2, let path = value._1, let data = try? Data(contentsOf: URL(fileURLWithPath: path)) {
+                    if value._2, let data = value._1?.read() {
                         return .single(UIImage(data: data))
                     }
                     return .complete()

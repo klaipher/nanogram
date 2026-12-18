@@ -4,6 +4,10 @@
 
 @implementation MTTransportSchemeStats
 
++ (BOOL)supportsSecureCoding {
+    return YES;
+}
+
 - (instancetype)initWithLastFailureTimestamp:(int32_t)lastFailureTimestamp lastResponseTimestamp:(int32_t)lastResponseTimestamp {
     self = [super init];
     if (self != nil) {

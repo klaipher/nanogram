@@ -565,7 +565,7 @@ public class ChatMessageRichDataBubbleContentNode: ChatMessageBubbleContentNode 
             shouldAutoplayVideo: { file in
                 let enabled = file.isAnimated ? policyContext.sharedContext.energyUsageSettings.autoplayGif : policyContext.sharedContext.energyUsageSettings.autoplayVideo
                 guard enabled else { return false }
-                return policyContext.engine.resources.completedResourcePath(id: EngineMediaResource.Id(file.resource.id)) != nil
+                return policyContext.engine.resources.completedResourceStoragePath(id: EngineMediaResource.Id(file.resource.id)) != nil
             },
             wallpaperBackgroundNode: { [weak self] in
                 return self?.item?.controllerInteraction.presentationContext.backgroundNode

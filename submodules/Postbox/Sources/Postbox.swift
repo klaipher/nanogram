@@ -1996,6 +1996,11 @@ public func openPostbox(basePath: String, seedConfiguration: SeedConfiguration, 
     let queue = Postbox.sharedQueue
     return Signal { subscriber in
         queue.async {
+            if encryptionParameters.sessionProtection == nil && ValueBoxEncryptionParameters.requiresSessionProtection(basePath: basePath) {
+                subscriber.putNext(.error)
+                subscriber.putCompletion()
+                return
+            }
             postboxLog("openPostbox, basePath: \(basePath), useCopy: \(useCopy)")
 
             let _ = try? FileManager.default.createDirectory(atPath: basePath, withIntermediateDirectories: true, attributes: nil)
@@ -2144,7 +2149,15 @@ public func openPostbox(basePath: String, seedConfiguration: SeedConfiguration, 
                 let endTime = CFAbsoluteTimeGetCurrent()
                 postboxLog("Postbox load took \((endTime - startTime) * 1000.0) ms")
                 
-                let mediaEncryptionKey = postboxMediaEncryptionKey(metadataTable: metadataTable, valueBox: valueBox, canCreate: isMainProcess && !isReadOnly && !isTemporary && !useCopy)
+                let account = URL(fileURLWithPath: basePath).deletingLastPathComponent().lastPathComponent
+                if let protection = encryptionParameters.sessionProtection {
+                    guard KeychainTable.prepareProtection(valueBox: valueBox, account: account, protection: protection, readOnly: isReadOnly) else {
+                        subscriber.putNext(.error)
+                        return
+                    }
+                }
+                let mediaEncryptionKey = encryptionParameters.sessionProtection?.sessionMediaKey(scope: account)
+                    ?? postboxMediaEncryptionKey(metadataTable: metadataTable, valueBox: valueBox, canCreate: isMainProcess && !isReadOnly && !isTemporary && !useCopy)
                 
                 subscriber.putNext(.postbox(Postbox(queue: queue, basePath: basePath, seedConfiguration: seedConfiguration, valueBox: valueBox, timestampForAbsoluteTimeBasedOperations: timestampForAbsoluteTimeBasedOperations, isMainProcess: isMainProcess, isTemporary: isTemporary, tempDir: tempDir, useCaches: useCaches, mediaEncryptionKey: mediaEncryptionKey)))
 

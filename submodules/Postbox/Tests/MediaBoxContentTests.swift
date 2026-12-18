@@ -126,6 +126,59 @@ final class MediaBoxContentTests: XCTestCase {
         XCTAssertNil(MediaBoxContent.read(path: self.basePath + "/missing"))
     }
 
+    #if os(iOS)
+    func testURLOnlyConsumerReceivesAProtectedCopy() throws {
+        let data = MediaBoxContentTests.payload(40_000)
+        let (box, stored) = self.storeEncrypted(data)
+        let resource = try XCTUnwrap(self.completeResourceData(box, "resource"))
+        XCTAssertEqual(resource.storagePath, stored)
+        let copy = resource.path
+        XCTAssertNotEqual(copy, stored)
+        XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: copy)), data)
+        XCTAssertTrue(self.hasHeader(stored))
+        MediaBoxPlaintextLeaseStore.shared.purge(sourcePaths: [stored])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: copy))
+    }
+    #endif
+
+    func testReadCompatibilityDoesNotEnrollNewMediaOrMigrateOldFiles() throws {
+        let bytes = MediaBoxContentTests.payload(10_000)
+        let key = MediaBoxContentTests.key(1, 1)
+        let compatibility = try XCTUnwrap(MediaBoxEncryptionKey(id: key.id, key: key.key, readExistingOnly: true))
+        let fresh = self.makeMediaBox(name: "fresh", key: nil, encryptWrites: false)
+        fresh.configureEncryption(key: compatibility)
+        XCTAssertFalse(fresh.isEncryptionConfigured)
+        XCTAssertFalse(fresh.encryptWrites)
+        let (writer, oldPath) = self.storeEncrypted(bytes)
+        let before = try Data(contentsOf: URL(fileURLWithPath: oldPath))
+        let reader = MediaBox(basePath: writer.basePath, isMainProcess: false)
+        self.mediaBoxes.append(reader)
+        reader.configureEncryption(key: compatibility)
+        XCTAssertFalse(reader.encryptWrites)
+        XCTAssertEqual(MediaBoxContent.read(path: oldPath), bytes)
+        let newID = MediaResourceId("new-photo")
+        reader.storeResourceData(newID, data: bytes, synchronous: true)
+        let newPath = try XCTUnwrap(reader.completedResourceStoragePath(id: newID))
+        XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: newPath)), bytes)
+        XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: oldPath)), before)
+        XCTAssertEqual(reader.cachedImageData("new-avatar", representationId: "a.png") { bytes }, bytes)
+        XCTAssertEqual(reader.cachedImageData("new-avatar", representationId: "a.png") { nil }, bytes)
+    }
+
+    func testImageCacheMissThenHitUsesEncryptedBytesWithoutALease() {
+        let box = self.makeMediaBox(key: MediaBoxContentTests.key(1, 1), encryptWrites: true)
+        let bytes = MediaBoxContentTests.payload(4096)
+        let path = box.cachedRepresentationStoragePathForId("photo", representationId: "avatar.png", keepDuration: .shortLived)
+        XCTAssertEqual(box.cachedImageData("photo", representationId: "avatar.png") { bytes }, bytes)
+        XCTAssertTrue(self.hasHeader(path))
+        XCTAssertEqual(box.cachedImageData("photo", representationId: "avatar.png") {
+            XCTFail("An existing avatar must not be rendered again")
+            return nil
+        }, bytes)
+        XCTAssertEqual(MediaBoxContent.read(path: path), bytes)
+        XCTAssertNil(box.cachedImageData("missing", representationId: "avatar.png") { nil })
+    }
+
     func testAKeylessBoxNeverHandsOutCiphertext() {
         let data = MediaBoxContentTests.payload(5000)
         let (_, path) = self.storeEncrypted(data)
