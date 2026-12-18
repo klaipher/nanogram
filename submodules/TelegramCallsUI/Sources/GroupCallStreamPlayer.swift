@@ -453,7 +453,7 @@ final class GroupCallStreamPlayer {
         self.holes = self.holes.filter { $0 + BroadcastLivePosition.partDurationMs > positionMs - 2000 }
         if let target = GroupCallStreamPlayer.holeSkipTarget(positionMs: positionMs, isPlaying: isPlaying, holes: self.holes, partTimestampsMs: self.source.partTimestampsMs) {
             self.holes = self.holes.filter { $0 >= target }
-            self.player.seek(timestamp: Double(target) / 1000.0, play: true)
+            self.setPosition(target)
         }
     }
 

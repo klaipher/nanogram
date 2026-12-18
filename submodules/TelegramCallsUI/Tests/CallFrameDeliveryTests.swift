@@ -28,6 +28,23 @@ final class CallFrameDeliveryTests: XCTestCase {
         XCTAssertEqual(pending.bytes, 0)
     }
 
+    func testSeekingInvalidatesWorkAndStopSurvivesAnotherSeek() {
+        var pending = StreamPreviews<Int>()
+        pending.append(1, pts: 10, bytes: 100)
+        let generation = pending.generation
+        pending.reset()
+        XCTAssertNotEqual(generation, pending.generation)
+        XCTAssertNil(pending.take(at: 11))
+        XCTAssertEqual(pending.bytes, 0)
+        pending.append(2, pts: 15, bytes: 100)
+        XCTAssertEqual(pending.take(at: 15), 2)
+        pending.reset(stop: true)
+        pending.reset()
+        pending.append(3, pts: 16, bytes: 100)
+        XCTAssertNil(pending.take(at: 16))
+        XCTAssertEqual(pending.bytes, 0)
+    }
+
     func testStreamResetAndBudgetRejectOldFrames() {
         var pending = StreamPreviews<Int>()
         pending.append(1, pts: 51, bytes: 100)
