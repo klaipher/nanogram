@@ -40,7 +40,7 @@ public func peerAvatarImageData(postbox: Postbox, peerReference: PeerReference?,
         |> take(1)
         |> mapToSignal { maybeData -> Signal<(Data, PeerAvatarImageType)?, NoError> in
             if maybeData.complete {
-                if let data = try? Data(contentsOf: URL(fileURLWithPath: maybeData.path)) {
+                if let data = maybeData.read() {
                     return .single((data, .complete))
                 } else {
                     return .single(nil)
@@ -55,7 +55,7 @@ public func peerAvatarImageData(postbox: Postbox, peerReference: PeerReference?,
 
                     let resourceDataDisposable = resourceData.start(next: { data in
                         if data.complete {
-                            if let dataValue = try? Data(contentsOf: URL(fileURLWithPath: maybeData.path)) {
+                            if let dataValue = maybeData.read() {
                                 subscriber.putNext((dataValue, .complete))
                             } else {
                                 subscriber.putNext(nil)
@@ -258,7 +258,7 @@ public func prewarmPeerAvatarImages(postbox: Postbox, peers: [(peer: EnginePeer,
         |> take(1)
         |> deliverOn(queue)
         disposable.add(signal.start(next: { resourceData in
-            guard resourceData.complete, let data = try? Data(contentsOf: URL(fileURLWithPath: resourceData.path)) else {
+            guard resourceData.complete, let data = resourceData.read() else {
                 return
             }
             let input: (Data, PeerAvatarImageType)? = (data, .complete)

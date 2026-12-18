@@ -1383,7 +1383,7 @@ func avatarViewLettersImage(size: CGSize, peer: Peer, availableReplyColors: Engi
 }
 
 private func avatarImage(path: String?, peer: Peer, availableReplyColors: EngineAvailableColorOptions, size: CGSize, style: AvatarClipStyle) -> UIImage {
-    if let path = path, let image = UIImage(contentsOfFile: path), let roundImage = avatarRoundImage(size: size, source: image, style: style) {
+    if let path, let bytes = MediaBoxContent.read(path: path), let image = UIImage(data: bytes), let roundImage = avatarRoundImage(size: size, source: image, style: style) {
         return roundImage
     } else {
         return avatarViewLettersImage(size: size, peer: peer, availableReplyColors: availableReplyColors)!
@@ -1470,66 +1470,24 @@ private func mapPeersToFriends(accountId: AccountRecordId, accountPeerId: PeerId
                 isForum = true
             }
             
+            let size = CGSize(width: 50, height: 50)
+            let style: AvatarClipStyle = isForum ? .roundedRect : .round
             if peer.id == accountPeerId {
-                let cachedPath = mediaBox.cachedRepresentationPathForId("savedMessagesAvatar50x50", representationId: "intents.png", keepDuration: .shortLived)
-                if let _ = fileSize(cachedPath) {
-                    do {
-                        let data = try Data(contentsOf: URL(fileURLWithPath: cachedPath), options: .alwaysMapped)
-                        profileImage = INImage(imageData: data)
-                    } catch {
-                    }
-                } else {
-                    let image = savedMessagesImage(size: CGSize(width: 50.0, height: 50.0))
-                    if let data = image?.pngData() {
-                        let _ = try? data.write(to: URL(fileURLWithPath: cachedPath), options: .atomic)
-                    }
-                    do {
-                        let data = try Data(contentsOf: URL(fileURLWithPath: cachedPath), options: .alwaysMapped)
-                        profileImage = INImage(imageData: data)
-                    } catch {
-                    }
-                }
-            } else if let resource = smallestImageRepresentation(peer.profileImageRepresentations)?.resource, let path = mediaBox.completedResourcePath(resource) {
-                let cachedPath = mediaBox.cachedRepresentationPathForId(resource.id.stringRepresentation, representationId: "intents.png", keepDuration: .shortLived)
-                if let _ = fileSize(cachedPath) {
-                    do {
-                        let data = try Data(contentsOf: URL(fileURLWithPath: cachedPath), options: .alwaysMapped)
-                        profileImage = INImage(imageData: data)
-                    } catch {
-                    }
-                } else {
-                    let image = avatarImage(path: path, peer: peer, availableReplyColors: availableReplyColors, size: CGSize(width: 50.0, height: 50.0), style: isForum ? .roundedRect : .round)
-                    if let data = image.pngData() {
-                        let _ = try? data.write(to: URL(fileURLWithPath: cachedPath), options: .atomic)
-                    }
-                    do {
-                        let data = try Data(contentsOf: URL(fileURLWithPath: cachedPath), options: .alwaysMapped)
-                        profileImage = INImage(imageData: data)
-                    } catch {
-                    }
-                }
+                profileImage = mediaBox.cachedImageData("savedMessagesAvatar50x50", representationId: "intents.png") {
+                    savedMessagesImage(size: size)?.pngData()
+                }.map { INImage(imageData: $0) }
+            } else if let resource = smallestImageRepresentation(peer.profileImageRepresentations)?.resource, let path = mediaBox.completedResourceStoragePath(resource) {
+                profileImage = mediaBox.cachedImageData(resource.id.stringRepresentation, representationId: "intents.png") {
+                    avatarImage(path: path, peer: peer, availableReplyColors: availableReplyColors, size: size, style: style).pngData()
+                }.map { INImage(imageData: $0) }
             }
             if profileImage == nil {
-                let cachedPath = mediaBox.cachedRepresentationPathForId(intentsLettersAvatarCacheKey(letters: peer.displayLetters, gradientIndex: intentsAvatarGradientIndex(peer: peer, availableReplyColors: availableReplyColors)), representationId: "intents.png", keepDuration: .shortLived)
-                if let _ = fileSize(cachedPath) {
-                    do {
-                        let data = try Data(contentsOf: URL(fileURLWithPath: cachedPath), options: .alwaysMapped)
-                        profileImage = INImage(imageData: data)
-                    } catch {
-                    }
-                } else {
-                    let image = avatarImage(path: nil, peer: peer, availableReplyColors: availableReplyColors, size: CGSize(width: 50.0, height: 50.0), style: isForum ? .roundedRect : .round)
-                    if let data = image.pngData() {
-                        let _ = try? data.write(to: URL(fileURLWithPath: cachedPath), options: .atomic)
-                    }
-                    do {
-                        let data = try Data(contentsOf: URL(fileURLWithPath: cachedPath), options: .alwaysMapped)
-                        profileImage = INImage(imageData: data)
-                    } catch {
-                    }
-                }
+                let id = intentsLettersAvatarCacheKey(letters: peer.displayLetters, gradientIndex: intentsAvatarGradientIndex(peer: peer, availableReplyColors: availableReplyColors))
+                profileImage = mediaBox.cachedImageData(id, representationId: "intents.png") {
+                    avatarImage(path: nil, peer: peer, availableReplyColors: availableReplyColors, size: size, style: style).pngData()
+                }.map { INImage(imageData: $0) }
             }
-            
+
             var displayTitle = peer.debugDisplayTitle
             if peer.id == accountPeerId {
                 displayTitle = WidgetPresentationData.getForExtension().chatSavedMessages

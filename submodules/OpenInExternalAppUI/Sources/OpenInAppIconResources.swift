@@ -97,7 +97,7 @@ private func openInAppIconData(engine: TelegramEngine, appIcon: OpenInAppIconRes
     return appIconResource
     |> map { data -> Data? in
         if data.isComplete {
-            let loadedData: Data? = try? Data(contentsOf: URL(fileURLWithPath: data.path), options: [])
+            let loadedData: Data? = data.read()
             return loadedData
         } else {
             return nil

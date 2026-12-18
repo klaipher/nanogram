@@ -9,7 +9,6 @@ import Display
 import FastBlur
 import MozjpegBinding
 import Accelerate
-import ManagedFile
 
 private func adjustSaturationInContext(context: DrawingContext, saturation: CGFloat) {
     var buffer = vImage_Buffer()
@@ -72,31 +71,31 @@ private func generateBlurredThumbnail(image: UIImage, adjustSaturation: Bool = f
     return thumbnailContext.generateImage()
 }
 
-private func storeImage(context: DrawingContext, mediaBox: MediaBox, resourceId: MediaResourceId, imageType: DirectMediaImageCache.ImageType) -> UIImage? {
-    let representationId: String
-    switch imageType {
-    case .blurredThumbnail:
-        representationId = "blurred32"
-    case let .square(width, aspectRatio):
-        if aspectRatio == 1.0 {
-            representationId = "shm\(width)"
-        } else {
-            representationId = "shm\(width)-\(aspectRatio)"
+private extension DirectMediaImageCache.ImageType {
+    var cacheIdentifier: String {
+        let representationId: String
+        switch self {
+        case .blurredThumbnail:
+            representationId = "blurred32"
+        case let .square(width, aspectRatio):
+            if aspectRatio == 1.0 {
+                representationId = "shm\(width)"
+            } else {
+                representationId = "shm\(width)-\(aspectRatio)"
+            }
         }
+        return representationId
     }
-    let path = mediaBox.cachedRepresentationPathForId(resourceId.stringRepresentation, representationId: representationId, keepDuration: .general)
-    
+}
+
+private func storeImage(context: DrawingContext, mediaBox: MediaBox, resourceId: MediaResourceId, imageType: DirectMediaImageCache.ImageType) -> UIImage? {
+    let representationId = imageType.cacheIdentifier
     if context.size.width <= 70.0 && context.size.height <= 70.0 {
-        guard let file = ManagedFile(queue: nil, path: path, mode: .readwrite) else {
+        guard context.size.width > 0, context.size.height > 0 else {
             return nil
         }
-        var header: UInt32 = 0xcaf2
-        let _ = file.write(&header, count: 4)
-        var width: UInt16 = UInt16(context.size.width)
-        let _ = file.write(&width, count: 2)
-        var height: UInt16 = UInt16(context.size.height)
-        let _ = file.write(&height, count: 2)
-
+        let width = UInt16(context.size.width)
+        let height = UInt16(context.size.height)
         var source = vImage_Buffer()
         source.width = UInt(context.size.width)
         source.height = UInt(context.size.height)
@@ -108,30 +107,30 @@ private func storeImage(context: DrawingContext, mediaBox: MediaBox, resourceId:
         target.height = UInt(context.size.height)
         target.rowBytes = Int(context.size.width) * 2
         let targetLength = Int(target.height) * target.rowBytes
-        let targetData = malloc(targetLength)!
-        defer {
-            free(targetData)
+        // Preserve the existing RGB565 layout. Convert straight into the
+        // payload after its eight-byte header, then store the whole record once.
+        var bytes = Data(count: 8 + targetLength)
+        let converted = bytes.withUnsafeMutableBytes { destination -> Bool in
+            guard let base = destination.baseAddress else {
+                return false
+            }
+            destination.storeBytes(of: UInt32(0xcaf2).littleEndian, as: UInt32.self)
+            destination.storeBytes(of: width.littleEndian, toByteOffset: 4, as: UInt16.self)
+            destination.storeBytes(of: height.littleEndian, toByteOffset: 6, as: UInt16.self)
+            target.data = base.advanced(by: 8)
+            return vImageConvert_BGRA8888toRGB565(&source, &target, vImage_Flags(kvImageDoNotTile)) == kvImageNoError
         }
-        target.data = targetData
-
-        vImageConvert_BGRA8888toRGB565(&source, &target, vImage_Flags(kvImageDoNotTile))
-
-        let _ = file.write(targetData, count: targetLength)
-        DiskWriteAccounting.shared.add(DiskWriteCategory.directMediaImageCache, bytes: targetLength)
-        if let pathData = path.data(using: .utf8), let size = file.getSize() {
-            mediaBox.cacheStorageBox.update(id: pathData, size: size)
+        if converted {
+            mediaBox.storeCachedResourceRepresentation(resourceId.stringRepresentation, representationId: representationId, keepDuration: .general, data: bytes)
+            DiskWriteAccounting.shared.add(DiskWriteCategory.directMediaImageCache, bytes: bytes.count)
         }
-
         return context.generateImage()
     } else {
         guard let image = context.generateImage(), let resultData = image.jpegData(compressionQuality: 0.7) else {
             return nil
         }
-        let _ = try? resultData.write(to: URL(fileURLWithPath: path))
+        mediaBox.storeCachedResourceRepresentation(resourceId.stringRepresentation, representationId: representationId, keepDuration: .general, data: resultData)
         DiskWriteAccounting.shared.add(DiskWriteCategory.directMediaImageCache, bytes: resultData.count)
-        if let pathData = path.data(using: .utf8) {
-            mediaBox.cacheStorageBox.update(id: pathData, size: Int64(resultData.count))
-        }
         return image
     }
 }
@@ -188,13 +187,18 @@ private func loadImage(data: Data) -> UIImage? {
                 data.copyBytes(to: height.baseAddress!.assumingMemoryBound(to: UInt8.self), from: (4 + 2) ..< (4 + 2 + 2))
             })
 
+            guard width > 0, height > 0, data.count >= 8 + Int(width) * Int(height) * 2 else {
+                return nil
+            }
             return data.withUnsafeBytes { data -> UIImage? in
-                let sourceBytes = data.baseAddress!
+                guard let sourceBytes = data.baseAddress else {
+                    return nil
+                }
 
                 var source = vImage_Buffer()
                 source.width = UInt(width)
                 source.height = UInt(height)
-                source.rowBytes = Int(width * 2)
+                source.rowBytes = Int(width) * 2
                 source.data = UnsafeMutableRawPointer(mutating: sourceBytes.advanced(by: 4 + 2 + 2))
 
                 guard let context = DrawingContext(size: CGSize(width: CGFloat(width), height: CGFloat(height)), scale: 1.0, opaque: true, clear: false) else {
@@ -245,19 +249,13 @@ public final class DirectMediaImageCache {
         self.account = account
     }
 
-    private func getCachePath(resourceId: MediaResourceId, imageType: ImageType) -> String {
-        let representationId: String
-        switch imageType {
-        case .blurredThumbnail:
-            representationId = "blurred32"
-        case let .square(width, aspectRatio):
-            if aspectRatio == 1.0 {
-                representationId = "shm\(width)"
-            } else {
-                representationId = "shm\(width)-\(aspectRatio)"
-            }
+    private func getCacheData(resourceId: MediaResourceId, imageType: ImageType) -> Data? {
+        let box = self.account.postbox.mediaBox
+        let path = box.cachedRepresentationStoragePathForId(resourceId.stringRepresentation, representationId: imageType.cacheIdentifier, keepDuration: .general)
+        guard case let .reader(reader) = box.contentReader(path: path) else {
+            return nil
         }
-        return TelegramEngine(account: self.account).resources.cachedRepresentationPath(id: resourceId.stringRepresentation, representationId: representationId, keepDuration: .general)
+        return reader.readAll()
     }
 
     private func getLoadSignal(width: Int, aspectRatio: CGFloat, userLocation: MediaResourceUserLocation, userContentType: MediaResourceUserContentType, resource: MediaResourceReference, resourceSizeLimit: Int64) -> Signal<UIImage?, NoError>? {
@@ -286,7 +284,7 @@ public final class DirectMediaImageCache {
                 }
                 |> take(1)
                 |> map { data -> Data? in
-                    return try? Data(contentsOf: URL(fileURLWithPath: data.path))
+                    return data.read()
                 }
             }
 
@@ -385,18 +383,18 @@ public final class DirectMediaImageCache {
         var resultImage: UIImage?
         for otherWidth in possibleWidths.reversed() {
             if otherWidth == width {
-                if let data = try? Data(contentsOf: URL(fileURLWithPath: self.getCachePath(resourceId: resource.resource.resource.id, imageType: .square(width: otherWidth, aspectRatio: aspectRatio)))), let image = loadImage(data: data) {
+                if let data = self.getCacheData(resourceId: resource.resource.resource.id, imageType: .square(width: otherWidth, aspectRatio: aspectRatio)), let image = loadImage(data: data) {
                     return GetMediaResult(image: image, blurredImage: blurredImage, loadSignal: nil)
                 }
             } else {
-                if let data = try? Data(contentsOf: URL(fileURLWithPath: self.getCachePath(resourceId: resource.resource.resource.id, imageType: .square(width: otherWidth, aspectRatio: aspectRatio)))), let image = loadImage(data: data) {
+                if let data = self.getCacheData(resourceId: resource.resource.resource.id, imageType: .square(width: otherWidth, aspectRatio: aspectRatio)), let image = loadImage(data: data) {
                     resultImage = image
                 }
             }
         }
 
         if resultImage == nil {
-            if let data = try? Data(contentsOf: URL(fileURLWithPath: self.getCachePath(resourceId: resource.resource.resource.id, imageType: .blurredThumbnail))), let image = loadImage(data: data) {
+            if let data = self.getCacheData(resourceId: resource.resource.resource.id, imageType: .blurredThumbnail), let image = loadImage(data: data) {
                 resultImage = image
             } else if let data = immediateThumbnailData.flatMap(decodeTinyThumbnail), let image = loadImage(data: data) {
                 if let blurredImageValue = generateBlurredThumbnail(image: image) {
@@ -484,18 +482,18 @@ public final class DirectMediaImageCache {
         var resultImage: UIImage?
         for otherWidth in possibleWidths.reversed() {
             if otherWidth == width {
-                if let data = try? Data(contentsOf: URL(fileURLWithPath: self.getCachePath(resourceId: resource.resource.resource.id, imageType: .square(width: otherWidth, aspectRatio: aspectRatio)))), let image = loadImage(data: data) {
+                if let data = self.getCacheData(resourceId: resource.resource.resource.id, imageType: .square(width: otherWidth, aspectRatio: aspectRatio)), let image = loadImage(data: data) {
                     return GetMediaResult(image: image, blurredImage: blurredImage, loadSignal: nil)
                 }
             } else {
-                if let data = try? Data(contentsOf: URL(fileURLWithPath: self.getCachePath(resourceId: resource.resource.resource.id, imageType: .square(width: otherWidth, aspectRatio: aspectRatio)))), let image = loadImage(data: data) {
+                if let data = self.getCacheData(resourceId: resource.resource.resource.id, imageType: .square(width: otherWidth, aspectRatio: aspectRatio)), let image = loadImage(data: data) {
                     resultImage = image
                 }
             }
         }
 
         if resultImage == nil {
-            if let data = try? Data(contentsOf: URL(fileURLWithPath: self.getCachePath(resourceId: resource.resource.resource.id, imageType: .blurredThumbnail))), let image = loadImage(data: data) {
+            if let data = self.getCacheData(resourceId: resource.resource.resource.id, imageType: .blurredThumbnail), let image = loadImage(data: data) {
                 resultImage = image
             } else if let data = immediateThumbnailData.flatMap(decodeTinyThumbnail), let image = loadImage(data: data) {
                 if let blurredImageValue = generateBlurredThumbnail(image: image) {
@@ -516,12 +514,12 @@ public final class DirectMediaImageCache {
         }
         
         var resultImage: UIImage?
-        if let data = try? Data(contentsOf: URL(fileURLWithPath: self.getCachePath(resourceId: resource.resource.id, imageType: .square(width: size, aspectRatio: 1.0)))), let image = loadImage(data: data) {
+        if let data = self.getCacheData(resourceId: resource.resource.id, imageType: .square(width: size, aspectRatio: 1.0)), let image = loadImage(data: data) {
             return GetMediaResult(image: image, blurredImage: blurredImage, loadSignal: nil)
         }
 
         if resultImage == nil {
-            if let data = try? Data(contentsOf: URL(fileURLWithPath: self.getCachePath(resourceId: resource.resource.id, imageType: .blurredThumbnail))), let image = loadImage(data: data) {
+            if let data = self.getCacheData(resourceId: resource.resource.id, imageType: .blurredThumbnail), let image = loadImage(data: data) {
                 resultImage = image
             } else if let data = immediateThumbnailData.flatMap(decodeTinyThumbnail), let image = loadImage(data: data) {
                 if let blurredImageValue = generateBlurredThumbnail(image: image) {

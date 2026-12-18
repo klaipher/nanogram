@@ -1202,20 +1202,48 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                         }
                         return
                     }
-                    let message: String
-                    if case .failure(SessionStorageError.missingKey) = result {
-                        message = "The account key is missing on this iPhone. Your files have been preserved. If you restored a backup, you may need to sign in on a fresh installation."
+                    if case let .failure(SessionStorageError.missingProfileKey(id)) = result {
+                        self.confirmSessionRecovery(rootPath: rootPath, expectedID: id, retry: retry)
                     } else {
-                        message = "Protected account data is unavailable. Check free space and try again."
+                        let alert = UIAlertController(title: "Nanogram", message: String(localized: "Protected account data is unavailable. Check free space and try again.", table: "SessionRecovery"), preferredStyle: .alert)
+                        alert.addAction(UIAlertAction(title: String(localized: "Retry", table: "SessionRecovery"), style: .default, handler: { _ in retry() }))
+                        self.mainWindow?.presentNative(alert)
                     }
-                    let alert = UIAlertController(title: "Nanogram", message: message, preferredStyle: .alert)
-                    alert.addAction(UIAlertAction(title: "Retry", style: .default, handler: { _ in retry() }))
-                    self.mainWindow?.presentNative(alert)
                     return
                 }
                 completion(parameters, manager)
             }
         }
+    }
+
+    private func confirmSessionRecovery(rootPath: String, expectedID: String, retry: @escaping () -> Void) {
+        let alert = UIAlertController(
+            title: String(localized: "Account key missing", table: "SessionRecovery"),
+            message: String(localized: "Try again to open this profile, or sign in to a new one. The encrypted files will stay on this iPhone. Secret chats and other local data from this profile won’t appear in the new one.", table: "SessionRecovery"),
+            preferredStyle: .alert
+        )
+        let retryAction = UIAlertAction(title: String(localized: "Retry", table: "SessionRecovery"), style: .cancel) { _ in retry() }
+        alert.addAction(retryAction)
+        alert.preferredAction = retryAction
+        alert.addAction(UIAlertAction(title: String(localized: "Sign In Again", table: "SessionRecovery"), style: .destructive) { [weak self] _ in
+            guard let self else { return }
+            guard UIApplication.shared.isProtectedDataAvailable else {
+                self.pendingSessionUnlock = retry
+                return
+            }
+            Queue.concurrentDefaultQueue().async {
+                do {
+                    try SessionStorage.startNewProfile(rootPath: rootPath, accessGroup: BuildConfig.sessionAccessGroup, expectedID: expectedID)
+                    Logger.shared.closeFilesAfterProfileChange()
+                    TempBox.initializeShared(basePath: rootPath, processType: "app", launchSpecificId: Int64.random(in: Int64.min ... Int64.max))
+                } catch {
+                    // Retry the normal open. The former key may now be accessible.
+                    Logger.shared.log("SessionStorage", "Profile exchange did not complete")
+                }
+                Queue.mainQueue().async { retry() }
+            }
+        })
+        self.mainWindow?.presentNative(alert)
     }
 
     private var pendingSessionUnlock: (() -> Void)?

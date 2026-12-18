@@ -417,7 +417,7 @@ private func makeAlertWebpagePreviewContent(
         if shouldDownloadMediaAutomatically(settings: automaticDownloadSettings, peerType: associatedData.automaticDownloadPeerType, networkType: associatedData.automaticDownloadNetworkType, authorPeerId: message.author?.id, contactsPeerIds: associatedData.contactsPeerIds, media: .file(file)) {
             automaticPlayback = true
         } else {
-            automaticPlayback = context.engine.resources.completedResourcePath(id: EngineMediaResource.Id(file.resource.id)) != nil
+            automaticPlayback = context.engine.resources.completedResourceStoragePath(id: EngineMediaResource.Id(file.resource.id)) != nil
         }
     }
     

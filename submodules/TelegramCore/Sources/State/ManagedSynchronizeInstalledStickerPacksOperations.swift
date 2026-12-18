@@ -530,7 +530,7 @@ func debugFetchAllStickers(account: Account) -> Signal<Never, NoError> {
                 let data = (account.postbox.mediaBox.resourceData(file.resource)
                 |> filter { $0.complete }
                 |> take(1)).start(next: { data in
-                    if let dataValue = try? Data(contentsOf: URL(fileURLWithPath: data.path)), let unpackedData = TGGUnzipData(dataValue, 5 * 1024 * 1024) {
+                    if let dataValue = data.read(), let unpackedData = TGGUnzipData(dataValue, 5 * 1024 * 1024) {
                         let filePath = tempDir.path + "/\(file.fileId.id).json"
                         let _ = try? unpackedData.write(to: URL(fileURLWithPath: filePath), options: .atomic)
                         subscriber.putCompletion()

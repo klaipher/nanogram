@@ -444,61 +444,34 @@ private func avatarViewLettersImage(size: CGSize, gradientIndex: Int?, letters: 
 }
 
 private func avatarImage(path: String?, gradientIndex: Int?, letters: [String], size: CGSize, isStory: Bool) -> UIImage {
-    if let path = path, let image = UIImage(contentsOfFile: path), let roundImage = avatarRoundImage(size: size, source: image, isStory: isStory) {
+    if let path, let bytes = MediaBoxContent.read(path: path), let image = UIImage(data: bytes), let roundImage = avatarRoundImage(size: size, source: image, isStory: isStory) {
         return roundImage
     } else {
         return avatarViewLettersImage(size: size, gradientIndex: gradientIndex, letters: letters, isStory: isStory)
     }
 }
 
-private func storeTemporaryImage(path: String, fileExtension: String) -> String {
-    let imagesPath = NSTemporaryDirectory() + "/aps-data"
-    let _ = try? FileManager.default.createDirectory(at: URL(fileURLWithPath: imagesPath), withIntermediateDirectories: true, attributes: nil)
-
-    let tempPath = imagesPath + "/\(path.persistentHashValue).\(fileExtension)"
-    if FileManager.default.fileExists(atPath: tempPath) {
-        return tempPath
-    }
-
-    let _ = try? FileManager.default.copyItem(at: URL(fileURLWithPath: path), to: URL(fileURLWithPath: tempPath))
-
-    return tempPath
-}
-
 @available(iOS 15.0, *)
 private func peerAvatar(mediaBox: MediaBox, accountPeerId: PeerId, peer: Peer, availableReplyColors: EngineAvailableColorOptions, isStory: Bool) -> INImage? {
-    if let resource = smallestImageRepresentation(peer.profileImageRepresentations)?.resource, let path = mediaBox.completedResourcePath(resource) {
-        // Rendered once per photo: the version in the key retires renderings of an older design.
-        let cachedPath = mediaBox.cachedRepresentationPathForId(resource.id.stringRepresentation, representationId: "intents-v3\(isStory ? "-story" : "").png", keepDuration: .shortLived)
-        if let _ = fileSize(cachedPath) {
-            return INImage(url: URL(fileURLWithPath: storeTemporaryImage(path: cachedPath, fileExtension: "png")))
-        } else {
-            let image = avatarImage(path: path, gradientIndex: notificationAvatarGradientIndex(peer: peer, availableReplyColors: availableReplyColors), letters: peer.displayLetters, size: CGSize(width: 50.0, height: 50.0), isStory: isStory)
-            if let data = image.pngData() {
-                let _ = try? FileManager.default.removeItem(atPath: cachedPath)
-                let _ = try? data.write(to: URL(fileURLWithPath: cachedPath), options: .atomic)
-            }
-
-            return INImage(url: URL(fileURLWithPath: storeTemporaryImage(path: cachedPath, fileExtension: "png")))
+    let gradient = notificationAvatarGradientIndex(peer: peer, availableReplyColors: availableReplyColors)
+    if let resource = smallestImageRepresentation(peer.profileImageRepresentations)?.resource, let path = mediaBox.completedResourceStoragePath(resource) {
+        let data = mediaBox.cachedImageData(resource.id.stringRepresentation, representationId: "intents-v3\(isStory ? "-story" : "").png") {
+            avatarImage(path: path, gradientIndex: gradient, letters: peer.displayLetters, size: CGSize(width: 50.0, height: 50.0), isStory: isStory).pngData()
+        }
+        if let data {
+            return INImage(imageData: data)
         }
     }
-
-    return lettersAvatar(mediaBox: mediaBox, gradientIndex: notificationAvatarGradientIndex(peer: peer, availableReplyColors: availableReplyColors), letters: peer.displayLetters, isStory: isStory)
+    return lettersAvatar(mediaBox: mediaBox, gradientIndex: gradient, letters: peer.displayLetters, isStory: isStory)
 }
 
 @available(iOS 15.0, *)
 private func lettersAvatar(mediaBox: MediaBox, gradientIndex: Int?, letters: [String], isStory: Bool) -> INImage? {
-    // The gradient depends on the peer, so the key carries its colour as well as the letters.
-    let cachedPath = mediaBox.cachedRepresentationPathForId(notificationLettersAvatarCacheKey(letters: letters, gradientIndex: gradientIndex, isStory: isStory), representationId: "intents.png", keepDuration: .shortLived)
-    if let _ = fileSize(cachedPath) {
-        return INImage(url: URL(fileURLWithPath: storeTemporaryImage(path: cachedPath, fileExtension: "png")))
-    } else {
-        let image = avatarImage(path: nil, gradientIndex: gradientIndex, letters: letters, size: CGSize(width: 50.0, height: 50.0), isStory: isStory)
-        if let data = image.pngData() {
-            let _ = try? data.write(to: URL(fileURLWithPath: cachedPath), options: .atomic)
-        }
-        return INImage(url: URL(fileURLWithPath: storeTemporaryImage(path: cachedPath, fileExtension: "png")))
+    let id = notificationLettersAvatarCacheKey(letters: letters, gradientIndex: gradientIndex, isStory: isStory)
+    let data = mediaBox.cachedImageData(id, representationId: "intents.png") {
+        avatarImage(path: nil, gradientIndex: gradientIndex, letters: letters, size: CGSize(width: 50.0, height: 50.0), isStory: isStory).pngData()
     }
+    return data.map { INImage(imageData: $0) }
 }
 
 /// The picture of an incoming call's notification (`IncomingCallCommunication.avatarSource`).
@@ -2145,7 +2118,7 @@ private final class NotificationServiceHandler {
                                             }
 
                                             if let resource = fetchResource {
-                                                if let _ = strongSelf.stateManager?.postbox.mediaBox.completedResourcePath(resource) {
+                                                if let _ = strongSelf.stateManager?.postbox.mediaBox.completedResourceStoragePath(resource) {
                                                 } else {
                                                     let intervals: Signal<[(Range<Int64>, MediaBoxFetchPriority)], NoError> = .single([(0 ..< Int64.max, MediaBoxFetchPriority.maximum)])
                                                     fetchMediaSignal = Signal { subscriber in
@@ -2246,7 +2219,7 @@ private final class NotificationServiceHandler {
                                             fetchResource = downloadNotificationSound.resource as? TelegramMultipartFetchableResource
 
                                             if let resource = fetchResource {
-                                                if let path = strongSelf.stateManager?.postbox.mediaBox.completedResourcePath(resource), let data = try? Data(contentsOf: URL(fileURLWithPath: path)) {
+                                                if let path = strongSelf.stateManager?.postbox.mediaBox.completedResourceStoragePath(resource), let data = MediaBoxContent.read(path: path) {
                                                     fetchNotificationSoundSignal = .single(data)
                                                 } else {
                                                     let intervals: Signal<[(Range<Int64>, MediaBoxFetchPriority)], NoError> = .single([(0 ..< Int64.max, MediaBoxFetchPriority.maximum)])
@@ -2856,7 +2829,7 @@ private final class NotificationServiceHandler {
                                                 guard let (resource, fetchRange) = resourceData, let resourceValue = resource.resource as? TelegramMultipartFetchableResource else {
                                                     return .single(Void())
                                                 }
-                                                if stateManager.postbox.mediaBox.completedResourcePath(resourceValue) != nil {
+                                                if stateManager.postbox.mediaBox.completedResourceStoragePath(resourceValue) != nil {
                                                     return .single(Void())
                                                 }
                                                 
@@ -2919,7 +2892,7 @@ private final class NotificationServiceHandler {
                                             fetchResource = downloadNotificationSound.resource as? TelegramMultipartFetchableResource
 
                                             if let resource = fetchResource {
-                                                if let path = strongSelf.stateManager?.postbox.mediaBox.completedResourcePath(resource), let data = try? Data(contentsOf: URL(fileURLWithPath: path)) {
+                                                if let path = strongSelf.stateManager?.postbox.mediaBox.completedResourceStoragePath(resource), let data = MediaBoxContent.read(path: path) {
                                                     fetchNotificationSoundSignal = .single(data)
                                                 } else {
                                                     let intervals: Signal<[(Range<Int64>, MediaBoxFetchPriority)], NoError> = .single([(0 ..< Int64.max, MediaBoxFetchPriority.maximum)])

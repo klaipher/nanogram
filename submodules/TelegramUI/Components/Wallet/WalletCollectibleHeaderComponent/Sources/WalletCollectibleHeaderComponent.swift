@@ -71,7 +71,7 @@ public final class WalletRemoteLottieContent: LottieComponent.Content {
                     return
                 }
                 guard resourceData.isComplete else { return }
-                if let data = try? Data(contentsOf: URL(fileURLWithPath: resourceData.path), options: .mappedIfSafe),
+                if let data = resourceData.read(),
                    let decoded = walletCollectibleLottieData(data) {
                     subscriber.putNext(decoded)
                 }

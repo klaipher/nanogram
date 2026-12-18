@@ -147,7 +147,7 @@ private final class DownloadedMediaStoreContext {
                 let storeAsset: () -> Void = {
                     if let _ = media.media as? TelegramMediaImage {
                         PHPhotoLibrary.shared().performChanges({
-                            if let fileData = try? Data(contentsOf: URL(fileURLWithPath: data.path)) {
+                            if let fileData = data.read() {
                                 let creationRequest = PHAssetCreationRequest.forAsset()
                                 let options = PHAssetResourceCreationOptions()
                                 if let filename = filename {

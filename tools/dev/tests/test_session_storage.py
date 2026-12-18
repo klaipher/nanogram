@@ -60,6 +60,17 @@ class SessionStorageTests(unittest.TestCase):
         manager = (ROOT / "submodules/TelegramCore/Sources/AccountManager/AccountManagerImpl.swift").read_text()
         self.assertGreaterEqual(manager.count("requiresSessionProtection"), 2)
 
+    def test_new_ios_media_use_system_protection_without_a_bulk_rewrite(self):
+        source = (ROOT / "submodules/TelegramCore/Sources/AccountManager/SessionStorage.swift").read_text()
+        self.assertTrue("readExistingOnly: true" in source)
+        self.assertFalse("protectWrites: true" in source)
+        box = (ROOT / "submodules/Postbox/Sources/MediaBox.swift").read_text()
+        self.assertIn("FileProtectionType.completeUntilFirstUserAuthentication", box)
+        legacy = box.split("if key.readExistingOnly {")[1].split("let markerPath")[0]
+        self.assertIn("self.encryption.isConfigured", legacy)
+        self.assertIn("self.encryption.encryptsWrites = false", legacy)
+        self.assertNotIn("migrateExistingFiles", legacy)
+
     def test_media_encryption_bound_to_session(self):
         vault = (ROOT / "submodules/TelegramCore/Sources/AccountManager/SessionStorage.swift").read_text()
         self.assertTrue("HKDF<SHA256>" in vault)
@@ -92,6 +103,38 @@ class SessionStorageTests(unittest.TestCase):
         self.assertIn("self.reader.read(", loader)
         self.assertNotIn("readAll()", loader)
         self.assertNotIn("temporaryCopy", loader)
+
+    def test_recovery_requires_specific_missing_key_and_user_action(self):
+        app = (ROOT / "submodules/TelegramUI/Sources/AppDelegate.swift").read_text()
+        vault = (ROOT / "submodules/TelegramCore/Sources/AccountManager/SessionStorage.swift").read_text()
+        self.assertTrue("SessionStorageError.missingProfileKey" in app)
+        self.assertTrue("confirmSessionRecovery" in app)
+        self.assertTrue("RENAME_SWAP" in vault)
+        self.assertLess(vault.index("try verifyMissingKey()"), vault.index("RENAME_SWAP"))
+
+    def test_media_presence_queries_do_not_materialize_a_file(self):
+        import re
+        violations = []
+        for base in ["Telegram", "submodules"]:
+            for path in (ROOT / base).rglob("*.swift"):
+                if "Tests" in str(path):
+                    continue
+                for line in path.read_text(errors="replace").splitlines():
+                    if ".completedResourcePath(" in line and re.search(r"\.completedResourcePath\([^\n]*?\)\s*[!=]= nil|let _ = [^\n]*?\.completedResourcePath\(", line):
+                        violations.append(path.name)
+        self.assertEqual([], sorted(set(violations)))
+
+    def test_image_consumers_do_not_round_trip_through_plaintext(self):
+        for name in ["Telegram/SiriIntents/IntentHandler.swift", "Telegram/NotificationService/Sources/NotificationService.swift"]:
+            source = (ROOT / name).read_text()
+            self.assertFalse("storeTemporaryImage(" in source, name)
+            self.assertFalse(".cachedRepresentationPathForId(" in source, name)
+            self.assertTrue(".cachedImageData(" in source, name)
+        cache = (ROOT / "submodules/DirectMediaImageCache/Sources/DirectMediaImageCache.swift").read_text()
+        self.assertFalse(".cachedRepresentationPathForId(" in cache)
+        self.assertFalse("fileURLWithPath: self.getCachePath(" in cache)
+        for name in ["submodules/PhotoResources/Sources/PhotoResources.swift", "submodules/TelegramUI/Sources/FetchCachedRepresentations.swift"]:
+            self.assertFalse("fileURLWithPath: resourceData.path" in (ROOT / name).read_text(), name)
 
     def test_keychain_and_launch_policy(self):
         vault = (ROOT / "submodules/TelegramCore/Sources/AccountManager/SessionStorage.swift").read_text()

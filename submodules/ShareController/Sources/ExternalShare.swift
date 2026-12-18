@@ -128,7 +128,7 @@ private func collectExternalShareItems(strings: PresentationStrings, dateTimeFor
                     case .progress:
                         return .progress
                     case let .done(data):
-                        guard let fileData = try? Data(contentsOf: URL(fileURLWithPath: data.path)) else {
+                        guard let fileData = data.read() else {
                             return .progress
                         }
                         if let image = UIImage(data: fileData) {

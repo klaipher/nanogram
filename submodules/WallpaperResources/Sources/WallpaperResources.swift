@@ -78,7 +78,7 @@ public func wallpaperDatas(account: Account, accountManager: AccountManager<Tele
         |> take(1)
         |> mapToSignal { maybeData -> Signal<(Data?, Data?, Bool), NoError> in
             if maybeData.complete {
-                let loadedData: Data? = try? Data(contentsOf: URL(fileURLWithPath: maybeData.path), options: [])
+                let loadedData: Data? = maybeData.read()
                 if alwaysShowThumbnailFirst, let decodedThumbnailData = decodedThumbnailData {
                     return .single((decodedThumbnailData, nil, false))
                     |> then(.complete() |> delay(0.05, queue: Queue.concurrentDefaultQueue()))
@@ -97,7 +97,7 @@ public func wallpaperDatas(account: Account, accountManager: AccountManager<Tele
                 thumbnailData = Signal<Data?, NoError> { subscriber in
                     let fetchedDisposable = fetchedThumbnail.start()
                     let thumbnailDisposable = TelegramEngine(account: account).resources.data(resource: EngineMediaResource(smallestRepresentation.resource)).start(next: { next in
-                        subscriber.putNext(next.availableSize == 0 ? nil : try? Data(contentsOf: URL(fileURLWithPath: next.path), options: []))
+                        subscriber.putNext(next.availableSize == 0 ? nil : next.read())
                     }, error: subscriber.putError, completed: subscriber.putCompletion)
 
                     return ActionDisposable {
@@ -112,7 +112,7 @@ public func wallpaperDatas(account: Account, accountManager: AccountManager<Tele
                         let fetchedFullSizeDisposable = fetchedFullSize.start()
                         
                         let fullSizeDisposable = TelegramEngine(account: account).resources.data(resource: EngineMediaResource(largestRepresentation.resource)).start(next: { next in
-                            subscriber.putNext((next.availableSize == 0 ? nil : try? Data(contentsOf: URL(fileURLWithPath: next.path), options: []), next.isComplete))
+                            subscriber.putNext((next.availableSize == 0 ? nil : next.read(), next.isComplete))
                         }, error: subscriber.putError, completed: subscriber.putCompletion)
                         
                         return ActionDisposable {
@@ -123,14 +123,14 @@ public func wallpaperDatas(account: Account, accountManager: AccountManager<Tele
                 } else {
                     fullSizeData = TelegramEngine(account: account).resources.data(resource: EngineMediaResource(largestRepresentation.resource))
                     |> map { next -> (Data?, Bool) in
-                        return (next.availableSize == 0 ? nil : try? Data(contentsOf: URL(fileURLWithPath: next.path), options: []), next.isComplete)
+                        return (next.availableSize == 0 ? nil : next.read(), next.isComplete)
                     }
                 }
                 
                 if thumbnail, let file = fileReference?.media {
                     let betterThumbnailData = TelegramEngine(account: account).resources.cachedRepresentation(resource: EngineMediaResource(file.resource), representation: CachedScaledImageRepresentation(size: CGSize(width: 720.0, height: 720.0), mode: .aspectFit), complete: false, fetch: true)
                     |> map { next -> (Data?, Bool) in
-                        return (next.availableSize == 0 ? nil : try? Data(contentsOf: URL(fileURLWithPath: next.path), options: []), next.isComplete)
+                        return (next.availableSize == 0 ? nil : next.read(), next.isComplete)
                     } |> filter { (data, _) -> Bool in
                         return data != nil
                     }
@@ -407,13 +407,13 @@ private func patternWallpaperDatas(account: Account, accountManager: AccountMana
         |> take(1)
         |> mapToSignal { maybeSharedData, maybeData -> Signal<(Data?, Bool), NoError> in
             if maybeSharedData.complete {
-                if let loadedData = try? Data(contentsOf: URL(fileURLWithPath: maybeSharedData.path), options: [.mappedRead]) {
+                if let loadedData = maybeSharedData.read() {
                     return .single((loadedData, true))
                 } else {
                     return .single(( nil, true))
                 }
             } else if maybeData.isComplete {
-                let loadedData: Data? = try? Data(contentsOf: URL(fileURLWithPath: maybeData.path), options: [])
+                let loadedData: Data? = maybeData.read()
                 return .single((loadedData, true))
             } else {
                 let fetchedFullSize = TelegramEngine(account: account).resources.fetch(reference: targetRepresentation.reference, userLocation: .other, userContentType: .other)
@@ -421,9 +421,9 @@ private func patternWallpaperDatas(account: Account, accountManager: AccountMana
                 let accountFullSizeData = Signal<(Data?, Bool), NoError> { subscriber in
                     let fetchedFullSizeDisposable = fetchedFullSize.start()
                     let fullSizeDisposable = accountResource.start(next: { next in
-                        subscriber.putNext((next.availableSize == 0 ? nil : try? Data(contentsOf: URL(fileURLWithPath: next.path), options: []), next.isComplete))
-                        
-                        if next.isComplete, let data = try? Data(contentsOf: URL(fileURLWithPath: next.path), options: .mappedRead) {
+                        let bytes = next.availableSize == 0 ? nil : next.read()
+                        subscriber.putNext((bytes, next.isComplete))
+                        if next.isComplete, let data = bytes {
                             accountManager.mediaBox.storeCachedResourceRepresentation(targetRepresentation.representation.resource, representation: CachedPreparedPatternWallpaperRepresentation(), data: data)
                         }
                     }, error: subscriber.putError, completed: subscriber.putCompletion)
@@ -436,7 +436,7 @@ private func patternWallpaperDatas(account: Account, accountManager: AccountMana
 
                 let sharedFullSizeData = Signal<(Data?, Bool), NoError> { subscriber in
                     let fullSizeDisposable = sharedResource.start(next: { next in
-                        subscriber.putNext((next.size == 0 ? nil : try? Data(contentsOf: URL(fileURLWithPath: next.path), options: []), next.complete))
+                        subscriber.putNext((next.size == 0 ? nil : next.read(), next.complete))
                     }, error: subscriber.putError, completed: subscriber.putCompletion)
 
                     return ActionDisposable {
@@ -959,7 +959,7 @@ public func telegramThemeData(account: Account, accountManager: AccountManager<T
     |> take(1)
     |> mapToSignal { maybeData in
         if maybeData.isComplete {
-            let loadedData: Data? = try? Data(contentsOf: URL(fileURLWithPath: maybeData.path), options: [])
+            let loadedData: Data? = maybeData.read()
             return .single(loadedData)
         } else {
             let data = TelegramEngine(account: account).resources.data(resource: EngineMediaResource(reference.resource), waitUntilFetchStatus: false, attemptSynchronously: false)
@@ -967,7 +967,7 @@ public func telegramThemeData(account: Account, accountManager: AccountManager<T
                 let fetch = TelegramEngine(account: account).resources.fetch(reference: reference, userLocation: .other, userContentType: .other).start()
                 let disposable = (data
                 |> map { data -> Data? in
-                    return data.isComplete ? try? Data(contentsOf: URL(fileURLWithPath: data.path)) : nil
+                    return data.isComplete ? data.read() : nil
                 }).start(next: { next in
                     if let data = next {
                         accountManager.resources.storeResourceData(id: EngineMediaResource.Id(reference.resource.id), data: data)
@@ -1166,7 +1166,7 @@ public func themeImage(account: Account, accountManager: AccountManager<Telegram
             |> take(1)
             |> mapToSignal { maybeData -> Signal<(PresentationTheme?, Data?), NoError> in
                 if maybeData.isComplete && isSupportedTheme {
-                    let loadedData: Data? = try? Data(contentsOf: URL(fileURLWithPath: maybeData.path), options: [])
+                    let loadedData: Data? = maybeData.read()
                     return .single((loadedData.flatMap { makePresentationTheme(data: $0) }, nil))
                 } else {
                     let decodedThumbnailData = fileReference.media.immediateThumbnailData.flatMap(decodeTinyThumbnail)
@@ -1184,7 +1184,7 @@ public func themeImage(account: Account, accountManager: AccountManager<Telegram
                         thumbnailData = Signal<Data?, NoError> { subscriber in
                             let fetchedDisposable = fetchedThumbnail.start()
                             let thumbnailDisposable = TelegramEngine(account: account).resources.data(resource: EngineMediaResource(previewRepresentation.resource)).start(next: { next in
-                                let data = next.availableSize == 0 ? nil : try? Data(contentsOf: URL(fileURLWithPath: next.path), options: [])
+                                let data = next.availableSize == 0 ? nil : next.read()
                                 if let data = data, data.count > 0 {
                                     subscriber.putNext(data)
                                 } else {
@@ -1208,7 +1208,7 @@ public func themeImage(account: Account, accountManager: AccountManager<Telegram
                             let fetch = TelegramEngine(account: account).resources.fetch(reference: reference, userLocation: .other, userContentType: .other).start()
                             let disposable = (TelegramEngine(account: account).resources.data(resource: EngineMediaResource(reference.resource), waitUntilFetchStatus: false, attemptSynchronously: false)
                                 |> map { data -> Data? in
-                                    return data.isComplete ? try? Data(contentsOf: URL(fileURLWithPath: data.path)) : nil
+                                    return data.isComplete ? data.read() : nil
                                 }).start(next: { next in
                                     if let data = next {
                                         accountManager.resources.storeResourceData(id: EngineMediaResource.Id(reference.resource.id), data: data)
@@ -1263,7 +1263,7 @@ public func themeImage(account: Account, accountManager: AccountManager<Telegram
                             if wallpaper.wallpaper.isPattern, !file.settings.colors.isEmpty, let intensity = file.settings.intensity {
                                 return accountManager.resources.data(resource: EngineMediaResource(file.file.resource))
                                 |> mapToSignal { data in
-                                    if data.isComplete, let imageData = try? Data(contentsOf: URL(fileURLWithPath: data.path)) {
+                                    if data.isComplete, let imageData = data.read() {
                                         return .single((theme, .pattern(data: imageData, colors: file.settings.colors, intensity: intensity), thumbnailData))
                                     } else {
                                         return .complete()
@@ -1272,7 +1272,7 @@ public func themeImage(account: Account, accountManager: AccountManager<Telegram
                             } else if file.settings.blur {
                                 return accountManager.mediaBox.cachedResourceRepresentation(file.file.resource, representation: CachedBlurredWallpaperRepresentation(), complete: true, fetch: true)
                                 |> mapToSignal { data in
-                                    if data.complete, let data = try? Data(contentsOf: URL(fileURLWithPath: data.path)), let image = UIImage(data: data) {
+                                    if data.complete, let data = data.read(), let image = UIImage(data: data) {
                                         return .single((theme, .image(image), thumbnailData))
                                     } else {
                                         return .complete()
@@ -1873,7 +1873,7 @@ public func wallpaperThumbnail(account: Account, accountManager: AccountManager<
         let signal: Signal<Data?, NoError> = Signal { subscriber in
             let data = TelegramEngine(account: account).resources.data(resource: EngineMediaResource(thumbnail.resource)).start(next: { data in
                 if data.isComplete {
-                    if let fileData = try? Data(contentsOf: URL(fileURLWithPath: data.path)) {
+                    if let fileData = data.read() {
                         subscriber.putNext(fileData)
                     }
                 }

@@ -65,7 +65,7 @@ public extension LottieComponent {
                 let dataDisposable = (resources.data(resource: EngineMediaResource(file.resource))
                 ).start(next: { data in
                     if data.isComplete {
-                        if let contents = try? Data(contentsOf: URL(fileURLWithPath: data.path)) {
+                        if let contents = data.read() {
                             let result = TGGUnzipData(contents, 2 * 1024 * 1024) ?? contents
                             subscriber.putNext(result)
                             subscriber.putCompletion()

@@ -253,7 +253,7 @@ public final class MediaPlayerFramePreviewHLS: FramePreview {
                         return .never()
                     }
                     
-                    guard let data = try? Data(contentsOf: URL(fileURLWithPath: data.path)), let text = String(data: data, encoding: .utf8), let playlist = try? HLSMediaPlaylist.parse(text), !playlist.segments.isEmpty else {
+                    guard let data = data.read(), let text = String(data: data, encoding: .utf8), let playlist = try? HLSMediaPlaylist.parse(text), !playlist.segments.isEmpty else {
                         return .single(nil)
                     }
                     // The part the player gets too: the init alone, then the segment.

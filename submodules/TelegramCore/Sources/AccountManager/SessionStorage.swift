@@ -37,6 +37,7 @@ import Darwin
 
 public enum SessionStorageError: Error {
     case missingKey
+    case missingProfileKey(String)
     case unavailable
     case invalid
     case keychain(OSStatus)
@@ -63,7 +64,7 @@ public final class SessionCipher: SessionDataProtection {
             outputByteCount: 36
         ).withUnsafeBytes { Data($0) }
         let identifier = material.suffix(4).reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
-        return MediaBoxEncryptionKey(id: max(1, identifier), key: Data(material.prefix(32)), protectWrites: true)
+        return MediaBoxEncryptionKey(id: max(1, identifier), key: Data(material.prefix(32)), readExistingOnly: true)
     }
     #endif
 
@@ -219,7 +220,14 @@ public enum SessionStorage {
     static func open(root: URL, store: SessionKeyStore, owner: Bool) throws -> ValueBoxEncryptionParameters {
         let fm = FileManager.default
         try fm.createDirectory(at: root, withIntermediateDirectories: true)
-        let descriptor = Darwin.open(root.appendingPathComponent(".tempkey.lock").path, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, S_IRUSR | S_IWUSR)
+        return try withProfileLock(root: root, owner: owner) {
+            try openLocked(root: root, store: store, owner: owner)
+        }
+    }
+
+    private static func withProfileLock<T>(root: URL, owner: Bool, _ body: () throws -> T) throws -> T {
+        let lockPath = root.appendingPathComponent(".tempkey.lock").path
+        let descriptor = Darwin.open(lockPath, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, S_IRUSR | S_IWUSR)
         guard descriptor >= 0 else {
             throw SessionStorageError.unavailable
         }
@@ -233,7 +241,73 @@ public enum SessionStorage {
             usleep(5_000)
         }
         defer { flock(descriptor, LOCK_UN) }
+        // An extension may have opened its descriptor before a profile exchange.
+        var locked = stat()
+        var current = stat()
+        guard fstat(descriptor, &locked) == 0, lstat(lockPath, &current) == 0,
+              locked.st_dev == current.st_dev, locked.st_ino == current.st_ino else {
+            throw SessionStorageError.unavailable
+        }
+        return try body()
+    }
 
+    /// Called by the main app only after the user confirms a separate sign-in.
+    public static func startNewProfile(rootPath: String, accessGroup: String, expectedID: String) throws {
+        _ = try startNewProfile(root: URL(fileURLWithPath: rootPath), store: SessionKeychain(group: accessGroup), expectedID: expectedID)
+    }
+
+    static func startNewProfile(root: URL, store: SessionKeyStore, expectedID: String) throws -> URL {
+        let fm = FileManager.default
+        let original = try root.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+        guard original.isDirectory == true, original.isSymbolicLink == false, UUID(uuidString: expectedID) != nil else {
+            throw SessionStorageError.invalid
+        }
+        return try withProfileLock(root: root, owner: true) {
+            func verifyMissingKey() throws {
+                let handle = try readSessionFileIfPresent(root.appendingPathComponent(".session-key-id"))
+                guard handle == Data(expectedID.utf8), try readSessionFileIfPresent(root.appendingPathComponent(".tempkey")) == nil else {
+                    throw SessionStorageError.invalid
+                }
+                do {
+                    _ = try store.read(expectedID)
+                } catch SessionStorageError.missingKey {
+                    return
+                }
+                throw SessionStorageError.unavailable
+            }
+
+            try verifyMissingKey()
+            // App-group cleanup skips hidden directories. Both directories stay
+            // on the same volume, so a crash exposes either complete profile.
+            var archive = root.deletingLastPathComponent().appendingPathComponent(".nanogram-profile-" + UUID().uuidString, isDirectory: true)
+            try fm.createDirectory(at: archive, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+            var flags = URLResourceValues()
+            flags.isExcludedFromBackup = true
+            try archive.setResourceValues(flags)
+            let fresh = try open(root: archive, store: store, owner: true)
+            let files = AccountStateFiles(protection: fresh.sessionProtection)
+            let directory = archive.appendingPathComponent("accounts-metadata")
+            try fm.createDirectory(at: directory, withIntermediateDirectories: false)
+            try fm.createDirectory(at: archive.appendingPathComponent("logs/app-logs"), withIntermediateDirectories: true)
+            // This is a new Telegram profile on an existing installation.
+            // Keep independent passcode and wallet credentials intact.
+            let state = AccountManagerAtomicState<TelegramAccountManagerTypes>()
+            let bytes = try JSONEncoder().encode(state)
+            let path = directory.appendingPathComponent("atomic-state").path
+            try files.write(bytes, path: path)
+            guard try files.read(path) == bytes else {
+                throw SessionStorageError.invalid
+            }
+            try verifyMissingKey()
+            guard renamex_np(root.path, archive.path, UInt32(RENAME_SWAP)) == 0 else {
+                throw SessionStorageError.unavailable
+            }
+            return archive
+        }
+    }
+
+    private static func openLocked(root: URL, store: SessionKeyStore, owner: Bool) throws -> ValueBoxEncryptionParameters {
+        let fm = FileManager.default
         let reference = root.appendingPathComponent(".session-key-id")
         let legacy = root.appendingPathComponent(".tempkey")
         let metadata = root.appendingPathComponent("accounts-metadata")
@@ -244,7 +318,11 @@ public enum SessionStorage {
                 throw SessionStorageError.invalid
             }
             id = string
-            item = try store.read(id)
+            do {
+                item = try store.read(id)
+            } catch SessionStorageError.missingKey {
+                throw SessionStorageError.missingProfileKey(id)
+            }
         } else {
             // Only the owning application may enrol a container. An extension that
             // runs before the first upgraded launch returns the system fallback.

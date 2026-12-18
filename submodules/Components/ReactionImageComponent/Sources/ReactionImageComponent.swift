@@ -85,7 +85,7 @@ public func reactionStaticImage(context: AccountContext, animation: TelegramMedi
                 
                
                 
-                guard let data = try? Data(contentsOf: URL(fileURLWithPath: data.path)) else {
+                guard let data = data.read() else {
                     return
                 }
                 guard let unpackedData = TGGUnzipData(data, 5 * 1024 * 1024) else {
@@ -146,7 +146,7 @@ public final class ReactionImageNode: ASDisplayNode {
                     return
                 }
                 
-                if data.isComplete, let dataValue = try? Data(contentsOf: URL(fileURLWithPath: data.path)) {
+                if data.isComplete, let dataValue = data.read() {
                     if let image = UIImage(data: dataValue) {
                         strongSelf.iconNode.image = image
                     }
@@ -164,7 +164,7 @@ public final class ReactionImageNode: ASDisplayNode {
                     return
                 }
 
-                if data.isComplete, let dataValue = try? Data(contentsOf: URL(fileURLWithPath: data.path)) {
+                if data.isComplete, let dataValue = data.read() {
                     if let image = WebP.convert(fromWebP: dataValue) {
                         strongSelf.iconNode.image = image
                     }

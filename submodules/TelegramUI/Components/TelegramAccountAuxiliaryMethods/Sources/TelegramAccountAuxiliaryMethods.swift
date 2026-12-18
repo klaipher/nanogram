@@ -167,11 +167,9 @@ public func makeTelegramAccountAuxiliaryMethods(uploadInBackground: ((Postbox, M
 }
 
 private func prepareSecretThumbnailData(_ data: EngineMediaResource.ResourceData) -> (CGSize, Data)? {
-    if data.isComplete, let image = UIImage(contentsOfFile: data.path) {
+    if data.isComplete, let bytes = data.read(), let image = UIImage(data: bytes) {
         if image.size.width < 100 && image.size.height < 100 {
-            if let resultData = try? Data(contentsOf: URL(fileURLWithPath: data.path)) {
-                return (image.size, resultData)
-            }
+            return (image.size, bytes)
         }
         let scaledSize = image.size.fitted(CGSize(width: 90.0, height: 90.0))
         if let scaledImage = generateScaledImage(image: image, size: scaledSize, scale: 1.0), let scaledData = scaledImage.jpegData(compressionQuality: 0.4) {

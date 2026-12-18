@@ -11,8 +11,11 @@ final class SessionStorageTests: XCTestCase {
         var interrupt = false
 
         func read(_ id: String) throws -> Data {
-            guard !self.locked, let value = self.items[id] else {
+            guard !self.locked else {
                 throw SessionStorageError.unavailable
+            }
+            guard let value = self.items[id] else {
+                throw SessionStorageError.missingKey
             }
             return value
         }
@@ -75,6 +78,38 @@ final class SessionStorageTests: XCTestCase {
         XCTAssertNil(AccountManager<TelegramAccountManagerTypes>.getCurrentRecords(basePath: metadata.path, encryptionParameters: ext))
     }
 
+    func testRecoveryPreservesOldFilesAndStartsWithEmptyProtectedState() throws {
+        let old = try SessionStorage.open(root: self.root, store: self.store, owner: true)
+        let oldId = try XCTUnwrap(self.store.items.keys.first)
+        let oldFile = self.root.appendingPathComponent("old-profile")
+        try Data([9]).write(to: oldFile)
+        self.store.items.removeValue(forKey: oldId)
+        XCTAssertThrowsError(try SessionStorage.open(root: self.root, store: self.store, owner: true))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: oldFile.path))
+        let archive = try SessionStorage.startNewProfile(root: self.root, store: self.store, expectedID: oldId)
+        defer { try? FileManager.default.removeItem(at: archive) }
+        XCTAssertEqual(try Data(contentsOf: archive.appendingPathComponent("old-profile")), Data([9]))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: oldFile.path))
+        let active = try SessionStorage.open(root: self.root, store: self.store, owner: false)
+        XCTAssertNotEqual(old.key.data, active.key.data)
+        let path = self.root.appendingPathComponent("accounts-metadata").path
+        let view = try XCTUnwrap(AccountManager<TelegramAccountManagerTypes>.getCurrentRecords(basePath: path, encryptionParameters: active))
+        XCTAssertTrue(view.records.isEmpty)
+        XCTAssertThrowsError(try SessionStorage.startNewProfile(root: self.root, store: self.store, expectedID: oldId))
+    }
+
+    func testRecoveryRefusesLockedReturnedOrDifferentKey() throws {
+        let old = try SessionStorage.open(root: self.root, store: self.store, owner: true)
+        let id = try XCTUnwrap(self.store.items.keys.first)
+        self.store.locked = true
+        XCTAssertThrowsError(try SessionStorage.startNewProfile(root: self.root, store: self.store, expectedID: id))
+        self.store.locked = false
+        XCTAssertThrowsError(try SessionStorage.startNewProfile(root: self.root, store: self.store, expectedID: id))
+        XCTAssertThrowsError(try SessionStorage.startNewProfile(root: self.root, store: self.store, expectedID: UUID().uuidString))
+        XCTAssertEqual(try SessionStorage.open(root: self.root, store: self.store, owner: true).key.data, old.key.data)
+        XCTAssertEqual(self.store.items.count, 1)
+    }
+
     func testUnavailableKeyDoesNotRegenerate() throws {
         let first = try SessionStorage.open(root: self.root, store: self.store, owner: true)
         self.store.locked = true
@@ -119,7 +154,7 @@ final class SessionStorageTests: XCTestCase {
         let first = try SessionStorage.open(root: self.root, store: self.store, owner: true)
         let second = try SessionStorage.open(root: self.root, store: self.store, owner: false)
         let account = try XCTUnwrap(first.sessionProtection?.sessionMediaKey(scope: "account-1"))
-        XCTAssertTrue(account.protectWrites)
+        XCTAssertTrue(account.readExistingOnly)
         XCTAssertEqual(account, second.sessionProtection?.sessionMediaKey(scope: "account-1"))
         XCTAssertNotEqual(account.key, first.key.data)
         XCTAssertNotEqual(account.key, first.sessionProtection?.sessionMediaKey(scope: "account-2")?.key)

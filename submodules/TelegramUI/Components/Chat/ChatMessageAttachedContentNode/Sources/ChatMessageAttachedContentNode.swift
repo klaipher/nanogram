@@ -397,7 +397,7 @@ public final class ChatMessageAttachedContentNode: ASDisplayNode {
                             if case .full = contentMediaAutomaticDownload {
                                 willDownloadOrLocal = true
                             } else {
-                                willDownloadOrLocal = context.engine.resources.completedResourcePath(id: EngineMediaResource.Id(file.resource.id)) != nil
+                                willDownloadOrLocal = context.engine.resources.completedResourceStoragePath(id: EngineMediaResource.Id(file.resource.id)) != nil
                             }
                             if willDownloadOrLocal {
                                 contentMediaAutomaticPlayback = true

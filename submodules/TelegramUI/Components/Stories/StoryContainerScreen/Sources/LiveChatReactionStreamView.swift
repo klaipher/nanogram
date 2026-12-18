@@ -113,7 +113,7 @@ private func makePeerBadgeImage(engine: TelegramEngine, peer: EnginePeer, count:
         |> filter { $0.isComplete }
         |> map { value -> Data? in
             if value.isComplete {
-                return try? Data(contentsOf: URL(fileURLWithPath: value.path))
+                return value.read()
             } else {
                 return nil
             }

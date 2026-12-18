@@ -290,6 +290,17 @@ public final class Logger {
         }
     }
     
+    /// A directory exchange keeps old file descriptors valid. Finish their
+    /// batches before the new profile starts logging to the same path.
+    public func closeFilesAfterProfileChange() {
+        self.queue.sync {
+            self.flushLog()
+            self.flushShortLog()
+            self.file = nil
+            self.shortFile = nil
+        }
+    }
+
     public func sync() {
         self.queue.sync {
             self.flushLog()

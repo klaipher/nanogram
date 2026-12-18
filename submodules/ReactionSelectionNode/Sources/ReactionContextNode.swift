@@ -2870,7 +2870,7 @@ public final class ReactionContextNode: ASDisplayNode, ASScrollViewDelegate {
         let effectAvailability: ReactionEffectAvailability
         if let additionalAnimation {
             let effectResource = additionalAnimation._parse().resource
-            if self.context.engine.resources.completedResourcePath(id: EngineMediaResource.Id(effectResource.id)) != nil {
+            if self.context.engine.resources.completedResourceStoragePath(id: EngineMediaResource.Id(effectResource.id)) != nil {
                 effectAvailability = .local
             } else {
                 effectAvailability = .notLocal

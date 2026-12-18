@@ -110,7 +110,7 @@ public func chatMapSnapshotData(engine: TelegramEngine, resource: MapSnapshotMed
             cacheTimeout: .shortLived
         ).start(next: { next in
             if next.availableSize != 0 {
-                subscriber.putNext(next.availableSize == 0 ? nil : try? Data(contentsOf: URL(fileURLWithPath: next.path), options: []))
+                subscriber.putNext(next.availableSize == 0 ? nil : next.read())
             }
         }, error: subscriber.putError, completed: subscriber.putCompletion)
         

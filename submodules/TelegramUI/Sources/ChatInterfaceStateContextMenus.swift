@@ -446,7 +446,7 @@ private func ephemeralReplacementContextMenuItems(chatPresentationInterfaceState
                     let _ = (context.engine.resources.data(resource: EngineMediaResource(imageResource), incremental: true)
                     |> take(1)
                     |> deliverOnMainQueue).startStandalone(next: { data in
-                        if data.isComplete, let imageData = try? Data(contentsOf: URL(fileURLWithPath: data.path)), let image = UIImage(data: imageData) {
+                        if data.isComplete, let imageData = data.read(), let image = UIImage(data: imageData) {
                             UIPasteboard.general.image = image
                             Queue.mainQueue().after(0.2, {
                                 controllerInteraction.displayUndo(.copy(text: chatPresentationInterfaceState.strings.Conversation_ImageCopied))
@@ -1432,7 +1432,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                                             let _ = (context.engine.resources.data(resource: EngineMediaResource(largest.resource), incremental: true)
                                             |> take(1)
                                             |> deliverOnMainQueue).startStandalone(next: { data in
-                                                if data.isComplete, let imageData = try? Data(contentsOf: URL(fileURLWithPath: data.path)) {
+                                                if data.isComplete, let imageData = data.read() {
                                                     if let image = UIImage(data: imageData) {
                                                         // A rich message is sent with `text: ""`, so `messageText` is
                                                         // empty even when the bubble is full of content — copying the

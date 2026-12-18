@@ -314,6 +314,8 @@ filegroup(
 filegroup(
     name = "AppStringResources",
     srcs = [
+        "Telegram-iOS/en.lproj/SessionRecovery.strings",
+        "Telegram-iOS/uk.lproj/SessionRecovery.strings",
         "Telegram-iOS/en.lproj/Localizable.strings",
     ] + [
         "{}.lproj/Localizable.strings".format(language) for language in empty_languages
