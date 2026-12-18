@@ -15,7 +15,8 @@ TOOLS = ("ruff", "shellcheck", "actionlint", "zizmor", "gitleaks")
 
 def category(path):
     file = Path(path)
-    if file.is_absolute() or ".." in file.parts:
+    if file.is_absolute() or ".." in file.parts or any(
+            part.lower() in {"signing", "codesigning", "fake-codesigning"} for part in file.parts):
         return None
     if path.startswith(".github/workflows/") and file.suffix in (".yml", ".yaml"):
         return "workflow"
@@ -23,7 +24,7 @@ def category(path):
         return "python"
     if file.suffix in (".sh", ".bash") or path in ("tools/dev/tg", "tools/dev/lint/pre-push"):
         return "shell"
-    if file.suffix in (".swift", ".m", ".mm", ".c", ".cpp", ".h", ".hpp", ".rs", ".go", ".bzl", ".js", ".ts"):
+    if file.suffix in (".swift", ".m", ".mm", ".metal", ".c", ".cc", ".cxx", ".cpp", ".h", ".hpp", ".rs", ".go", ".bzl", ".js", ".ts"):
         return "code"
     return None
 
@@ -58,13 +59,44 @@ def git(*args):
     return subprocess.check_output(["/usr/bin/git", *args])
 
 
-def check_snapshot(directory, paths, changed, added, executables):
-    failures = 0
-    exceptions = reviews.read(Path("tools/dev/lint/reviewed.json"))
+def base_row(patch, row):
+    """Map an unchanged destination row to the source, including deletion-only hunks."""
+    offset = 0
+    for match in re.finditer(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", patch, re.M):
+        old, removed, new, inserted = map(int, match.groups("1"))
+        end = new + max(0, inserted - 1)
+        if row <= end:
+            break
+        offset = old + max(0, removed - 1) - end
+    return row + offset
 
-    def run(tool, *args, stdin=None):
+
+def check_snapshot(directory, paths, changed, added, executables, base, exceptions):
+    failures = 0
+
+    def run(tool, *args, stdin=None, cwd=directory):
         command = [executables[tool], *args]
-        return subprocess.run(command, cwd=directory, input=stdin, capture_output=True, text=True, timeout=120)
+        return subprocess.run(command, cwd=cwd, input=stdin, capture_output=True, text=True, timeout=120)
+
+    def diagnostics(root, name, kind):
+        tool = "ruff" if kind == "python" else "shellcheck"
+        options = (["check", "--isolated", "--no-cache", "--output-format=json", "--select", RUFF_RULES]
+                   if kind == "python" else ["-f", "json", "-S", "warning"])
+        result = run(tool, *options, "--", "./" + name, cwd=root)
+        if result.returncode not in (0, 1):
+            raise SystemExit(f"{tool} could not check {name}")
+        for issue in json.loads(result.stdout):
+            if kind == "python":
+                line = issue["location"]["row"]
+                code = issue["code"] or "invalid-syntax"
+                blocks = blocking_python(code)
+                always = code == "invalid-syntax"
+            else:
+                line = issue["line"]
+                code = "SC" + str(issue["code"])
+                blocks = True
+                always = issue["level"] == "error"
+            yield line, tool + ":" + code, issue["message"], blocks, always
 
     if added and "gitleaks" in executables:
         result = run("gitleaks", "stdin", "--no-banner", "--redact=100", stdin="\n".join(added))
@@ -73,31 +105,28 @@ def check_snapshot(directory, paths, changed, added, executables):
             failures += 1
     for name, kind in paths.items():
         name_arg = "./" + name
-        if kind == "python" and "ruff" in executables:
-            result = run("ruff", "check", "--isolated", "--no-cache", "--output-format=json",
-                         "--select", RUFF_RULES, "--", name_arg)
-            if result.returncode not in (0, 1):
-                raise SystemExit(f"ruff could not check {name}")
-            for issue in json.loads(result.stdout):
-                line, rule = issue["location"]["row"], issue["code"] or "invalid-syntax"
-                if line in changed[name] or rule == "invalid-syntax":
-                    if reviews.reviewed(exceptions, name, "ruff:" + rule, line,
-                                        (Path(directory) / name).read_text().splitlines()):
+        if kind in ("python", "shell"):
+            if ("ruff" if kind == "python" else "shellcheck") not in executables:
+                continue
+            lines = (Path(directory) / name).read_text().splitlines()
+            expired = reviews.expired(exceptions, name, lines)
+            touched, patch = changed[name]
+            baseline = None
+            for line, rule, message, blocks, always in diagnostics(directory, name, kind):
+                if reviews.reviewed(exceptions, name, rule, line, lines):
+                    continue
+                if line not in touched and rule not in expired and not always:
+                    # A removed guard or import can break an otherwise unchanged line.
+                    if baseline is None:
+                        with tempfile.TemporaryDirectory() as old:
+                            original = Path(old) / name
+                            original.parent.mkdir(parents=True, exist_ok=True)
+                            original.write_bytes(git("cat-file", "blob", f"{base}:{name}"))
+                            baseline = set(diagnostics(old, name, kind))
+                    if (base_row(patch, line), rule, message, blocks, always) in baseline:
                         continue
-                    blocks = blocking_python(rule)
-                    print(f"{name}:{line}: {'error' if blocks else 'warning'}: Ruff {rule}")
-                    failures += int(blocks)
-        if kind == "shell" and "shellcheck" in executables:
-            result = run("shellcheck", "-f", "json", "-S", "warning", "--", name_arg)
-            if result.returncode not in (0, 1):
-                raise SystemExit(f"shellcheck could not check {name}")
-            for issue in json.loads(result.stdout):
-                if issue["line"] in changed[name] or issue["level"] == "error":
-                    if reviews.reviewed(exceptions, name, "shellcheck:SC" + str(issue["code"]), issue["line"],
-                                        (Path(directory) / name).read_text().splitlines()):
-                        continue
-                    print(f"{name}:{issue['line']}: error: SC{issue['code']}")
-                    failures += 1
+                print(f"{name}:{line}: {'error' if blocks else 'warning'}: {rule}")
+                failures += int(blocks)
         if kind == "workflow":
             if "actionlint" in executables and run("actionlint", "-no-color", name_arg).returncode:
                 print(f"{name}: error: actionlint (run actionlint locally for details)")
@@ -194,8 +223,6 @@ def main():
                 continue
             patch = git(*options, "-U0", "--no-color", "--", ":(literal)" + name).decode(errors="replace")
             lines, additions = hunks(patch)
-            if not lines:
-                continue
             added.extend(additions)
             if kind == "code":
                 continue
@@ -203,8 +230,8 @@ def main():
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(git("show", f"{tip}:{name}"))
             paths[name] = kind
-            changed[name] = lines
-        failures = check_snapshot(tmp, paths, changed, added, executables)
+            changed[name] = lines, patch
+        failures = check_snapshot(tmp, paths, changed, added, executables, base, reviews.committed(git, tip))
     print(f"quality: {len(added)} added source lines, {len(paths)} scripts/workflows, {failures} blocking findings")
     return 1 if failures else 0
 

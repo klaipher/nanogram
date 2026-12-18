@@ -12,7 +12,7 @@ DIAGNOSTIC = re.compile(
     r"^(.+?\.(?:swift|m|mm|h|hpp|c|cc|cpp)):(\d+):(\d+): (?:warning|error): (.*)$"
 )
 DEPRECATED = re.compile(r"\b(?:is|was|has been) (?:deprecated|obsoleted)\b|\[-W(?:error,)?-?deprecated-declarations\]|#DeprecatedDeclaration\b")
-ROOT = re.compile(r"(?:^|/)(?=(?:submodules|third-party|packages|Telegram|Telegram-Mac|TelegramShare|Watch|WatchKitExtension|nanogram)/)")
+ROOT = re.compile(r"(?:^|/)(?=(?:submodules|third-party|packages|Telegram|Telegram-Mac|TelegramShare|NanogramDecoderService|Tests|Watch|WatchKitExtension|nanogram)/)")
 
 
 def collect(lines):

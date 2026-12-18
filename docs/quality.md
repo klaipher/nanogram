@@ -16,12 +16,14 @@ Homebrew LLVM provides clang-tidy separately.
   No history, app data, provisioning files or signing directories are inputs. No source is sent off-device.
 - Ruff checks Python correctness, security and performance. Definite syntax, unknown-name,
   invalid control-flow and selected security failures block. ShellCheck warnings and errors block
-  on changed script lines. Workflow changes run actionlint and offline zizmor. High-severity findings
+  on changed script lines. The diff also compares base and tip diagnostics so deleting an import or
+  assignment cannot silently introduce a new error on an untouched line. Workflow changes run actionlint and offline zizmor. High-severity findings
   at high confidence block. Swift style and potential optimization findings remain review items.
 - A reviewed exception in `tools/dev/lint/reviewed.json` names one relative path, rule, exact line,
   context hash and reason. Hash input is the normalized line and five lines either side, joined by LF.
   Workflow security reviews hash the complete file. Any mismatch reopens the finding. Never add wildcards
-  or blanket exclusions for a useful rule. Do not update hashes automatically.
+  or blanket exclusions for a useful rule. Read exceptions from the pushed revision. A different local
+  SwiftLint configuration stops the check. Do not update hashes automatically.
 
 ## Deeper checks
 

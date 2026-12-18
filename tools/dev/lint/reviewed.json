@@ -72,42 +72,42 @@
   {
     "path": "tools/dev/lint/quality.py",
     "rule": "ruff:S603",
-    "line": 58,
+    "line": 59,
     "reason": "Reviewed argument list with a fixed tool or a locally resolved executable and no shell. Recheck any argument change.",
-    "sha256": "313f651d296d6952146f99fe2525e5117251f9f4876c4850e2756ffb284edd5b"
+    "sha256": "386b093fad6e3ab81f8b538d3f5e95a82a3e64eaf0008aba5c4796ea1538431a"
   },
   {
     "path": "tools/dev/lint/quality.py",
     "rule": "ruff:S603",
-    "line": 67,
+    "line": 79,
     "reason": "Reviewed argument list with a fixed tool or a locally resolved executable and no shell. Recheck any argument change.",
-    "sha256": "36307fd10fe0b140007f4569501c7ec1787906b4b02bbccd0f744f1b8fe8f6d6"
+    "sha256": "9fe6fd2ead81ce687bc4a1eace6080de397c2d90347e9c619a0269547f744477"
   },
   {
     "path": "tools/dev/lint/quality.py",
     "rule": "ruff:S603",
-    "line": 131,
+    "line": 160,
     "reason": "Reviewed argument list with a fixed tool or a locally resolved executable and no shell. Recheck any argument change.",
     "sha256": "dcfba922c36c54b5bd575d904366fbce3f118f1825d9608bbda32a0c8a493494"
   },
   {
     "path": "tools/dev/lint/quality.py",
     "rule": "ruff:S603",
-    "line": 134,
+    "line": 163,
     "reason": "Reviewed argument list with a fixed tool or a locally resolved executable and no shell. Recheck any argument change.",
     "sha256": "02711e475d4ef0d019992a751e7b2e2c3099126e670c651301f21941237aae38"
   },
   {
     "path": "tools/dev/lint/quality.py",
     "rule": "ruff:S603",
-    "line": 150,
+    "line": 179,
     "reason": "Reviewed argument list with a fixed tool or a locally resolved executable and no shell. Recheck any argument change.",
     "sha256": "26a36c061af9fae82ed09fd04bc1934b3c9ff153691f5be6bb97388289e3f446"
   },
   {
     "path": "tools/dev/lint/quality.py",
     "rule": "ruff:S603",
-    "line": 174,
+    "line": 203,
     "reason": "Reviewed argument list with a fixed tool or a locally resolved executable and no shell. Recheck any argument change.",
     "sha256": "c9f8a7e783a824ed5f3ddcd786b4020bf2f757146592a53f962aed984ebcebea"
   },
@@ -127,7 +127,7 @@
   },
   {
     "path": "tools/dev/lint/tglint.py",
-    "line": 851,
+    "line": 867,
     "rule": "ruff:S603",
     "reason": "Calls this repository\u2019s quality checker via the running interpreter, without a shell and with git commit hashes.",
     "sha256": "7c5ddc51a8350fc7edccc61541bcd0f49ccd885110d78ca12740f32d07e9b7fa"

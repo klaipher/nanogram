@@ -488,6 +488,8 @@ class SwiftLintRulesTests(RepoTestCase):
         self.assertEqual([(v['line'], v['rule_id']) for v in violations], [(4, 'force_unwrapping')])
 
     def test_committed_content_is_linted(self):
+        with open(tglint.CONFIG, encoding='utf-8') as config:
+            write(self.repo, 'tools/dev/lint/swiftlint.yml', config.read())
         write(self.repo, 'README', '')
         base = commit_all(self.repo)
         write(self.repo, 'submodules/P/Sources/P.swift', 'let a = try! f()\n')

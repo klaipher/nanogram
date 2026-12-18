@@ -25,6 +25,7 @@ import urllib.request
 import zipfile
 
 import changelog_reminder
+import reviews
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..'))
 LINT_DIR = os.path.join(ROOT, 'tools', 'dev', 'lint')
@@ -123,7 +124,7 @@ def parse_unified_diff(text):
     path = None
     for line in text.splitlines():
         if line.startswith('+++ '):
-            target = line[4:]
+            target = line[4:].rstrip('\t')
             if target == '/dev/null':
                 path = None
             else:
@@ -139,23 +140,28 @@ def parse_unified_diff(text):
 
 
 def is_lintable(path):
-    return path.endswith('.swift') and not path.startswith(EXCLUDED_PREFIXES)
+    return (path.endswith('.swift') and not path.startswith(EXCLUDED_PREFIXES)
+            and not os.path.isabs(path) and '..' not in path.split('/'))
 
 
 def changed_lines_worktree(base):
-    diff = git('diff', '-U0', '--no-color', '--no-ext-diff', '--diff-filter=AMR', '-M', base, '--', '*.swift')
+    diff = git('-c', 'core.quotePath=false', 'diff', '-U0', '--no-color', '--no-ext-diff', '--no-textconv', '--diff-filter=AMR', '-M', base, '--', '*.swift')
     changed = parse_unified_diff(diff)
-    for path in git('ls-files', '--others', '--exclude-standard', '--', '*.swift').splitlines():
+    for path in git('ls-files', '--others', '--exclude-standard', '-z', '--', '*.swift').split('\0'):
+        if not is_lintable(path):
+            continue
         full = os.path.join(ROOT, path)
+        if os.path.islink(full):
+            continue
         with open(full, encoding='utf-8', errors='replace') as f:
             count = sum(1 for _ in f)
         changed[path] = set(range(1, count + 1))
-    return {p: l for p, l in changed.items() if is_lintable(p) and l}
+    return {p: l for p, l in changed.items() if is_lintable(p)}
 
 
 def changed_lines_commits(base, head):
-    diff = git('diff', '-U0', '--no-color', '--no-ext-diff', '--diff-filter=AMR', '-M', base, head, '--', '*.swift')
-    return {p: l for p, l in parse_unified_diff(diff).items() if is_lintable(p) and l}
+    diff = git('-c', 'core.quotePath=false', 'diff', '-U0', '--no-color', '--no-ext-diff', '--no-textconv', '--diff-filter=AMR', '-M', base, head, '--', '*.swift')
+    return {p: l for p, l in parse_unified_diff(diff).items() if is_lintable(p)}
 
 
 def upstream_imports(base, head):
@@ -218,13 +224,14 @@ def changed_lines_ours(base, head, patches=None):
     code, which we take as it is (an upstream release merge would otherwise lint all of Telegram's new code). Lines
     that a listed upstream patch commit wrote and nobody changed since (upstream-patches.txt) are upstream's too."""
     changed = changed_lines_commits(base, head)
+    deletion_only = {p: lines for p, lines in changed.items() if not lines}
     for imported in upstream_imports(base, head):
         theirs = changed_lines_commits(imported, head)
         changed = {p: l & theirs.get(p, set()) for p, l in changed.items()}
         changed = {p: l for p, l in changed.items() if l}
     patched = lines_blamed_on(upstream_patch_commits() if patches is None else patches, head, changed)
     changed = {p: l - patched.get(p, set()) for p, l in changed.items()}
-    return {p: l for p, l in changed.items() if l}
+    return {**deletion_only, **{p: l for p, l in changed.items() if l}}
 
 
 # --- Violations ------------------------------------------------------------------
@@ -246,29 +253,23 @@ def declared_wide_before(source_lines, name, line):
     return False
 
 
-def reviewed_findings(violations, sources):
-    if not violations:
-        return violations
-    import importlib.util
-    directory = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(LINT_DIR))), "tools/dev/lint")
-    spec = importlib.util.spec_from_file_location("nanogram_lint_reviews", os.path.join(directory, "reviews.py"))
-    reviews = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(reviews)
-    entries = reviews.read(os.path.join(LINT_DIR, "reviewed.json"))
-    return [v for v in violations if not reviews.reviewed(
-        entries, v["path"], v["rule_id"], v["line"], sources.get(v["path"], []))]
-
-
-def filter_violations(violations, changed, sources):
+def filter_violations(violations, changed, sources, entries=None):
     """Keeps violations on changed lines and applies the repo's adjustments.
 
     violations: dicts with path (repo-relative), line, character, severity ('error'/'warning'), rule_id, reason.
     sources: path -> list of source lines.
     """
+    if entries is None:
+        entries = reviews.read(os.path.join(LINT_DIR, "reviewed.json"))
+    expired = {p: reviews.expired(entries, p, lines) for p, lines in sources.items()}
     kept = []
     for v in violations:
-        lines = changed.get(v['path'])
-        if not lines or v['line'] not in lines:
+        path = v['path']
+        if path not in changed:
+            continue
+        if v['line'] not in changed[path] and v['rule_id'] not in expired.get(path, set()):
+            continue
+        if reviews.reviewed(entries, path, v['rule_id'], v['line'], sources.get(path, [])):
             continue
         v = dict(v)
         if v['rule_id'] == 'int32_timestamp_arithmetic':
@@ -282,7 +283,7 @@ def filter_violations(violations, changed, sources):
             v['severity'] = 'warning'
         kept.append(v)
     kept.sort(key=lambda v: (v['path'], v['line'], v.get('character') or 0))
-    return reviewed_findings(kept, sources)
+    return kept
 
 
 def run_swiftlint(files, cwd):
@@ -291,7 +292,7 @@ def run_swiftlint(files, cwd):
         raise FileNotFoundError(binary)
     violations = []
     for i in range(0, len(files), 200):
-        chunk = files[i:i + 200]
+        chunk = ['./' + path for path in files[i:i + 200]]
         result = subprocess.run(
             [binary, 'lint', '--quiet', '--no-cache', '--reporter', 'json', '--config', CONFIG] + chunk,
             cwd=cwd, capture_output=True, text=True)
@@ -312,18 +313,33 @@ def run_swiftlint(files, cwd):
 
 def read_lines(path):
     with open(path, encoding='utf-8', errors='replace') as f:
-        return f.read().split('\n')
+        return f.read().splitlines()
 
 
 def lint_changed(changed, commit=None):
     """Returns the kept violations. With `commit`, lints the files as committed there."""
     if not changed:
         return []
-    files = sorted(changed)
+    if commit is None:
+        entries = reviews.read(os.path.join(LINT_DIR, 'reviewed.json'))
+    else:
+        committed_config = git('cat-file', 'blob', f'{commit}:tools/dev/lint/swiftlint.yml')
+        with open(CONFIG, encoding='utf-8') as config:
+            if config.read() != committed_config:
+                raise RuntimeError('swiftlint.yml differs from the pushed commit. Check out the reviewed configuration.')
+        entries = reviews.committed(git, commit)
+    review_paths = {entry['path'] for entry in entries}
+    files = sorted(p for p, lines in changed.items() if lines or p in review_paths)
+    if not files:
+        return []
     if commit is None:
         cwd = ROOT
+        for path in files:
+            full = os.path.join(ROOT, path)
+            if os.path.islink(full) or os.path.commonpath([os.path.realpath(ROOT), os.path.realpath(full)]) != os.path.realpath(ROOT):
+                raise RuntimeError('Swift lint source must be a regular file within the checkout')
         sources = {p: read_lines(os.path.join(ROOT, p)) for p in files}
-        return filter_violations(run_swiftlint(files, cwd), changed, sources)
+        return filter_violations(run_swiftlint(files, cwd), changed, sources, entries)
     work = tempfile.mkdtemp(prefix='tglint-')
     try:
         sources = {}
@@ -333,8 +349,8 @@ def lint_changed(changed, commit=None):
             os.makedirs(os.path.dirname(dest), exist_ok=True)
             with open(dest, 'w', encoding='utf-8') as f:
                 f.write(content)
-            sources[p] = content.split('\n')
-        return filter_violations(run_swiftlint(files, work), changed, sources)
+            sources[p] = content.splitlines()
+        return filter_violations(run_swiftlint(files, work), changed, sources, entries)
     finally:
         shutil.rmtree(work, ignore_errors=True)
 

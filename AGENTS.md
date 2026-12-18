@@ -53,3 +53,9 @@ Start from [docs/README.md](docs/README.md). The most used: build and test (`doc
 (`docs/simulator.md`), code style (`docs/code-style-and-structure.md`), per-subsystem invariants (`docs/subsystems/`),
 performance rules (`docs/performance/`), compiler pitfalls (`docs/compiler-pitfalls-swift-6-4.md`), calls
 (`docs/subsystems/tgcalls.md`, `submodules/TgVoipWebrtc/CLAUDE.md`). Read the matching doc before touching a subsystem.
+
+## Apple API compatibility
+
+- Always use the newest applicable stable public Apple API as the primary implementation for new and modernized code. Check the current SDK and platform availability.
+- Keep an older implementation only as a fallback for supported systems or hardware where the newer API is unavailable or cannot perform the required operation. Guard the boundary with `#available` and capability checks as appropriate. Remove the fallback once the deployment floor covers it.
+- Preserve the project's minimum OS unless the owner explicitly changes it. Test both branches for equivalent output, cancellation, and resource lifetime. Measure performance separately and report any unverified conditions or regressions.

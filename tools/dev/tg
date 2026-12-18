@@ -1138,6 +1138,8 @@ case "$command" in
   lint)
     if [ $# -eq 0 ]; then
       python3 "$ROOT/tools/dev/lint/tglint.py" lint && python3 "$ROOT/tools/dev/parity/parity.py" fast --root "$ROOT"
+    elif [[ "$1" == -* ]]; then
+      python3 "$ROOT/tools/dev/lint/tglint.py" lint "$@"
     else
       python3 "$ROOT/tools/dev/lint/tglint.py" "$@"
     fi ;;
