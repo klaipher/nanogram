@@ -31,34 +31,44 @@ public final class SampleBufferLayer {
     }
 }
 
-private let pool = Atomic<[AVSampleBufferDisplayLayer]>(value: [])
+private final class PoolGeneration: Sendable {}
+
+private struct SampleBufferPool {
+    let generation = PoolGeneration()
+    var available: [AVSampleBufferDisplayLayer] = []
+}
+
+private let pool = Atomic(value: SampleBufferPool())
 
 public func clearSampleBufferLayerPoll() {
-    let _ = pool.modify { _ in return [] }
+    let _ = pool.swap(SampleBufferPool())
 }
 
 public func takeSampleBufferLayer() -> SampleBufferLayer {
     var layer: AVSampleBufferDisplayLayer?
-    let _ = pool.modify { list in
-        var list = list
-        if !list.isEmpty {
-            layer = list.removeLast()
-        }
-        return list
+    let state = pool.modify { state in
+        var state = state
+        layer = state.available.popLast()
+        return state
     }
-    if layer == nil {
-        layer = SampleBufferLayerImpl()
-    }
-    return SampleBufferLayer(layer: layer!, enqueue: { layer in
+    let generation = state.generation
+    return SampleBufferLayer(layer: layer ?? SampleBufferLayerImpl(), enqueue: { layer in
         Queue.mainQueue().async {
-            layer.flushAndRemoveImage()
-            layer.setAffineTransform(CGAffineTransform.identity)
+            layer.setAffineTransform(.identity)
             #if targetEnvironment(simulator)
+            layer.sampleBufferRenderer.flush(removingDisplayedImage: true, completionHandler: nil)
             #else
-            let _ = pool.modify { list in
-                var list = list
-                list.append(layer)
-                return list
+            let pending = Atomic<AVSampleBufferDisplayLayer?>(value: layer)
+            layer.sampleBufferRenderer.flush(removingDisplayedImage: true) {
+                Queue.mainQueue().async {
+                    guard let layer = pending.swap(nil) else { return }
+                    let _ = pool.modify { state in
+                        guard state.generation === generation else { return state }
+                        var state = state
+                        state.available.append(layer)
+                        return state
+                    }
+                }
             }
             #endif
         }

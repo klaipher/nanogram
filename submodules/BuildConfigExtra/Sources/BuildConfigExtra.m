@@ -1,6 +1,6 @@
 #import <BuildConfigExtra/BuildConfigExtra.h>
 
-#include <mach-o/arch.h>
+#include <mach-o/utils.h>
 #include <mach-o/loader.h>
 #include <mach-o/fat.h>
 
@@ -146,9 +146,9 @@ static MTPKCS * _Nullable parseArch(const char* buffer, size_t size) {
             return nil;
     }
     
-    const NXArchInfo *archInfo = NXGetArchInfoFromCpuType(swap32(header->cputype), swap32(header->cpusubtype));
-    if (archInfo != NULL) {
-        printf("Architecture: %s\n", archInfo->name);
+    const char *architecture = macho_arch_name_for_cpu_type(swap32(header->cputype), swap32(header->cpusubtype));
+    if (architecture != NULL) {
+        printf("Architecture: %s\n", architecture);
     }
     
     uint32_t commandCount = swap32(header->ncmds);

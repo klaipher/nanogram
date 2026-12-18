@@ -59,7 +59,7 @@ private func walletCurrencyLanguageLocale(_ languageCode: String) -> Locale? {
     guard !languageCode.isEmpty else {
         return nil
     }
-    let locale = Locale(identifier: Locale.canonicalIdentifier(from: languageCode))
+    let locale = Locale(identifier: languageCode)
     let language = (locale as NSLocale).languageCode
     guard language != "und", walletCurrencyLanguageCodes.contains(language) else {
         return nil
