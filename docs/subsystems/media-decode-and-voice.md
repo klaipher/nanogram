@@ -30,6 +30,13 @@
   cache queue), while the item context stays registered. Not on its fetch queue, where it waited
   behind every conversion queued meanwhile (a new reaction icon or emoji stayed empty for seconds),
   and not on the cache queue, whose hits must not wait for file work (`DCTAnimationCacheStoreQueueTests`).
+- **Animation cancellation.** A first-frame miss can be intermediate. Only the final result releases
+  a profile gift symbol request. A cancelled preview may have no writer yet, a writer waiting for
+  bytes, or a finished file waiting for storage. Check cancellation before starting a fetch and before
+  publishing. A cancelled writer with no finish call cleans up its own temporary file. A finished
+  writer hands the file to storage. Use `scheduleConversion` for decoder work, which calls finish
+  once, including on cancellation and early return. A successful resource fetch can precede the path
+  notification. Only a terminal error competes with the first available local path.
 - **Reaction hand-off**: a reaction sent from the picker lands in the message's button as the
   picker's node, which stays until the button's `InlineStickerItemLayer` has drawn a frame
   (`hasDisplayedContent`; the silhouette placeholder does not count), with no timeout: a timeout

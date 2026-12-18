@@ -8,6 +8,18 @@ History of builds: [CHANGELOG.md](CHANGELOG.md). Last checked against `git diff 
 This file is a first version assembled from docs/local-development.md, CHANGELOG.md and the former CLAUDE.md. Entries
 marked (check) were not re-verified against the code; correct them on the next change in that area.
 
+### Animation cache cancellation and profile gift symbols
+
+- DCTAnimationCacheImpl (88cb918e6) shares one atomic request state with the preview writer and
+  rechecks it before work, before fetching and on delivery. A failed conversion still reports its final
+  result. Unfinished files are unlinked on a worker queue. AnimationCache, LottieAnimationCache,
+  EmojiTextAttachmentView and VideoAnimationCache skip obsolete decoder work and handle the first
+  valid path or terminal fetch error exactly once. Upstream candidate for the animation cache.
+- MultiAnimationRenderer (b6633eae4) preserves the final flag in both renderer implementations with a
+  compatibility overload. ProfileScreen shares in-flight symbol requests and retains the latest 64
+  completed atlases by insertion order. Queued listeners receive the final result. Active views keep
+  their textures independently. Upstream candidate for profile gifts.
+
 ### iOS emoji pager and device diagnostics (582c05a68)
 
 - EntityKeyboard defers a pager tile’s full animation load while its preview suffices and playback is

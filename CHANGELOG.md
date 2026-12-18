@@ -4,6 +4,15 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- Animation cache (88cb918e6). Drop cancelled first-frame work before the cache lookup and fetch,
+  propagate cancellation to in-flight writers and remove abandoned temporary files. A ready local
+  resource and a terminal download error compete for one conversion. Skip queued Lottie, WebP
+  and video decoder setup after cancellation and finish on all conversion exits.
+- Profile gifts (b6633eae4). Pass the final flag from DCT and Subcodec to first-frame image callers
+  that need it. Keep the gift symbol request through an intermediate miss, release synchronous loads
+  correctly and retain at most 64 completed symbol textures. Existing single-argument callers still
+  receive intermediate images.
+
 - Emoji pager (582c05a68). Draw the preview immediately. Defer the full renderer subscription and
   animation cache conversion until playback is allowed. Preserve fallback after a missing preview,
   template tint updates, badges and the reaction frame hand-off. Keep existing playback once attached.
