@@ -1391,6 +1391,7 @@ Entries below were in the code and CHANGELOG.md but not here; each was checked a
   As of c3943d7c5, new iOS media use system Data Protection. Profiles with a MediaBox encryption marker can
   still read older encrypted files. ImageIO and AVFoundation use range reads. When the device key is missing,
   the user can confirm starting a separate profile. The old files stay in an excluded sibling directory.
+  The protected owner checks for surviving account directories before a fresh-install reset (02e1b7920).
   Honor the storage-path and readable-path distinction when importing new media consumers.
 - Why. A copy of the app group should not be sufficient to reuse an authorization.
 - Where. TelegramCore AccountManager/SessionStorage.swift and AccountManagerImpl, Postbox ValueBox,

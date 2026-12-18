@@ -4,6 +4,10 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- Protected account recovery (02e1b7920). Stop before resetting passcode and wallet credentials when
+  the snapshot is inaccessible or missing alongside existing account directories. Check directories
+  only on a candidate fresh install.
+
 - iOS recovery and media policy (c3943d7c5). Offer a separate profile after a confirmed missing
   session key. Verify the same missing item again before swapping directories and retain the old files.
   Keep new media under iOS Data Protection, read previously encrypted media without converting the cache,
