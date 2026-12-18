@@ -2110,6 +2110,14 @@ static UIView<TGPhotoToolbarViewProtocol> *TGPhotoEditorCreatePhotoToolbarView(i
                 generator.requestedTimeToleranceBefore = kCMTimeZero;
                 
                 CGImageRef imageRef = [generator copyCGImageAtTime:CMTimeMakeWithSeconds(MIN(videoStartValue, CMTimeGetSeconds(asset.duration) - 0.05), NSEC_PER_SEC) actualTime:nil error:NULL];
+                if (imageRef == NULL) {
+                    TGDispatchOnMainThread(^{
+                        if (self.view.window != nil) {
+                            [self startVideoPlayback:true];
+                        }
+                    });
+                    return;
+                }
                 UIImage *image = [UIImage imageWithCGImage:imageRef];
                 CGImageRelease(imageRef);
                 
@@ -2221,6 +2229,9 @@ static UIView<TGPhotoToolbarViewProtocol> *TGPhotoEditorCreatePhotoToolbarView(i
                     generator.requestedTimeToleranceBefore = kCMTimeZero;
                     
                     CGImageRef imageRef = [generator copyCGImageAtTime:CMTimeMakeWithSeconds(adjustments.trimStartValue, NSEC_PER_SEC) actualTime:nil error:NULL];
+                    if (imageRef == NULL) {
+                        return;
+                    }
                     UIImage *image = [UIImage imageWithCGImage:imageRef];
                     CGImageRelease(imageRef);
                     
@@ -2746,6 +2757,9 @@ static UIView<TGPhotoToolbarViewProtocol> *TGPhotoEditorCreatePhotoToolbarView(i
         generator.requestedTimeToleranceBefore = kCMTimeZero;
                 
         CGImageRef imageRef = [generator copyCGImageAtTime:player.currentItem.currentTime actualTime:NULL error:NULL];
+        if (imageRef == NULL) {
+            return;
+        }
         UIImage *image = [[UIImage alloc] initWithCGImage:imageRef];
         CGImageRelease(imageRef);
         

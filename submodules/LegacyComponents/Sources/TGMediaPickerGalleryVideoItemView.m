@@ -958,13 +958,15 @@
         
         UIImage *image = nil;
         
-        UIGraphicsBeginImageContextWithOptions(_videoView.bounds.size, true, [UIScreen mainScreen].scale);
         AVAssetImageGenerator *generator = [[AVAssetImageGenerator alloc] initWithAsset:_player.currentItem.asset];
         generator.appliesPreferredTrackTransform = true;
         generator.maximumSize = TGFitSize(_videoDimensions, CGSizeMake(1280.0f, 1280.0f));
         generator.requestedTimeToleranceAfter = kCMTimeZero;
         generator.requestedTimeToleranceBefore = kCMTimeZero;
         CGImageRef imageRef = [generator copyCGImageAtTime:_player.currentTime actualTime:nil error:NULL];
+        if (imageRef == NULL) {
+            return _imageView.image;
+        }
         image = [UIImage imageWithCGImage:imageRef];
         CGImageRelease(imageRef);
 
@@ -994,6 +996,10 @@
         generator.requestedTimeToleranceAfter = kCMTimeZero;
         generator.requestedTimeToleranceBefore = kCMTimeZero;
         CGImageRef imageRef = [generator copyCGImageAtTime:_player.currentTime actualTime:nil error:NULL];
+        if (imageRef == NULL) {
+            UIGraphicsEndImageContext();
+            return _imageView.image;
+        }
         
         TGVideoEditAdjustments *adjustments = (TGVideoEditAdjustments *)[self.item.editingContext adjustmentsForItem:self.item.editableMediaItem];
         
@@ -1620,6 +1626,9 @@
                 generator.requestedTimeToleranceAfter = kCMTimeZero;
                 generator.requestedTimeToleranceBefore = kCMTimeZero;
                 CGImageRef imageRef = [generator copyCGImageAtTime:_player.currentTime actualTime:nil error:NULL];
+                if (imageRef == NULL) {
+                    return;
+                }
                 UIImage *image = [UIImage imageWithCGImage:imageRef];
                 CGImageRelease(imageRef);
                 

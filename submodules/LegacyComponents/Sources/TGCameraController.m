@@ -1761,6 +1761,9 @@ static UIImage *TGCameraControllerTurnedOverImage(UIImage *image)
                     generator.appliesPreferredTrackTransform = true;
                     generator.maximumSize = CGSizeMake(640.0f, 640.0f);
                     CGImageRef imageRef = [generator copyCGImageAtTime:kCMTimeZero actualTime:NULL error:NULL];
+                    if (imageRef == NULL) {
+                        return;
+                    }
                     UIImage *thumbnailImage = [[UIImage alloc] initWithCGImage:imageRef];
                     CGImageRelease(imageRef);
                     
@@ -2242,6 +2245,10 @@ static UIImage *TGCameraControllerTurnedOverImage(UIImage *image)
         generator.appliesPreferredTrackTransform = true;
         generator.maximumSize = CGSizeMake(640.0f, 640.0f);
         CGImageRef imageRef = [generator copyCGImageAtTime:kCMTimeZero actualTime:NULL error:NULL];
+        if (imageRef == NULL) {
+            [self beginTransitionOutWithVelocity:0.0f];
+            return;
+        }
         image = [[UIImage alloc] initWithCGImage:imageRef];
         CGImageRelease(imageRef);
     }
