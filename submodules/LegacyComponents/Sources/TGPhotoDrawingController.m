@@ -1,5 +1,6 @@
 #import <LegacyComponents/LegacyComponents.h>
 #import "TGPhotoDrawingController.h"
+#import "TGImageRenderer.h"
 
 #import "LegacyComponentsInternal.h"
 
@@ -170,23 +171,13 @@ const CGSize TGPhotoPaintingMaxSize = { 1920.0f, 1920.0f };
         canvasOrigin.y
     );
     
-    UIGraphicsBeginImageContextWithOptions(canvasSize, true, 1.0f);
-    CGContextRef context = UIGraphicsGetCurrentContext();
-    if (context == nil)
-    {
-        UIGraphicsEndImageContext();
-        return nil;
-    }
-    
-    CGContextSetFillColorWithColor(context, [UIColor blackColor].CGColor);
-    CGContextFillRect(context, CGRectMake(0.0f, 0.0f, canvasSize.width, canvasSize.height));
-    CGContextSetInterpolationQuality(context, kCGInterpolationHigh);
-    CGContextConcatCTM(context, imageToCanvasTransform);
-    [currentImage drawInRect:CGRectMake(0.0f, 0.0f, currentImage.size.width, currentImage.size.height)];
-    
-    UIImage *resultImage = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    return resultImage;
+    return TGRenderImage(canvasSize, YES, 1.0f, ^(CGContextRef context) {
+        CGContextSetFillColorWithColor(context, [UIColor blackColor].CGColor);
+        CGContextFillRect(context, CGRectMake(0.0f, 0.0f, canvasSize.width, canvasSize.height));
+        CGContextSetInterpolationQuality(context, kCGInterpolationHigh);
+        CGContextConcatCTM(context, imageToCanvasTransform);
+        [currentImage drawInRect:CGRectMake(0.0f, 0.0f, currentImage.size.width, currentImage.size.height)];
+    });
 }
 
 - (void)dealloc {

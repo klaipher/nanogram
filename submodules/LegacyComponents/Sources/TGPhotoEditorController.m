@@ -1,5 +1,6 @@
 #import <LegacyComponents/LegacyComponents.h>
 #import <LegacyComponents/TGPhotoEditorController.h>
+#import "TGImageRenderer.h"
 
 #import "LegacyComponentsInternal.h"
 
@@ -49,6 +50,16 @@
 
 #import <LegacyComponents/AVURLAsset+TGMediaItem.h>
 #import <LegacyComponents/TGCameraCapturedVideo.h>
+
+static UIImage *TGPhotoEditorRenderFrame(UIImage *image, UIImage *paintingImage, CGSize size)
+{
+    return TGRenderImage(size, YES, 0.0f, ^(CGContextRef context) {
+        CGContextSetInterpolationQuality(context, kCGInterpolationMedium);
+        CGRect rect = CGRectMake(0, 0, size.width, size.height);
+        [image drawInRect:rect];
+        [paintingImage drawInRect:rect];
+    });
+}
 
 static UIView<TGPhotoToolbarViewProtocol> *TGPhotoEditorCreatePhotoToolbarView(id<LegacyComponentsContext> context, TGPhotoEditorBackButton backButton, TGPhotoEditorDoneButton doneButton, bool solidBackground, id<TGPhotoPaintStickersContext> stickersContext)
 {
@@ -1111,15 +1122,7 @@ static UIView<TGPhotoToolbarViewProtocol> *TGPhotoEditorCreatePhotoToolbarView(i
                 
                 CGSize size = TGScaleToFillSize(image.size, fillSize);
                 
-                UIGraphicsBeginImageContextWithOptions(size, true, 0.0f);
-                CGContextRef context = UIGraphicsGetCurrentContext();
-                CGContextSetInterpolationQuality(context, kCGInterpolationMedium);
-                
-                [image drawInRect:CGRectMake(0, 0, size.width, size.height)];
-                
-                UIImage *thumbnailImage = UIGraphicsGetImageFromCurrentImageContext();
-                UIGraphicsEndImageContext();
-                
+                UIImage *thumbnailImage = TGPhotoEditorRenderFrame(image, nil, size);
                 if (thumbnailImage != nil)
                     result[@"thumbnail"] = thumbnailImage;
             }
@@ -2127,15 +2130,7 @@ static UIView<TGPhotoToolbarViewProtocol> *TGPhotoEditorCreatePhotoToolbarView(i
                     } else {
                         CGSize fillSize = TGScaleToFillSize(videoDimensions, image.size);
                         
-                        UIGraphicsBeginImageContextWithOptions(fillSize, true, 0.0f);
-                        CGContextRef context = UIGraphicsGetCurrentContext();
-                        CGContextSetInterpolationQuality(context, kCGInterpolationMedium);
-                        
-                        [image drawInRect:CGRectMake(0, 0, fillSize.width, fillSize.height)];
-                        [paintingImage drawInRect:CGRectMake(0, 0, fillSize.width, fillSize.height)];
-                        
-                        fullImage = UIGraphicsGetImageFromCurrentImageContext();
-                        UIGraphicsEndImageContext();
+                        fullImage = TGPhotoEditorRenderFrame(image, paintingImage, fillSize);
                     }
                 } else {
                     fullImage = TGPhotoEditorVideoCrop(image, paintingImage, adjustments.cropOrientation, adjustments.cropRotation, adjustments.cropRect, adjustments.cropMirrored, CGSizeMake(640, 640), item.originalSize, true, false);
@@ -2234,33 +2229,15 @@ static UIView<TGPhotoToolbarViewProtocol> *TGPhotoEditorCreatePhotoToolbarView(i
                     }
                     
                     CGSize fillSize = TGScaleToFillSize(videoDimensions, image.size);
-                    UIImage *fullImage = nil;
-                    UIGraphicsBeginImageContextWithOptions(fillSize, true, 0.0f);
-                    CGContextRef context = UIGraphicsGetCurrentContext();
-                    CGContextSetInterpolationQuality(context, kCGInterpolationMedium);
-                    
-                    [image drawInRect:CGRectMake(0, 0, fillSize.width, fillSize.height)];
-                    [paintingImage drawInRect:CGRectMake(0, 0, fillSize.width, fillSize.height)];
-                    
-                    fullImage = UIGraphicsGetImageFromCurrentImageContext();
-                    UIGraphicsEndImageContext();
-                    
+                    UIImage *fullImage = TGPhotoEditorRenderFrame(image, paintingImage, fillSize);
+
                     CGSize thumbnailSize = TGPhotoThumbnailSizeForCurrentScreen();
                     thumbnailSize.width = CGCeil(thumbnailSize.width);
                     thumbnailSize.height = CGCeil(thumbnailSize.height);
                     
                     fillSize = TGScaleToFillSize(videoDimensions, thumbnailSize);
-                    UIImage *thumbnailImage = nil;
-                    UIGraphicsBeginImageContextWithOptions(fillSize, true, 0.0f);
-                    context = UIGraphicsGetCurrentContext();
-                    CGContextSetInterpolationQuality(context, kCGInterpolationMedium);
-                    
-                    [image drawInRect:CGRectMake(0, 0, fillSize.width, fillSize.height)];
-                    [paintingImage drawInRect:CGRectMake(0, 0, fillSize.width, fillSize.height)];
-                    
-                    thumbnailImage = UIGraphicsGetImageFromCurrentImageContext();
-                    UIGraphicsEndImageContext();
-                    
+                    UIImage *thumbnailImage = TGPhotoEditorRenderFrame(image, paintingImage, fillSize);
+
                     [self.editingContext setImage:fullImage thumbnailImage:thumbnailImage forItem:_item synchronous:true];
                 }];
             }];

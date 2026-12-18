@@ -1,3 +1,4 @@
+#import "TGImageRenderer.h"
 #import <LegacyComponents/TGPhotoEditorUtils.h>
 
 #import "LegacyComponentsInternal.h"
@@ -24,7 +25,7 @@ CGSize TGPhotoThumbnailSizeForCurrentScreen()
     CGSize screenSize = TGScreenSize();
     CGFloat widescreenWidth = MAX(screenSize.width, screenSize.height);
     
-    if ([UIScreen mainScreen].scale >= 2.0f - FLT_EPSILON)
+    if (TGScreenScaling() >= 2.0f - FLT_EPSILON)
     {
         if (widescreenWidth >= 956.0f - FLT_EPSILON)
         {
@@ -128,7 +129,10 @@ CGImageRef TGPhotoLanczosResize(UIImage *image, CGSize targetSize)
         targetSize = CGSizeMake(targetSize.height, targetSize.width);
     
     CGImageRef sourceRef = image.CGImage;
-    vImage_Buffer srcBuffer;
+    if (sourceRef == NULL || !(targetSize.width >= 1 && targetSize.height >= 1 && targetSize.width * targetSize.height < (CGFloat)(SIZE_MAX / 4))) {
+        return NULL;
+    }
+    vImage_Buffer srcBuffer = {0};
     vImage_CGImageFormat format =
     {
         .bitsPerComponent = 8,
@@ -149,6 +153,10 @@ CGImageRef TGPhotoLanczosResize(UIImage *image, CGSize targetSize)
     NSUInteger bytesPerPixel = 4;
     NSUInteger dstBytesPerRow = bytesPerPixel * (NSUInteger)targetSize.width;
     uint8_t *dstData = (uint8_t *)calloc((NSUInteger)targetSize.height * (NSUInteger)dstBytesPerRow, sizeof(uint8_t));
+    if (dstData == NULL) {
+        free(srcBuffer.data);
+        return NULL;
+    }
     vImage_Buffer dstBuffer =
     {
         .data = dstData,
@@ -180,66 +188,13 @@ UIImage *TGPhotoEditorFitImage(UIImage *image, CGSize maxSize)
 {
     CGSize fittedImageSize = TGFitSize(image.size, maxSize);
     
-    if (iosMajorVersion() >= 7)
-    {
-        CGImageRef imageRef = TGPhotoLanczosResize(image, fittedImageSize);
-        
-        UIImage *resizedImage = [[UIImage alloc] initWithCGImage:imageRef scale:image.scale orientation:image.imageOrientation];
-        CGImageRelease(imageRef);
-        
-        return resizedImage;
+    CGImageRef imageRef = TGPhotoLanczosResize(image, fittedImageSize);
+    if (imageRef == NULL) {
+        return nil;
     }
-    else
-    {
-        UIGraphicsBeginImageContextWithOptions(fittedImageSize, true, 1.0f);
-        
-        [image drawInRect:CGRectMake(0, 0, fittedImageSize.width, fittedImageSize.height)];
-        
-        UIImage *resizedImage = UIGraphicsGetImageFromCurrentImageContext();
-        UIGraphicsEndImageContext();
-        
-        return resizedImage;
-    }
-}
-
-UIImage *TGPhotoEditorLegacyCrop(UIImage *image, UIImage *paintingImage, UIImageOrientation orientation, CGFloat rotation, CGRect rect, bool mirrored, CGSize maxSize, bool shouldResize)
-{
-    CGSize fittedImageSize = shouldResize ? TGFitSize(rect.size, maxSize) : rect.size;
-    
-    CGSize outputImageSize = fittedImageSize;
-    outputImageSize.width = CGFloor(outputImageSize.width);
-    outputImageSize.height = CGFloor(outputImageSize.height);
-    if (TGOrientationIsSideward(orientation, NULL))
-        outputImageSize = CGSizeMake(outputImageSize.height, outputImageSize.width);
-    
-    UIGraphicsBeginImageContextWithOptions(CGSizeMake(outputImageSize.width, outputImageSize.height), true, 1.0f);
-    CGContextRef context = UIGraphicsGetCurrentContext();
-    CGContextSetFillColorWithColor(context, [UIColor blackColor].CGColor);
-    CGContextFillRect(context, CGRectMake(0, 0, outputImageSize.width, outputImageSize.height));
-    CGContextSetInterpolationQuality(context, kCGInterpolationHigh);
-    
-    CGSize rotatedContentSize = TGRotatedContentSize(image.size, rotation);
-    CGAffineTransform transform = CGAffineTransformIdentity;
-    transform = CGAffineTransformTranslate(transform, outputImageSize.width / 2, outputImageSize.height / 2);
-    
-    transform = CGAffineTransformScale(transform, fittedImageSize.width / rect.size.width, fittedImageSize.height / rect.size.height);
-    transform = CGAffineTransformRotate(transform, TGRotationForOrientation(orientation));
-    transform = CGAffineTransformTranslate(transform, rotatedContentSize.width / 2 - CGRectGetMidX(rect), rotatedContentSize.height / 2 - CGRectGetMidY(rect));
-    transform = CGAffineTransformRotate(transform, rotation);
-    CGContextConcatCTM(context, transform);
-    
-    if (mirrored)
-        CGContextScaleCTM(context, -1.0f, 1.0f);
-    
-    CGRect frame = CGRectMake(CGCeil(-image.size.width / 2), CGCeil(-image.size.height / 2), image.size.width, image.size.height);
-    [image drawInRect:frame];
-    if (paintingImage != nil)
-        [paintingImage drawInRect:frame];
-    
-    UIImage *croppedImage = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    
-    return croppedImage;
+    UIImage *resizedImage = [[UIImage alloc] initWithCGImage:imageRef scale:image.scale orientation:image.imageOrientation];
+    CGImageRelease(imageRef);
+    return resizedImage;
 }
 
 UIImage *TGPhotoEditorCrop(UIImage *inputImage, UIImage *paintingImage, UIImageOrientation orientation, CGFloat rotation, CGRect rect, bool mirrored, CGSize maxSize, CGSize originalSize, bool shouldResize)
@@ -253,9 +208,6 @@ UIImage *TGPhotoEditorVideoCrop(UIImage *inputImage, UIImage *paintingImage, UII
 
 UIImage *TGPhotoEditorVideoExtCrop(UIImage *inputImage, UIImage *paintingImage, UIImageOrientation orientation, CGFloat rotation, CGRect rect, bool mirrored, CGSize maxSize, CGSize originalSize, bool shouldResize, bool useImageSize, bool skipImageTransform, bool fillPainting)
 {
-    if (iosMajorVersion() < 7)
-        return TGPhotoEditorLegacyCrop(inputImage, paintingImage, orientation, rotation, rect, mirrored, maxSize, shouldResize);
-    
     CGSize fittedOriginalSize = originalSize;
     if (useImageSize)
     {
@@ -279,74 +231,79 @@ UIImage *TGPhotoEditorVideoExtCrop(UIImage *inputImage, UIImage *paintingImage, 
     if (TGOrientationIsSideward(orientation, NULL))
         outputImageSize = CGSizeMake(outputImageSize.height, outputImageSize.width);
     
-    UIGraphicsBeginImageContextWithOptions(CGSizeMake(outputImageSize.width, outputImageSize.height), true, 1.0f);
-    CGContextRef context = UIGraphicsGetCurrentContext();
-    
-    CGContextSaveGState(context);
-    
-    CGContextSetFillColorWithColor(context, [UIColor blackColor].CGColor);
-    CGContextFillRect(context, CGRectMake(0, 0, outputImageSize.width, outputImageSize.height));
-    CGContextSetInterpolationQuality(context, kCGInterpolationHigh);
-        
-    UIImage *image = nil;
-    CGSize imageSize = inputImage.size;
-    if (shouldResize)
-    {
-        CGSize referenceSize = useImageSize ? inputImage.size : originalSize;
-        CGSize resizedSize = CGSizeMake(referenceSize.width * fittedImageSize.width / rect.size.width, referenceSize.height * fittedImageSize.height / rect.size.height);
-        CGImageRef resizedImage = TGPhotoLanczosResize(inputImage, resizedSize);
-        image = [UIImage imageWithCGImage:resizedImage scale:0.0f orientation:inputImage.imageOrientation];
-        CGImageRelease(resizedImage);
-        
-        if (skipImageTransform) {
-            imageSize = CGSizeMake(image.size.width * fittedOriginalSize.width / rect.size.width, image.size.height * fittedOriginalSize.height / rect.size.height);
-        } else {
+    __block BOOL resizeFailed = NO;
+    UIImage *result = TGRenderImage(outputImageSize, YES, 1, ^(CGContextRef context) {
+
+        CGContextSaveGState(context);
+
+        CGContextSetFillColorWithColor(context, [UIColor blackColor].CGColor);
+        CGContextFillRect(context, CGRectMake(0, 0, outputImageSize.width, outputImageSize.height));
+        CGContextSetInterpolationQuality(context, kCGInterpolationHigh);
+
+        UIImage *image = nil;
+        CGSize imageSize = inputImage.size;
+        if (shouldResize)
+        {
+            CGSize referenceSize = useImageSize ? inputImage.size : originalSize;
+            CGSize resizedSize = CGSizeMake(referenceSize.width * fittedImageSize.width / rect.size.width, referenceSize.height * fittedImageSize.height / rect.size.height);
+            CGImageRef resizedImage = TGPhotoLanczosResize(inputImage, resizedSize);
+            if (resizedImage == NULL) {
+                resizeFailed = YES;
+                CGContextRestoreGState(context);
+                return;
+            }
+            image = [UIImage imageWithCGImage:resizedImage scale:0.0f orientation:inputImage.imageOrientation];
+            CGImageRelease(resizedImage);
+
+            if (skipImageTransform) {
+                imageSize = CGSizeMake(image.size.width * fittedOriginalSize.width / rect.size.width, image.size.height * fittedOriginalSize.height / rect.size.height);
+            } else {
+                imageSize = image.size;
+            }
+        }
+        else
+        {
+            image = inputImage;
             imageSize = image.size;
         }
-    }
-    else
-    {
-        image = inputImage;
-        imageSize = image.size;
-    }
-    
-    if (skipImageTransform) {
-        [image drawInRect:CGRectMake(0.0, 0.0, outputImageSize.width, outputImageSize.height)];
-    }
-    
-    CGSize scales = CGSizeMake(fittedImageSize.width / rect.size.width, fittedImageSize.height / rect.size.height);
-    CGSize rotatedContentSize = TGRotatedContentSize(inputImage.size, rotation);
-    CGAffineTransform transform = CGAffineTransformIdentity;
-    transform = CGAffineTransformTranslate(transform, outputImageSize.width / 2, outputImageSize.height / 2);
-    transform = CGAffineTransformRotate(transform, TGRotationForOrientation(orientation));
-    transform = CGAffineTransformTranslate(transform, (rotatedContentSize.width / 2 - CGRectGetMidX(rect)) * scales.width, (rotatedContentSize.height / 2 - CGRectGetMidY(rect)) * scales.height);
-    transform = CGAffineTransformRotate(transform, rotation);
-    CGContextConcatCTM(context, transform);
-    
-    if (mirrored)
-        CGContextScaleCTM(context, -1.0f, 1.0f);
-    
-    if (!skipImageTransform) {
-        [image drawAtPoint:CGPointMake(-image.size.width / 2, -image.size.height / 2)];
-    }
-    
-    if (paintingImage != nil)
-    {
-        if (fillPainting) {
-            CGContextRestoreGState(context);
-            [paintingImage drawInRect:CGRectMake(0.0, 0.0, outputImageSize.width, outputImageSize.height)];
-        } else {
-            if (mirrored)
-                CGContextScaleCTM(context, -1.0f, 1.0f);
-                
-            [paintingImage drawInRect:CGRectMake(-imageSize.width / 2, -imageSize.height / 2, imageSize.width, imageSize.height)];
+
+        if (skipImageTransform) {
+            [image drawInRect:CGRectMake(0.0, 0.0, outputImageSize.width, outputImageSize.height)];
         }
-    }
-    
-    UIImage *croppedImage = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    
-    return croppedImage;
+
+        CGSize scales = CGSizeMake(fittedImageSize.width / rect.size.width, fittedImageSize.height / rect.size.height);
+        CGSize rotatedContentSize = TGRotatedContentSize(inputImage.size, rotation);
+        CGAffineTransform transform = CGAffineTransformIdentity;
+        transform = CGAffineTransformTranslate(transform, outputImageSize.width / 2, outputImageSize.height / 2);
+        transform = CGAffineTransformRotate(transform, TGRotationForOrientation(orientation));
+        transform = CGAffineTransformTranslate(transform, (rotatedContentSize.width / 2 - CGRectGetMidX(rect)) * scales.width, (rotatedContentSize.height / 2 - CGRectGetMidY(rect)) * scales.height);
+        transform = CGAffineTransformRotate(transform, rotation);
+        CGContextConcatCTM(context, transform);
+
+        if (mirrored)
+            CGContextScaleCTM(context, -1.0f, 1.0f);
+
+        if (!skipImageTransform) {
+            [image drawAtPoint:CGPointMake(-image.size.width / 2, -image.size.height / 2)];
+        }
+
+        if (paintingImage != nil)
+        {
+            if (fillPainting) {
+                CGContextRestoreGState(context);
+                [paintingImage drawInRect:CGRectMake(0.0, 0.0, outputImageSize.width, outputImageSize.height)];
+            } else {
+                if (mirrored)
+                    CGContextScaleCTM(context, -1.0f, 1.0f);
+
+                [paintingImage drawInRect:CGRectMake(-imageSize.width / 2, -imageSize.height / 2, imageSize.width, imageSize.height)];
+            }
+        }
+        if (!paintingImage || !fillPainting) {
+            CGContextRestoreGState(context);
+        }
+    });
+    return resizeFailed ? nil : result;
 }
 
 UIImage *TGPhotoEditorPaintingCrop(UIImage *paintingImage, UIImageOrientation orientation, CGFloat rotation, CGRect rect, bool mirrored, CGSize maxSize, CGSize originalSize, bool shouldResize, bool useImageSize, bool skipImageTransform)
@@ -374,65 +331,58 @@ UIImage *TGPhotoEditorPaintingCrop(UIImage *paintingImage, UIImageOrientation or
     if (TGOrientationIsSideward(orientation, NULL))
         outputImageSize = CGSizeMake(outputImageSize.height, outputImageSize.width);
     
-    UIGraphicsBeginImageContextWithOptions(CGSizeMake(outputImageSize.width, outputImageSize.height), false, 1.0f);
-    CGContextRef context = UIGraphicsGetCurrentContext();
+    return TGRenderImage(outputImageSize, false, 1, ^(CGContextRef context) {
+        UIImage *image = nil;
+        CGSize imageSize = paintingImage.size;
+        if (shouldResize)
+        {
+            CGSize referenceSize = useImageSize ? paintingImage.size : originalSize;
+            CGSize resizedSize = CGSizeMake(referenceSize.width * fittedImageSize.width / rect.size.width, referenceSize.height * fittedImageSize.height / rect.size.height);
 
-    UIImage *image = nil;
-    CGSize imageSize = paintingImage.size;
-    if (shouldResize)
-    {
-        CGSize referenceSize = useImageSize ? paintingImage.size : originalSize;
-        CGSize resizedSize = CGSizeMake(referenceSize.width * fittedImageSize.width / rect.size.width, referenceSize.height * fittedImageSize.height / rect.size.height);
-        
-        UIGraphicsBeginImageContextWithOptions(resizedSize, false, 1.0f);
-        [image drawInRect:CGRectMake(0, 0, resizedSize.width, resizedSize.height) blendMode:kCGBlendModeCopy alpha:1.0f];
-        image = UIGraphicsGetImageFromCurrentImageContext();
-        UIGraphicsEndImageContext();
-    
-        if (skipImageTransform) {
-            imageSize = CGSizeMake(image.size.width * fittedOriginalSize.width / rect.size.width, image.size.height * fittedOriginalSize.height / rect.size.height);
-        } else {
+            image = TGRenderImage(resizedSize, NO, 1, ^(__unused CGContextRef inner) {
+                [image drawInRect:CGRectMake(0, 0, resizedSize.width, resizedSize.height) blendMode:kCGBlendModeCopy alpha:1.0f];
+            });
+
+            if (skipImageTransform) {
+                imageSize = CGSizeMake(image.size.width * fittedOriginalSize.width / rect.size.width, image.size.height * fittedOriginalSize.height / rect.size.height);
+            } else {
+                imageSize = image.size;
+            }
+        }
+        else
+        {
+            image = paintingImage;
             imageSize = image.size;
         }
-    }
-    else
-    {
-        image = paintingImage;
-        imageSize = image.size;
-    }
-    
-    if (skipImageTransform) {
-        [image drawInRect:CGRectMake(0.0, 0.0, outputImageSize.width, outputImageSize.height)];
-    }
-    
-    CGSize scales = CGSizeMake(fittedImageSize.width / rect.size.width, fittedImageSize.height / rect.size.height);
-    CGSize rotatedContentSize = TGRotatedContentSize(paintingImage.size, rotation);
-    CGAffineTransform transform = CGAffineTransformIdentity;
-    transform = CGAffineTransformTranslate(transform, outputImageSize.width / 2, outputImageSize.height / 2);
-    transform = CGAffineTransformRotate(transform, TGRotationForOrientation(orientation));
-    transform = CGAffineTransformTranslate(transform, (rotatedContentSize.width / 2 - CGRectGetMidX(rect)) * scales.width, (rotatedContentSize.height / 2 - CGRectGetMidY(rect)) * scales.height);
-    transform = CGAffineTransformRotate(transform, rotation);
-    CGContextConcatCTM(context, transform);
-    
-    if (mirrored)
-        CGContextScaleCTM(context, -1.0f, 1.0f);
-    
-    if (!skipImageTransform) {
-        [image drawAtPoint:CGPointMake(-image.size.width / 2, -image.size.height / 2)];
-    }
-    
-    if (paintingImage != nil)
-    {
+
+        if (skipImageTransform) {
+            [image drawInRect:CGRectMake(0.0, 0.0, outputImageSize.width, outputImageSize.height)];
+        }
+
+        CGSize scales = CGSizeMake(fittedImageSize.width / rect.size.width, fittedImageSize.height / rect.size.height);
+        CGSize rotatedContentSize = TGRotatedContentSize(paintingImage.size, rotation);
+        CGAffineTransform transform = CGAffineTransformIdentity;
+        transform = CGAffineTransformTranslate(transform, outputImageSize.width / 2, outputImageSize.height / 2);
+        transform = CGAffineTransformRotate(transform, TGRotationForOrientation(orientation));
+        transform = CGAffineTransformTranslate(transform, (rotatedContentSize.width / 2 - CGRectGetMidX(rect)) * scales.width, (rotatedContentSize.height / 2 - CGRectGetMidY(rect)) * scales.height);
+        transform = CGAffineTransformRotate(transform, rotation);
+        CGContextConcatCTM(context, transform);
+
         if (mirrored)
             CGContextScaleCTM(context, -1.0f, 1.0f);
-                
-        [paintingImage drawInRect:CGRectMake(-imageSize.width / 2, -imageSize.height / 2, imageSize.width, imageSize.height)];
-    }
-    
-    UIImage *croppedImage = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    
-    return croppedImage;
+
+        if (!skipImageTransform) {
+            [image drawAtPoint:CGPointMake(-image.size.width / 2, -image.size.height / 2)];
+        }
+
+        if (paintingImage != nil)
+        {
+            if (mirrored)
+                CGContextScaleCTM(context, -1.0f, 1.0f);
+
+            [paintingImage drawInRect:CGRectMake(-imageSize.width / 2, -imageSize.height / 2, imageSize.width, imageSize.height)];
+        }
+    });
 }
 
 CGSize TGRotatedContentSize(CGSize contentSize, CGFloat rotation)
