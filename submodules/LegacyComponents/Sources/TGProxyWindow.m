@@ -1,3 +1,4 @@
+#import "TGImageRenderer.h"
 #import <LegacyComponents/TGProxyWindow.h>
 #import <LegacyComponents/TGFont.h>
 
@@ -7,16 +8,12 @@
 static UIImage *generateShieldImage(UIColor *color) {
     NSString *code = @"M100,6.56393754 L6,48.2657557 L6,110.909091 C6,169.509174 46.3678836,223.966692 100,237.814087 C153.632116,223.966692 194,169.509174 194,110.909091 L194,48.2657557 L100,6.56393754 S";
     
-    UIGraphicsBeginImageContextWithOptions(CGSizeMake(67, 82), false, 0.0f);
-    
-    CGContextRef context = UIGraphicsGetCurrentContext();
-    CGContextScaleCTM(context, 0.333333f, 0.333333f);
-    CGContextSetLineWidth(context, 12.0f);
-    CGContextSetStrokeColorWithColor(context, color.CGColor);
-    TGDrawSvgPath(context, code);
-    
-    UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
+    UIImage *image = TGRenderImage(CGSizeMake(67, 82), false, 0.0f, ^(CGContextRef context) {
+        CGContextScaleCTM(context, 0.333333f, 0.333333f);
+        CGContextSetLineWidth(context, 12.0f);
+        CGContextSetStrokeColorWithColor(context, color.CGColor);
+        TGDrawSvgPath(context, code);
+    });
     
     return image;
 }
@@ -139,14 +136,12 @@ static bool TGProxyWindowIsLight = true;
             image = TGComponentsImageNamed(@"Star");
         } else {
             CGSize size = CGSizeMake(66.0, 66.0);
-            UIGraphicsBeginImageContextWithOptions(size, false, 0.0);
-            CGContextRef context = UIGraphicsGetCurrentContext();
-            CGContextSetStrokeColorWithColor(context, color.CGColor);
-            CGFloat lineWidth = 4.0f;
-            CGContextSetLineWidth(context, lineWidth);
-            CGContextStrokeEllipseInRect(context, CGRectMake(lineWidth / 2.0f, lineWidth / 2.0f, size.width - lineWidth, size.height - lineWidth));
-            image = UIGraphicsGetImageFromCurrentImageContext();
-            UIGraphicsEndImageContext();
+            image = TGRenderImage(size, false, 0.0, ^(CGContextRef context) {
+                CGContextSetStrokeColorWithColor(context, color.CGColor);
+                CGFloat lineWidth = 4.0f;
+                CGContextSetLineWidth(context, lineWidth);
+                CGContextStrokeEllipseInRect(context, CGRectMake(lineWidth / 2.0f, lineWidth / 2.0f, size.width - lineWidth, size.height - lineWidth));
+            });
         }
         _shield = [[UIImageView alloc] initWithImage:image];
         _shield.frame = CGRectMake((_containerView.frame.size.width - _shield.frame.size.width) / 2.0f, _shieldIcon ? 23.0f : 30.0, _shield.frame.size.width, _shield.frame.size.height);
@@ -247,24 +242,30 @@ static bool TGProxyWindowIsLight = true;
 @implementation TGProxyWindow
 
 - (instancetype)init {
-    return [self initWithFrame:[[UIScreen mainScreen] bounds]];
+    UIWindowScene *scene = TGCurrentWindowScene();
+    if (scene != nil) {
+        return [self initWithWindowScene:scene];
+    }
+    return nil;
 }
 
-- (id)initWithFrame:(CGRect)frame
-{
-    self = [super initWithFrame:frame];
-    if (self)
-    {
-        self.windowLevel = UIWindowLevelStatusBar;
-        self.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-        
-        TGProxyWindowController *controller = [[TGProxyWindowController alloc] init];
-        controller.weakWindow = self;
-        self.rootViewController = controller;
-        
-        self.opaque = false;
+- (instancetype)initWithWindowScene:(UIWindowScene *)windowScene {
+    self = [super initWithWindowScene:windowScene];
+    if (self != nil) {
+        [self configureOverlay];
     }
     return self;
+}
+
+- (void)configureOverlay {
+    self.windowLevel = UIWindowLevelStatusBar;
+    self.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+
+    TGProxyWindowController *controller = [[TGProxyWindowController alloc] init];
+    controller.weakWindow = self;
+    self.rootViewController = controller;
+
+    self.opaque = false;
 }
 
 - (void)dismissWithSuccess

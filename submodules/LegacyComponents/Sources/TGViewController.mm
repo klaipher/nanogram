@@ -865,7 +865,8 @@ static id<LegacyComponentsContext> _defaultContext = nil;
         
         CGRect keyboardFrame = [[[notification userInfo] objectForKey:UIKeyboardFrameEndUserInfoKey] CGRectValue];
         CGFloat keyboardHeight = MIN(keyboardFrame.size.height, keyboardFrame.size.width);
-        if (CGRectGetMaxY(keyboardFrame) < [UIScreen mainScreen].bounds.size.height) {
+        UIScreen *screen = [notification.object isKindOfClass:UIScreen.class] ? notification.object : self.viewIfLoaded.window.windowScene.screen;
+        if (CGRectGetMaxY(keyboardFrame) < (screen ?: TGCurrentDisplay()).bounds.size.height) {
             keyboardHeight = 0.0f;
         }
         double duration = ([[[notification userInfo] objectForKey:UIKeyboardAnimationDurationUserInfoKey] doubleValue]);
@@ -1109,7 +1110,7 @@ static bool TGViewControllerUsesContextSafeArea(id<LegacyComponentsContext> cont
     if (context == nil || TGIsPad())
         return false;
     // The main screen itself, not TGScreenSize(), which follows the app's window onto the inner screen.
-    CGSize screenSize = [UIScreen mainScreen].bounds.size;
+    CGSize screenSize = TGDeviceDisplay().bounds.size;
     return (int)MIN(screenSize.width, screenSize.height) == 466 && (int)MAX(screenSize.width, screenSize.height) == 678;
 }
 

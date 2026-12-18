@@ -13,6 +13,9 @@
 
 @interface TGProxyWindow : UIWindow
 
+- (instancetype)init;
+- (instancetype)initWithWindowScene:(UIWindowScene *)windowScene;
+
 - (void)dismissWithSuccess;
 + (void)setDarkStyle:(bool)dark;
 
