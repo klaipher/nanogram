@@ -79,6 +79,19 @@ final class NotificationAvatarColorTests: XCTestCase {
         }
     }
 
+    func testNotificationBitmapFormatsRemainCompatibleWithStickerFrames() throws {
+        let settings = NotificationServiceExtensionLib.DeviceGraphicsContextSettings.shared
+        XCTAssertEqual(settings.bitsPerPixel, 32)
+        XCTAssertEqual(settings.bitsPerComponent, 8)
+        XCTAssertEqual(settings.bytesPerRow(forWidth: 17), 96)
+        XCTAssertEqual(settings.colorSpace.model, .rgb)
+        for info in [settings.opaqueBitmapInfo, settings.transparentBitmapInfo] {
+            let context = try XCTUnwrap(CGContext(data: nil, width: 17, height: 9, bitsPerComponent: settings.bitsPerComponent, bytesPerRow: settings.bytesPerRow(forWidth: 17), space: settings.colorSpace, bitmapInfo: info.rawValue))
+            XCTAssertEqual(context.bitsPerPixel, 32)
+        }
+        XCTAssertNotEqual(settings.opaqueBitmapInfo, settings.transparentBitmapInfo)
+    }
+
     func testPeersWithoutANameColorOfTheirOwn() {
         let ids: [Int64] = Array(1 ... 14) + [777000, 1_234_567_890, 5_000_000_013, 9_999_999_999]
         self.assertSameColors(ids.map { self.user($0) })

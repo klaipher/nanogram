@@ -60,100 +60,38 @@ private func rootPathForBasePath(_ appGroupPath: String) -> String {
     return appGroupPath + "/telegram-data"
 }
 
-private let deviceColorSpace: CGColorSpace = {
-    if #available(iOSApplicationExtension 9.3, iOS 9.3, *) {
-        if let colorSpace = CGColorSpace(name: CGColorSpace.displayP3) {
-            return colorSpace
-        } else {
-            return CGColorSpaceCreateDeviceRGB()
-        }
-    } else {
-        return CGColorSpaceCreateDeviceRGB()
-    }
-}()
+private let deviceColorSpace = CGColorSpace(name: CGColorSpace.displayP3) ?? CGColorSpaceCreateDeviceRGB()
 
-private func getSharedDevideGraphicsContextSettings() -> DeviceGraphicsContextSettings {
-    struct OpaqueSettings {
-        let rowAlignment: Int
-        let bitsPerPixel: Int
-        let bitsPerComponent: Int
-        let opaqueBitmapInfo: CGBitmapInfo
-        let colorSpace: CGColorSpace
-
-        init(context: CGContext) {
-            self.rowAlignment = context.bytesPerRow
-            self.bitsPerPixel = context.bitsPerPixel
-            self.bitsPerComponent = context.bitsPerComponent
-            self.opaqueBitmapInfo = context.bitmapInfo
-            if #available(iOS 10.0, *) {
-                if UIScreen.main.traitCollection.displayGamut == .P3 {
-                    self.colorSpace = CGColorSpace(name: CGColorSpace.displayP3) ?? context.colorSpace!
-                } else {
-                    self.colorSpace = context.colorSpace!
-                }
-            } else {
-                self.colorSpace = context.colorSpace!
+private func notificationBitmapSettings() -> DeviceGraphicsContextSettings {
+    func bitmapInfo(opaque: Bool) -> CGBitmapInfo {
+        let format = UIGraphicsImageRendererFormat.preferred()
+        format.preferredRange = .standard
+        format.opaque = opaque
+        format.scale = 1.0
+        let alpha: CGImageAlphaInfo = opaque ? .noneSkipFirst : .premultipliedFirst
+        var info = CGBitmapInfo.byteOrder32Little.union(CGBitmapInfo(rawValue: alpha.rawValue))
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1), format: format)
+        _ = renderer.image { rendererContext in
+            let context = rendererContext.cgContext
+            if context.bitsPerPixel == 32 && context.bitsPerComponent == 8 {
+                info = context.bitmapInfo
             }
-            assert(self.rowAlignment == 32)
-            assert(self.bitsPerPixel == 32)
-            assert(self.bitsPerComponent == 8)
         }
-    }
-
-    struct TransparentSettings {
-        let transparentBitmapInfo: CGBitmapInfo
-
-        init(context: CGContext) {
-            self.transparentBitmapInfo = context.bitmapInfo
-        }
-    }
-
-    var opaqueSettings: OpaqueSettings?
-    var transparentSettings: TransparentSettings?
-
-    if #available(iOS 10.0, *) {
-        let opaqueFormat = UIGraphicsImageRendererFormat()
-        let transparentFormat = UIGraphicsImageRendererFormat()
-        if #available(iOS 12.0, *) {
-            opaqueFormat.preferredRange = .standard
-            transparentFormat.preferredRange = .standard
-        }
-        opaqueFormat.opaque = true
-        transparentFormat.opaque = false
-
-        let opaqueRenderer = UIGraphicsImageRenderer(bounds: CGRect(origin: CGPoint(), size: CGSize(width: 1.0, height: 1.0)), format: opaqueFormat)
-        let _ = opaqueRenderer.image(actions: { context in
-            opaqueSettings = OpaqueSettings(context: context.cgContext)
-        })
-
-        let transparentRenderer = UIGraphicsImageRenderer(bounds: CGRect(origin: CGPoint(), size: CGSize(width: 1.0, height: 1.0)), format: transparentFormat)
-        let _ = transparentRenderer.image(actions: { context in
-            transparentSettings = TransparentSettings(context: context.cgContext)
-        })
-    } else {
-        UIGraphicsBeginImageContextWithOptions(CGSize(width: 1.0, height: 1.0), true, 1.0)
-        let refContext = UIGraphicsGetCurrentContext()!
-        opaqueSettings = OpaqueSettings(context: refContext)
-        UIGraphicsEndImageContext()
-
-        UIGraphicsBeginImageContextWithOptions(CGSize(width: 1.0, height: 1.0), false, 1.0)
-        let refCtxTransparent = UIGraphicsGetCurrentContext()!
-        transparentSettings = TransparentSettings(context: refCtxTransparent)
-        UIGraphicsEndImageContext()
+        return info
     }
 
     return DeviceGraphicsContextSettings(
-        rowAlignment: opaqueSettings!.rowAlignment,
-        bitsPerPixel: opaqueSettings!.bitsPerPixel,
-        bitsPerComponent: opaqueSettings!.bitsPerComponent,
-        opaqueBitmapInfo: opaqueSettings!.opaqueBitmapInfo,
-        transparentBitmapInfo: transparentSettings!.transparentBitmapInfo,
-        colorSpace: opaqueSettings!.colorSpace
+        rowAlignment: 32,
+        bitsPerPixel: 32,
+        bitsPerComponent: 8,
+        opaqueBitmapInfo: bitmapInfo(opaque: true),
+        transparentBitmapInfo: bitmapInfo(opaque: false),
+        colorSpace: deviceColorSpace
     )
 }
 
 public struct DeviceGraphicsContextSettings {
-    public static let shared: DeviceGraphicsContextSettings = getSharedDevideGraphicsContextSettings()
+    public static let shared: DeviceGraphicsContextSettings = notificationBitmapSettings()
 
     public let rowAlignment: Int
     public let bitsPerPixel: Int

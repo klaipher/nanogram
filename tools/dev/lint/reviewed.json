@@ -2,7 +2,7 @@
   {
     "path": "Telegram/NotificationService/Sources/NotificationService.swift",
     "rule": "synchronous_main_dispatch",
-    "line": 3890,
+    "line": 3805,
     "reason": "The same branch runs inline on main. Only an off-main caller synchronizes.",
     "sha256": "d79461c9242325abe2eb0f8aef283246e13beb6be4d382f0e1e2cf8246c97a9e"
   },
