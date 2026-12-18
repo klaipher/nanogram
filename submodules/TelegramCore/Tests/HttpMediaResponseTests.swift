@@ -1,8 +1,37 @@
 import Foundation
 import XCTest
+import SwiftSignalKit
+import Postbox
 @testable import TelegramCore
 
 final class HttpMediaResponseTests: XCTestCase {
+    func testExactlyOneDeliveryOwnsTheSubscriber() {
+        let recipient = Subscriber<MediaResourceDataFetchResult, MediaResourceDataFetchError>()
+        let delivery = HttpMediaDelivery(recipient)
+        let owner = expectation(description: "exactly one delivery")
+        owner.assertForOverFulfill = true
+        DispatchQueue.concurrentPerform(iterations: 128) { _ in
+            if delivery.take() != nil { owner.fulfill() }
+        }
+        wait(for: [owner], timeout: 1)
+        XCTAssertNil(delivery.take())
+    }
+
+    func testDisposalDropsTheSubscriberBeforeALateReply() {
+        weak var reference: HttpMediaDelivery.Recipient?
+        let delivery: HttpMediaDelivery
+        do {
+            let recipient = HttpMediaDelivery.Recipient()
+            reference = recipient
+            delivery = HttpMediaDelivery(recipient)
+        }
+        XCTAssertNotNil(reference)
+        delivery.cancel()
+        delivery.cancel()
+        XCTAssertNil(reference)
+        XCTAssertNil(delivery.take())
+    }
+
     private func valid(_ status: Int, _ headers: [String: String] = [:], bytes: Int64 = 100) throws -> Bool {
         let url = try XCTUnwrap(URL(string: "https://example.invalid/media"))
         let response = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers))

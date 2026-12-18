@@ -56,12 +56,38 @@ final class HttpMediaFile: MediaResourceDataFetchCopyLocalItem {
     }
 }
 
+// URLSession replies and disposal race for a single handoff. Only the winner gets the
+// subscriber. Neither callbacks nor final releases run while the lock is held.
+final class HttpMediaDelivery: @unchecked Sendable {
+    typealias Recipient = Subscriber<MediaResourceDataFetchResult, MediaResourceDataFetchError>
+    private let lock = NSLock()
+    private var recipient: Recipient?
+
+    init(_ recipient: Recipient) {
+        self.recipient = recipient
+    }
+
+    func take() -> Recipient? {
+        self.lock.lock()
+        let value = self.recipient
+        self.recipient = nil
+        self.lock.unlock()
+        return value
+    }
+
+    func cancel() {
+        _ = self.take()
+    }
+}
+
 func fetchHttpFileResource(url: String) -> Signal<MediaResourceDataFetchResult, MediaResourceDataFetchError> {
     guard let url = HttpMediaResponse.url(url, preserveExactUrl: false) else {
         return .fail(.generic)
     }
     return Signal { subscriber in
+        let delivery = HttpMediaDelivery(subscriber)
         let task = URLSession.shared.downloadTask(with: url) { location, response, error in
+            guard let subscriber = delivery.take() else { return }
             guard error == nil, let location,
                   let size = try? location.resourceValues(forKeys: [.fileSizeKey]).fileSize,
                   HttpMediaResponse.accepts(response, bytes: Int64(size)),
@@ -74,7 +100,10 @@ func fetchHttpFileResource(url: String) -> Signal<MediaResourceDataFetchResult, 
             subscriber.putCompletion()
         }
         task.resume()
-        return ActionDisposable { task.cancel() }
+        return ActionDisposable {
+            delivery.cancel()
+            task.cancel()
+        }
     }
 }
 
@@ -85,7 +114,9 @@ public func fetchHttpResource(url: String, preserveExactUrl: Bool = false) -> Si
     }
     return Signal { subscriber in
         subscriber.putNext(.reset)
+        let delivery = HttpMediaDelivery(subscriber)
         let task = URLSession.shared.dataTask(with: url) { data, response, error in
+            guard let subscriber = delivery.take() else { return }
             guard error == nil, let data, HttpMediaResponse.accepts(response, bytes: Int64(data.count)) else {
                 subscriber.putError(.generic)
                 return
@@ -94,6 +125,9 @@ public func fetchHttpResource(url: String, preserveExactUrl: Bool = false) -> Si
             subscriber.putCompletion()
         }
         task.resume()
-        return ActionDisposable { task.cancel() }
+        return ActionDisposable {
+            delivery.cancel()
+            task.cancel()
+        }
     }
 }
