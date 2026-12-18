@@ -4,6 +4,14 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- Experiments (319f32c7f). Hide inactive Metal, camera and account controls while keeping their
+  persisted settings. Three tests exercise mode changes and account presence.
+- Video (15f6fc9e2). Share the immediate frame receiver between GIFs and call PiP. Test both
+  paths through flush and verify release after Core Animation finishes. Load share video tracks
+  and geometry asynchronously. Cancel abandoned asset reads and preserve audio-only file bytes.
+- Reliability (19aa99f63). Check folder identifiers before narrowing and close App Store Connect
+  error responses during retries, including incomplete reads. Limit error body reads to 400 bytes.
+
 - Pinned chats (1d9713767). Check the original operation index inside the final transaction. A late
   getPinnedDialogs can no longer revert a newer drag or consume its pending server update. Reproduced
   with a held response after TruthFlip seed 9. The test checks the local order and one server write.

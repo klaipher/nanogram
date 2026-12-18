@@ -8,6 +8,15 @@ History of builds: [CHANGELOG.md](CHANGELOG.md). Last checked against `git diff 
 This file is a first version assembled from docs/local-development.md, CHANGELOG.md and the former CLAUDE.md. Entries
 marked (check) were not re-verified against the code; correct them on the next change in that area.
 
+### Effective debug controls and immediate video presentation
+- What: show only active camera, renderer and account overrides. Use a shared video receiver for
+  immediate PiP and GIF samples and load share metadata asynchronously.
+- Why: avoid switches without an effect and stale decoder state. Close HTTP errors during retries.
+- Where: DebugSettingsUI (319f32c7f), ImmediateVideoRendering and ShareItems (15f6fc9e2),
+  pinned folder ID validation and TestFlight response handling (19aa99f63).
+- Upstream: partly. Nanogram has additional controls and a different minimum OS.
+- Sync: run DebugSettingsUITests, ImmediateVideoRenderingTests, ShareItemsTests and test_tf_notes.
+
 ### Order of pinned dialogs, media presentation and cache failures
 - What: check pinned operation ownership at commit time. Keep original URL escapes. Propagate empty
   preview results and retry on the next request. Preserve GIF timing, separate chroma planes and the
@@ -17,7 +26,7 @@ marked (check) were not re-verified against the code; correct them on the next c
 - Where: TelegramCore and Postbox (1d9713767, d9a499145), PhotoResources and TelegramUI (37fbb99ae,
   ee8f9af8b), LegacyComponents, ChatMediaSend and GifVideoLayer (98816474c), CallScreen (25e0cf16d).
 - Upstream: partly. The sync loop and deployment floor differ. The GIF duration and Metal fixes are portable.
-- Sync: run OutboxFixesTests, HttpMediaResponseTests, TGGifConverterTests, GifFrameRendererTests,
+- Sync: run OutboxFixesTests, HttpMediaResponseTests, TGGifConverterTests, ImmediateVideoRendererTests,
   DCTAnimationCacheFailureTests, CachedMediaPreviewTests and the call shader checks. Keep the per-site
   lint reviews tied to the pushed revision (bc5da1d31).
 
