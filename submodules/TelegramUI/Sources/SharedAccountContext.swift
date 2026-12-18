@@ -668,7 +668,7 @@ public final class SharedAccountContextImpl: SharedAccountContext {
             Logger.shared.log("Composer", line)
         }
         SharedDisplayLinkDriver.timingLog = { line in
-            Logger.shared.log("UIClock", line)
+            Logger.sharedIfInstalled?.log("UIClock", line)
         }
         FrameHitchMonitor.log = { line in
             Logger.shared.log("FrameHitch", line)
