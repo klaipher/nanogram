@@ -381,6 +381,7 @@ private final class VideoMessageCameraScreenComponent: CombinedComponent {
             }
         }
         
+        private weak var brightnessScreen: UIScreen?
         private var initialBrightness: CGFloat?
         private var brightnessArguments: (Double, Double, CGFloat, CGFloat)?
         private var brightnessAnimator: ConstantDisplayLinkAnimator?
@@ -393,15 +394,16 @@ private final class VideoMessageCameraScreenComponent: CombinedComponent {
             let isFlashOn = isFlashOn ?? (controller.cameraState.flashMode == .on)
             
             if isFrontCamera && isFlashOn {
-                if self.initialBrightness == nil {
-                    self.initialBrightness = mainWindowScreen.brightness
-                    self.brightnessArguments = (CACurrentMediaTime(), 0.2, mainWindowScreen.brightness, 1.0)
+                if self.initialBrightness == nil, let screen = controller.viewIfLoaded?.window?.windowScene?.screen ?? mainWindowScreen {
+                    self.brightnessScreen = screen
+                    self.initialBrightness = screen.brightness
+                    self.brightnessArguments = (CACurrentMediaTime(), 0.2, screen.brightness, 1.0)
                     self.animateBrightnessChange()
                 }
             } else {
                 if let initialBrightness = self.initialBrightness {
                     self.initialBrightness = nil
-                    self.brightnessArguments = (CACurrentMediaTime(), 0.2, mainWindowScreen.brightness, initialBrightness)
+                    self.brightnessArguments = (CACurrentMediaTime(), 0.2, self.brightnessScreen?.brightness ?? initialBrightness, initialBrightness)
                     self.animateBrightnessChange()
                 }
             }
@@ -421,7 +423,7 @@ private final class VideoMessageCameraScreenComponent: CombinedComponent {
                 let t = CGFloat(max(0.0, min(1.0, (CACurrentMediaTime() - startTime) / duration)))
                 let value = initial + (target - initial) * t
                 
-                mainWindowScreen.brightness = value
+                self.brightnessScreen?.brightness = value
                 
                 if t >= 1.0 {
                     self.brightnessArguments = nil
@@ -547,7 +549,7 @@ private final class VideoMessageCameraScreenComponent: CombinedComponent {
             
             if let initialBrightness = self.initialBrightness {
                 self.initialBrightness = nil
-                self.brightnessArguments = (CACurrentMediaTime(), 0.2, mainWindowScreen.brightness, initialBrightness)
+                self.brightnessArguments = (CACurrentMediaTime(), 0.2, self.brightnessScreen?.brightness ?? initialBrightness, initialBrightness)
                 self.animateBrightnessChange()
             }
         }
@@ -563,7 +565,7 @@ private final class VideoMessageCameraScreenComponent: CombinedComponent {
             self.stopRecordingStartWatchdog()
             if let initialBrightness = self.initialBrightness {
                 self.initialBrightness = nil
-                self.brightnessArguments = (CACurrentMediaTime(), 0.2, mainWindowScreen.brightness, initialBrightness)
+                self.brightnessArguments = (CACurrentMediaTime(), 0.2, self.brightnessScreen?.brightness ?? initialBrightness, initialBrightness)
                 self.animateBrightnessChange()
             }
         }

@@ -55,7 +55,7 @@ final class FlipButtonContentComponent: Component {
             animation.damping = 90.0
             animation.duration = animation.settlingDuration
             if #available(iOS 15.0, *) {
-                let maxFps = Float((self.window?.windowScene?.screen ?? mainWindowScreen).maximumFramesPerSecond)
+                let maxFps = Float(self.window?.windowScene?.screen.maximumFramesPerSecond ?? mainWindowMaximumFramesPerSecond)
                 animation.preferredFrameRateRange = CAFrameRateRange(minimum: min(30.0, maxFps), maximum: maxFps, preferred: maxFps)
             }
             self.icon.add(animation, forKey: "transform.rotation.z")

@@ -76,6 +76,7 @@ private final class SheetContent: CombinedComponent {
     final class State: ComponentState {
         private let idleTimerExtensionDisposable = MetaDisposable()
         
+        private weak var brightnessScreen: UIScreen?
         private var initialBrightness: CGFloat?
         private var brightnessArguments: (Double, Double, CGFloat, CGFloat)?
         private var animator: ConstantDisplayLinkAnimator?
@@ -98,18 +99,20 @@ private final class SheetContent: CombinedComponent {
             })
             self.animator?.isPaused = true
             
-            self.initialBrightness = mainWindowScreen.brightness
-            self.brightnessArguments = (CACurrentMediaTime(), 0.3, mainWindowScreen.brightness, 1.0)
-            self.updateBrightness()
+            if let screen = mainWindowScreen {
+                self.brightnessScreen = screen
+                self.initialBrightness = screen.brightness
+                self.brightnessArguments = (CACurrentMediaTime(), 0.3, screen.brightness, 1.0)
+                self.updateBrightness()
+            }
         }
         
         deinit {
             self.idleTimerExtensionDisposable.dispose()
             self.animator?.invalidate()
             
-            if mainWindowScreen.brightness > 0.99, let initialBrightness = self.initialBrightness {
-                self.brightnessArguments = (CACurrentMediaTime(), 0.3, mainWindowScreen.brightness, initialBrightness)
-                self.updateBrightness()
+            if let screen = self.brightnessScreen, let initialBrightness = self.initialBrightness, screen.brightness > 0.99 || self.brightnessArguments != nil {
+                screen.brightness = initialBrightness
             }
         }
         
@@ -120,7 +123,7 @@ private final class SheetContent: CombinedComponent {
                 let t = CGFloat(max(0.0, min(1.0, (CACurrentMediaTime() - startTime) / duration)))
                 let value = initial + (target - initial) * t
                 
-                mainWindowScreen.brightness = value
+                self.brightnessScreen?.brightness = value
                 
                 if t >= 1.0 {
                     self.brightnessArguments = nil

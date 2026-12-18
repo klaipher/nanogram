@@ -811,7 +811,7 @@ final class InteractiveDiamondLayer: MetalEngineSubjectLayer, MetalEngineSubject
         let refractionStrength = self.refractionStrength
         let highlightBoost = reduceMotion ? self.highlightBoost * refractionStrength : self.appliedHighlightBoost
         let screen = host?.window?.windowScene?.screen ?? mainWindowScreen
-        let highDynamicRange = screen.potentialEDRHeadroom > 1.0
+        let highDynamicRange = (screen?.potentialEDRHeadroom ?? 1.0) > 1.0
             && (highlightBoost > 0.001 || self.highlightBoost * refractionStrength > 0.001)
         let pixelFormat: MTLPixelFormat = highDynamicRange ? .rgba16Float : .bgra8Unorm
         self.updateDynamicRange(highDynamicRange: highDynamicRange)

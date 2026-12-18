@@ -521,7 +521,10 @@ private func automaticThemeShouldSwitchNow(_ parameters: AutomaticThemeSwitchPar
                 return false
             }
         case let .brightness(threshold):
-            return mainWindowScreen.brightness <= CGFloat(threshold)
+            guard let brightness = mainWindowScreen?.brightness else {
+                return systemUserInterfaceStyle == .dark
+            }
+            return brightness <= CGFloat(threshold)
     }
 }
 

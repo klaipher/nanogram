@@ -1572,7 +1572,7 @@ public final class ThemeSettingsCrossfadeController: ViewController {
             }
         } else {
             // The screen the app is on: while iPhone Duo is unfolded `UIScreen.main` is the cover screen.
-            self.snapshotView = mainWindowScreen.snapshotView(afterScreenUpdates: false)
+            self.snapshotView = mainWindowScreen?.snapshotView(afterScreenUpdates: false)
         }
         super.init(navigationBarPresentationData: nil)
         

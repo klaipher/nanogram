@@ -278,8 +278,8 @@ public final class HarnessPanelHost {
             interfaceState: self.interfaceState,
             metrics: LayoutMetrics(),
             deviceMetrics: DeviceMetrics(
-                screenSize: screen.bounds.size,
-                scale: screen.scale,
+                screenSize: screen?.bounds.size ?? CGSize(width: width, height: self.maxHeight),
+                scale: screen?.scale ?? mainWindowDisplayScale,
                 statusBarHeight: 54.0,
                 onScreenNavigationHeight: 34.0
             ),

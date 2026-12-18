@@ -2901,12 +2901,10 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
         }
         self.gridModeKind = mediaPickerGridModeKind(isAssets: isAssets, isDefaultMode: isDefaultMode, isStoryMode: isStoryMode, forCollage: forCollage)
         self.usesMediaGridV2 = mediaPickerUsesMediaGrid(isEnabled: context.usesMediaPickerGridV2)
-        if self.usesMediaGridV2 {
+        if self.usesMediaGridV2, let screen = mainWindowScreen {
             let services = MediaGridPhotoLibraryServices.shared
-            services.configureLaunchCoverage({
-                let screen = mainWindowScreen
-                return MediaGridLaunchCache.coverage(screenSize: screen.bounds.size, scale: screen.scale)
-            })
+            let coverage = MediaGridLaunchCache.coverage(screenSize: screen.bounds.size, scale: screen.scale)
+            services.configureLaunchCoverage({ coverage })
             services.startLaunchLoading()
         }
         self.initialMainButtonState = mainButtonState
