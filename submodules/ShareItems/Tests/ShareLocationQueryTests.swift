@@ -12,5 +12,7 @@ final class ShareLocationQueryTests: XCTestCase {
         XCTAssertEqual(TGShareLocationQueryValue("a%252Fb"), "a%252Fb")
         XCTAssertEqual(TGShareLocationQueryValue("%zz%20"), "%25zz%2520")
         XCTAssertEqual(TGShareLocationQueryValue("100%"), "100%25")
+        XCTAssertEqual(TGShareLocationQueryValue("a%a9b"), "a%25a9b")
+        XCTAssertEqual(TGShareLocationQueryValue("a%C2%A9b"), "a%C2%A9b")
     }
 }
