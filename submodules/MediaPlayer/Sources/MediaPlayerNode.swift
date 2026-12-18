@@ -88,7 +88,8 @@ public final class MediaPlayerNode: ASDisplayNode {
     private var videoLayerReadyForDisplayObserver: NSObjectProtocol?
     private var didNotifyVideoLayerReadyForDisplay: Bool = false
     
-    private let videoQueue: Queue
+    // This player follows the audio clock through controlTimebase. A render synchronizer would own a different clock.
+    private let videoQueue = Queue.mainQueue()
     
     public var snapshotNode: ASDisplayNode? {
         didSet {
@@ -105,7 +106,15 @@ public final class MediaPlayerNode: ASDisplayNode {
     
     public var hasSentFramesToDisplay: (() -> Void)?
     
-    var takeFrameAndQueue: (Queue, () -> MediaTrackFrameResult)?
+    var takeFrameAndQueue: (Queue, () -> MediaTrackFrameResult)? {
+        didSet {
+            if self.takeFrameAndQueue == nil {
+                self.cancelPollingTimer()
+            } else if oldValue == nil {
+                self.updateState()
+            }
+        }
+    }
     var timer: SwiftSignalKit.Timer?
     var polling = false
     
@@ -126,12 +135,24 @@ public final class MediaPlayerNode: ASDisplayNode {
         }
     }
     
+    private var canPoll: Bool {
+        return self.takeFrameAndQueue != nil && self.state?.requestFrames == true && (self.videoInHierarchy || self.canPlaybackWithoutHierarchy)
+    }
+
+    private func cancelPollingTimer() {
+        self.timer?.invalidate()
+        self.timer = nil
+    }
+
     private func updateState() {
-        if let (timebase, requestFrames, rotationAngle, aspect) = self.state {
+        if !self.canPoll {
+            self.cancelPollingTimer()
+        }
+        if let (timebase, _, rotationAngle, aspect) = self.state {
             if let videoLayer = self.videoLayer {
                 videoQueue.async {
-                    if videoLayer.controlTimebase !== timebase || videoLayer.status == .failed {
-                        videoLayer.flush()
+                    if videoLayer.controlTimebase !== timebase || videoLayer.sampleBufferRenderer.status == .failed {
+                        videoLayer.sampleBufferRenderer.flush()
                         videoLayer.controlTimebase = timebase
                     }
                 }
@@ -149,43 +170,35 @@ public final class MediaPlayerNode: ASDisplayNode {
                     }
                 }
                 
-                if self.videoInHierarchy || self.canPlaybackWithoutHierarchy {
-                    if requestFrames {
-                        self.startPolling()
-                    }
+                if self.canPoll {
+                    self.startPolling()
                 }
             }
         }
     }
     
     private func startPolling() {
-        if !self.polling {
-            self.polling = true
-            MediaPlayerNode.poll(node: self, completion: { [weak self] status in
-                self?.polling = false
-                
-                if let strongSelf = self, let (_, requestFrames, _, _) = strongSelf.state, requestFrames {
-                    strongSelf.timer?.invalidate()
-                    switch status {
-                        case let .delay(delay):
-                            strongSelf.timer = SwiftSignalKit.Timer( timeout: delay, repeat: true, completion: {
-                                if let strongSelf = self, let videoLayer = strongSelf.videoLayer, let (_, requestFrames, _, _) = strongSelf.state, requestFrames, (strongSelf.videoInHierarchy || strongSelf.canPlaybackWithoutHierarchy) {
-                                    if videoLayer.isReadyForMoreMediaData {
-                                        strongSelf.timer?.invalidate()
-                                        strongSelf.timer = nil
-                                        strongSelf.startPolling()
-                                    }
-                                }
-                            }, queue: Queue.mainQueue())
-                            strongSelf.timer?.start()
-                        case .finished:
-                            break
-                    }
+        guard !self.polling, self.canPoll, self.videoLayer != nil else { return }
+        self.cancelPollingTimer()
+        self.polling = true
+        MediaPlayerNode.poll(node: self, completion: { [weak self] status in
+            guard let self else { return }
+            self.polling = false
+            guard self.canPoll, case let .delay(delay) = status else { return }
+            self.timer = SwiftSignalKit.Timer(timeout: delay, repeat: true, completion: { [weak self] in
+                guard let self else { return }
+                guard self.canPoll, let videoLayer = self.videoLayer else {
+                    self.cancelPollingTimer()
+                    return
                 }
-            })
-        }
+                if videoLayer.sampleBufferRenderer.isReadyForMoreMediaData {
+                    self.startPolling()
+                }
+            }, queue: Queue.mainQueue())
+            self.timer?.start()
+        })
     }
-    
+
     private struct PollState {
         var numFrames: Int
         var maxTakenTime: Double
@@ -194,13 +207,11 @@ public final class MediaPlayerNode: ASDisplayNode {
     private static func pollInner(node: MediaPlayerNode, layerTime: Double, state: PollState, completion: @escaping (PollStatus) -> Void) {
         assert(Queue.mainQueue().isCurrent())
         
-        guard let (takeFrameQueue, takeFrame) = node.takeFrameAndQueue else {
+        guard node.canPoll, let (takeFrameQueue, takeFrame) = node.takeFrameAndQueue, let videoLayer = node.videoLayer else {
+            completion(.finished)
             return
         }
-        guard let videoLayer = node.videoLayer else {
-            return
-        }
-        if !videoLayer.isReadyForMoreMediaData {
+        if !videoLayer.sampleBufferRenderer.isReadyForMoreMediaData {
             completion(.delay(max(1.0 / 30.0, state.maxTakenTime - layerTime)))
             return
         }
@@ -216,7 +227,7 @@ public final class MediaPlayerNode: ASDisplayNode {
                         guard let strongSelf = node, let videoLayer = strongSelf.videoLayer else {
                             return
                         }
-                        videoLayer.flush()
+                        videoLayer.sampleBufferRenderer.flush()
                     }
                 }
                 for i in 0 ..< frames.count {
@@ -241,14 +252,7 @@ public final class MediaPlayerNode: ASDisplayNode {
                         guard let strongSelf = node, let videoLayer = strongSelf.videoLayer else {
                             return
                         }
-                        videoLayer.enqueue(frame.sampleBuffer)
-                        if #available(iOS 17.4, *) {
-                        } else {
-                            if !strongSelf.didNotifyVideoLayerReadyForDisplay {
-                                strongSelf.didNotifyVideoLayerReadyForDisplay = true
-                                strongSelf.hasSentFramesToDisplay?()
-                            }
-                        }
+                        videoLayer.sampleBufferRenderer.enqueue(frame.sampleBuffer)
                     }
                 }
                 Queue.mainQueue().async {
@@ -265,7 +269,7 @@ public final class MediaPlayerNode: ASDisplayNode {
                         guard let strongSelf = node, let videoLayer = strongSelf.videoLayer else {
                             return
                         }
-                        videoLayer.flush()
+                        videoLayer.sampleBufferRenderer.flush()
                     }
                 }
                 
@@ -282,7 +286,7 @@ public final class MediaPlayerNode: ASDisplayNode {
                         guard let strongSelf = node, let videoLayer = strongSelf.videoLayer else {
                             return
                         }
-                        videoLayer.enqueue(frame.sampleBuffer)
+                        videoLayer.sampleBufferRenderer.enqueue(frame.sampleBuffer)
                         if !strongSelf.didNotifyVideoLayerReadyForDisplay {
                             strongSelf.didNotifyVideoLayerReadyForDisplay = true
                             strongSelf.hasSentFramesToDisplay?()
@@ -326,6 +330,8 @@ public final class MediaPlayerNode: ASDisplayNode {
                 MediaPlayerNode.pollInner(node: node, layerTime: layerTime, state: state, completion: completion)
             }
             loopImpl(PollState(numFrames: 0, maxTakenTime: layerTime + 0.1))
+        } else {
+            completion(.finished)
         }
     }
     
@@ -347,14 +353,8 @@ public final class MediaPlayerNode: ASDisplayNode {
         }
     }
     
-    public init(backgroundThread: Bool = false, captureProtected: Bool = false) {
+    public init(backgroundThread _: Bool = false, captureProtected: Bool = false) {
         self.videoNode = MediaPlayerNodeDisplayNode()
-        
-        if false && backgroundThread {
-            self.videoQueue = Queue()
-        } else {
-            self.videoQueue = Queue.mainQueue()
-        }
         
         super.init()
         
@@ -364,6 +364,8 @@ public final class MediaPlayerNode: ASDisplayNode {
                     strongSelf.videoInHierarchy = value
                     if value {
                         strongSelf.updateState()
+                    } else if !strongSelf.canPlaybackWithoutHierarchy {
+                        strongSelf.cancelPollingTimer()
                     }
                 }
                 strongSelf.updateVideoInHierarchy?(strongSelf.videoInHierarchy || strongSelf.canPlaybackWithoutHierarchy)
@@ -377,27 +379,23 @@ public final class MediaPlayerNode: ASDisplayNode {
             Queue.mainQueue().async {
                 if let strongSelf = self {
                     strongSelf.videoLayer = videoLayer
-                    if #available(iOS 13.0, *) {
-                        videoLayer.preventsCapture = captureProtected
-                    }
+                    videoLayer.preventsCapture = captureProtected
                     strongSelf.updateLayout()
                     
                     strongSelf.layer.addSublayer(videoLayer)
                     
-                    if #available(iOS 17.4, *) {
-                        if let previous = strongSelf.videoLayerReadyForDisplayObserver {
-                            NotificationCenter.default.removeObserver(previous)
-                        }
-                        strongSelf.videoLayerReadyForDisplayObserver = NotificationCenter.default.addObserver(forName: NSNotification.Name.AVSampleBufferDisplayLayerReadyForDisplayDidChange, object: videoLayer, queue: .main, using: { [weak strongSelf] _ in
-                            guard let strongSelf else {
-                                return
-                            }
-                            if !strongSelf.didNotifyVideoLayerReadyForDisplay {
-                                strongSelf.didNotifyVideoLayerReadyForDisplay = true
-                                strongSelf.hasSentFramesToDisplay?()
-                            }
-                        })
+                    if let previous = strongSelf.videoLayerReadyForDisplayObserver {
+                        NotificationCenter.default.removeObserver(previous)
                     }
+                    strongSelf.videoLayerReadyForDisplayObserver = NotificationCenter.default.addObserver(forName: NSNotification.Name.AVSampleBufferDisplayLayerReadyForDisplayDidChange, object: videoLayer, queue: .main, using: { [weak strongSelf] _ in
+                        guard let strongSelf else {
+                            return
+                        }
+                        if !strongSelf.didNotifyVideoLayerReadyForDisplay {
+                            strongSelf.didNotifyVideoLayerReadyForDisplay = true
+                            strongSelf.hasSentFramesToDisplay?()
+                        }
+                    })
                     
                     strongSelf.updateState()
                 }
@@ -414,17 +412,12 @@ public final class MediaPlayerNode: ASDisplayNode {
         }
         self.videoLayer?.removeFromSuperlayer()
         
-        if let _ = self.takeFrameAndQueue {
-            if let videoLayer = self.videoLayer {
-                videoLayer.flushAndRemoveImage()
-                
-                Queue.mainQueue().after(1.0, {
-                    videoLayer.flushAndRemoveImage()
-                })
-            }
+        self.timer?.invalidate()
+        if self.takeFrameAndQueue != nil {
+            self.videoLayer?.sampleBufferRenderer.flush(removingDisplayedImage: true, completionHandler: nil)
         }
     }
-    
+
     override public var frame: CGRect {
         didSet {
             if !oldValue.size.equalTo(self.frame.size) {
@@ -466,7 +459,7 @@ public final class MediaPlayerNode: ASDisplayNode {
     }
     
     public func reset() {
-        self.videoLayer?.flush()
+        self.videoLayer?.sampleBufferRenderer.flush()
     }
 
     public func setCanPlaybackWithoutHierarchy(_ canPlaybackWithoutHierarchy: Bool) {
@@ -474,6 +467,8 @@ public final class MediaPlayerNode: ASDisplayNode {
             self.canPlaybackWithoutHierarchy = canPlaybackWithoutHierarchy
             if canPlaybackWithoutHierarchy {
                 self.updateState()
+            } else if !self.videoInHierarchy {
+                self.cancelPollingTimer()
             }
             self.canPlaybackWithoutHierarchyUpdated?()
         }
