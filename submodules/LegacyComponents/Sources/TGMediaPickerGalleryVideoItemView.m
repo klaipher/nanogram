@@ -1597,8 +1597,9 @@
         if (fabs(_scrubberView.trimStartValue - adjustments.trimStartValue) > DBL_EPSILON)
         {
             AVAssetImageGenerator *generator = [self videoFrameGenerator];
-            CMTime frameTime = _player.currentTime;
             NSTimeInterval trimStart = _scrubberView.trimStartValue;
+            CMTime frameTime = CMTimeMakeWithSeconds(trimStart, NSEC_PER_SEC);
+            TGPaintingData *paintingData = adjustments.paintingData;
             UIImage *paintingImage = _paintingImageView.image;
             TGMediaEditingContext *editingContext = self.item.editingContext;
             id<TGMediaEditableItem> editableItem = self.item.editableMediaItem;
@@ -1623,7 +1624,7 @@
                     }
                     dispatch_async(dispatch_get_main_queue(), ^{
                         TGVideoEditAdjustments *current = (TGVideoEditAdjustments *)[editingContext adjustmentsForItem:editableItem];
-                        if ([current isKindOfClass:[TGVideoEditAdjustments class]] && fabs(current.trimStartValue - trimStart) <= DBL_EPSILON) {
+                        if ([current isKindOfClass:[TGVideoEditAdjustments class]] && current.paintingData == paintingData && fabs(current.trimStartValue - trimStart) <= DBL_EPSILON) {
                             [editingContext setImage:image thumbnailImage:thumbnailImage forItem:editableItem synchronous:false];
                         }
                     });

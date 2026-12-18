@@ -173,6 +173,10 @@ NSString *const TGAttachmentVideoCellIdentifier = @"AttachmentVideoCell";
             image = editedImage;
     }
     
+    if (!TGDrawableSize(image.size) || !TGDrawableSize(self.frame.size) ||
+        (!CGRectEqualToRect(cropRect, CGRectZero) && (!TGDrawableCrop(cropRect) || !TGDrawableSize(originalSize)))) {
+        return nil;
+    }
     return TGRenderImage(self.bounds.size, NO, self.traitCollection.displayScale, ^(CGContextRef context) {
         [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, self.frame.size.width, self.frame.size.height) cornerRadius:TGAttachmentMenuCellCornerRadius] addClip];
         CGContextSaveGState(context);
@@ -224,9 +228,21 @@ NSString *const TGAttachmentVideoCellIdentifier = @"AttachmentVideoCell";
             sourceImage = editedImage;
     }
     
+    if (!TGDrawableSize(sourceImage.size) || !TGDrawableSize(self.frame.size) || !TGDrawableSize(self.bounds.size)) {
+        return nil;
+    }
+    if (CGRectEqualToRect(cropRect, CGRectZero)) {
+        return [self transitionImageSquared];
+    }
+    if (!TGDrawableCrop(cropRect) || !TGDrawableSize(originalSize)) {
+        return nil;
+    }
     CGSize fillSize = TGScaleToFillSize(cropRect.size, self.bounds.size);
     UIImage *croppedImage = TGPhotoEditorVideoCrop(sourceImage, nil, cropOrientation, 0, cropRect, false, fillSize, originalSize, true, true);
 
+    if (!TGDrawableSize(croppedImage.size)) {
+        return [self transitionImageSquared];
+    }
     CGFloat scale = 1.0f;
     CGSize scaledBoundsSize = CGSizeZero;
     CGSize scaledImageSize = CGSizeZero;

@@ -165,6 +165,10 @@ NSString *const TGMediaAssetsVideoCellKind = @"TGMediaAssetsVideoCellKind";
             image = editedImage;
     }
     
+    if (!TGDrawableSize(image.size) || !TGDrawableSize(self.frame.size) ||
+        (!CGRectEqualToRect(cropRect, CGRectZero) && (!TGDrawableCrop(cropRect) || !TGDrawableSize(originalSize)))) {
+        return nil;
+    }
     return TGRenderImage(self.bounds.size, YES, self.traitCollection.displayScale, ^(CGContextRef context) {
         if (CGRectEqualToRect(cropRect, CGRectZero))
         {

@@ -3,8 +3,16 @@
 #import <UIKit/UIKit.h>
 #import <math.h>
 
+static inline BOOL TGDrawableSize(CGSize size) {
+    return isfinite(size.width) && isfinite(size.height) && size.width > 0 && size.height > 0;
+}
+
+static inline BOOL TGDrawableCrop(CGRect rect) {
+    return TGDrawableSize(rect.size) && isfinite(rect.origin.x) && isfinite(rect.origin.y);
+}
+
 static inline UIImage * _Nullable TGRenderImage(CGSize size, BOOL opaque, CGFloat scale, void (NS_NOESCAPE ^ _Nonnull draw)(CGContextRef _Nonnull context)) {
-    if (!isfinite(size.width) || !isfinite(size.height) || size.width <= 0 || size.height <= 0 || !isfinite(scale) || scale < 0) {
+    if (!TGDrawableSize(size) || !isfinite(scale) || scale < 0) {
         return nil;
     }
     UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];

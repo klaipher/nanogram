@@ -12,6 +12,9 @@ NSString *const TGAttachmentPhotoCellIdentifier = @"AttachmentPhotoCell";
 
 - (UIImage *)transitionImage
 {
+    if (!TGDrawableSize(self.imageView.image.size) || !TGDrawableSize(self.frame.size)) {
+        return nil;
+    }
     CGFloat scale = 1.0f;
     CGSize scaledBoundsSize = CGSizeZero;
     CGSize scaledImageSize = CGSizeZero;
