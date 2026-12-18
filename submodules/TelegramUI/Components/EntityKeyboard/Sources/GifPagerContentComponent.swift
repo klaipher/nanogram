@@ -618,6 +618,7 @@ public final class GifPagerContentComponent: Component {
             if let presentation = scrollView.layer.presentation() {
                 scrollView.bounds = presentation.bounds
                 scrollView.layer.removeAllAnimations()
+                self.updatePlaybackVisibility()
             }
         }
         
@@ -723,6 +724,7 @@ public final class GifPagerContentComponent: Component {
                 }
             } else {
                 self.isPaneSettled = false
+                self.updatePlaybackVisibility()
             }
         }
         
@@ -746,6 +748,18 @@ public final class GifPagerContentComponent: Component {
             }
         }
         
+        private func updatePlaybackVisibility() {
+            let viewport = GifTilePlaybackViewport(
+                scrollBounds: self.scrollView.bounds,
+                contentClip: self.scrollView.convert(self.scrollClippingView.bounds, from: self.scrollClippingView),
+                panelClip: self.scrollView.convert(self.clippingView.bounds, from: self.clippingView),
+                attached: self.window != nil && self.isPaneSettled
+            )
+            for layer in self.visibleItemLayers.values {
+                layer.isVisibleForAnimations = viewport.shows(layer.frame)
+            }
+        }
+
         private func updateVisibleItems(attemptSynchronousLoads: Bool, transition: ComponentTransition, fromScrolling: Bool) {
             guard let component = self.component, let itemLayout = self.itemLayout else {
                 return
@@ -868,8 +882,6 @@ public final class GifPagerContentComponent: Component {
                     itemLayer.bounds = CGRect(origin: CGPoint(), size: itemFrame.size)
                     itemTransition.setPosition(layer: itemLayer, position: itemFrame.center)
                     
-                    itemLayer.isVisibleForAnimations = true
-                    
                     if let placeholderView = self.visibleItemPlaceholderViews[itemId] {
                         if placeholderView.layer.position != itemPosition || placeholderView.layer.bounds != itemBounds {
                             itemTransition.setFrame(view: placeholderView, frame: itemFrame)
@@ -895,6 +907,7 @@ public final class GifPagerContentComponent: Component {
             for (id, itemLayer) in self.visibleItemLayers {
                 if !validIds.contains(id) {
                     removedIds.append(id)
+                    itemLayer.isVisibleForAnimations = false
                     itemLayer.removeFromSuperlayer()
                     
                     if let view = self.visibleItemPlaceholderViews.removeValue(forKey: id) {
@@ -905,6 +918,7 @@ public final class GifPagerContentComponent: Component {
             for id in removedIds {
                 self.visibleItemLayers.removeValue(forKey: id)
             }
+            self.updatePlaybackVisibility()
             
             transition.setPosition(view: self.searchHeaderContainer, position: self.scrollView.center)
             var searchContainerBounds = self.scrollView.bounds
@@ -933,6 +947,7 @@ public final class GifPagerContentComponent: Component {
             }
             
             transition.setFrame(view: self.clippingView, frame: CGRect(origin: CGPoint(), size: CGSize(width: backgroundFrame.width, height: max(0.0, backgroundFrame.height - bottomPanelHeight))))
+            self.updatePlaybackVisibility()
         }
         
         func update(component: GifPagerContentComponent, availableSize: CGSize, state: EmptyComponentState, environment: Environment<EnvironmentType>, transition: ComponentTransition) -> CGSize {
@@ -1045,8 +1060,6 @@ public final class GifPagerContentComponent: Component {
                 }
             }
             
-            self.updateVisibleItems(attemptSynchronousLoads: true, transition: transition, fromScrolling: false)
-            
             var clippingInset: CGFloat = 0.0
             if case .emojiSearch = component.subject {
                 clippingInset = itemLayout.searchInsets.top + itemLayout.searchHeight - 1.0
@@ -1054,6 +1067,7 @@ public final class GifPagerContentComponent: Component {
             let clippingFrame = CGRect(origin: CGPoint(x: 0.0, y: clippingInset), size: CGSize(width: availableSize.width, height: availableSize.height - clippingInset))
             transition.setPosition(view: self.scrollClippingView, position: clippingFrame.center)
             transition.setBounds(view: self.scrollClippingView, bounds: clippingFrame)
+            self.updateVisibleItems(attemptSynchronousLoads: true, transition: transition, fromScrolling: false)
             
             return availableSize
         }
