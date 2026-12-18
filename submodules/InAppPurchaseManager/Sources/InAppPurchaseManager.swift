@@ -1,10 +1,11 @@
 import Foundation
-import UIKit
-import CoreLocation
 import SwiftSignalKit
-import StoreKit
 import TelegramCore
 import TelegramStringFormatting
+#if NANOGRAM_PURCHASES_ENABLED
+import UIKit
+import CoreLocation
+import StoreKit
 import TelegramUIPreferences
 import PersistentStringHash
 
@@ -53,6 +54,8 @@ private let productIdentifiers = subscriptionProductIdentifiers + [
     "org.telegram.telegramStars.topup.x35000"
 ]
 
+#endif
+
 private extension NSDecimalNumber {
     func round(_ decimals: Int) -> NSDecimalNumber {
         return self.rounding(accordingToBehavior:
@@ -86,34 +89,40 @@ public final class InAppPurchaseManager: NSObject {
         private lazy var numberFormatter: NumberFormatter = {
             let numberFormatter = NumberFormatter()
             numberFormatter.numberStyle = .currency
-            numberFormatter.locale = self.skProduct.priceLocale
+            numberFormatter.locale = self.priceLocale
             return numberFormatter
         }()
         
+        public let id: String
+        public let isSubscription: Bool
+        public let priceValue: NSDecimalNumber
+        private let priceLocale: Locale
+
+        #if NANOGRAM_PURCHASES_ENABLED
         let skProduct: SKProduct
-        
+
         init(skProduct: SKProduct) {
             self.skProduct = skProduct
+            self.id = skProduct.productIdentifier
+            self.isSubscription = skProduct.subscriptionGroupIdentifier != nil
+            self.priceValue = skProduct.price
+            self.priceLocale = skProduct.priceLocale
         }
-        
-        public var id: String {
-            return self.skProduct.productIdentifier
+        #else
+        private init(id: String, isSubscription: Bool, priceValue: NSDecimalNumber, priceLocale: Locale) {
+            self.id = id
+            self.isSubscription = isSubscription
+            self.priceValue = priceValue
+            self.priceLocale = priceLocale
         }
-        
-        public var isSubscription: Bool {
-            if #available(iOS 12.0, *) {
-                return self.skProduct.subscriptionGroupIdentifier != nil
-            } else {
-                return self.skProduct.subscriptionPeriod != nil
-            }
-        }
-        
+        #endif
+
         public var price: String {
-            return self.numberFormatter.string(from: self.skProduct.price) ?? ""
+            return self.numberFormatter.string(from: self.priceValue) ?? ""
         }
         
         public func pricePerMonth(_ monthsCount: Int) -> String {
-            let price = self.skProduct.price.dividing(by: NSDecimalNumber(value: monthsCount)).round(2)
+            let price = self.priceValue.dividing(by: NSDecimalNumber(value: monthsCount)).round(2)
             return self.numberFormatter.string(from: price) ?? ""
         }
         
@@ -137,7 +146,7 @@ public final class InAppPurchaseManager: NSObject {
         }
         
         public func multipliedPrice(count: Int) -> String {
-            let price = self.skProduct.price.multiplying(by: NSDecimalNumber(value: count)).round(2)
+            let price = self.priceValue.multiplying(by: NSDecimalNumber(value: count)).round(2)
             let prettierPrice = price
                 .multiplying(by: NSDecimalNumber(value: 2))
                 .rounding(accordingToBehavior:
@@ -153,10 +162,6 @@ public final class InAppPurchaseManager: NSObject {
                 .dividing(by: NSDecimalNumber(value: 2))
                 .subtracting(NSDecimalNumber(value: 0.01))
             return self.numberFormatter.string(from: prettierPrice) ?? ""
-        }
-        
-        public var priceValue: NSDecimalNumber {
-            return self.skProduct.price
         }
         
         public var priceCurrencyAndAmount: (currency: String, amount: Int64) {
@@ -204,6 +209,13 @@ public final class InAppPurchaseManager: NSObject {
         case failed
     }
     
+    public struct ReceiptPurchase: Equatable {
+        public let productId: String
+        public let transactionId: String
+        public let expirationDate: Date
+    }
+
+    #if NANOGRAM_PURCHASES_ENABLED
     private final class PaymentTransactionContext {
         var state: TransactionState?
         let purpose: PendingInAppPurchaseState.Purpose
@@ -654,20 +666,40 @@ public final class InAppPurchaseManager: NSObject {
         }
     }
 
-    public struct ReceiptPurchase: Equatable {
-        public let productId: String
-        public let transactionId: String
-        public let expirationDate: Date
-    }
-    
     public func getReceiptPurchases() -> [ReceiptPurchase] {
         guard let data = getReceiptData(), let receipt = parseReceipt(data) else {
             return []
         }
         return receipt.purchases.map { ReceiptPurchase(productId: $0.productId, transactionId: $0.transactionId, expirationDate: $0.expirationDate) }
     }
+    #else
+    // Authorization also creates this manager. Store builds never register a payment
+    // observer, access a receipt, or finish transactions belonging to another client.
+    public init(engine: SomeTelegramEngine) {
+        super.init()
+    }
+
+    public var availableProducts: Signal<[Product], NoError> {
+        return .single([])
+    }
+
+    public func restorePurchases(completion: @escaping (RestoreState) -> Void) {
+        completion(.succeed(false))
+    }
+
+    public func finishAllTransactions() {}
+
+    public func buyProduct(_ product: Product, quantity: Int32 = 1, purpose: AppStoreTransactionPurpose, reportPending: Bool = false) -> Signal<PurchaseState, PurchaseError> {
+        return .fail(.notAllowed)
+    }
+
+    public func getReceiptPurchases() -> [ReceiptPurchase] {
+        return []
+    }
+    #endif
 }
 
+#if NANOGRAM_PURCHASES_ENABLED
 extension InAppPurchaseManager: SKProductsRequestDelegate {
     public func productsRequest(_ request: SKProductsRequest, didReceive response: SKProductsResponse) {
         Queue.mainQueue().async { [weak self] in
@@ -1285,3 +1317,4 @@ private func updatePendingInAppPurchaseState(engine: SomeTelegramEngine, product
         }
     }
 }
+#endif
