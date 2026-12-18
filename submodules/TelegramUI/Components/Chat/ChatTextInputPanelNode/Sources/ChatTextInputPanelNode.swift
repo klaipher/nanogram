@@ -2907,10 +2907,12 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         var rightSlowModeInset: CGFloat = 0.0
         var slowModeButtonSize: CGSize = .zero
         var hasSlowmodeButton = false
-        if let presentationInterfaceState = self.presentationInterfaceState, (presentationInterfaceState.boostsToUnrestrict ?? 0) > 0, presentationInterfaceState.slowmodeState != nil {
-            slowModeButtonSize = self.slowModeButton.update(size: CGSize(width: width, height: 40.0), interfaceState: presentationInterfaceState)
+        if let presentationInterfaceState = self.presentationInterfaceState, (presentationInterfaceState.boostsToUnrestrict ?? 0) > 0, let slowmodeState = presentationInterfaceState.slowmodeState {
+            slowModeButtonSize = self.slowModeButton.update(state: slowmodeState)
             rightSlowModeInset = max(0.0, slowModeButtonSize.width + 4.0)
             hasSlowmodeButton = true
+        } else {
+            self.slowModeButton.stopCountdown()
         }
         self.rightSlowModeInset = rightSlowModeInset
         

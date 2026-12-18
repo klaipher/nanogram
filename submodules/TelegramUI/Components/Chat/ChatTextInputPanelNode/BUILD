@@ -101,6 +101,8 @@ swift_library(
     ]),
     deps = [
         ":ChatTextInputPanelNode",
+        "//submodules/ChatPresentationInterfaceState",
+        "//submodules/TelegramUI/Components/Chat/ChatTextInputSlowmodePlaceholderNode",
         "//submodules/TelegramUI/Components/Chat/ChatInputPanelNode",
         "//submodules/TelegramUI/Components/Chat/ChatInputTextNode",
         "//submodules/TextFormat",

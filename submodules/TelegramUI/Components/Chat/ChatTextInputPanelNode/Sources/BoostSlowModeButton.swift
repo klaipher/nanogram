@@ -3,7 +3,7 @@ import UIKit
 import Display
 import AsyncDisplayKit
 import TelegramPresentationData
-import SwiftSignalKit
+import ChatTextInputSlowmodePlaceholderNode
 import ChatPresentationInterfaceState
 import AnimatedCountLabelNode
 import TelegramStringFormatting
@@ -33,7 +33,11 @@ final class BoostSlowModeButton: HighlightTrackingButtonNode {
     let textNode: ImmediateAnimatedCountLabelNode
     let iconNode: ASImageNode
     
-    private var updateTimer: SwiftSignalKit.Timer?
+    private let countdown = SlowmodeCountdown(style: .boost)
+    private var slowmodeState: ChatSlowmodeState?
+    private var inWindow = false
+    private var displayedSeconds: Int32?
+    private var labelSize: CGSize = .zero
     
     var requestUpdate: () -> Void = {}
     
@@ -60,6 +64,9 @@ final class BoostSlowModeButton: HighlightTrackingButtonNode {
         self.containerNode.addSubnode(self.iconNode)
         self.containerNode.addSubnode(self.textNode)
         
+        self.countdown.onRefresh = { [weak self] in
+            self?.refreshCountdown()
+        }
         self.highligthedChanged = { [weak self] highlighted in
             if let self {
                 if highlighted {
@@ -71,35 +78,51 @@ final class BoostSlowModeButton: HighlightTrackingButtonNode {
         }
     }
         
-    func update(size: CGSize, interfaceState: ChatPresentationInterfaceState) -> CGSize {
-        var text = ""
-        if let slowmodeState = interfaceState.slowmodeState {
-            let relativeTimestamp: CGFloat
-            switch slowmodeState.variant {
-            case let .timestamp(validUntilTimestamp):
-                let timestamp = CGFloat(Date().timeIntervalSince1970)
-                relativeTimestamp = CGFloat(validUntilTimestamp) - timestamp
-            case .pendingMessages:
-                relativeTimestamp = CGFloat(slowmodeState.timeout)
+    override var alpha: CGFloat {
+        didSet {
+            if (self.alpha > 0) != (oldValue > 0) {
+                self.refreshCountdown()
             }
-            
-            self.updateTimer?.invalidate()
-            
-            if relativeTimestamp >= 0.0 {
-                text = stringForDuration(Int32(relativeTimestamp))
-                
-                self.updateTimer = SwiftSignalKit.Timer(timeout: 1.0 / 60.0, repeat: false, completion: { [weak self] in
-                    self?.requestUpdate()
-                }, queue: .mainQueue())
-                self.updateTimer?.start()
-            } else {
-                text = stringForDuration(0)
-            }
-        } else {
-            self.updateTimer?.invalidate()
-            self.updateTimer = nil
         }
-        
+    }
+
+    override func didEnterHierarchy() {
+        super.didEnterHierarchy()
+        self.inWindow = true
+        self.refreshCountdown()
+    }
+
+    override func didExitHierarchy() {
+        super.didExitHierarchy()
+        self.inWindow = false
+        self.countdown.cancel()
+    }
+
+    func stopCountdown() {
+        if self.slowmodeState != nil {
+            self.slowmodeState = nil
+            self.countdown.cancel()
+        }
+    }
+
+    private func refreshCountdown() {
+        guard let state = self.slowmodeState else {
+            return
+        }
+        let oldSize = self.labelSize
+        if self.update(state: state) != oldSize {
+            self.requestUpdate()
+        }
+    }
+
+    func update(state: ChatSlowmodeState) -> CGSize {
+        self.slowmodeState = state
+        let step = self.countdown.update(state: state, isVisible: self.inWindow && self.alpha > 0)
+        if step.seconds == self.displayedSeconds {
+            return self.labelSize
+        }
+        self.displayedSeconds = step.seconds
+        let text = stringForDuration(step.seconds)
         let font = Font.with(size: 15.0, design: .round, weight: .semibold, traits: [.monospacedNumbers])
         let textColor = UIColor.white
         
@@ -127,6 +150,7 @@ final class BoostSlowModeButton: HighlightTrackingButtonNode {
         if let icon = self.iconNode.image {
             self.iconNode.frame = CGRect(origin: CGPoint(x: totalSize.width - icon.size.width - 7.0, y: floorToScreenPixels((totalSize.height - icon.size.height) / 2.0)), size: icon.size)
         }
+        self.labelSize = totalSize
         return totalSize
     }
 }
