@@ -146,4 +146,43 @@ final class GifTargetStateTests: XCTestCase {
         XCTAssertEqual(GifPlaybackTimeline.tolerance(linkInterval: .nan), GifPlaybackTimeline.tolerance)
         XCTAssertEqual(GifPlaybackTimeline.tolerance(linkInterval: 0.0), GifPlaybackTimeline.tolerance)
     }
+
+    func testWaitingTileRequestsNeitherTicksNorRefillsUntilItsReaderExists() {
+        let state = BatchVideoRenderingContext.TargetState()
+        XCTAssertFalse(state.needsDisplayLink(hasReader: false))
+        XCTAssertEqual(state.refillCount(hasReader: false), 0)
+        XCTAssertTrue(state.needsDisplayLink(hasReader: true))
+        XCTAssertEqual(state.refillCount(hasReader: true), 2)
+    }
+
+    func testFailedReaderDrainsRemainingFramesWithoutRefillingThenStops() throws {
+        for passthrough in [false, true] {
+            let state = BatchVideoRenderingContext.TargetState()
+            let sample = try passthrough ? self.compressedSample(0, fps: 30) : self.decodedSample(0, fps: 30)
+            state.addSampleBuffers(sampleBuffers: [sample])
+            XCTAssertEqual(state.refillCount(hasReader: true), 1)
+            XCTAssertTrue(state.needsDisplayLink(hasReader: false))
+            XCTAssertEqual(state.refillCount(hasReader: false), 0)
+            XCTAssertTrue(state.render(at: 1, linkInterval: 1.0 / 30.0) === sample)
+            XCTAssertFalse(state.needsDisplayLink(hasReader: false))
+            XCTAssertEqual(state.refillCount(hasReader: false), 0)
+        }
+    }
+
+    func testReleasedHandleDropsQueuedFramesBeforeAsyncRemovalEvenWhenTileIsReused() throws {
+        final class Tile: BatchVideoRenderingContext.Target {
+            func setSampleBuffer(sampleBuffer: CMSampleBuffer) {
+            }
+        }
+        let tile = Tile()
+        var previous: BatchVideoRenderingContext.TargetHandle? = .init(target: tile, onRemove: {})
+        weak let oldState = previous?.state
+        oldState?.addSampleBuffers(sampleBuffers: [try self.decodedSample(0, fps: 30)])
+        XCTAssertEqual(oldState?.sampleBuffers.count, 1)
+        previous = nil
+        let next = BatchVideoRenderingContext.TargetHandle(target: tile, onRemove: {})
+        XCTAssertNil(oldState)
+        XCTAssertTrue(next.state.sampleBuffers.isEmpty)
+        XCTAssertTrue(next.target === tile)
+    }
 }

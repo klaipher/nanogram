@@ -62,3 +62,55 @@ public final class GifThumbnailCache {
         self.cache.removeAllObjects()
     }
 }
+
+/// One loader per tile. Submit and publish on main so the cache and the layer always
+/// accept the same generation, even when the worker finishes two decodes out of order.
+final class GifThumbnailLoader {
+    // Only the tile owns queued work. The worker consumes the input before handing
+    // the result to main, so neither queue retains thumbnail data for a removed tile.
+    private final class Request {
+        var draw: (() -> CGImage?)?
+        var image: CGImage?
+
+        init(draw: @escaping () -> CGImage?) {
+            self.draw = draw
+        }
+    }
+
+    private var pending: [Int: Request] = [:]
+    private var nextGeneration = 0
+    private var appliedGeneration = 0
+
+    func load(
+        cache: GifThumbnailCache,
+        key: String,
+        on worker: (@escaping () -> Void) -> Void,
+        deliverOn main: @escaping (@escaping () -> Void) -> Void,
+        draw: @escaping () -> CGImage?,
+        apply: @escaping (CGImage?) -> Void
+    ) {
+        self.nextGeneration += 1
+        let generation = self.nextGeneration
+        let request = Request(draw: draw)
+        self.pending[generation] = request
+        worker { [weak self, weak request] in
+            guard let request, let draw = request.draw else {
+                return
+            }
+            request.draw = nil
+            request.image = autoreleasepool(invoking: draw)
+            main { [weak self] in
+                guard let self, let completed = self.pending.removeValue(forKey: generation), generation > self.appliedGeneration else {
+                    return
+                }
+                let image = completed.image
+                // An empty result can start video, but must not suppress a pending preview.
+                if let image {
+                    self.appliedGeneration = generation
+                    cache.store(image, forKey: key)
+                }
+                apply(image)
+            }
+        }
+    }
+}

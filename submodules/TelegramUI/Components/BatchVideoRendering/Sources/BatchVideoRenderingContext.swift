@@ -8,8 +8,6 @@ import TelegramCore
 import CoreMedia
 
 public protocol BatchVideoRenderingContextTarget: AnyObject {
-    var batchVideoRenderingTargetState: BatchVideoRenderingContext.TargetState? { get set }
-    
     func setSampleBuffer(sampleBuffer: CMSampleBuffer)
 }
 
@@ -17,33 +15,38 @@ public final class BatchVideoRenderingContext {
     public typealias Target = BatchVideoRenderingContextTarget
     
     public final class TargetHandle {
-        private weak var context: BatchVideoRenderingContext?
-        private let id: Int
-        
-        init(context: BatchVideoRenderingContext, id: Int) {
-            self.context = context
-            self.id = id
+        weak let target: Target?
+        // A tile can register again before its previous removal runs on main.
+        // Its old samples and timeline live only as long as the old handle.
+        let state = TargetState()
+        private let onRemove: () -> Void
+
+        init(target: Target, onRemove: @escaping () -> Void) {
+            self.target = target
+            self.onRemove = onRemove
         }
-        
+
         deinit {
-            // The handle can be released on any queue; hop to main so the context's
-            // non-thread-safe state (targetContexts, disposables, displayLink) is only
-            // mutated from one queue.
-            let context = self.context
-            let id = self.id
-            Queue.mainQueue().async {
-                context?.targetRemoved(id: id)
-            }
+            // Handles can be released on any queue. Only main mutates the registry.
+            Queue.mainQueue().async(self.onRemove)
         }
     }
-    
-    public final class TargetState {
+
+    final class TargetState {
         private var timeline = GifPlaybackTimeline()
         private(set) var sampleBuffers: [CMSampleBuffer] = []
         
         init() {
         }
         
+        func needsDisplayLink(hasReader: Bool) -> Bool {
+            return hasReader || !self.sampleBuffers.isEmpty
+        }
+
+        func refillCount(hasReader: Bool) -> Int {
+            return hasReader ? max(0, 2 - self.sampleBuffers.count) : 0
+        }
+
         /// The content's frames per second, once a frame was shown.
         var contentFramesPerSecond: Double? {
             return self.timeline.contentFramesPerSecond
@@ -82,6 +85,7 @@ public final class BatchVideoRenderingContext {
     
     private final class ReadingContext {
         let dataPath: String
+        private weak let handle: TargetHandle?
         
         var isFailed: Bool = false
         var reader: FFMpegFileReader?
@@ -98,8 +102,9 @@ public final class BatchVideoRenderingContext {
         // The current reader decodes with VideoToolbox and holds a slot of `hardwareReaders`.
         private var holdsHardwareSlot: Bool = false
         
-        init(dataPath: String) {
+        init(dataPath: String, handle: TargetHandle?) {
             self.dataPath = dataPath
+            self.handle = handle
         }
         
         deinit {
@@ -115,8 +120,15 @@ public final class BatchVideoRenderingContext {
         }
         
         func advance() -> CMSampleBuffer? {
-            outer: while true {
+            defer {
                 if self.isFailed {
+                    self.releaseReader()
+                }
+            }
+            outer: while true {
+                // A refill may already be queued when the tile leaves the viewport.
+                if self.isFailed || self.handle == nil {
+                    self.isFailed = true
                     break outer
                 }
                 if self.reader == nil {
@@ -171,7 +183,6 @@ public final class BatchVideoRenderingContext {
                     return frame.sampleBuffer
                 case .error:
                     self.isFailed = true
-                    self.releaseReader()
                     break outer
                 case .endOfStream:
                     if !self.readerDidProduceFrame {
@@ -206,21 +217,21 @@ public final class BatchVideoRenderingContext {
     }
     
     private final class TargetContext {
-        weak var target: Target?
+        weak let handle: TargetHandle?
         let file: FileMediaReference
         let userLocation: MediaResourceUserLocation
         
         var readingContext: QueueLocalObject<ReadingContext>?
         var fetchDisposable: Disposable?
         var dataDisposable: Disposable?
-        var dataPath: String?
+        var hasStartedReading = false
         
         init(
-            target: Target,
+            handle: TargetHandle,
             file: FileMediaReference,
             userLocation: MediaResourceUserLocation
         ) {
-            self.target = target
+            self.handle = handle
             self.file = file
             self.userLocation = userLocation
         }
@@ -258,29 +269,29 @@ public final class BatchVideoRenderingContext {
         let id = self.nextId
         self.nextId += 1
         
+        let handle = TargetHandle(target: target, onRemove: { [weak self] in
+            self?.targetRemoved(id: id)
+        })
         self.targetContexts[id] = TargetContext(
-            target: target,
+            handle: handle,
             file: file,
             userLocation: userLocation
         )
         self.update()
         
-        return TargetHandle(context: self, id: id)
+        return handle
     }
     
     private func targetRemoved(id: Int) {
-        if let removed = self.targetContexts.removeValue(forKey: id) {
-            // Clear the leftover TargetState so a recycled target doesn't start its
-            // next session by replaying our queued buffers and stale lastRenderedFrame.
-            removed.target?.batchVideoRenderingTargetState = nil
+        if self.targetContexts.removeValue(forKey: id) != nil {
             self.update()
         }
     }
-    
+
     private func update() {
         var removeIds: [Int] = []
         for (id, targetContext) in self.targetContexts {
-            if targetContext.target != nil {
+            if targetContext.handle?.target != nil {
                 if targetContext.fetchDisposable == nil {
                     targetContext.fetchDisposable = self.context.engine.resources.fetch(
                         reference: targetContext.file.resourceReference(targetContext.file.media.resource),
@@ -291,18 +302,17 @@ public final class BatchVideoRenderingContext {
                 if targetContext.dataDisposable == nil {
                     targetContext.dataDisposable = (self.context.engine.resources.data(resource: EngineMediaResource(targetContext.file.media.resource))
                     |> deliverOnMainQueue).startStrict(next: { [weak self, weak targetContext] data in
-                        guard let self, let targetContext else {
+                        guard let self, let targetContext, let handle = targetContext.handle else {
                             return
                         }
-                        if data.isComplete && targetContext.dataPath == nil {
-                            targetContext.dataPath = data.path
-                            self.update()
+                        if data.isComplete && !targetContext.hasStartedReading {
+                            targetContext.hasStartedReading = true
+                            let dataPath = data.path
+                            targetContext.readingContext = QueueLocalObject(queue: BatchVideoRenderingContext.sharedQueue, generate: { [weak handle] in
+                                return ReadingContext(dataPath: dataPath, handle: handle)
+                            })
+                            self.updateDisplayLink()
                         }
-                    })
-                }
-                if targetContext.readingContext == nil, let dataPath = targetContext.dataPath {
-                    targetContext.readingContext = QueueLocalObject(queue: BatchVideoRenderingContext.sharedQueue, generate: {
-                        return ReadingContext(dataPath: dataPath)
                     })
                 }
             } else {
@@ -317,13 +327,18 @@ public final class BatchVideoRenderingContext {
     }
 
     private func updateDisplayLink() {
-        if !self.targetContexts.isEmpty {
-            var maxContentFps: Double?
-            for (_, targetContext) in self.targetContexts {
-                if let fps = targetContext.target?.batchVideoRenderingTargetState?.contentFramesPerSecond {
-                    maxContentFps = max(maxContentFps ?? 0.0, fps)
-                }
+        var needsDisplayLink = false
+        var maxContentFps: Double?
+        for targetContext in self.targetContexts.values {
+            guard let handle = targetContext.handle, handle.target != nil, handle.state.needsDisplayLink(hasReader: targetContext.readingContext != nil) else {
+                continue
             }
+            needsDisplayLink = true
+            if let fps = handle.state.contentFramesPerSecond {
+                maxContentFps = max(maxContentFps ?? 0.0, fps)
+            }
+        }
+        if needsDisplayLink {
             let rate = self.linkRatePolicy.update(contentFramesPerSecond: maxContentFps, now: CACurrentMediaTime())
             if self.displayLink != nil && rate != self.linkRate {
                 self.displayLink = nil
@@ -351,12 +366,8 @@ public final class BatchVideoRenderingContext {
         
         var removeIds: [Int] = []
         for (id, targetContext) in self.targetContexts {
-            guard let target = targetContext.target else {
+            if targetContext.handle?.target == nil {
                 removeIds.append(id)
-                continue
-            }
-            if target.batchVideoRenderingTargetState == nil {
-                target.batchVideoRenderingTargetState = TargetState()
             }
         }
         for id in removeIds {
@@ -368,8 +379,9 @@ public final class BatchVideoRenderingContext {
         if !self.isRendering {
             var renderIds: [Int: Int] = [:]
             for (id, targetContext) in self.targetContexts {
-                if let targetState = targetContext.target?.batchVideoRenderingTargetState, targetState.sampleBuffers.count < 2 {
-                    renderIds[id] = 2 - targetState.sampleBuffers.count
+                let count = targetContext.handle?.state.refillCount(hasReader: targetContext.readingContext != nil) ?? 0
+                if count > 0 {
+                    renderIds[id] = count
                 }
             }
             if !renderIds.isEmpty {
@@ -395,15 +407,22 @@ public final class BatchVideoRenderingContext {
         }
         BatchVideoRenderingContext.sharedQueue.async { [weak self] in
             var sampleBuffers: [Int: [CMSampleBuffer]] = [:]
+            var failedIds = Set<Int>()
             for (id, (count, readingContext)) in readingContexts {
                 guard let readingContext = readingContext.unsafeGet() else {
                     sampleBuffers[id] = []
+                    failedIds.insert(id)
                     continue
                 }
                 sampleBuffers[id] = []
                 for _ in 0 ..< count {
                     if let sampleBuffer = readingContext.advance() {
                         sampleBuffers[id]?.append(sampleBuffer)
+                    } else {
+                        // A complete file either loops or fails permanently. Drain any
+                        // samples already read, then keep the last frame without polling.
+                        failedIds.insert(id)
+                        break
                     }
                 }
             }
@@ -415,10 +434,16 @@ public final class BatchVideoRenderingContext {
                 self.isRendering = false
                 
                 for (id, targetSampleBuffers) in sampleBuffers {
-                    guard let targetContext = self.targetContexts[id], let target = targetContext.target, let targetState = target.batchVideoRenderingTargetState else {
+                    guard let targetContext = self.targetContexts[id] else {
                         continue
                     }
-                    targetState.addSampleBuffers(sampleBuffers: targetSampleBuffers)
+                    targetContext.handle?.state.addSampleBuffers(sampleBuffers: targetSampleBuffers)
+                    if failedIds.contains(id) {
+                        targetContext.readingContext = nil
+                    }
+                }
+                if !failedIds.isEmpty {
+                    self.updateDisplayLink()
                 }
             }
         }
@@ -427,10 +452,10 @@ public final class BatchVideoRenderingContext {
     private func updateFrames(at tickTime: Double) {
         let linkInterval = 1.0 / Double(max(1, self.linkRate))
         for (_, targetContext) in self.targetContexts {
-            guard let target = targetContext.target, let targetState = target.batchVideoRenderingTargetState else {
+            guard let handle = targetContext.handle, let target = handle.target else {
                 continue
             }
-            if let sampleBuffer = targetState.render(at: tickTime, linkInterval: linkInterval) {
+            if let sampleBuffer = handle.state.render(at: tickTime, linkInterval: linkInterval) {
                 target.setSampleBuffer(sampleBuffer: sampleBuffer)
             }
         }

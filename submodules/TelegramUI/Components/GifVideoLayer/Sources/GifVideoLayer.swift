@@ -16,11 +16,9 @@ open class GifVideoLayer: AVSampleBufferDisplayLayer, BatchVideoRenderingContext
     private let file: FileMediaReference?
     
     private var batchVideoTargetHandle: BatchVideoRenderingContext.TargetHandle?
-    public var batchVideoRenderingTargetState: BatchVideoRenderingContext.TargetState?
     
     private var thumbnailDisposable: Disposable?
-    private var thumbnailGeneration: Int = 0
-    private var appliedThumbnailGeneration: Int = 0
+    private let thumbnailLoader = GifThumbnailLoader()
     
     private var isReadyToRender: Bool = false
     
@@ -78,31 +76,25 @@ open class GifVideoLayer: AVSampleBufferDisplayLayer, BatchVideoRenderingContext
                             strongSelf.setupVideo()
                         }
                     } else {
-                        // Decode and draw the thumbnail off the main thread; only the layer
-                        // update happens on main. An image older than the one already shown is
-                        // dropped so a slow decode cannot overwrite a newer thumbnail; until the
-                        // newer one is ready the older one still shows, as it did before.
-                        strongSelf.thumbnailGeneration += 1
-                        let generation = strongSelf.thumbnailGeneration
-                        Queue.concurrentDefaultQueue().async {
-                            let image = transform(arguments)?.generateImage()
-                            if let cgImage = image?.cgImage {
-                                GifThumbnailCache.shared.store(cgImage, forKey: cacheKey)
-                            }
-                            Queue.mainQueue().async {
-                                guard let strongSelf = self, generation > strongSelf.appliedThumbnailGeneration else {
+                        strongSelf.thumbnailLoader.load(
+                            cache: .shared,
+                            key: cacheKey,
+                            on: { Queue.concurrentDefaultQueue().async($0) },
+                            deliverOn: { Queue.mainQueue().async($0) },
+                            draw: { transform(arguments)?.generateImage()?.cgImage },
+                            apply: { [weak self] image in
+                                guard let self else {
                                     return
                                 }
                                 if let image {
-                                    strongSelf.appliedThumbnailGeneration = generation
-                                    strongSelf.contents = image.cgImage
-                                    strongSelf.setupVideo()
-                                    strongSelf.started?()
+                                    self.contents = image
+                                    self.setupVideo()
+                                    self.started?()
                                 } else {
-                                    strongSelf.setupVideo()
+                                    self.setupVideo()
                                 }
                             }
-                        }
+                        )
                     }
                 })
             } else {
