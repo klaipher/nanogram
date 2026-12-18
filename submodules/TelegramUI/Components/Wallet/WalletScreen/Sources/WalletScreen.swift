@@ -953,8 +953,8 @@ private final class WalletScreenComponent: Component {
             self.navigationBalanceClippingView.isUserInteractionEnabled = false
             self.cardBalanceMaskLayer.fillColor = UIColor.black.cgColor
             self.navigationBalanceMaskLayer.fillColor = UIColor.black.cgColor
-            self.cardBalanceMaskLayer.contentsScale = UIScreen.main.scale
-            self.navigationBalanceMaskLayer.contentsScale = UIScreen.main.scale
+            self.cardBalanceMaskLayer.contentsScale = self.nanogramDisplayScale
+            self.navigationBalanceMaskLayer.contentsScale = self.nanogramDisplayScale
             self.cardBalanceClippingView.layer.mask = self.cardBalanceMaskLayer
             self.navigationBalanceClippingView.layer.mask = self.navigationBalanceMaskLayer
             self.cardContainerView.addSubview(self.cardVisualContainerView)

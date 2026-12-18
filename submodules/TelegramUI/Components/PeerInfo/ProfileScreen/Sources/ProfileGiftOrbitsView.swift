@@ -424,7 +424,7 @@ final class ProfileGiftOrbitsView {
     /// open spring in live from nothing. The moments are stepped here, so the hand-off's own frame draws the handed state.
     private func handOff() {
         let now = CACurrentMediaTime()
-        let frameInterval = 1.0 / Double(max(60, UIScreen.main.maximumFramesPerSecond))
+        let frameInterval = 1.0 / Double(max(60, (self.frontContainer.window?.windowScene?.screen ?? mainWindowScreen).maximumFramesPerSecond))
         if let dropBake = self.dropBake {
             self.takeState(of: dropBake, at: now + frameInterval)
         }

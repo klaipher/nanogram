@@ -1161,7 +1161,7 @@ final class QrStudioScreenComponent: Component {
 
         func prepareAnimateIn() {
             self.setPresentationRounded(true)
-            self.setPresentationOffset(max(self.bounds.height, UIScreen.main.bounds.height))
+            self.setPresentationOffset(max(self.bounds.height, self.window?.windowScene?.screen.bounds.height ?? mainWindowScreenBounds.height))
         }
 
         private var isLookReady: Bool {

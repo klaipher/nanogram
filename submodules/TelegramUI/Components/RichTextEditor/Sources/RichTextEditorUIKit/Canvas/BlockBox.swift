@@ -334,8 +334,10 @@ final class BlockBox {
 
 /// Snap a value down to the device pixel grid (editor-local; Display's `floorToScreenPixels` isn't importable here).
 @available(iOS 13.0, *)
+private let blockPixelScale = UIGraphicsImageRendererFormat.preferred().scale
+
 private func floorToScreenPixels(_ value: CGFloat) -> CGFloat {
-    let scale = UIScreen.main.scale
+    let scale = blockPixelScale
     return (value * scale).rounded(.down) / scale
 }
 

@@ -593,7 +593,7 @@ public final class WalletCardComponent: Component {
                 self.stickerMaskKey = key
                 let scale = size.width / 370
                 let format = UIGraphicsImageRendererFormat()
-                format.scale = UIScreen.main.scale
+                format.scale = self.nanogramDisplayScale
                 let maskImage = UIGraphicsImageRenderer(size: size, format: format).image { renderer in
                     UIColor.white.setFill()
                     UIBezierPath(roundedRect: self.stickerContainer.bounds, cornerRadius: 20 * scale).fill()
@@ -1350,7 +1350,7 @@ public final class WalletCardComponent: Component {
                 diamond.updateRefractionSource(nil)
                 return
             }
-            let scale = UIScreen.main.scale
+            let scale = self.nanogramDisplayScale
             let width = Int(ceil(sourceRect.width * scale))
             let height = Int(ceil(sourceRect.height * scale))
             guard width > 0, height > 0,
@@ -1448,7 +1448,7 @@ public final class WalletCardComponent: Component {
             let motion = WalletCardBackgroundMotion.shared
             let rotation = Double(motion.rotation(
                 at: time,
-                orientation: self.window?.windowScene?.interfaceOrientation ?? .portrait
+                orientation: self.window?.windowScene?.nanogramInterfaceOrientation() ?? .portrait
             ))
             if isResuming {
                 self.reflectionRotation.resume(at: time, to: rotation)
