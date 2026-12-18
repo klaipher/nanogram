@@ -4,6 +4,14 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- Previews and contacts (a4c9e265b). Decode 320 px photo thumbnails with ImageIO while keeping oriented
+  dimensions. Generate the first video frame asynchronously, cancel obsolete requests and clean up
+  file links on failure. Sort online contacts by presence with an id tie-break. Make search cancellation
+  check the registered instance. Run both topic assertions after replay and story resolution.
+- Build checks (e8133498c). Track Apple API diagnostics by symbol and source, extend SwiftLint and
+  guard pushed source changes with local secret, script and workflow checks. Restrict reviewed findings
+  to exact sites. Read Bazel test tags as data. Pin checkout and replace archived manual release actions.
+
 - HTTP and Telegram transfers (bff779fa3). HTTP media checks the whole response status and identity
   length before delivery. Hand large direct resources to MediaBox via a staged file. Keep httpData
   on a single Data response. Skip cancelled multiplexer work, bound consecutive reference refreshes

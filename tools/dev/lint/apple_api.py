@@ -58,12 +58,12 @@ def verify_tools():
         for tool, flags, file, contents in checks:
             path = Path(directory) / file
             path.write_text(contents)
-            result = subprocess.run(["xcrun", tool, *flags, str(path)], capture_output=True, text=True)
+            result = subprocess.run(["/usr/bin/xcrun", tool, *flags, str(path)], capture_output=True, text=True)
             if not result.returncode or not any("error:" in line and "old" in line and DEPRECATED.search(line)
                                                for line in result.stderr.splitlines()):
                 raise SystemExit(f"Could not verify {tool} deprecation diagnostics: {result.stderr[:500]}")
             print(f"{tool} deprecation diagnostic OK")
-        subprocess.run(["xcrun", "swift-format", "lint", str(Path(directory) / "probe.swift")], check=True)
+        subprocess.run(["/usr/bin/xcrun", "swift-format", "lint", str(Path(directory) / "probe.swift")], check=True)
 
 
 def main():
@@ -81,7 +81,7 @@ def main():
     if args.verify_tools:
         verify_tools()
     if args.format_lint:
-        subprocess.run(["xcrun", "swift-format", "lint", "--configuration", json.dumps({"indentation": {"spaces": 4}, "lineLength": 140}), "--", *map(str, args.format_lint)], check=True)
+        subprocess.run(["/usr/bin/xcrun", "swift-format", "lint", "--configuration", json.dumps({"indentation": {"spaces": 4}, "lineLength": 140}), "--", *map(str, args.format_lint)], check=True)
     if not args.log:
         if (args.verify_tools or args.format_lint) and not (args.json or args.strict or args.compare):
             return 0

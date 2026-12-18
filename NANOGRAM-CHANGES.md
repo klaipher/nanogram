@@ -8,6 +8,14 @@ History of builds: [CHANGELOG.md](CHANGELOG.md). Last checked against `git diff 
 This file is a first version assembled from docs/local-development.md, CHANGELOG.md and the former CLAUDE.md. Entries
 marked (check) were not re-verified against the code; correct them on the next change in that area.
 
+### Preview preparation and quality gates
+
+- PhotoResources and TelegramUI (a4c9e265b) downsample before drawing and allow first-frame
+  generation to be cancelled. ChatListUI compares both presence values and checks search subscriber
+  identity. Upstream candidates.
+- Developer tooling (e8133498c) adds tg quality and tg api-audit, narrow review fingerprints and
+  offline pre-push checks. Mac consumes these tools from its core pin. Fork-specific.
+
 ### Transfers, calls and media (December 18)
 
 - TelegramCore (bff779fa3) validates HTTP media status and length, stages file downloads, suppresses

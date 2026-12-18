@@ -55,7 +55,7 @@ def blocking_python(rule):
 
 
 def git(*args):
-    return subprocess.check_output(["git", *args])
+    return subprocess.check_output(["/usr/bin/git", *args])
 
 
 def check_snapshot(directory, paths, changed, added, executables):
@@ -131,14 +131,14 @@ def scan_native(files, database):
     subprocess.run([clang_tidy, "-p", str(database.parent), "--checks=" + checks,
                     "--warnings-as-errors=clang-analyzer-core.*,clang-analyzer-unix.*,clang-analyzer-osx.*",
                     *[str(p.resolve()) for p in files]], check=True)
-    subprocess.run(["cppcheck", "--enable=warning,performance,portability", "--template=gcc",
+    subprocess.run([shutil.which("cppcheck") or "/opt/homebrew/bin/cppcheck", "--enable=warning,performance,portability", "--template=gcc",
                     "--project=" + str(database), *["--file-filter=" + str(p.resolve()) for p in files]],
                    check=True)
 
 
 def apple_analyze():
     """Source sets with known flags, independent of generated Swift modules."""
-    sdk = subprocess.check_output(["xcrun", "--sdk", "iphonesimulator", "--show-sdk-path"], text=True).strip()
+    sdk = subprocess.check_output(["/usr/bin/xcrun", "--sdk", "iphonesimulator", "--show-sdk-path"], text=True).strip()
     includes = ["submodules/MtProtoKit/PublicHeaders", "submodules/LegacyComponents/PublicHeaders",
                 "submodules/LegacyComponents/Sources", "submodules/SSignalKit/SSignalKit/PublicHeaders",
                 "submodules/SSignalKit/SSignalKit/Source"]
@@ -147,7 +147,7 @@ def apple_analyze():
     for name in sources:
         path = Path("submodules") / name
         print(f"Static Analyzer: {path}", flush=True)
-        subprocess.run(["xcrun", "clang", "--analyze", "-fobjc-arc", "-fmodules", "-target",
+        subprocess.run(["/usr/bin/xcrun", "clang", "--analyze", "-fobjc-arc", "-fmodules", "-target",
                         "arm64-apple-ios26.0-simulator", "-isysroot", sdk, "-Wdeprecated-declarations",
                         "-Xanalyzer", "-analyzer-output=text", *["-I" + p for p in includes], str(path)], check=True)
 
@@ -171,7 +171,7 @@ def main():
     if args.native:
         scan_native(args.native, args.compile_db)
     if args.index_store:
-        subprocess.run(["periphery", "scan", "--project-root", str(args.project_root.resolve()), "--skip-build",
+        subprocess.run([shutil.which("periphery") or "/opt/homebrew/bin/periphery", "scan", "--project-root", str(args.project_root.resolve()), "--skip-build",
                         "--index-store-path", str(args.index_store.resolve()), "--retain-public",
                         "--retain-objc-accessible", "--disable-update-check"], check=True)
     if args.apple_analyze or args.native or args.index_store:

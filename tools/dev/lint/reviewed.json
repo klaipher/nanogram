@@ -53,28 +53,28 @@
     "rule": "ruff:S603",
     "line": 61,
     "reason": "Reviewed argument list with a fixed tool or a locally resolved executable and no shell. Recheck any argument change.",
-    "sha256": "bd2aab66cabe7034dffcb7bc6f62c8aa7f819b93f8157296e024d02900b52a3e"
+    "sha256": "a5134f4fc3836c93218406597253a53546c686142c176c4b58bb3ed914c41796"
   },
   {
     "path": "tools/dev/lint/apple_api.py",
     "rule": "ruff:S603",
     "line": 66,
     "reason": "Reviewed argument list with a fixed tool or a locally resolved executable and no shell. Recheck any argument change.",
-    "sha256": "565e38d9e6e63dd0543134277382cc8ff3f1cc627aa6efa1483ca649bb61c7e7"
+    "sha256": "72f1094679228943e219fedff008f9b402cbc8390e47aaf79d2cfcc72d00be32"
   },
   {
     "path": "tools/dev/lint/apple_api.py",
     "rule": "ruff:S603",
     "line": 84,
     "reason": "Reviewed argument list with a fixed tool or a locally resolved executable and no shell. Recheck any argument change.",
-    "sha256": "097acd2ea01a0a2266b161392f626681ea4f49194db04c5951242b569257dbb9"
+    "sha256": "2dfd9b70cda30677eb83a6abd6b8de96dc8c8c8ae59d69442b39b8a9deb606a8"
   },
   {
     "path": "tools/dev/lint/quality.py",
     "rule": "ruff:S603",
     "line": 58,
     "reason": "Reviewed argument list with a fixed tool or a locally resolved executable and no shell. Recheck any argument change.",
-    "sha256": "c2a91b122bac09cf01ec30862e9d0f7afc7e5667b7c7e06ca87bf9a9938d9f53"
+    "sha256": "313f651d296d6952146f99fe2525e5117251f9f4876c4850e2756ffb284edd5b"
   },
   {
     "path": "tools/dev/lint/quality.py",
@@ -88,27 +88,48 @@
     "rule": "ruff:S603",
     "line": 131,
     "reason": "Reviewed argument list with a fixed tool or a locally resolved executable and no shell. Recheck any argument change.",
-    "sha256": "8aa28e31b7c20194ae179e1a28748eb6fee0e4c386b1ed520d5b0193d7b6e4f3"
+    "sha256": "dcfba922c36c54b5bd575d904366fbce3f118f1825d9608bbda32a0c8a493494"
   },
   {
     "path": "tools/dev/lint/quality.py",
     "rule": "ruff:S603",
     "line": 134,
     "reason": "Reviewed argument list with a fixed tool or a locally resolved executable and no shell. Recheck any argument change.",
-    "sha256": "3dacc116aa7489eff9a8f904e200beeb3ce40407b4deceb522690e18126d869e"
+    "sha256": "02711e475d4ef0d019992a751e7b2e2c3099126e670c651301f21941237aae38"
   },
   {
     "path": "tools/dev/lint/quality.py",
     "rule": "ruff:S603",
     "line": 150,
     "reason": "Reviewed argument list with a fixed tool or a locally resolved executable and no shell. Recheck any argument change.",
-    "sha256": "a34d33539b364fac0f88056e102c3a6c8cc9697d9d2caf4722cf051e44376833"
+    "sha256": "26a36c061af9fae82ed09fd04bc1934b3c9ff153691f5be6bb97388289e3f446"
   },
   {
     "path": "tools/dev/lint/quality.py",
     "rule": "ruff:S603",
     "line": 174,
     "reason": "Reviewed argument list with a fixed tool or a locally resolved executable and no shell. Recheck any argument change.",
-    "sha256": "4da98719a185d9549886f5dd9679f6c6aebda60ca3626689a42b4180c49b1f79"
+    "sha256": "c9f8a7e783a824ed5f3ddcd786b4020bf2f757146592a53f962aed984ebcebea"
+  },
+  {
+    "path": "tools/dev/lint/tests/test_apple_api.py",
+    "line": 33,
+    "rule": "ruff:S108",
+    "reason": "Synthetic diagnostic string only. No file access.",
+    "sha256": "cd3bb545b7a40259458784cc722da7832d5244ebb3d625393a033886a6b1289e"
+  },
+  {
+    "path": "tools/dev/lint/tests/test_apple_api.py",
+    "line": 39,
+    "rule": "ruff:S108",
+    "reason": "Generated-path parser fixture. No file access.",
+    "sha256": "e46242c1f7f9754df5ab99d604132195f0536eae9bf9c5c4f6bf15e9febc7dff"
+  },
+  {
+    "path": "tools/dev/lint/tglint.py",
+    "line": 851,
+    "rule": "ruff:S603",
+    "reason": "Calls this repository\u2019s quality checker via the running interpreter, without a shell and with git commit hashes.",
+    "sha256": "7c5ddc51a8350fc7edccc61541bcd0f49ccd885110d78ca12740f32d07e9b7fa"
   }
 ]

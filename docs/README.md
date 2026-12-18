@@ -6,6 +6,8 @@ it still explains a decision.
 
 ## Process
 
+[Offline lint gates and Apple API audits](quality.md)
+
 | Topic | Document |
 |---|---|
 | Development pipeline, shared-code rule, disk and worktree hygiene | [shared/development-pipeline.md](../shared/development-pipeline.md) |
