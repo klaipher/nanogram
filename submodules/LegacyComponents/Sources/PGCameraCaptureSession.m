@@ -19,9 +19,6 @@
 
 #import <LegacyComponents/POPSpringAnimation.h>
 
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-
 const NSInteger PGCameraFrameRate = 30;
 
 @interface PGCameraCaptureSession () <AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureAudioDataOutputSampleBufferDelegate, AVCaptureMetadataOutputObjectsDelegate>
@@ -729,7 +726,8 @@ const NSInteger PGCameraFrameRate = 30;
 #pragma mark - Flash
 
 - (AVCaptureFlashMode)currentDeviceFlashMode {
-    return [PGCameraCaptureSession _deviceFlashModeForCameraFlashMode:self.currentFlashMode];
+    AVCaptureFlashMode requested = [PGCameraCaptureSession _deviceFlashModeForCameraFlashMode:self.currentFlashMode];
+    return [self.imageOutput.supportedFlashModes containsObject:@(requested)] ? requested : AVCaptureFlashModeOff;
 }
 
 - (PGCameraFlashMode)currentFlashMode
@@ -767,17 +765,7 @@ const NSInteger PGCameraFrameRate = 30;
                     else
                     {
                         device.torchMode = AVCaptureTorchModeOff;
-                        
-                        AVCaptureFlashMode flashMode = [PGCameraCaptureSession _deviceFlashModeForCameraFlashMode:mode];
-                        if (device.hasFlash && [device isFlashModeSupported:flashMode])
-                            device.flashMode = flashMode;
                     }
-                }
-                else if (mode == PGCameraFlashModeAuto && self.alwaysSetFlash)
-                {
-                    AVCaptureFlashMode flashMode = [PGCameraCaptureSession _deviceFlashModeForCameraFlashMode:mode];
-                    if (device.hasFlash && [device isFlashModeSupported:flashMode])
-                        device.flashMode = flashMode;
                 }
             }
                 break;
@@ -785,11 +773,7 @@ const NSInteger PGCameraFrameRate = 30;
             default:
             {
                 AVCaptureFlashMode flashMode = [PGCameraCaptureSession _deviceFlashModeForCameraFlashMode:mode];
-                if (device.hasFlash && [device isFlashModeSupported:flashMode])
-                {
-                    _photoFlashMode = mode;
-                    device.flashMode = flashMode;
-                }
+                _photoFlashMode = [self.imageOutput.supportedFlashModes containsObject:@(flashMode)] ? mode : PGCameraFlashModeOff;
             }
                 break;
         }
@@ -840,13 +824,13 @@ const NSInteger PGCameraFrameRate = 30;
 {
     NSAssert([[PGCameraCaptureSession cameraQueue] isCurrentQueue], @"[[PGCameraCaptureSession cameraQueue] isCurrentQueue]");
     AVCaptureDevice *deviceForTargetPosition = [PGCameraCaptureSession _deviceWithCameraPosition:position];
-    if ([_videoDevice isEqual:deviceForTargetPosition])
+    if (deviceForTargetPosition == nil || [_videoDevice isEqual:deviceForTargetPosition])
         return;
  
     NSError *error;
     AVCaptureDeviceInput *newVideoInput = [[AVCaptureDeviceInput alloc] initWithDevice:deviceForTargetPosition error:&error];
     
-    if (newVideoInput != nil)
+    if (newVideoInput == nil) return;
     {
         [self resetFocusPoint];
         
@@ -861,6 +845,8 @@ const NSInteger PGCameraFrameRate = 30;
         else
         {
             [self addInput:_videoInput];
+            [self commitConfiguration];
+            return;
         }
         
         if (self.currentMode == PGCameraModeVideo) {
@@ -893,28 +879,17 @@ const NSInteger PGCameraFrameRate = 30;
 
 + (AVCaptureDevice *)_deviceWithPosition:(AVCaptureDevicePosition)position
 {
-    if (@available(iOS 13.0, *)) {
-        if (position != AVCaptureDevicePositionFront) {
-            AVCaptureDevice *device = [AVCaptureDevice defaultDeviceWithDeviceType:AVCaptureDeviceTypeBuiltInTripleCamera mediaType:AVMediaTypeVideo position:position];
-            if (device == nil) {
-                device = [AVCaptureDevice defaultDeviceWithDeviceType:AVCaptureDeviceTypeBuiltInDualCamera mediaType:AVMediaTypeVideo position:position];
-            }
-            if (device == nil) {
-                device = [AVCaptureDevice defaultDeviceWithDeviceType:AVCaptureDeviceTypeBuiltInDualWideCamera mediaType:AVMediaTypeVideo position:position];
-            }
-            if (device != nil) {
-                return device;
-            }
+    if (position != AVCaptureDevicePositionFront) {
+        AVCaptureDevice *device = [AVCaptureDevice defaultDeviceWithDeviceType:AVCaptureDeviceTypeBuiltInTripleCamera mediaType:AVMediaTypeVideo position:position];
+        if (!device) {
+            device = [AVCaptureDevice defaultDeviceWithDeviceType:AVCaptureDeviceTypeBuiltInDualCamera mediaType:AVMediaTypeVideo position:position];
         }
+        if (!device) {
+            device = [AVCaptureDevice defaultDeviceWithDeviceType:AVCaptureDeviceTypeBuiltInDualWideCamera mediaType:AVMediaTypeVideo position:position];
+        }
+        if (device) return device;
     }
-    
-    NSArray *devices = [AVCaptureDevice devicesWithMediaType:AVMediaTypeVideo];
-    for (AVCaptureDevice *device in devices)
-    {
-        if (device.position == position)
-            return device;
-    }
-    return nil;
+    return [AVCaptureDevice defaultDeviceWithDeviceType:AVCaptureDeviceTypeBuiltInWideAngleCamera mediaType:AVMediaTypeVideo position:position];
 }
 
 + (PGCameraPosition)_cameraPositionForDevicePosition:(AVCaptureDevicePosition)position
@@ -1173,5 +1148,3 @@ static UIImageOrientation TGSnapshotOrientationForVideoOrientation(bool mirrored
 }
 
 @end
-
-#pragma clang diagnostic pop

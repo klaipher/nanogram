@@ -1,5 +1,6 @@
 #import <LegacyComponents/TGImageUtils.h>
 #import "TGImageRenderer.h"
+#import "PGCameraRotation.h"
 #import <LegacyComponents/LegacyComponents.h>
 #import <LegacyComponents/TGCameraController.h>
 
@@ -97,16 +98,9 @@ static CGPoint TGCameraControllerClampPointToScreenSize(__unused id self, __unus
 
 @end
 
-// iPhone Duo's unfolded inner screen: the main screen is the 466x678 cover, also while unfolded, and TGScreenSize()
-// follows the app's window onto the inner screen.
 static bool TGCameraControllerIsOnIPhoneDuoInnerScreen(void)
 {
-    if ([UIDevice currentDevice].userInterfaceIdiom != UIUserInterfaceIdiomPhone)
-        return false;
-    CGSize mainScreenSize = TGDeviceDisplay().bounds.size;
-    if ((int)MIN(mainScreenSize.width, mainScreenSize.height) != 466 || (int)MAX(mainScreenSize.width, mainScreenSize.height) != 678)
-        return false;
-    return (int)TGScreenSize().width != 466;
+    return [[LegacyComponentsGlobals provider] usesDuoInnerDisplay];
 }
 
 // An orientation turned by half a turn; its own inverse.
@@ -147,16 +141,21 @@ static UIImage *TGCameraControllerTurnedOverImage(UIImage *image)
     return [UIImage imageWithCGImage:image.CGImage scale:image.scale orientation:orientation];
 }
 
+static char TGCameraSceneGeometryObservation;
+
 @interface TGCameraController () <UIGestureRecognizerDelegate>
 {
     bool _standalone;
     
     TGCameraControllerIntent _intent;
     PGCamera *_camera;
+    AVAssetImageGenerator *_resultThumbnailGenerator;
     PGCameraVolumeButtonHandler *_buttonHandler;
     
     UIView *_autorotationCorrectionView;
     bool _correctsLandscapeWindow;
+    __weak UIWindowScene *_observedCameraScene;
+    AVCaptureDeviceRotationCoordinator *_previewRotationCoordinator;
     CGSize _landscapeWindowScreenSize;
     // The window is in the inner screen's landscape-right: the camera stands upright in it, on a body upside down.
     bool _landscapeWindowTurnedOver;
@@ -249,6 +248,7 @@ static UIImage *TGCameraControllerTurnedOverImage(UIImage *image)
 
 - (void)dealloc
 {
+    [_resultThumbnailGenerator cancelAllCGImageGeneration];
     _camera.beganModeChange = nil;
     _camera.finishedModeChange = nil;
     _camera.beganPositionChange = nil;
@@ -262,13 +262,7 @@ static UIImage *TGCameraControllerTurnedOverImage(UIImage *image)
     _camera.captureInterrupted = nil;
     _camera.requestedCurrentInterfaceOrientation = nil;
     _camera.deviceAngleSampler.deviceOrientationChanged = nil;
-    if (_correctsLandscapeWindow)
-    {
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-        [[NSNotificationCenter defaultCenter] removeObserver:self name:UIApplicationDidChangeStatusBarOrientationNotification object:nil];
-#pragma clang diagnostic pop
-    }
+    [_observedCameraScene removeObserver:self forKeyPath:@"effectiveGeometry" context:&TGCameraSceneGeometryObservation];
 
     PGCamera *camera = _camera;
     if (_finishedWithResult || _standalone)
@@ -298,12 +292,6 @@ static UIImage *TGCameraControllerTurnedOverImage(UIImage *image)
         CGRect photoPreviewFrame = [TGCameraController _cameraPreviewFrameForScreenSize:CGSizeMake(hostSize.height, hostSize.height) mode:PGCameraModePhoto];
         _correctsLandscapeWindow = true;
         _landscapeWindowScreenSize = CGSizeMake(MIN(floor(photoPreviewFrame.size.height * 3.0f / 4.0f), hostSize.width - safeAreaInset.left - safeAreaInset.right), hostSize.height);
-        // A half turn between the two landscapes keeps the window's size, so nothing lays the camera out again by
-        // itself: the box would stay on the old band, the preview and the controls turned the old way.
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-        [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(landscapeWindowOrientationChanged:) name:UIApplicationDidChangeStatusBarOrientationNotification object:nil];
-#pragma clang diagnostic pop
     }
     
     CGSize screenSize = [self cameraScreenSize];
@@ -346,7 +334,7 @@ static UIImage *TGCameraControllerTurnedOverImage(UIImage *image)
     _overlayView.frame = [TGCameraController _cameraPreviewFrameForScreenSize:screenSize mode:_camera.cameraMode];
     [_autorotationCorrectionView addSubview:_overlayView];
     
-    UIInterfaceOrientation interfaceOrientation = [[LegacyComponentsGlobals provider] applicationStatusBarOrientation];
+    UIInterfaceOrientation interfaceOrientation = [self cameraSceneOrientation];
     if (_correctsLandscapeWindow)
     {
         // The body's orientation, which the window's tells on the inner screen until the angle sampler does, in the box.
@@ -975,6 +963,9 @@ static UIImage *TGCameraControllerTurnedOverImage(UIImage *image)
 - (void)viewWillDisappear:(BOOL)animated
 {
     [super viewWillDisappear:animated];
+    if (self.isBeingDismissed || self.isMovingFromParentViewController) {
+        [self cancelResultThumbnail];
+    }
     
     [UIView animateWithDuration:0.3f animations:^
     {
@@ -982,14 +973,27 @@ static UIImage *TGCameraControllerTurnedOverImage(UIImage *image)
     }];
 }
 
+- (UIInterfaceOrientation)cameraSceneOrientation
+{
+    UIInterfaceOrientation orientation = self.viewIfLoaded.window.windowScene.effectiveGeometry.interfaceOrientation;
+    return orientation == UIInterfaceOrientationUnknown ? [[LegacyComponentsGlobals provider] applicationStatusBarOrientation] : orientation;
+}
+
 - (void)viewWillLayoutSubviews
 {
     [super viewWillLayoutSubviews];
     
     if ([self shouldCorrectAutorotation])
-        [self applyAutorotationCorrectingTransformForOrientation:[[LegacyComponentsGlobals provider] applicationStatusBarOrientation]];
-    else if (_correctsLandscapeWindow)
+        [self applyAutorotationCorrectingTransformForOrientation:[self cameraSceneOrientation]];
+    else if (_correctsLandscapeWindow) {
+        UIWindowScene *scene = self.view.window.windowScene;
+        if (_observedCameraScene != scene) {
+            [_observedCameraScene removeObserver:self forKeyPath:@"effectiveGeometry" context:&TGCameraSceneGeometryObservation];
+            _observedCameraScene = scene;
+            [scene addObserver:self forKeyPath:@"effectiveGeometry" options:0 context:&TGCameraSceneGeometryObservation];
+        }
         [self applyLandscapeWindowCorrection];
+    }
 }
 
 // The size of the portrait screen the camera is laid out for.
@@ -1002,7 +1006,7 @@ static UIImage *TGCameraControllerTurnedOverImage(UIImage *image)
 - (bool)landscapeWindowIsUpsideDown
 {
     CGSize hostSize = self.view.bounds.size;
-    return hostSize.width > hostSize.height && [[LegacyComponentsGlobals provider] applicationStatusBarOrientation] == UIInterfaceOrientationLandscapeRight;
+    return hostSize.width > hostSize.height && [self cameraSceneOrientation] == UIInterfaceOrientationLandscapeRight;
 }
 
 - (void)applyLandscapeWindowCorrection
@@ -1035,9 +1039,15 @@ static UIImage *TGCameraControllerTurnedOverImage(UIImage *image)
     [self updatePreviewConnectionOrientation];
 }
 
-- (void)landscapeWindowOrientationChanged:(NSNotification *)__unused notification
+- (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary<NSKeyValueChangeKey, id> *)change context:(void *)context
 {
-    [self.view setNeedsLayout];
+    if (context == &TGCameraSceneGeometryObservation) {
+        if (object == self.viewIfLoaded.window.windowScene) {
+            [self.viewIfLoaded setNeedsLayout];
+        }
+        return;
+    }
+    [super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
 }
 
 // The controls' orientation for the body's, and back: the box's own orientation is the body's, turned over in the inner
@@ -1078,8 +1088,12 @@ static UIImage *TGCameraControllerTurnedOverImage(UIImage *image)
 - (void)setPreviewConnectionOrientation:(AVCaptureVideoOrientation)orientation
 {
     AVCaptureConnection *connection = _previewView.captureConnection;
-    if ([connection isVideoOrientationSupported] && connection.videoOrientation != orientation)
-        connection.videoOrientation = orientation;
+    AVCaptureDevice *device = _camera.captureSession.videoDevice;
+    if (!device || !connection) return;
+    if (_previewRotationCoordinator.device != device) {
+        _previewRotationCoordinator = [[AVCaptureDeviceRotationCoordinator alloc] initWithDevice:device previewLayer:nil];
+    }
+    PGCameraApplyRotation(connection, _previewRotationCoordinator, orientation, _camera.deviceAngleSampler.deviceOrientation);
 }
 
 - (bool)shouldCorrectAutorotation
@@ -1127,12 +1141,9 @@ static UIImage *TGCameraControllerTurnedOverImage(UIImage *image)
     return UIInterfaceOrientationMaskPortrait;
 }
 
-- (BOOL)shouldAutorotate
+- (BOOL)prefersInterfaceOrientationLocked
 {
-    if ([UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPad)
-        return true;
-    
-    return false;
+    return !_correctsLandscapeWindow && self.traitCollection.userInterfaceIdiom == UIUserInterfaceIdiomPhone;
 }
 
 - (void)setInterfaceHidden:(bool)hidden animated:(bool)animated
@@ -1386,7 +1397,8 @@ static UIImage *TGCameraControllerTurnedOverImage(UIImage *image)
                     if (strongSelf->_intent == TGCameraControllerAvatarIntent || strongSelf->_intent == TGCameraControllerSignupAvatarIntent)
                     {
                         [strongSelf presentPhotoResultControllerWithImage:capturedVideo metadata:nil completion:^{
-                             [strongSelf->_interfaceView setRecordingVideo:false animated:true];
+                            __strong TGCameraController *owner = weakSelf;
+                            if (owner != nil) [owner->_interfaceView setRecordingVideo:false animated:true];
                         }];
                     } else {
                         [strongSelf addResultItem:capturedVideo];
@@ -1627,11 +1639,14 @@ static UIImage *TGCameraControllerTurnedOverImage(UIImage *image)
 {
     if ([self shouldPresentResultController])
     {
+        __weak TGCameraController *weakSelf = self;
         [self presentResultControllerForItem:editableItem completion:^
         {
-            [_selectedItemsModel addSelectedItem:editableItem];
-            [_selectionContext setItem:editableItem selected:true];
-            [_interfaceView setResults:[_items copy]];
+            __strong TGCameraController *strongSelf = weakSelf;
+            if (strongSelf == nil) return;
+            [strongSelf->_selectedItemsModel addSelectedItem:editableItem];
+            [strongSelf->_selectionContext setItem:editableItem selected:true];
+            [strongSelf->_interfaceView setResults:[strongSelf->_items copy]];
             if (completion != nil)
                 completion();
         }];
@@ -1697,16 +1712,55 @@ static UIImage *TGCameraControllerTurnedOverImage(UIImage *image)
     }
 }
 
+- (void)cancelResultThumbnail
+{
+    AVAssetImageGenerator *generator = _resultThumbnailGenerator;
+    _resultThumbnailGenerator = nil;
+    [generator cancelAllCGImageGeneration];
+}
+
+- (void)prepareResultThumbnailForItem:(id<TGMediaEditableItem>)item completion:(void (^)(TGCameraController *, UIImage *))completion
+{
+    [self cancelResultThumbnail];
+    if (_dismissing) return;
+    AVAsset *asset = [item isKindOfClass:TGCameraCapturedVideo.class] ? ((TGCameraCapturedVideo *)item).immediateAVAsset : nil;
+    if (asset == nil) {
+        completion(self, [item isKindOfClass:UIImage.class] ? (UIImage *)item : nil);
+        return;
+    }
+
+    AVAssetImageGenerator *generator = [[AVAssetImageGenerator alloc] initWithAsset:asset];
+    generator.appliesPreferredTrackTransform = YES;
+    generator.maximumSize = CGSizeMake(640, 640);
+    _resultThumbnailGenerator = generator;
+    __weak TGCameraController *weakSelf = self;
+    __weak AVAssetImageGenerator *weakGenerator = generator;
+    [generator generateCGImageAsynchronouslyForTime:kCMTimeZero completionHandler:^(CGImageRef frame, __unused CMTime time, __unused NSError *error) {
+        UIImage *image = frame ? [UIImage imageWithCGImage:frame] : nil;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong TGCameraController *owner = weakSelf;
+            AVAssetImageGenerator *activeGenerator = weakGenerator;
+            if (!owner || !activeGenerator || owner->_resultThumbnailGenerator != activeGenerator || owner->_dismissing) return;
+            owner->_resultThumbnailGenerator = nil;
+            completion(owner, image);
+        });
+    }];
+}
+
 - (void)presentResultControllerForItem:(id<TGMediaEditableItem, TGMediaSelectableItem>)editableItemValue completion:(void (^)(void))completion
 {
-    __block id<TGMediaEditableItem, TGMediaSelectableItem> editableItem = editableItemValue;
+    id<TGMediaEditableItem, TGMediaSelectableItem> item = editableItemValue ?: _items.lastObject;
+    [self prepareResultThumbnailForItem:item completion:^(TGCameraController *owner, UIImage *image) {
+        [owner presentResultControllerForItem:item thumbnail:image completion:completion];
+    }];
+}
+
+- (void)presentResultControllerForItem:(id<TGMediaEditableItem, TGMediaSelectableItem>)editableItem thumbnail:(UIImage *)thumbnail completion:(void (^)(void))completion
+{
     UIViewController *(^begin)(id<LegacyComponentsContext>) = ^(id<LegacyComponentsContext> windowContext) {
         [self _createContextsIfNeeded];
         TGMediaEditingContext *editingContext = _editingContext;
         TGMediaSelectionContext *selectionContext = _selectionContext;
-        
-        if (editableItem == nil)
-            editableItem = _items.lastObject;
         
         [[[LegacyComponentsGlobals provider] applicationInstance] setIdleTimerDisabled:false];
         
@@ -1756,14 +1810,7 @@ static UIImage *TGCameraControllerTurnedOverImage(UIImage *image)
                 
                 if ([item.asset isKindOfClass:[TGCameraCapturedVideo class]])
                 {
-                    AVAssetImageGenerator *generator = [[AVAssetImageGenerator alloc] initWithAsset:((TGCameraCapturedVideo *)item.asset).immediateAVAsset];
-                    generator.appliesPreferredTrackTransform = true;
-                    generator.maximumSize = CGSizeMake(640.0f, 640.0f);
-                    CGImageRef imageRef = [generator copyCGImageAtTime:kCMTimeZero actualTime:NULL error:NULL];
-                    UIImage *thumbnailImage = [[UIImage alloc] initWithCGImage:imageRef];
-                    CGImageRelease(imageRef);
-                    
-                    item.immediateThumbnailImage = thumbnailImage;
+                    item.immediateThumbnailImage = thumbnail;
                 }
             }
         }];
@@ -2231,20 +2278,20 @@ static UIImage *TGCameraControllerTurnedOverImage(UIImage *image)
         return;
     }
  
-    UIImage *image = nil;
-    if ([input isKindOfClass:[UIImage class]]) {
-        image = (UIImage *)input;
-    } else if ([input isKindOfClass:[TGCameraCapturedVideo class]]) {
-        AVAsset *asset = ((TGCameraCapturedVideo *)input).immediateAVAsset;
-        
-        AVAssetImageGenerator *generator = [[AVAssetImageGenerator alloc] initWithAsset:asset];
-        generator.appliesPreferredTrackTransform = true;
-        generator.maximumSize = CGSizeMake(640.0f, 640.0f);
-        CGImageRef imageRef = [generator copyCGImageAtTime:kCMTimeZero actualTime:NULL error:NULL];
-        image = [[UIImage alloc] initWithCGImage:imageRef];
-        CGImageRelease(imageRef);
-    }
-    
+    [self prepareResultThumbnailForItem:input completion:^(TGCameraController *owner, UIImage *image) {
+        if (image == nil && [input isKindOfClass:TGCameraCapturedVideo.class]) {
+            owner->_camera.disabled = false;
+            owner->_buttonHandler.enabled = true;
+            [[[LegacyComponentsGlobals provider] applicationInstance] setIdleTimerDisabled:true];
+            if (completion != nil) completion();
+            return;
+        }
+        [owner presentPhotoResultForItem:input screenImage:image completion:completion];
+    }];
+}
+
+- (void)presentPhotoResultForItem:(id<TGMediaEditableItem>)input screenImage:(UIImage *)image completion:(void (^)(void))completion
+{
     id<LegacyComponentsOverlayWindowManager> windowManager = nil;
     id<LegacyComponentsContext> windowContext = nil;
     if ([UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPhone) {
@@ -2581,6 +2628,7 @@ static UIImage *TGCameraControllerTurnedOverImage(UIImage *image)
 - (void)beginTransitionOutWithVelocity:(CGFloat)velocity
 {
     _dismissing = true;
+    [self cancelResultThumbnail];
     self.view.userInteractionEnabled = false;
     
     
@@ -2792,7 +2840,7 @@ static UIImage *TGCameraControllerTurnedOverImage(UIImage *image)
 
 - (void)handleDeviceOrientationChangedTo:(UIDeviceOrientation)deviceOrientation
 {
-    // The window may have turned with the body (`landscapeWindowOrientationChanged:`): lay out now, so the orientation
+    // The window may have turned with the body: lay out now, so the orientation
     // below is put in the box the window has.
     if (_correctsLandscapeWindow)
     {
