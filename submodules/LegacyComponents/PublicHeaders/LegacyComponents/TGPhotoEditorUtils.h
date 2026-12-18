@@ -30,7 +30,7 @@ CGAffineTransform TGTransformForVideoOrientation(AVCaptureVideoOrientation orien
 bool TGOrientationIsSideward(UIImageOrientation orientation, bool *mirrored);
 UIImageOrientation TGMirrorSidewardOrientation(UIImageOrientation orientation);
     
-UIImageOrientation TGVideoOrientationForAsset(AVAsset *asset, bool *mirrored);
+UIImageOrientation TGVideoOrientationForTransform(CGAffineTransform transform, bool *mirrored);
 CGAffineTransform TGVideoTransformForOrientation(UIImageOrientation orientation, CGSize size, CGRect cropRect, bool mirror);
 CGAffineTransform TGVideoCropTransformForOrientation(UIImageOrientation orientation, CGSize size, bool rotateSize);
 CGAffineTransform TGVideoTransformForCrop(UIImageOrientation orientation, CGSize size, bool mirrored);

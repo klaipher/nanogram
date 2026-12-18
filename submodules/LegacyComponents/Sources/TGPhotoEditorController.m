@@ -51,6 +51,69 @@
 #import <LegacyComponents/AVURLAsset+TGMediaItem.h>
 #import <LegacyComponents/TGCameraCapturedVideo.h>
 
+static SSignal *TGPhotoEditorAsset(id<TGMediaEditableItem> item)
+{
+    SSignal *source = [SSignal complete];
+    if ([item isKindOfClass:[TGMediaAsset class]]) {
+        source = [TGMediaAssetImageSignals avAssetForVideoAsset:(TGMediaAsset *)item];
+    } else if ([item isKindOfClass:[TGCameraCapturedVideo class]]) {
+        source = ((TGCameraCapturedVideo *)item).avAsset;
+    }
+    return [[source filter:^bool(id value) {
+        return [value isKindOfClass:[AVAsset class]];
+    }] take:1];
+}
+
+static SSignal *TGPhotoEditorExactFrame(AVAsset *asset, CMTime time, CGSize maximumSize)
+{
+    if (asset == nil || !CMTIME_IS_NUMERIC(time)) {
+        return [SSignal fail:nil];
+    }
+    return [[SSignal alloc] initWithGenerator:^id<SDisposable>(SSubscriber *subscriber) {
+        AVAssetImageGenerator *generator = [[AVAssetImageGenerator alloc] initWithAsset:asset];
+        generator.appliesPreferredTrackTransform = true;
+        generator.maximumSize = maximumSize;
+        generator.requestedTimeToleranceAfter = kCMTimeZero;
+        generator.requestedTimeToleranceBefore = kCMTimeZero;
+        [generator generateCGImageAsynchronouslyForTime:time completionHandler:^(CGImageRef frame, __unused CMTime actualTime, NSError *error) {
+            if (frame == NULL) {
+                [subscriber putError:error];
+                return;
+            }
+            [subscriber putNext:[UIImage imageWithCGImage:frame]];
+            [subscriber putCompletion];
+        }];
+        return [[SBlockDisposable alloc] initWithBlock:^{
+            [generator cancelAllCGImageGeneration];
+        }];
+    }];
+}
+
+static SSignal *TGPhotoEditorAvatarFrame(AVAsset *asset, NSTimeInterval position)
+{
+    SSignal *timestamp = [[SSignal alloc] initWithGenerator:^id<SDisposable>(SSubscriber *subscriber) {
+        [asset loadValuesAsynchronouslyForKeys:@[@"duration"] completionHandler:^{
+            NSError *error = nil;
+            if ([asset statusOfValueForKey:@"duration" error:&error] != AVKeyValueStatusLoaded) {
+                [subscriber putError:error];
+                return;
+            }
+            NSTimeInterval duration = CMTimeGetSeconds(asset.duration);
+            if (!isfinite(duration) || duration <= 0.0 || !isfinite(position)) {
+                [subscriber putError:nil];
+                return;
+            }
+            CMTime time = CMTimeMakeWithSeconds(MAX(0.0, MIN(position, duration - 0.05)), NSEC_PER_SEC);
+            [subscriber putNext:[NSValue valueWithCMTime:time]];
+            [subscriber putCompletion];
+        }];
+        return nil;
+    }];
+    return [timestamp mapToSignal:^SSignal *(NSValue *time) {
+        return TGPhotoEditorExactFrame(asset, time.CMTimeValue, CGSizeZero);
+    }];
+}
+
 static UIImage *TGPhotoEditorRenderFrame(UIImage *image, UIImage *paintingImage, CGSize size)
 {
     return TGRenderImage(size, YES, 0.0f, ^(CGContextRef context) {
@@ -138,6 +201,8 @@ static UIView<TGPhotoToolbarViewProtocol> *TGPhotoEditorCreatePhotoToolbarView(i
     NSArray *_cachedThumbnails;
     TGMediaPickerGalleryVideoScrubber *_scrubberView;
     
+    id<SDisposable> _avatarFrameRequest;
+    id<SDisposable> _dotFrameRequest;
     bool _resetDotPosition;
     NSTimeInterval _dotPosition;
     UIImageView *_dotMarkerView;
@@ -212,6 +277,8 @@ static UIView<TGPhotoToolbarViewProtocol> *TGPhotoEditorCreatePhotoToolbarView(i
 
 - (void)dealloc
 {
+    [_avatarFrameRequest dispose];
+    [_dotFrameRequest dispose];
     [_faceDetectorDisposable dispose];
     [_thumbnailsDisposable dispose];
 }
@@ -752,10 +819,14 @@ static UIView<TGPhotoToolbarViewProtocol> *TGPhotoEditorCreatePhotoToolbarView(i
 
 - (void)stopVideoPlayback:(bool)reset {
     if (reset) {
-        if (_playerStartedObserver != nil)
+        if (_playerStartedObserver != nil) {
             [_player removeTimeObserver:_playerStartedObserver];
-        if (_playerReachedEndObserver != nil)
+            _playerStartedObserver = nil;
+        }
+        if (_playerReachedEndObserver != nil) {
             [_player removeTimeObserver:_playerReachedEndObserver];
+            _playerReachedEndObserver = nil;
+        }
         
         if (_registeredKeypathObserver) {
             [_player removeObserver:self forKeyPath:@"rate" context:nil];
@@ -949,9 +1020,14 @@ static UIView<TGPhotoToolbarViewProtocol> *TGPhotoEditorCreatePhotoToolbarView(i
         [_context forceSetStatusBarHidden:[self prefersStatusBarHidden] withAnimation:UIStatusBarAnimationNone];
 }
 
+- (UIViewController *)childViewControllerForInterfaceOrientationLock
+{
+    return _currentTabController;
+}
+
 - (BOOL)shouldAutorotate
 {
-    return (!(_currentTabController != nil && ![_currentTabController shouldAutorotate]) && [super shouldAutorotate]);
+    return (_currentTabController == nil || (!_currentTabController.prefersInterfaceOrientationLocked && [_currentTabController shouldAutorotate])) && [super shouldAutorotate];
 }
 
 #pragma mark - 
@@ -1206,6 +1282,10 @@ static UIView<TGPhotoToolbarViewProtocol> *TGPhotoEditorCreatePhotoToolbarView(i
 - (void)transitionOutSaving:(bool)saving completion:(void (^)(void))completion
 {
     _dismissed = true;
+    [_avatarFrameRequest dispose];
+    _avatarFrameRequest = nil;
+    [_dotFrameRequest dispose];
+    _dotFrameRequest = nil;
     if (!saving) {
         [self stopVideoPlayback:true];
     }
@@ -1323,21 +1403,19 @@ static UIView<TGPhotoToolbarViewProtocol> *TGPhotoEditorCreatePhotoToolbarView(i
         
         if ([self presentedFromCamera] && [self presentedForAvatarCreation])
         {
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-            if (self.interfaceOrientation == UIInterfaceOrientationLandscapeLeft)
+            UIInterfaceOrientation orientation = [self editorWindowOrientation];
+            if (orientation == UIInterfaceOrientationLandscapeLeft)
             {
                 transitionReferenceFrame = CGRectMake(self.view.frame.size.width - transitionReferenceFrame.size.height - transitionReferenceFrame.origin.y,
                                                       transitionReferenceFrame.origin.x,
                                                       transitionReferenceFrame.size.height, transitionReferenceFrame.size.width);
             }
-            else if (self.interfaceOrientation == UIInterfaceOrientationLandscapeRight)
+            else if (orientation == UIInterfaceOrientationLandscapeRight)
             {
                 transitionReferenceFrame = CGRectMake(transitionReferenceFrame.origin.y,
                                                       self.view.frame.size.height - transitionReferenceFrame.size.width - transitionReferenceFrame.origin.x,
                                                       transitionReferenceFrame.size.height, transitionReferenceFrame.size.width);
             }
-#pragma clang diagnostic pop
         }
         
         if ([self presentedForAvatarCreation] && ![self presentedFromCamera])
@@ -1784,6 +1862,10 @@ static UIView<TGPhotoToolbarViewProtocol> *TGPhotoEditorCreatePhotoToolbarView(i
         backButtonType = TGPhotoEditorBackButtonBack;
     }
     
+    [_avatarFrameRequest dispose];
+    _avatarFrameRequest = nil;
+    [_dotFrameRequest dispose];
+    _dotFrameRequest = nil;
     _currentTabController = controller;
     _currentTabController.item = _item;
     _currentTabController.intent = _intent;
@@ -1798,6 +1880,7 @@ static UIView<TGPhotoToolbarViewProtocol> *TGPhotoEditorCreatePhotoToolbarView(i
     
     [self addChildViewController:_currentTabController];
     [_containerView addSubview:_currentTabController.view];
+    [self setNeedsUpdateOfPrefersInterfaceOrientationLocked];
     
     if (currentController != nil)
         [_currentTabController viewWillAppear:true];
@@ -1902,6 +1985,10 @@ static UIView<TGPhotoToolbarViewProtocol> *TGPhotoEditorCreatePhotoToolbarView(i
 - (void)dismissAnimated:(bool)animated
 {
     _dismissed = true;
+    [_avatarFrameRequest dispose];
+    _avatarFrameRequest = nil;
+    [_dotFrameRequest dispose];
+    _dotFrameRequest = nil;
     
     self.view.userInteractionEnabled = false;
     
@@ -1962,6 +2049,10 @@ static UIView<TGPhotoToolbarViewProtocol> *TGPhotoEditorCreatePhotoToolbarView(i
         if (strongSelf == nil)
             return;
         
+        [strongSelf->_avatarFrameRequest dispose];
+        strongSelf->_avatarFrameRequest = nil;
+        [strongSelf->_dotFrameRequest dispose];
+        strongSelf->_dotFrameRequest = nil;
         strongSelf.view.userInteractionEnabled = false;
         [strongSelf->_currentTabController prepareTransitionOutSaving:false];
         
@@ -2052,7 +2143,7 @@ static UIView<TGPhotoToolbarViewProtocol> *TGPhotoEditorCreatePhotoToolbarView(i
 
 - (void)applyEditor
 {
-    if (![_currentTabController isDismissAllowed])
+    if (_avatarFrameRequest != nil || _dismissed || ![_currentTabController isDismissAllowed])
         return;
     
     bool forAvatar = [self presentedForAvatarCreation];
@@ -2085,81 +2176,58 @@ static UIView<TGPhotoToolbarViewProtocol> *TGPhotoEditorCreatePhotoToolbarView(i
         trimEndValue = MIN(self.trimStartValue + 9.9, self.trimEndValue);
     }
     
+    [_dotFrameRequest dispose];
+    _dotFrameRequest = nil;
     [self stopVideoPlayback:true];
-    
+
     TGPaintingData *paintingData = _photoEditor.paintingData;
     TGVideoEditAdjustments *adjustments = [_photoEditor exportAdjustmentsWithPaintingData:paintingData];
-    if ([self presentedForAvatarCreation] && _item.isVideo) {
-        [[SQueue concurrentDefaultQueue] dispatch:^
-         {
-            id<TGMediaEditableItem> item = _item;
-            SSignal *assetSignal = [SSignal complete];
-            if ([item isKindOfClass:[TGMediaAsset class]])
-                assetSignal = [TGMediaAssetImageSignals avAssetForVideoAsset:(TGMediaAsset *)item];
-            else if ([item isKindOfClass:[TGCameraCapturedVideo class]])
-                assetSignal = ((TGCameraCapturedVideo *)item).avAsset;
-            
-            [assetSignal startWithNext:^(AVURLAsset *asset)
-            {
-                CGSize videoDimensions = CGSizeZero;
-                if ([item isKindOfClass:[TGMediaAsset class]])
-                    videoDimensions = ((TGMediaAsset *)item).dimensions;
-                else if ([asset isKindOfClass:[AVURLAsset class]])
-                    videoDimensions = ((AVURLAsset *)asset).originalSize;
-                
-                AVAssetImageGenerator *generator = [[AVAssetImageGenerator alloc] initWithAsset:asset];
-                generator.appliesPreferredTrackTransform = true;
-                generator.requestedTimeToleranceAfter = kCMTimeZero;
-                generator.requestedTimeToleranceBefore = kCMTimeZero;
-                
-                CGImageRef imageRef = [generator copyCGImageAtTime:CMTimeMakeWithSeconds(MIN(videoStartValue, CMTimeGetSeconds(asset.duration) - 0.05), NSEC_PER_SEC) actualTime:nil error:NULL];
-                UIImage *image = [UIImage imageWithCGImage:imageRef];
-                CGImageRelease(imageRef);
-                
-                UIImage *paintingImage = adjustments.paintingData.stillImage;
-                if (paintingImage == nil) {
-                    paintingImage = adjustments.paintingData.image;
+    if (forAvatar && _item.isVideo) {
+        id<TGMediaEditableItem> item = _item;
+        SQueue *queue = _queue;
+        SSignal *frames = [[SSignal defer:^SSignal *{
+            return TGPhotoEditorAsset(item);
+        }] mapToSignal:^SSignal *(AVAsset *asset) {
+            return [[TGPhotoEditorAvatarFrame(asset, videoStartValue) deliverOn:queue] map:^id(UIImage *frame) {
+                UIImage *image = adjustments.toolsApplied ? [PGPhotoEditor resultImageForImage:frame adjustments:adjustments] : frame;
+                if (image == nil) {
+                    return nil;
                 }
-                
-                UIImage *fullImage = nil;
-                if (adjustments.toolsApplied) {
-                    image = [PGPhotoEditor resultImageForImage:image adjustments:adjustments];
-                    
-                    if ([self presentedForAvatarCreation]) {
-                         fullImage = TGPhotoEditorVideoCrop(image, paintingImage, adjustments.cropOrientation, adjustments.cropRotation, adjustments.cropRect, adjustments.cropMirrored, CGSizeMake(640, 640), item.originalSize, true, false);
-                    } else {
-                        CGSize fillSize = TGScaleToFillSize(videoDimensions, image.size);
-                        
-                        fullImage = TGPhotoEditorRenderFrame(image, paintingImage, fillSize);
-                    }
-                } else {
-                    fullImage = TGPhotoEditorVideoCrop(image, paintingImage, adjustments.cropOrientation, adjustments.cropRotation, adjustments.cropRect, adjustments.cropMirrored, CGSizeMake(640, 640), item.originalSize, true, false);
-                }
-                
-                NSTimeInterval duration = trimEndValue - trimStartValue;
-                TGMediaVideoConversionPreset preset;
-                if (duration > 0.0) {
-                    if (duration <= 2.0) {
-                        preset = TGMediaVideoConversionPresetProfileVeryHigh;
-                    } else if (duration <= 5.0) {
-                        preset = TGMediaVideoConversionPresetProfileHigh;
-                    } else if (duration <= 8.0) {
-                        preset = TGMediaVideoConversionPresetProfile;
-                    } else {
-                        preset = TGMediaVideoConversionPresetProfileLow;
-                    }
-                } else {
-                    preset = TGMediaVideoConversionPresetProfile;
-                }
-                
-                TGDispatchOnMainThread(^{
-                    if (self.didFinishEditingVideo != nil)
-                        self.didFinishEditingVideo(asset, [adjustments editAdjustmentsWithPreset:preset videoStartValue:videoStartValue trimStartValue:trimStartValue trimEndValue:trimEndValue], fullImage, nil, true, ^{
-                            [self dismissAnimated:true];
-                        });
-                });
+                UIImage *painting = adjustments.paintingData.stillImage ?: adjustments.paintingData.image;
+                UIImage *cover = TGPhotoEditorVideoCrop(image, painting, adjustments.cropOrientation, adjustments.cropRotation, adjustments.cropRect, adjustments.cropMirrored, CGSizeMake(640, 640), item.originalSize, true, false);
+                return cover != nil ? @[asset, cover] : nil;
             }];
         }];
+        __weak TGPhotoEditorController *weakSelf = self;
+        void (^finish)(void) = ^{
+            TGPhotoEditorController *controller = weakSelf;
+            if (controller == nil || controller->_dismissed || controller->_avatarFrameRequest == nil) {
+                return;
+            }
+            controller->_avatarFrameRequest = nil;
+            [controller startVideoPlayback:true];
+        };
+        _avatarFrameRequest = [[[frames startOn:queue] deliverOn:[SQueue mainQueue]] startWithNext:^(NSArray *result) {
+            TGPhotoEditorController *controller = weakSelf;
+            if (controller == nil || controller->_dismissed || result == nil || controller.didFinishEditingVideo == nil) {
+                return;
+            }
+            controller->_avatarFrameRequest = nil;
+            NSTimeInterval duration = trimEndValue - trimStartValue;
+            TGMediaVideoConversionPreset preset = TGMediaVideoConversionPresetProfile;
+            if (duration > 0.0 && duration <= 2.0) {
+                preset = TGMediaVideoConversionPresetProfileVeryHigh;
+            } else if (duration > 2.0 && duration <= 5.0) {
+                preset = TGMediaVideoConversionPresetProfileHigh;
+            } else if (duration > 8.0) {
+                preset = TGMediaVideoConversionPresetProfileLow;
+            }
+            controller.didFinishEditingVideo(result[0], [adjustments editAdjustmentsWithPreset:preset videoStartValue:videoStartValue trimStartValue:trimStartValue trimEndValue:trimEndValue], result[1], nil, true, ^{
+                [controller dismissAnimated:true];
+            });
+        } error:^(__unused id error) {
+            finish();
+        } completed:finish];
         return;
     }
     else if (_intent != TGPhotoEditorControllerVideoIntent)
@@ -2192,54 +2260,38 @@ static UIView<TGPhotoToolbarViewProtocol> *TGPhotoEditorCreatePhotoToolbarView(i
         
         if (adjustments.paintingData != nil || adjustments.hasPainting != _initialAdjustments.hasPainting || adjustments.toolsApplied)
         {
-            [[SQueue concurrentDefaultQueue] dispatch:^
-            {
-                id<TGMediaEditableItem> item = _item;
-                SSignal *assetSignal = [SSignal complete];
-                if ([item isKindOfClass:[TGMediaAsset class]])
-                    assetSignal = [TGMediaAssetImageSignals avAssetForVideoAsset:(TGMediaAsset *)item];
-                else if ([item isKindOfClass:[TGCameraCapturedVideo class]])
-                    assetSignal = ((TGCameraCapturedVideo *)item).avAsset;
-                
-                [assetSignal startWithNext:^(AVAsset *asset)
-                {
-                    CGSize videoDimensions = CGSizeZero;
-                    if ([item isKindOfClass:[TGMediaAsset class]])
-                        videoDimensions = ((TGMediaAsset *)item).dimensions;
-                    else if ([asset isKindOfClass:[AVURLAsset class]])
-                        videoDimensions = ((AVURLAsset *)asset).originalSize;
-                    
-                    AVAssetImageGenerator *generator = [[AVAssetImageGenerator alloc] initWithAsset:asset];
-                    generator.appliesPreferredTrackTransform = true;
-                    generator.maximumSize = TGFitSize(videoDimensions, CGSizeMake(1280.0f, 1280.0f));
-                    generator.requestedTimeToleranceAfter = kCMTimeZero;
-                    generator.requestedTimeToleranceBefore = kCMTimeZero;
-                    
-                    CGImageRef imageRef = [generator copyCGImageAtTime:CMTimeMakeWithSeconds(adjustments.trimStartValue, NSEC_PER_SEC) actualTime:nil error:NULL];
-                    UIImage *image = [UIImage imageWithCGImage:imageRef];
-                    CGImageRelease(imageRef);
-                    
-                    if (adjustments.toolsApplied) {
-                        image = [PGPhotoEditor resultImageForImage:image adjustments:adjustments];
+            id<TGMediaEditableItem> item = _item;
+            TGMediaEditingContext *editingContext = self.editingContext;
+            CGSize thumbnailSize = TGPhotoThumbnailSizeForCurrentScreen();
+            thumbnailSize.width = CGCeil(thumbnailSize.width);
+            thumbnailSize.height = CGCeil(thumbnailSize.height);
+            SQueue *queue = _queue;
+            SSignal *frames = [[SSignal defer:^SSignal *{
+                return TGPhotoEditorAsset(item);
+            }] mapToSignal:^SSignal *(AVAsset *asset) {
+                CGSize videoDimensions = CGSizeZero;
+                if ([item isKindOfClass:[TGMediaAsset class]]) {
+                    videoDimensions = ((TGMediaAsset *)item).dimensions;
+                } else if ([asset isKindOfClass:[AVURLAsset class]]) {
+                    videoDimensions = ((AVURLAsset *)asset).originalSize;
+                }
+                CMTime time = CMTimeMakeWithSeconds(adjustments.trimStartValue, NSEC_PER_SEC);
+                CGSize limit = TGFitSize(videoDimensions, CGSizeMake(1280, 1280));
+                return [[TGPhotoEditorExactFrame(asset, time, limit) deliverOn:queue] map:^id(UIImage *frame) {
+                    UIImage *image = adjustments.toolsApplied ? [PGPhotoEditor resultImageForImage:frame adjustments:adjustments] : frame;
+                    if (image == nil) {
+                        return nil;
                     }
-                    
-                    UIImage *paintingImage = adjustments.paintingData.stillImage;
-                    if (paintingImage == nil) {
-                        paintingImage = adjustments.paintingData.image;
-                    }
-                    
-                    CGSize fillSize = TGScaleToFillSize(videoDimensions, image.size);
-                    UIImage *fullImage = TGPhotoEditorRenderFrame(image, paintingImage, fillSize);
-
-                    CGSize thumbnailSize = TGPhotoThumbnailSizeForCurrentScreen();
-                    thumbnailSize.width = CGCeil(thumbnailSize.width);
-                    thumbnailSize.height = CGCeil(thumbnailSize.height);
-                    
-                    fillSize = TGScaleToFillSize(videoDimensions, thumbnailSize);
-                    UIImage *thumbnailImage = TGPhotoEditorRenderFrame(image, paintingImage, fillSize);
-
-                    [self.editingContext setImage:fullImage thumbnailImage:thumbnailImage forItem:_item synchronous:true];
+                    UIImage *painting = adjustments.paintingData.stillImage ?: adjustments.paintingData.image;
+                    UIImage *fullImage = TGPhotoEditorRenderFrame(image, painting, TGScaleToFillSize(videoDimensions, image.size));
+                    UIImage *thumbnail = TGPhotoEditorRenderFrame(image, painting, TGScaleToFillSize(videoDimensions, thumbnailSize));
+                    return fullImage != nil && thumbnail != nil ? @[fullImage, thumbnail] : nil;
                 }];
+            }];
+            [[[frames startOn:queue] deliverOn:[SQueue mainQueue]] startWithNext:^(NSArray *images) {
+                if (images != nil && [editingContext adjustmentsForItem:item] == adjustments) {
+                    [editingContext setImage:images[0] thumbnailImage:images[1] forItem:item synchronous:false];
+                }
             }];
         }
         
@@ -2400,11 +2452,14 @@ static UIView<TGPhotoToolbarViewProtocol> *TGPhotoEditorCreatePhotoToolbarView(i
     return hasOnScreenNavigation;
 }
 
+- (UIInterfaceOrientation)editorWindowOrientation {
+    UIWindowScene *scene = self.viewIfLoaded.window.windowScene ?: TGCurrentWindowScene();
+    UIInterfaceOrientation orientation = scene.effectiveGeometry.interfaceOrientation;
+    return orientation == UIInterfaceOrientationUnknown ? UIInterfaceOrientationPortrait : orientation;
+}
+
 - (UIInterfaceOrientation)effectiveOrientation {
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-    return [self effectiveOrientation:self.interfaceOrientation];
-#pragma clang diagnostic pop
+    return [self effectiveOrientation:[self editorWindowOrientation]];
 }
 
 - (UIInterfaceOrientation)effectiveOrientation:(UIInterfaceOrientation)orientation {
@@ -2668,6 +2723,8 @@ static UIView<TGPhotoToolbarViewProtocol> *TGPhotoEditorCreatePhotoToolbarView(i
 
 - (void)videoScrubberDidBeginScrubbing:(TGMediaPickerGalleryVideoScrubber *)__unused videoScrubber
 {
+    [_dotFrameRequest dispose];
+    _dotFrameRequest = nil;
     [self stopVideoPlayback:false];
  
     [self setPlayButtonHidden:true animated:false];
@@ -2680,6 +2737,8 @@ static UIView<TGPhotoToolbarViewProtocol> *TGPhotoEditorCreatePhotoToolbarView(i
 }
 
 - (void)resetDotImage {
+    [_dotFrameRequest dispose];
+    _dotFrameRequest = nil;
     UIView *snapshotView = nil;
     UIView *dotSnapshotView = nil;
     if (_dotImageView.image != nil) {
@@ -2710,112 +2769,120 @@ static UIView<TGPhotoToolbarViewProtocol> *TGPhotoEditorCreatePhotoToolbarView(i
 }
 
 - (void)updateDotImage:(bool)animated {
-    AVPlayer *player = _player;
-    if (player == nil) {
+    [_dotFrameRequest dispose];
+    AVPlayerItem *playerItem = _player.currentItem;
+    if (playerItem == nil || _dismissed) {
+        _dotFrameRequest = nil;
         return;
     }
-    id<TGMediaEditAdjustments> adjustments = [_photoEditor exportAdjustments];
-    [[SQueue concurrentDefaultQueue] dispatch:^{
-        AVAssetImageGenerator *generator = [[AVAssetImageGenerator alloc] initWithAsset:player.currentItem.asset];
-        generator.appliesPreferredTrackTransform = true;
-        generator.maximumSize = CGSizeMake(160.0f, 160.0f);
-        generator.requestedTimeToleranceAfter = kCMTimeZero;
-        generator.requestedTimeToleranceBefore = kCMTimeZero;
-                
-        CGImageRef imageRef = [generator copyCGImageAtTime:player.currentItem.currentTime actualTime:NULL error:NULL];
-        UIImage *image = [[UIImage alloc] initWithCGImage:imageRef];
-        CGImageRelease(imageRef);
-        
-        if (adjustments.toolsApplied) {
+    __weak TGPhotoEditorController *weakSelf = self;
+    SQueue *queue = _queue;
+    SSignal *frame = [SSignal defer:^SSignal *{
+        TGPhotoEditorController *controller = weakSelf;
+        if (controller == nil || controller->_dismissed || playerItem != controller->_player.currentItem) {
+            return [SSignal complete];
+        }
+        id<TGMediaEditAdjustments> adjustments = [controller->_photoEditor exportAdjustments];
+        SSignal *source = TGPhotoEditorExactFrame(playerItem.asset, playerItem.currentTime, CGSizeMake(160, 160));
+        return [[source deliverOn:queue] map:^id(UIImage *image) {
+            if (!adjustments.toolsApplied) {
+                return image;
+            }
             PGPhotoEditor *editor = [[PGPhotoEditor alloc] initWithOriginalSize:adjustments.originalSize adjustments:adjustments forVideo:false enableStickers:true];
             editor.standalone = true;
             [editor setImage:image forCropRect:adjustments.cropRect cropRotation:0.0 cropOrientation:adjustments.cropOrientation cropMirrored:adjustments.cropMirrored fullSize:false];
-            image = editor.currentResultImage;
-        }
-                
-        TGDispatchOnMainThread(^{
-            if (animated) {
-                UIView *snapshotView = nil;
-                UIView *dotSnapshotView = nil;
-                if (_dotImageView.image != nil) {
-                    dotSnapshotView = [_dotMarkerView snapshotViewAfterScreenUpdates:false];
-                    dotSnapshotView.frame = _dotMarkerView.frame;
-                    [_dotMarkerView.superview addSubview:dotSnapshotView];
-                    
-                    snapshotView = [_dotImageView snapshotViewAfterScreenUpdates:false];
-                    snapshotView.frame = [_dotImageView.superview convertRect:_dotImageView.frame toView:_dotMarkerView.superview];
-                    [_dotMarkerView.superview addSubview:snapshotView];
-                }
-                
-                if (snapshotView != nil) {
-                    [UIView animateWithDuration:0.15 animations:^{
-                        snapshotView.center = _dotMarkerView.center;
-                        snapshotView.transform = CGAffineTransformMakeScale(0.05, 0.05);
-                        snapshotView.alpha = 0.0f;
-                        dotSnapshotView.transform = CGAffineTransformMakeScale(0.3, 0.3);
-                        dotSnapshotView.alpha = 0.0f;
-                    } completion:^(BOOL finished) {
-                        [snapshotView removeFromSuperview];
-                        [dotSnapshotView removeFromSuperview];
-                    }];
-                }
-                
-                _dotMarkerView.hidden = false;
-                _dotImageView.image = image;
-                _dotImageView.cropRect = _photoEditor.cropRect;
-                _dotImageView.cropOrientation = _photoEditor.cropOrientation;
-                _dotImageView.cropMirrored = _photoEditor.cropMirrored;
-                [_dotImageView updateCropping];
-                
-                [_scrubberView addSubview:_dotMarkerView];
-                
-                _dotMarkerView.center = CGPointMake([_scrubberView scrubberPositionForPosition:_dotPosition].x + 7.0, 9.5);
-                _dotMarkerView.transform = CGAffineTransformMakeScale(0.3, 0.3);
-                _dotMarkerView.alpha = 0.0;
-                [UIView animateWithDuration:0.3 animations:^{
-                    _dotMarkerView.transform = CGAffineTransformIdentity;
-                    _dotMarkerView.alpha = 1.0;
-                }];
-                
-                UIEdgeInsets screenEdges = [self screenEdges];
-                CGSize referenceSize = [self referenceViewSize];
-                CGRect containerFrame = [TGPhotoEditorTabController photoContainerFrameForParentViewFrame:CGRectMake(0, 0, referenceSize.width, referenceSize.height) toolbarLandscapeSize:self.toolbarLandscapeSize orientation:self.effectiveOrientation panelSize:0.0 hasOnScreenNavigation:self.hasOnScreenNavigation];
-                containerFrame.origin.x += screenEdges.left;
-                containerFrame.origin.y += screenEdges.top;
-                
-                CGFloat scale = (containerFrame.size.width - [TGPhotoAvatarCropView areaInsetSize].width * 2.0) / 160.0;
-                _dotImageView.center = CGPointMake(CGRectGetMidX(containerFrame), CGRectGetMidY(containerFrame));
-                _dotImageView.transform = CGAffineTransformMakeScale(scale, scale);
-                
-                CGPoint targetCenter = [_dotMarkerView.superview convertPoint:_dotMarkerView.center toView:_wrapperView];
-                targetCenter.y -= 27.0;
-                [UIView animateWithDuration:0.4 delay:0.0 usingSpringWithDamping:1.1 initialSpringVelocity:0.1 options:kNilOptions animations:^{
-                    _dotImageView.center = targetCenter;
-                    _dotImageView.transform = CGAffineTransformMakeScale(0.225, 0.225);
-                } completion:^(BOOL finished) {
-                    
-                }];
-            } else {
-                if (_dotImageView.image != nil) {
-                    [_scrubberView addSubview:_dotMarkerView];
-                    
-                    UIView *snapshotView;
-                    if (_dotImageView.image != nil) {
-                        _dotImageSnapshotView = [_dotImageView snapshotViewAfterScreenUpdates:false];
-                        snapshotView.frame = _dotImageView.bounds;
-                        [_dotImageView addSubview:snapshotView];
-                    }
-                    
-                    _dotMarkerView.hidden = false;
-                    _dotImageView.image = image;
-                    _dotImageView.cropRect = _photoEditor.cropRect;
-                    _dotImageView.cropOrientation = _photoEditor.cropOrientation;
-                    _dotImageView.cropMirrored = _photoEditor.cropMirrored;
-                    [_dotImageView updateCropping];
-                }
-            }
-        });
+            return editor.currentResultImage;
+        }];
     }];
+    _dotFrameRequest = [[[frame delay:0.16 onQueue:[SQueue mainQueue]] deliverOn:[SQueue mainQueue]] startWithNext:^(UIImage *image) {
+        TGPhotoEditorController *controller = weakSelf;
+        if (controller != nil && !controller->_dismissed && controller->_player.currentItem == playerItem && image != nil) {
+            [controller displayDotImage:image animated:animated];
+        }
+    }];
+}
+
+- (void)displayDotImage:(UIImage *)image animated:(bool)animated {
+    if (animated) {
+        UIView *snapshotView = nil;
+        UIView *dotSnapshotView = nil;
+        if (_dotImageView.image != nil) {
+            dotSnapshotView = [_dotMarkerView snapshotViewAfterScreenUpdates:false];
+            dotSnapshotView.frame = _dotMarkerView.frame;
+            [_dotMarkerView.superview addSubview:dotSnapshotView];
+
+            snapshotView = [_dotImageView snapshotViewAfterScreenUpdates:false];
+            snapshotView.frame = [_dotImageView.superview convertRect:_dotImageView.frame toView:_dotMarkerView.superview];
+            [_dotMarkerView.superview addSubview:snapshotView];
+        }
+
+        if (snapshotView != nil) {
+            [UIView animateWithDuration:0.15 animations:^{
+                snapshotView.center = _dotMarkerView.center;
+                snapshotView.transform = CGAffineTransformMakeScale(0.05, 0.05);
+                snapshotView.alpha = 0.0f;
+                dotSnapshotView.transform = CGAffineTransformMakeScale(0.3, 0.3);
+                dotSnapshotView.alpha = 0.0f;
+            } completion:^(BOOL finished) {
+                [snapshotView removeFromSuperview];
+                [dotSnapshotView removeFromSuperview];
+            }];
+        }
+
+        _dotMarkerView.hidden = false;
+        _dotImageView.image = image;
+        _dotImageView.cropRect = _photoEditor.cropRect;
+        _dotImageView.cropOrientation = _photoEditor.cropOrientation;
+        _dotImageView.cropMirrored = _photoEditor.cropMirrored;
+        [_dotImageView updateCropping];
+
+        [_scrubberView addSubview:_dotMarkerView];
+
+        _dotMarkerView.center = CGPointMake([_scrubberView scrubberPositionForPosition:_dotPosition].x + 7.0, 9.5);
+        _dotMarkerView.transform = CGAffineTransformMakeScale(0.3, 0.3);
+        _dotMarkerView.alpha = 0.0;
+        [UIView animateWithDuration:0.3 animations:^{
+            _dotMarkerView.transform = CGAffineTransformIdentity;
+            _dotMarkerView.alpha = 1.0;
+        }];
+
+        UIEdgeInsets screenEdges = [self screenEdges];
+        CGSize referenceSize = [self referenceViewSize];
+        CGRect containerFrame = [TGPhotoEditorTabController photoContainerFrameForParentViewFrame:CGRectMake(0, 0, referenceSize.width, referenceSize.height) toolbarLandscapeSize:self.toolbarLandscapeSize orientation:self.effectiveOrientation panelSize:0.0 hasOnScreenNavigation:self.hasOnScreenNavigation];
+        containerFrame.origin.x += screenEdges.left;
+        containerFrame.origin.y += screenEdges.top;
+
+        CGFloat scale = (containerFrame.size.width - [TGPhotoAvatarCropView areaInsetSize].width * 2.0) / 160.0;
+        _dotImageView.center = CGPointMake(CGRectGetMidX(containerFrame), CGRectGetMidY(containerFrame));
+        _dotImageView.transform = CGAffineTransformMakeScale(scale, scale);
+
+        CGPoint targetCenter = [_dotMarkerView.superview convertPoint:_dotMarkerView.center toView:_wrapperView];
+        targetCenter.y -= 27.0;
+        [UIView animateWithDuration:0.4 delay:0.0 usingSpringWithDamping:1.1 initialSpringVelocity:0.1 options:kNilOptions animations:^{
+            _dotImageView.center = targetCenter;
+            _dotImageView.transform = CGAffineTransformMakeScale(0.225, 0.225);
+        } completion:^(BOOL finished) {
+
+        }];
+    } else {
+        if (_dotImageView.image != nil) {
+            [_scrubberView addSubview:_dotMarkerView];
+
+            [_dotImageSnapshotView removeFromSuperview];
+            _dotImageSnapshotView = [_dotImageView snapshotViewAfterScreenUpdates:false];
+            if (_dotImageSnapshotView != nil) {
+                _dotImageSnapshotView.frame = _dotImageView.bounds;
+                [_dotImageView addSubview:_dotImageSnapshotView];
+            }
+
+            _dotMarkerView.hidden = false;
+            _dotImageView.image = image;
+            _dotImageView.cropRect = _photoEditor.cropRect;
+            _dotImageView.cropOrientation = _photoEditor.cropOrientation;
+            _dotImageView.cropMirrored = _photoEditor.cropMirrored;
+            [_dotImageView updateCropping];
+        }
+    }
 }
 
 - (void)videoScrubberDidEndScrubbing:(TGMediaPickerGalleryVideoScrubber *)videoScrubber
@@ -2835,9 +2902,7 @@ static UIView<TGPhotoToolbarViewProtocol> *TGPhotoEditorCreatePhotoToolbarView(i
         return !strongSelf->_scrubberView.isScrubbing;
     }];
     
-    TGDispatchAfter(0.16, dispatch_get_main_queue(), ^{
-        [self updateDotImage:true];
-    });
+    [self updateDotImage:true];
 }
 
 - (void)videoScrubber:(TGMediaPickerGalleryVideoScrubber *)videoScrubber valueDidChange:(NSTimeInterval)position
@@ -2928,16 +2993,17 @@ static UIView<TGPhotoToolbarViewProtocol> *TGPhotoEditorCreatePhotoToolbarView(i
     return timestamps;
 }
 
-- (NSArray *)_placeholderThumbnails:(NSArray *)timestamps {
-    NSMutableArray *thumbnails = [[NSMutableArray alloc] init];
-    UIImage *blurredImage = TGBlurredRectangularImage(_screenImage, true, _screenImage.size, _screenImage.size, NULL, nil);
-    for (__unused NSNumber *value in timestamps) {
-        if (thumbnails.count == 0)
-            [thumbnails addObject:_screenImage];
-        else
-            [thumbnails addObject:blurredImage];
+- (SSignal *)_placeholderThumbnails:(NSArray *)timestamps {
+    UIImage *source = _screenImage;
+    if (source == nil || !TGDrawableSize(source.size)) {
+        return [SSignal complete];
     }
-    return thumbnails;
+    NSMutableArray *thumbnails = [[NSMutableArray alloc] initWithCapacity:timestamps.count];
+    UIImage *blurredImage = TGBlurredRectangularImage(source, true, source.size, source.size, NULL, nil) ?: source;
+    for (__unused NSNumber *value in timestamps) {
+        [thumbnails addObject:thumbnails.count == 0 ? source : blurredImage];
+    }
+    return [SSignal single:thumbnails];
 }
 
 - (void)videoScrubber:(TGMediaPickerGalleryVideoScrubber *)__unused videoScrubber requestThumbnailImagesForTimestamps:(NSArray *)timestamps size:(CGSize)size isSummaryThumbnails:(bool)isSummaryThumbnails
@@ -2952,7 +3018,7 @@ static UIView<TGPhotoToolbarViewProtocol> *TGPhotoEditorCreatePhotoToolbarView(i
     if (_cachedThumbnails != nil) {
         thumbnailsSignal = [SSignal single:_cachedThumbnails];
     } else if ([self.item isKindOfClass:[TGMediaAsset class]]) {
-        thumbnailsSignal = [[SSignal single:[self _placeholderThumbnails:timestamps]] then:[[TGMediaAssetImageSignals videoThumbnailsForAsset:(TGMediaAsset *)self.item size:size timestamps:timestamps] onNext:^(NSArray *images) {
+        thumbnailsSignal = [[self _placeholderThumbnails:timestamps] then:[[TGMediaAssetImageSignals videoThumbnailsForAsset:(TGMediaAsset *)self.item size:size timestamps:timestamps] onNext:^(NSArray *images) {
                __strong TGPhotoEditorController *strongSelf = weakSelf;
                if (strongSelf == nil)
                    return;
@@ -2961,8 +3027,9 @@ static UIView<TGPhotoToolbarViewProtocol> *TGPhotoEditorCreatePhotoToolbarView(i
                    strongSelf->_cachedThumbnails = images;
            }]];
     } else if ([self.item isKindOfClass:[TGCameraCapturedVideo class]]) {
-        thumbnailsSignal = [[((TGCameraCapturedVideo *)self.item).avAsset takeLast] mapToSignal:^SSignal *(AVAsset *avAsset) {
-            return [[SSignal single:[self _placeholderThumbnails:timestamps]] then:[[TGMediaAssetImageSignals videoThumbnailsForAVAsset:avAsset size:size timestamps:timestamps]  onNext:^(NSArray *images) {
+        SSignal *placeholder = [self _placeholderThumbnails:timestamps];
+        thumbnailsSignal = [TGPhotoEditorAsset(self.item) mapToSignal:^SSignal *(AVAsset *avAsset) {
+            return [placeholder then:[[TGMediaAssetImageSignals videoThumbnailsForAVAsset:avAsset size:size timestamps:timestamps]  onNext:^(NSArray *images) {
                    __strong TGPhotoEditorController *strongSelf = weakSelf;
                    if (strongSelf == nil)
                        return;
@@ -2973,8 +3040,11 @@ static UIView<TGPhotoToolbarViewProtocol> *TGPhotoEditorCreatePhotoToolbarView(i
         }];
     }
         
-    _requestingThumbnails = true;
-    
+    _requestingThumbnails = thumbnailsSignal != nil;
+    thumbnailsSignal = [thumbnailsSignal catch:^SSignal *(__unused id error) {
+        return [SSignal complete];
+    }];
+
     [_thumbnailsDisposable setDisposable:[[[thumbnailsSignal map:^NSArray *(NSArray *images) {
         if (adjustments.toolsApplied) {
             NSMutableArray *editedImages = [[NSMutableArray alloc] init];
@@ -3028,6 +3098,7 @@ static UIView<TGPhotoToolbarViewProtocol> *TGPhotoEditorCreatePhotoToolbarView(i
 
 - (void)videoScrubberDidCancelRequestingThumbnails:(TGMediaPickerGalleryVideoScrubber *)__unused videoScrubber
 {
+    [_thumbnailsDisposable setDisposable:nil];
     _requestingThumbnails = false;
 }
 

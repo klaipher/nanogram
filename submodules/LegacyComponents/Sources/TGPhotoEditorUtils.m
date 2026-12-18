@@ -565,11 +565,11 @@ UIImageOrientation TGMirrorSidewardOrientation(UIImageOrientation orientation)
     return orientation;
 }
 
-UIImageOrientation TGVideoOrientationForAsset(AVAsset *asset, bool *mirrored)
+UIImageOrientation TGVideoOrientationForTransform(CGAffineTransform t, bool *mirrored)
 {
-    AVAssetTrack *videoTrack = [[asset tracksWithMediaType:AVMediaTypeVideo] firstObject];
-    CGAffineTransform t = videoTrack.preferredTransform;
-    
+    if (mirrored != NULL) {
+        *mirrored = false;
+    }
     if (t.a == -1 && t.d == -1) {
         return UIImageOrientationLeft;
     } else if (t.a == 1 && t.d == 1)  {

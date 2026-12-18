@@ -100,6 +100,118 @@
 @end
 
 
+static NSError *TGConversionError(AVError code) {
+    return [NSError errorWithDomain:AVFoundationErrorDomain code:code userInfo:nil];
+}
+
+static BOOL TGInsertVideoRange(AVMutableCompositionTrack *destination, AVAssetTrack *track, CMTimeRange range, BOOL still, NSError **error)
+{
+    if (!destination || !CMTIMERANGE_IS_VALID(range) || !CMTIME_IS_NUMERIC(range.duration) || CMTimeCompare(range.duration, kCMTimeZero) <= 0) {
+        return NO;
+    }
+    if (!still) {
+        return [destination insertTimeRange:range ofTrack:track atTime:kCMTimeZero error:error];
+    }
+    CMTimeRange source = track.timeRange;
+    if (!CMTIMERANGE_IS_VALID(source) || !CMTIME_IS_NUMERIC(source.duration) || CMTimeCompare(source.duration, kCMTimeZero) <= 0) {
+        return NO;
+    }
+    source.duration = CMTimeMinimum(source.duration, range.duration);
+    if (![destination insertTimeRange:source ofTrack:track atTime:kCMTimeZero error:error]) {
+        return NO;
+    }
+    if (CMTimeCompare(source.duration, range.duration) < 0) {
+        [destination scaleTimeRange:CMTimeRangeMake(kCMTimeZero, source.duration) toDuration:range.duration];
+    }
+    return YES;
+}
+
+static void TGLoadConversionTracks(AVAsset *asset, SAtomic *context, bool loadAudio, void (^ready)(AVAssetTrack *, NSArray<AVAssetTrack *> *)) {
+    TGMediaVideoConversionContext *initial = context.value;
+    SQueue *queue = initial.queue;
+    if (asset == nil) {
+        [queue dispatch:^{
+            if (!((TGMediaVideoConversionContext *)context.value).cancelled) {
+                [initial.subscriber putError:TGConversionError(AVErrorInvalidSourceMedia)];
+            }
+        }];
+        return;
+    }
+
+    dispatch_group_t loads = dispatch_group_create();
+    __block AVAssetTrack *videoTrack = nil;
+    __block NSArray<AVAssetTrack *> *audioTracks = nil;
+    __block NSError *failure = nil;
+
+    dispatch_group_enter(loads);
+    [asset loadValuesAsynchronouslyForKeys:@[@"duration"] completionHandler:^{
+        [queue dispatch:^{
+            NSError *error = nil;
+            if ([asset statusOfValueForKey:@"duration" error:&error] != AVKeyValueStatusLoaded) {
+                failure = failure ?: error ?: TGConversionError(AVErrorInvalidSourceMedia);
+            }
+            dispatch_group_leave(loads);
+        }];
+    }];
+
+    dispatch_group_enter(loads);
+    [asset loadTracksWithMediaType:AVMediaTypeVideo completionHandler:^(NSArray<AVAssetTrack *> *tracks, NSError *error) {
+        AVAssetTrack *track = tracks.firstObject;
+        if (error != nil || track == nil || ((TGMediaVideoConversionContext *)context.value).cancelled) {
+            [queue dispatch:^{
+                failure = failure ?: error ?: TGConversionError(AVErrorNoSourceTrack);
+                dispatch_group_leave(loads);
+            }];
+            return;
+        }
+        NSArray<NSString *> *keys = @[@"naturalSize", @"preferredTransform", @"timeRange", @"nominalFrameRate", @"minFrameDuration"];
+        [track loadValuesAsynchronouslyForKeys:keys completionHandler:^{
+            [queue dispatch:^{
+                for (NSString *key in keys) {
+                    NSError *loadError = nil;
+                    if ([track statusOfValueForKey:key error:&loadError] != AVKeyValueStatusLoaded) {
+                        failure = failure ?: loadError ?: TGConversionError(AVErrorInvalidSourceMedia);
+                        break;
+                    }
+                }
+                videoTrack = track;
+                dispatch_group_leave(loads);
+            }];
+        }];
+    }];
+
+    if (loadAudio) {
+        dispatch_group_enter(loads);
+        [asset loadTracksWithMediaType:AVMediaTypeAudio completionHandler:^(NSArray<AVAssetTrack *> *tracks, NSError *error) {
+            [queue dispatch:^{
+                if (error != nil || tracks == nil) {
+                    failure = failure ?: error ?: TGConversionError(AVErrorInvalidSourceMedia);
+                } else if (!((TGMediaVideoConversionContext *)context.value).cancelled) {
+                    audioTracks = tracks;
+                    for (AVAssetTrack *track in tracks) {
+                        dispatch_group_enter(loads);
+                        [track loadValuesAsynchronouslyForKeys:@[@"formatDescriptions"] completionHandler:^{
+                            dispatch_group_leave(loads);
+                        }];
+                    }
+                }
+                dispatch_group_leave(loads);
+            }];
+        }];
+    }
+    dispatch_group_notify(loads, queue._dispatch_queue, ^{
+        if (((TGMediaVideoConversionContext *)context.value).cancelled) {
+            return;
+        }
+        if (failure != nil) {
+            [initial.subscriber putError:failure];
+            return;
+        }
+        ready(videoTrack, audioTracks);
+    });
+}
+
+
 @implementation TGMediaVideoConverter
 
 + (SSignal *)convertAVAsset:(AVAsset *)avAsset adjustments:(TGMediaVideoEditAdjustments *)adjustments path:(NSString *)path watcher:(TGMediaVideoFileWatcher *)watcher entityRenderer:(id<TGPhotoPaintEntityRenderer>)entityRenderer
@@ -121,47 +233,18 @@
         SAtomic *context = [[SAtomic alloc] initWithValue:[TGMediaVideoConversionContext contextWithQueue:queue subscriber:subscriber]];
         NSURL *outputUrl = [NSURL fileURLWithPath:path];
         
-        NSArray *requiredKeys = @[ @"tracks", @"duration" ];
-        [avAsset loadValuesAsynchronouslyForKeys:requiredKeys completionHandler:^
-        {
-            [queue dispatch:^
+        TGLoadConversionTracks(avAsset, context, !inhibitAudio, ^(AVAssetTrack *videoTrack, NSArray<AVAssetTrack *> *audioTracks) {
+            CGSize dimensions = videoTrack.naturalSize;
+            TGMediaVideoConversionPreset preset = adjustments.sendAsGif ? TGMediaVideoConversionPresetAnimation : [self presetFromAdjustments:adjustments];
+            if (!CGSizeEqualToSize(dimensions, CGSizeZero) && preset != TGMediaVideoConversionPresetAnimation && preset != TGMediaVideoConversionPresetVideoMessage && preset != TGMediaVideoConversionPresetProfile && preset != TGMediaVideoConversionPresetProfileLow && preset != TGMediaVideoConversionPresetProfileHigh && preset != TGMediaVideoConversionPresetProfileVeryHigh && preset != TGMediaVideoConversionPresetPassthrough)
             {
-                if (((TGMediaVideoConversionContext *)context.value).cancelled)
-                    return;
+                TGMediaVideoConversionPreset bestPreset = [self bestAvailablePresetForDimensions:dimensions];
+                if (preset > bestPreset)
+                    preset = bestPreset;
+            }
                 
-                CGSize dimensions = [avAsset tracksWithMediaType:AVMediaTypeVideo].firstObject.naturalSize;
-                TGMediaVideoConversionPreset preset = adjustments.sendAsGif ? TGMediaVideoConversionPresetAnimation : [self presetFromAdjustments:adjustments];
-                if (!CGSizeEqualToSize(dimensions, CGSizeZero) && preset != TGMediaVideoConversionPresetAnimation && preset != TGMediaVideoConversionPresetVideoMessage && preset != TGMediaVideoConversionPresetProfile && preset != TGMediaVideoConversionPresetProfileLow && preset != TGMediaVideoConversionPresetProfileHigh && preset != TGMediaVideoConversionPresetProfileVeryHigh && preset != TGMediaVideoConversionPresetPassthrough)
-                {
-                    TGMediaVideoConversionPreset bestPreset = [self bestAvailablePresetForDimensions:dimensions];
-                    if (preset > bestPreset)
-                        preset = bestPreset;
-                }
-                
-                NSError *error = nil;
-                for (NSString *key in requiredKeys)
-                {
-                    if ([avAsset statusOfValueForKey:key error:&error] != AVKeyValueStatusLoaded || error != nil)
-                    {
-                        [subscriber putError:error];
-                        return;
-                    }
-                }
-                
-                NSString *outputPath = outputUrl.path;
-                NSFileManager *fileManager = [NSFileManager defaultManager];
-                if ([fileManager fileExistsAtPath:outputPath])
-                {
-                    [fileManager removeItemAtPath:outputPath error:&error];
-                    if (error != nil)
-                    {
-                        [subscriber putError:error];
-                        return;
-                    }
-                }
-                
-                if (![self setupAssetReaderWriterForAVAsset:avAsset image:nil duration:0.0 outputURL:outputUrl preset:preset entityRenderer:entityRenderer adjustments:adjustments inhibitAudio:inhibitAudio conversionContext:context error:&error])
-                {
+            [self setupAssetReaderWriterForAVAsset:avAsset videoTrack:videoTrack audioTracks:audioTracks image:nil duration:0.0 outputURL:outputUrl preset:preset entityRenderer:entityRenderer adjustments:adjustments conversionContext:context completion:^(NSError *error) {
+                if (error != nil) {
                     [subscriber putError:error];
                     return;
                 }
@@ -210,7 +293,7 @@
                     }];
                 }];
             }];
-        }];
+        });
         
         return [[SBlockDisposable alloc] initWithBlock:^
         {
@@ -241,44 +324,27 @@
         NSURL *outputUrl = [NSURL fileURLWithPath:path];
         
         NSString *path = TGComponentsPathForResource(@"BlankVideo", @"m4v");
+        if (path.length == 0) {
+            [subscriber putError:TGConversionError(AVErrorInvalidSourceMedia)];
+            return nil;
+        }
         AVAsset *avAsset = [[AVURLAsset alloc] initWithURL:[NSURL fileURLWithPath:path] options:nil];
         
-        NSArray *requiredKeys = @[ @"tracks", @"duration", @"playable" ];
-        [avAsset loadValuesAsynchronouslyForKeys:requiredKeys completionHandler:^
-        {
-            [queue dispatch:^
-            {
-                if (((TGMediaVideoConversionContext *)context.value).cancelled)
-                    return;
+        TGLoadConversionTracks(avAsset, context, false, ^(AVAssetTrack *videoTrack, NSArray<AVAssetTrack *> *audioTracks) {
+            TGMediaVideoConversionPreset preset = TGMediaVideoConversionPresetAnimation;
+            if (adjustments.preset == TGMediaVideoConversionPresetProfile || adjustments.preset != TGMediaVideoConversionPresetProfileLow || adjustments.preset == TGMediaVideoConversionPresetProfileHigh || adjustments.preset == TGMediaVideoConversionPresetProfileVeryHigh) {
+                preset = adjustments.preset;
+            }
                 
-                TGMediaVideoConversionPreset preset = TGMediaVideoConversionPresetAnimation;
-                if (adjustments.preset == TGMediaVideoConversionPresetProfile || adjustments.preset != TGMediaVideoConversionPresetProfileLow || adjustments.preset == TGMediaVideoConversionPresetProfileHigh || adjustments.preset == TGMediaVideoConversionPresetProfileVeryHigh) {
-                    preset = adjustments.preset;
-                }
-                
-                NSError *error = nil;
-                
-                NSString *outputPath = outputUrl.path;
-                NSFileManager *fileManager = [NSFileManager defaultManager];
-                if ([fileManager fileExistsAtPath:outputPath])
-                {
-                    [fileManager removeItemAtPath:outputPath error:&error];
-                    if (error != nil)
-                    {
-                        [subscriber putError:error];
-                        return;
-                    }
-                }
-                
-                if (![self setupAssetReaderWriterForAVAsset:avAsset image:image duration:duration outputURL:outputUrl preset:preset entityRenderer:entityRenderer adjustments:adjustments inhibitAudio:true conversionContext:context error:&error])
-                {
+            [self setupAssetReaderWriterForAVAsset:avAsset videoTrack:videoTrack audioTracks:audioTracks image:image duration:duration outputURL:outputUrl preset:preset entityRenderer:entityRenderer adjustments:adjustments conversionContext:context completion:^(NSError *error) {
+                if (error != nil) {
                     [subscriber putError:error];
                     return;
                 }
                 
                 TGDispatchAfter(1.0, queue._dispatch_queue, ^
                 {
-                    if (watcher != nil)
+                    if (watcher != nil && !((TGMediaVideoConversionContext *)context.value).cancelled && !((TGMediaVideoConversionContext *)context.value).finished)
                         [watcher setupWithFileURL:outputUrl];
                 });
                 
@@ -308,7 +374,7 @@
                     }];
                 }];
             }];
-        }];
+        });
                 
         return [[SBlockDisposable alloc] initWithBlock:^
         {
@@ -345,7 +411,7 @@
     return outputDimensions;
 }
 
-+ (AVAssetReaderVideoCompositionOutput *)setupVideoCompositionOutputWithAVAsset:(AVAsset *)avAsset image:(UIImage *)image composition:(AVMutableComposition *)composition videoTrack:(AVAssetTrack *)videoTrack preset:(TGMediaVideoConversionPreset)preset entityRenderer:(id<TGPhotoPaintEntityRenderer>)entityRenderer adjustments:(TGMediaVideoEditAdjustments *)adjustments timeRange:(CMTimeRange)timeRange outputSettings:(NSDictionary **)outputSettings dimensions:(CGSize *)dimensions conversionContext:(SAtomic *)conversionContext
++ (void)setupVideoCompositionOutputWithAVAsset:(AVAsset *)avAsset image:(UIImage *)image composition:(AVMutableComposition *)composition videoTrack:(AVAssetTrack *)videoTrack orientationTransform:(CGAffineTransform)orientationTransform preset:(TGMediaVideoConversionPreset)preset entityRenderer:(id<TGPhotoPaintEntityRenderer>)entityRenderer adjustments:(TGMediaVideoEditAdjustments *)adjustments timeRange:(CMTimeRange)timeRange conversionContext:(SAtomic *)conversionContext completion:(void (^)(AVAssetReaderVideoCompositionOutput *, NSDictionary *, CGSize, NSError *))completion
 {
     CGSize transformedSize = CGRectApplyAffineTransform((CGRect){CGPointZero, videoTrack.naturalSize}, videoTrack.preferredTransform).size;
     CGRect transformedRect = CGRectMake(0, 0, transformedSize.width, transformedSize.height);
@@ -372,7 +438,11 @@
     }
         
     AVMutableCompositionTrack *compositionTrack = [composition addMutableTrackWithMediaType:AVMediaTypeVideo preferredTrackID:kCMPersistentTrackID_Invalid];
-    [compositionTrack insertTimeRange:timeRange ofTrack:videoTrack atTime:kCMTimeZero error:NULL];
+    NSError *insertionError = nil;
+    if (!TGInsertVideoRange(compositionTrack, videoTrack, timeRange, image != nil, &insertionError)) {
+        completion(nil, nil, CGSizeZero, insertionError ?: TGConversionError(AVErrorInvalidSourceMedia));
+        return;
+    }
     
     CMTime frameDuration30FPS = CMTimeMake(1, 30);
     CMTime frameDuration = frameDuration30FPS;
@@ -394,7 +464,84 @@
     if (adjustments.paintingData.imagePath != nil)
         overlayImage = [UIImage imageWithContentsOfFile:adjustments.paintingData.imagePath];
     
-    AVMutableVideoComposition *videoComposition;
+    void (^finish)(AVMutableVideoComposition *, NSError *) = ^(AVMutableVideoComposition *videoComposition, NSError *error) {
+        if (((TGMediaVideoConversionContext *)conversionContext.value).cancelled) {
+            return;
+        }
+        if (videoComposition == nil || error != nil) {
+            completion(nil, nil, CGSizeZero, error ?: TGConversionError(AVErrorInvalidSourceMedia));
+            return;
+        }
+        videoComposition.frameDuration = frameDuration;
+
+        videoComposition.renderSize = [self _renderSizeWithCropSize:cropRect.size rotateSideward:TGOrientationIsSideward(adjustments.cropOrientation, NULL)];
+        if (!(videoComposition.renderSize.width >= FLT_EPSILON && videoComposition.renderSize.height >= FLT_EPSILON)) {
+            completion(nil, nil, CGSizeZero, TGConversionError(AVErrorInvalidSourceMedia));
+            return;
+        }
+
+        if (overlayImage != nil && entityRenderer == nil)
+        {
+            CALayer *parentLayer = [CALayer layer];
+            parentLayer.frame = CGRectMake(0, 0, videoComposition.renderSize.width, videoComposition.renderSize.height);
+
+            CALayer *videoLayer = [CALayer layer];
+            videoLayer.frame = parentLayer.frame;
+            [parentLayer addSublayer:videoLayer];
+
+            CGSize parentSize = parentLayer.bounds.size;
+            if (TGOrientationIsSideward(adjustments.cropOrientation, NULL))
+                parentSize = CGSizeMake(parentSize.height, parentSize.width);
+
+            CGSize size = CGSizeMake(parentSize.width * transformedSize.width / cropRect.size.width, parentSize.height * transformedSize.height / cropRect.size.height);
+            CGPoint origin = CGPointMake(-parentSize.width / cropRect.size.width * cropRect.origin.x,  -parentSize.height / cropRect.size.height * (transformedSize.height - cropRect.size.height - cropRect.origin.y));
+
+            CALayer *rotationLayer = [CALayer layer];
+            rotationLayer.frame = CGRectMake(0, 0, parentSize.width, parentSize.height);
+            [parentLayer addSublayer:rotationLayer];
+
+            UIImageOrientation orientation = TGMirrorSidewardOrientation(adjustments.cropOrientation);
+            CATransform3D layerTransform = CATransform3DMakeTranslation(rotationLayer.frame.size.width / 2.0f, rotationLayer.frame.size.height / 2.0f, 0.0f);
+            layerTransform = CATransform3DRotate(layerTransform, TGRotationForOrientation(orientation), 0.0f, 0.0f, 1.0f);
+            layerTransform = CATransform3DTranslate(layerTransform, -parentLayer.bounds.size.width / 2.0f, -parentLayer.bounds.size.height / 2.0f, 0.0f);
+            rotationLayer.transform = layerTransform;
+            rotationLayer.frame = parentLayer.frame;
+
+            CALayer *overlayLayer = [CALayer layer];
+            overlayLayer.contents = (id)overlayImage.CGImage;
+            overlayLayer.frame = CGRectMake(origin.x, origin.y, size.width, size.height);
+            [rotationLayer addSublayer:overlayLayer];
+
+            videoComposition.animationTool = [AVVideoCompositionCoreAnimationTool videoCompositionCoreAnimationToolWithPostProcessingAsVideoLayer:videoLayer inLayer:parentLayer];
+        }
+
+        NSDictionary *settings = [TGMediaVideoConversionPresetSettings videoSettingsForPreset:preset dimensions:outputDimensions frameRate:(int32_t)fps];
+
+        NSMutableDictionary *videoSettings = [[NSMutableDictionary alloc] init];
+        videoSettings[(id)kCVPixelBufferPixelFormatTypeKey] = @(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange);
+    #if TARGET_IPHONE_SIMULATOR
+    #else
+        videoSettings[AVVideoColorPropertiesKey] = settings[AVVideoColorPropertiesKey];
+    #endif
+
+        AVAssetReaderVideoCompositionOutput *output = [[AVAssetReaderVideoCompositionOutput alloc] initWithVideoTracks:[composition tracksWithMediaType:AVMediaTypeVideo] videoSettings:videoSettings];
+        output.videoComposition = videoComposition;
+
+        AVAssetImageGenerator *imageGenerator = [[AVAssetImageGenerator alloc] initWithAsset:composition];
+        imageGenerator.appliesPreferredTrackTransform = true;
+        imageGenerator.videoComposition = videoComposition;
+        imageGenerator.maximumSize = maxDimensions;
+        imageGenerator.requestedTimeToleranceBefore = kCMTimeZero;
+        imageGenerator.requestedTimeToleranceAfter = kCMTimeZero;
+
+        [conversionContext modify:^id(TGMediaVideoConversionContext *context)
+        {
+            return [context addImageGenerator:imageGenerator];
+        }];
+
+        completion(output, settings, outputDimensions, nil);
+    };
+
     if (entityRenderer != nil || adjustments.toolsApplied) {
         PGPhotoEditor *editor = nil;
         CIContext *ciContext = nil;
@@ -418,7 +565,7 @@
         }
         
         __block CIImage *overlayCIImage = nil;
-        videoComposition = [AVMutableVideoComposition videoCompositionWithAsset:avAsset applyingCIFiltersWithHandler:^(AVAsynchronousCIImageFilteringRequest * _Nonnull request) {
+        [AVMutableVideoComposition videoCompositionWithAsset:avAsset applyingCIFiltersWithHandler:^(AVAsynchronousCIImageFilteringRequest * _Nonnull request) {
             CIImage *resultImage = request.sourceImage;
             
             CGSize size;
@@ -493,12 +640,17 @@
             } else {
                 process(resultImage, ^{});
             }
+        } completionHandler:^(AVMutableVideoComposition *videoComposition, NSError *error) {
+            TGMediaVideoConversionContext *current = conversionContext.value;
+            [current.queue dispatch:^{
+                finish(videoComposition, error);
+            }];
         }];
     } else {
-        videoComposition = [AVMutableVideoComposition videoComposition];
+        AVMutableVideoComposition *videoComposition = [AVMutableVideoComposition videoComposition];
                 
         bool mirrored = false;
-        UIImageOrientation videoOrientation = TGVideoOrientationForAsset(avAsset, &mirrored);
+        UIImageOrientation videoOrientation = TGVideoOrientationForTransform(orientationTransform, &mirrored);
         CGAffineTransform transform = TGVideoTransformForOrientation(videoOrientation, videoTrack.naturalSize, cropRect, mirrored);
         CGAffineTransform rotationTransform = TGVideoTransformForCrop(adjustments.cropOrientation, cropRect.size, adjustments.cropMirrored);
         CGAffineTransform finalTransform = CGAffineTransformConcat(transform, rotationTransform);
@@ -510,86 +662,19 @@
         instruction.timeRange = CMTimeRangeMake(kCMTimeZero, compositionTrack.timeRange.duration);
         instruction.layerInstructions = [NSArray arrayWithObject:transformer];
         videoComposition.instructions = [NSArray arrayWithObject:instruction];
+        finish(videoComposition, nil);
     }
-    
-    videoComposition.frameDuration = frameDuration;
-    
-    videoComposition.renderSize = [self _renderSizeWithCropSize:cropRect.size rotateSideward:TGOrientationIsSideward(adjustments.cropOrientation, NULL)];
-    if (videoComposition.renderSize.width < FLT_EPSILON || videoComposition.renderSize.height < FLT_EPSILON)
-        return nil;
-
-    if (overlayImage != nil && entityRenderer == nil)
-    {
-        CALayer *parentLayer = [CALayer layer];
-        parentLayer.frame = CGRectMake(0, 0, videoComposition.renderSize.width, videoComposition.renderSize.height);
-
-        CALayer *videoLayer = [CALayer layer];
-        videoLayer.frame = parentLayer.frame;
-        [parentLayer addSublayer:videoLayer];
-
-        CGSize parentSize = parentLayer.bounds.size;
-        if (TGOrientationIsSideward(adjustments.cropOrientation, NULL))
-            parentSize = CGSizeMake(parentSize.height, parentSize.width);
-
-        CGSize size = CGSizeMake(parentSize.width * transformedSize.width / cropRect.size.width, parentSize.height * transformedSize.height / cropRect.size.height);
-        CGPoint origin = CGPointMake(-parentSize.width / cropRect.size.width * cropRect.origin.x,  -parentSize.height / cropRect.size.height * (transformedSize.height - cropRect.size.height - cropRect.origin.y));
-
-        CALayer *rotationLayer = [CALayer layer];
-        rotationLayer.frame = CGRectMake(0, 0, parentSize.width, parentSize.height);
-        [parentLayer addSublayer:rotationLayer];
-
-        UIImageOrientation orientation = TGMirrorSidewardOrientation(adjustments.cropOrientation);
-        CATransform3D layerTransform = CATransform3DMakeTranslation(rotationLayer.frame.size.width / 2.0f, rotationLayer.frame.size.height / 2.0f, 0.0f);
-        layerTransform = CATransform3DRotate(layerTransform, TGRotationForOrientation(orientation), 0.0f, 0.0f, 1.0f);
-        layerTransform = CATransform3DTranslate(layerTransform, -parentLayer.bounds.size.width / 2.0f, -parentLayer.bounds.size.height / 2.0f, 0.0f);
-        rotationLayer.transform = layerTransform;
-        rotationLayer.frame = parentLayer.frame;
-
-        CALayer *overlayLayer = [CALayer layer];
-        overlayLayer.contents = (id)overlayImage.CGImage;
-        overlayLayer.frame = CGRectMake(origin.x, origin.y, size.width, size.height);
-        [rotationLayer addSublayer:overlayLayer];
-
-        videoComposition.animationTool = [AVVideoCompositionCoreAnimationTool videoCompositionCoreAnimationToolWithPostProcessingAsVideoLayer:videoLayer inLayer:parentLayer];
-    }
-    
-    NSDictionary *settings = [TGMediaVideoConversionPresetSettings videoSettingsForPreset:preset dimensions:outputDimensions frameRate:(int32_t)fps];
-    *outputSettings = settings;
-    *dimensions = outputDimensions;
-
-    NSMutableDictionary *videoSettings = [[NSMutableDictionary alloc] init];
-    videoSettings[(id)kCVPixelBufferPixelFormatTypeKey] = @(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange);
-#if TARGET_IPHONE_SIMULATOR
-#else
-    videoSettings[AVVideoColorPropertiesKey] = settings[AVVideoColorPropertiesKey];
-#endif
-    
-    AVAssetReaderVideoCompositionOutput *output = [[AVAssetReaderVideoCompositionOutput alloc] initWithVideoTracks:[composition tracksWithMediaType:AVMediaTypeVideo] videoSettings:videoSettings];
-    output.videoComposition = videoComposition;
-    
-    AVAssetImageGenerator *imageGenerator = [[AVAssetImageGenerator alloc] initWithAsset:composition];
-    imageGenerator.appliesPreferredTrackTransform = true;
-    imageGenerator.videoComposition = videoComposition;
-    imageGenerator.maximumSize = maxDimensions;
-    imageGenerator.requestedTimeToleranceBefore = kCMTimeZero;
-    imageGenerator.requestedTimeToleranceAfter = kCMTimeZero;
-    
-    [conversionContext modify:^id(TGMediaVideoConversionContext *context)
-    {
-        return [context addImageGenerator:imageGenerator];
-    }];
-    
-    return output;
 }
 
 // Videos recorded with Spatial Audio carry an AAC stereo track next to the APAC one, and after a trim in
 // Photos the APAC one comes first. Converting from the AAC track skips rendering the APAC one to stereo,
 // so an AAC track is taken when there is one; other tracks are still converted (see the reader settings).
-+ (AVAssetTrack *)_preferredAudioTrackForAVAsset:(AVAsset *)avAsset
++ (AVAssetTrack *)_preferredAudioTrack:(NSArray<AVAssetTrack *> *)tracks
 {
-    NSArray<AVAssetTrack *> *tracks = [avAsset tracksWithMediaType:AVMediaTypeAudio];
     for (AVAssetTrack *track in tracks)
     {
+        if ([track statusOfValueForKey:@"formatDescriptions" error:NULL] != AVKeyValueStatusLoaded)
+            continue;
         CMFormatDescriptionRef description = (__bridge CMFormatDescriptionRef)track.formatDescriptions.firstObject;
         if (description != NULL && CMFormatDescriptionGetMediaSubType(description) == kAudioFormatMPEG4AAC)
             return track;
@@ -597,19 +682,13 @@
     return tracks.firstObject;
 }
 
-+ (bool)setupAssetReaderWriterForAVAsset:(AVAsset *)avAsset image:(UIImage *)image duration:(NSTimeInterval)duration outputURL:(NSURL *)outputURL preset:(TGMediaVideoConversionPreset)preset entityRenderer:(id<TGPhotoPaintEntityRenderer>)entityRenderer adjustments:(TGMediaVideoEditAdjustments *)adjustments inhibitAudio:(bool)inhibitAudio conversionContext:(SAtomic *)outConversionContext error:(NSError **)error
++ (void)setupAssetReaderWriterForAVAsset:(AVAsset *)avAsset videoTrack:(AVAssetTrack *)videoTrack audioTracks:(NSArray<AVAssetTrack *> *)audioTracks image:(UIImage *)image duration:(NSTimeInterval)duration outputURL:(NSURL *)outputURL preset:(TGMediaVideoConversionPreset)preset entityRenderer:(id<TGPhotoPaintEntityRenderer>)entityRenderer adjustments:(TGMediaVideoEditAdjustments *)adjustments conversionContext:(SAtomic *)outConversionContext completion:(void (^)(NSError *))completion
 {
+    AVMutableComposition *composition = [AVMutableComposition composition];
+    AVAsset *source = avAsset;
+    CGAffineTransform orientationTransform = videoTrack.preferredTransform;
+    CMTimeRange timeRange = videoTrack.timeRange;
     if (image == nil) {
-        TGMediaSampleBufferProcessor *videoProcessor = nil;
-        TGMediaSampleBufferProcessor *audioProcessor = nil;
-        
-        AVAssetTrack *audioTrack = [self _preferredAudioTrackForAVAsset:avAsset];
-        AVAssetTrack *videoTrack = [[avAsset tracksWithMediaType:AVMediaTypeVideo] firstObject];
-        if (videoTrack == nil)
-            return false;
-        
-        CGSize dimensions = CGSizeZero;
-        CMTimeRange timeRange = videoTrack.timeRange;
         if (adjustments.trimApplied)
         {
             NSTimeInterval duration = CMTimeGetSeconds(videoTrack.timeRange.duration);
@@ -623,37 +702,62 @@
             }
         }
         timeRange = CMTimeRangeMake(CMTimeAdd(timeRange.start, CMTimeMake(10, 100)), CMTimeSubtract(timeRange.duration, CMTimeMake(10, 100)));
+    } else {
+        timeRange = CMTimeRangeMake(CMTimeMakeWithSeconds(0.0, NSEC_PER_SEC), CMTimeMakeWithSeconds(duration, NSEC_PER_SEC));
+        AVMutableCompositionTrack *pictureTrack = [composition addMutableTrackWithMediaType:AVMediaTypeVideo preferredTrackID:kCMPersistentTrackID_Invalid];
+        AVMutableComposition *mock = [AVMutableComposition composition];
+        AVMutableCompositionTrack *mockTrack = [mock addMutableTrackWithMediaType:AVMediaTypeVideo preferredTrackID:kCMPersistentTrackID_Invalid];
+        NSError *error = nil;
+        if (!TGInsertVideoRange(pictureTrack, videoTrack, timeRange, YES, &error) ||
+            !TGInsertVideoRange(mockTrack, videoTrack, timeRange, YES, &error)) {
+            completion(error ?: TGConversionError(AVErrorInvalidSourceMedia));
+            return;
+        }
+        source = mock;
+        orientationTransform = mockTrack.preferredTransform;
+    }
         
-        NSDictionary *outputSettings = nil;
-        AVMutableComposition *composition = [AVMutableComposition composition];
-        AVAssetReaderVideoCompositionOutput *output = [self setupVideoCompositionOutputWithAVAsset:avAsset image:nil composition:composition videoTrack:videoTrack preset:preset entityRenderer:entityRenderer adjustments:adjustments timeRange:timeRange outputSettings:&outputSettings dimensions:&dimensions conversionContext:outConversionContext];
-        if (output == nil)
-            return false;
-        
-        if (preset == TGMediaVideoConversionPresetPassthrough)
+    [self setupVideoCompositionOutputWithAVAsset:source image:image composition:composition videoTrack:videoTrack orientationTransform:orientationTransform preset:preset entityRenderer:entityRenderer adjustments:adjustments timeRange:timeRange conversionContext:outConversionContext completion:^(AVAssetReaderVideoCompositionOutput *output, NSDictionary *outputSettings, CGSize dimensions, NSError *error) {
+        if (error != nil || output == nil) {
+            completion(error ?: TGConversionError(AVErrorInvalidSourceMedia));
+            return;
+        }
+        NSFileManager *fileManager = [NSFileManager defaultManager];
+        if ([fileManager fileExistsAtPath:outputURL.path] && ![fileManager removeItemAtURL:outputURL error:&error]) {
+            completion(error ?: TGConversionError(AVErrorUnknown));
+            return;
+        }
+        if (image == nil && preset == TGMediaVideoConversionPresetPassthrough)
             outputSettings = nil;
         
-        AVAssetReader *assetReader = [[AVAssetReader alloc] initWithAsset:composition error:error];
-        if (assetReader == nil)
-            return false;
-        
-        AVAssetWriter *assetWriter = [[AVAssetWriter alloc] initWithURL:outputURL fileType:AVFileTypeMPEG4 error:error];
-        if (assetWriter == nil)
-            return false;
+        AVAssetReader *assetReader = [[AVAssetReader alloc] initWithAsset:composition error:&error];
+        if (assetReader == nil) {
+            completion(error ?: TGConversionError(AVErrorInvalidSourceMedia));
+            return;
+        }
+        AVAssetWriter *assetWriter = [[AVAssetWriter alloc] initWithURL:outputURL fileType:AVFileTypeMPEG4 error:&error];
+        if (assetWriter == nil) {
+            completion(error ?: TGConversionError(AVErrorUnknown));
+            return;
+        }
         
         [assetReader addOutput:output];
         
         AVAssetWriterInput *input = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeVideo outputSettings:outputSettings];
         [assetWriter addInput:input];
         
-        videoProcessor = [[TGMediaSampleBufferProcessor alloc] initWithAssetReaderOutput:output assetWriterInput:input];
+        TGMediaSampleBufferProcessor *videoProcessor = [[TGMediaSampleBufferProcessor alloc] initWithAssetReaderOutput:output assetWriterInput:input];
         
-        if (!inhibitAudio && [TGMediaVideoConversionPresetSettings keepAudioForPreset:preset] && audioTrack != nil)
+        TGMediaSampleBufferProcessor *audioProcessor = nil;
+        AVAssetTrack *audioTrack = [self _preferredAudioTrack:audioTracks];
+        if (image == nil && [TGMediaVideoConversionPresetSettings keepAudioForPreset:preset] && audioTrack != nil)
         {
             AVMutableCompositionTrack *trimAudioTrack = [composition addMutableTrackWithMediaType:AVMediaTypeAudio preferredTrackID:kCMPersistentTrackID_Invalid];
+            if (trimAudioTrack == nil) {
+                completion(TGConversionError(AVErrorInvalidSourceMedia));
+                return;
+            }
             [trimAudioTrack insertTimeRange:timeRange ofTrack:audioTrack atTime:kCMTimeZero error:NULL];
-            if (trimAudioTrack == nil)
-                return false;
             
             // The AAC encoder only takes decoded audio with its own channel count, and the preset may be mono.
             // Decoding straight to it lets Core Audio downmix or render the source first: PCM tracks (ProRes),
@@ -678,53 +782,8 @@
             return [currentContext contextWithAssetReader:assetReader assetWriter:assetWriter videoProcessor:videoProcessor audioProcessor:audioProcessor timeRange:timeRange dimensions:dimensions entityRenderer:entityRenderer];
         }];
         
-        return true;
-    } else {
-        TGMediaSampleBufferProcessor *videoProcessor = nil;
-        
-        CGSize dimensions = CGSizeZero;
-        NSDictionary *outputSettings = nil;
-        CMTimeRange timeRange = CMTimeRangeMake(CMTimeMakeWithSeconds(0.0, NSEC_PER_SEC), CMTimeMakeWithSeconds(duration, NSEC_PER_SEC));
-        AVMutableComposition *composition = [AVMutableComposition composition];
-        
-        AVAssetTrack *videoTrack = [[avAsset tracksWithMediaType:AVMediaTypeVideo] firstObject];
-        if (videoTrack == nil)
-            return false;
-       
-        AVMutableCompositionTrack *mutableCompositionVideoTrack = [composition addMutableTrackWithMediaType:AVMediaTypeVideo preferredTrackID:kCMPersistentTrackID_Invalid];
-        [mutableCompositionVideoTrack insertTimeRange:timeRange ofTrack:videoTrack atTime:kCMTimeZero error:nil];
-        
-        AVMutableComposition *mock = [AVMutableComposition composition];
-        AVMutableCompositionTrack *mockTrack = [mock addMutableTrackWithMediaType:AVMediaTypeVideo preferredTrackID:kCMPersistentTrackID_Invalid];
-        [mockTrack insertTimeRange:timeRange ofTrack:videoTrack atTime:kCMTimeZero error:nil];
-           
-        AVAssetReaderVideoCompositionOutput *output = [self setupVideoCompositionOutputWithAVAsset:mock image:image composition:composition videoTrack:videoTrack preset:preset entityRenderer:entityRenderer adjustments:adjustments timeRange:timeRange outputSettings:&outputSettings dimensions:&dimensions conversionContext:outConversionContext];
-        if (output == nil)
-            return false;
-        
-        AVAssetReader *assetReader = [[AVAssetReader alloc] initWithAsset:composition error:error];
-        if (assetReader == nil)
-            return false;
-        
-        AVAssetWriter *assetWriter = [[AVAssetWriter alloc] initWithURL:outputURL fileType:AVFileTypeMPEG4 error:error];
-        if (assetWriter == nil)
-            return false;
-        
-        [assetReader addOutput:output];
-        
-        AVAssetWriterInput *input = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeVideo outputSettings:outputSettings];
-        [assetWriter addInput:input];
-        
-        videoProcessor = [[TGMediaSampleBufferProcessor alloc] initWithAssetReaderOutput:output assetWriterInput:input];
-                
-        [outConversionContext modify:^id(TGMediaVideoConversionContext *currentContext)
-        {
-            return [currentContext contextWithAssetReader:assetReader assetWriter:assetWriter videoProcessor:videoProcessor audioProcessor:nil timeRange:timeRange dimensions:dimensions entityRenderer:entityRenderer];
-        }];
-        
-        return true;
-    }
-    return false;
+        completion(nil);
+    }];
 }
 
 + (void)processWithConversionContext:(SAtomic *)context_ completionBlock:(void (^)(void))completionBlock
