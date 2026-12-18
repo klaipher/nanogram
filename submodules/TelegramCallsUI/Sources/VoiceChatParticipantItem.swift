@@ -154,7 +154,7 @@ class VoiceChatParticipantStatusNode: ASDisplayNode {
         self.textNode = TextNode()
         self.textNode.isUserInteractionEnabled = false
         self.textNode.contentMode = .left
-        self.textNode.contentsScale = UIScreen.main.scale
+        self.textNode.contentsScale = mainWindowDisplayScale
         
         super.init()
         
@@ -331,7 +331,7 @@ class VoiceChatParticipantItemNode: ItemListRevealOptionsItemNode {
         self.titleNode = TextNode()
         self.titleNode.isUserInteractionEnabled = false
         self.titleNode.contentMode = .left
-        self.titleNode.contentsScale = UIScreen.main.scale
+        self.titleNode.contentsScale = mainWindowDisplayScale
         
         self.statusNode = VoiceChatParticipantStatusNode()
         self.statusNode.isUserInteractionEnabled = false

@@ -255,7 +255,7 @@ class VoiceChatFullscreenParticipantItemNode: ItemListRevealOptionsItemNode {
         self.titleNode.displaysAsynchronously = false
         self.titleNode.isUserInteractionEnabled = false
         self.titleNode.contentMode = .left
-        self.titleNode.contentsScale = UIScreen.main.scale
+        self.titleNode.contentsScale = mainWindowDisplayScale
         
         self.statusNode = VoiceChatParticipantStatusNode()
     

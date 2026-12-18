@@ -74,7 +74,7 @@ final class VoiceChatPeerProfileNode: ASDisplayNode {
         self.titleNode = ImmediateTextNode()
         self.titleNode.isUserInteractionEnabled = false
         self.titleNode.contentMode = .left
-        self.titleNode.contentsScale = UIScreen.main.scale
+        self.titleNode.contentsScale = mainWindowDisplayScale
         
         self.statusNode = VoiceChatParticipantStatusNode()
         self.statusNode.isUserInteractionEnabled = false

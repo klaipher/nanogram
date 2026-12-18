@@ -630,7 +630,7 @@ private class WheelControlNode: ASDisplayNode, ASGestureRecognizerDelegate {
             itemNode.titleNode.layer.shadowOpacity = 0.3
             itemNode.titleNode.layer.masksToBounds = false
             itemNode.titleNode.layer.shouldRasterize = true
-            itemNode.titleNode.layer.rasterizationScale = UIScreen.main.scale
+            itemNode.titleNode.layer.rasterizationScale = mainWindowDisplayScale
             return itemNode
         }
         

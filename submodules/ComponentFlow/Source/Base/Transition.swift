@@ -754,7 +754,7 @@ public struct ComponentTransition {
         case let .curve(duration, curve):
             let framesPerSecond: CGFloat
             if #available(iOS 15.0, *) {
-                framesPerSecond = duration * CGFloat(UIScreen.main.maximumFramesPerSecond)
+                framesPerSecond = duration * CGFloat(mainWindowScreen.maximumFramesPerSecond)
             } else {
                 framesPerSecond = 60.0
             }
