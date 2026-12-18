@@ -4,6 +4,10 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- SwiftTL (bcd22819a). Detect non-consuming parsers from unchanged collection bounds instead
+  of comparing raw Swift storage. Retain schema encoding detection. The media test observes
+  release through a weak capture so the assertion itself cannot retain the source.
+
 - Date and timer wheels (92501afba) use control-local light or dark appearance. Remove the
   three callers of the retired UILabel hook and private text-color writes in four screens.
   Import only Synchronization.Mutex so EditorWaveform uses SwiftSignalKit.Atomic for snapshots.

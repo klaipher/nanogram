@@ -8,6 +8,11 @@ History of builds: [CHANGELOG.md](CHANGELOG.md). Last checked against `git diff 
 This file is a first version assembled from docs/local-development.md, CHANGELOG.md and the former CLAUDE.md. Entries
 marked (check) were not re-verified against the code; correct them on the next change in that area.
 
+### SwiftTL input progress
+- Repeated parsing in the schema generator requires a collection input and checks the
+  remaining bounds after the separator. Exercise empty matches, separator-only progress
+  and multibyte substrings on updates (bcd22819a).
+
 ### Scene and media integration
 - Keep date wheels local to their host theme. The date, message, call and timer pickers must
   work without a UILabel hook or private color key (92501afba). Verify dark media sheets
