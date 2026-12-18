@@ -14,6 +14,21 @@ final class InstantPageMathRenderingTests: XCTestCase {
         return instantPageMathAttachment(latex: latex, fontSize: 17.0, textColor: .black, mode: .block)
     }
 
+    func testMathPreviewRestoresContextAndUsesOnePixelPerPoint() throws {
+        let display = MTDisplay()
+        display.width = 32
+        display.ascent = 6
+        display.descent = 2
+        let outer = UIGraphicsGetCurrentContext()
+        let image = try XCTUnwrap(display.debugQuickLookObject() as? UIImage)
+        XCTAssertTrue(UIGraphicsGetCurrentContext() === outer)
+        XCTAssertEqual(image.scale, 1)
+        XCTAssertEqual(image.cgImage?.width, 32)
+        XCTAssertEqual(image.cgImage?.height, 8)
+        display.width = .infinity
+        XCTAssertNil((display.debugQuickLookObject() as? UIImage)?.cgImage)
+    }
+
     func testOrdinaryFormulasRender() {
         for latex in ["x^2", "\\frac{a}{b}", "\\sqrt[3]{x+1}", "\\left( ab \\right)", "\\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}"] {
             guard let attachment = self.attachment(latex) else {

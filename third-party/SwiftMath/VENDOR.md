@@ -79,6 +79,10 @@ the input should be checked for being quadratic (changes 6 and 8).
     copies, locked since copies render on several threads). `CGFont`'s lookup by name is slow and every delimiter
     makes several.
 
+13. **Quick Look closes its drawing context** (`MTDisplay.debugQuickLookObject`). The iOS and visionOS
+    preview uses a 1× SDR renderer with an 8192 pixel side limit and a 4 megapixel budget. The previous
+    manual image context was left open. See `InstantPageMathRenderingTests.testMathPreviewRestoresContextAndUsesOnePixelPerPoint`.
+
 ## Nanogram changes (the Mac port; one tree for iOS and the Mac)
 
 Nanogram for macOS builds these same sources through SwiftPM (`docs/mac-core-paths.txt` shares

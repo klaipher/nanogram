@@ -62,26 +62,23 @@ public class MTDisplay:NSObject {
     
     /// For debugging. Shows the object in quick look in Xcode.
 #if os(iOS) || os(visionOS)
+    // Telegram change, VENDOR.md
     func debugQuickLookObject() -> Any {
-        let size = CGSizeMake(self.width, self.ascent + self.descent);
-        UIGraphicsBeginImageContext(size);
-        
-        // get a reference to that context we created
-        let context = UIGraphicsGetCurrentContext()!
-        // translate/flip the graphics context (for transforming from CG* coords to UI* coords
-        context.translateBy(x: 0, y: size.height);
-        context.scaleBy(x: 1.0, y: -1.0);
-        // move the position to (0,0)
-        context.translateBy(x: -self.position.x, y: -self.position.y);
-        
-        // Move the line up by self.descent
-        context.translateBy(x: 0, y: self.descent);
-        // Draw self on context
-        self.draw(context)
-        
-        // generate a new UIImage from the graphics context we drew onto
-        let img = UIGraphicsGetImageFromCurrentImageContext()
-        return img as Any
+        let size = CGSize(width: self.width, height: self.ascent + self.descent)
+        guard size.width > 0, size.height > 0, size.width <= 8192, size.height <= 8192,
+              ceil(size.width) * ceil(size.height) <= 4194304 else {
+            return UIImage()
+        }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.preferredRange = .standard
+        return UIGraphicsImageRenderer(size: size, format: format).image { renderer in
+            let context = renderer.cgContext
+            context.translateBy(x: 0, y: size.height)
+            context.scaleBy(x: 1, y: -1)
+            context.translateBy(x: -self.position.x, y: self.descent - self.position.y)
+            self.draw(context)
+        }
     }
 #endif
     
