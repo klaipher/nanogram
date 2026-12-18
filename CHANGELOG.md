@@ -4,6 +4,12 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- iOS recovery and media policy (c3943d7c5). Offer a separate profile after a confirmed missing
+  session key. Verify the same missing item again before swapping directories and retain the old files.
+  Keep new media under iOS Data Protection, read previously encrypted media without converting the cache,
+  and read images, stickers, HLS data, avatars and previews directly. Route image decoding through ImageIO
+  range requests. Keep session rows, snapshots and SQLCipher protection in place.
+
 - Session and media protection (bec0fb9e2). Reserve the device-only session access group for the iOS app
   and four account clients. Stop importing future-login tokens from iCloud. Validate keyed MTProto archives
   with NSSecureCoding. Retire the file-key writer. Verify SQLCipher conversion before completing enrollment.

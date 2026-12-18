@@ -565,10 +565,28 @@ old list and never imports it. The MTProto archive keeps its historical field na
 [secure decoder](https://developer.apple.com/documentation/foundation/nskeyedunarchiver)
 restricts decoded classes by record type and does not retry with unrestricted decoding.
 
-On iOS the session cipher derives distinct MediaBox keys with HKDF-SHA256. The existing MediaBox file format
-supports random access and authenticates the header. It does not authenticate each content block. Existing
-media migrate in the background. Legacy path-only clients can create temporary decrypted copies with the
-completeUnlessOpen protection class and a timed lease. Purge abandoned process directories on launch.
+### Media and missing-key recovery (c3943d7c5)
+
+New iOS media use [Data Protection class C](https://support.apple.com/guide/security/secb010e978a/web).
+The system can read them after first unlock, including when the phone locks again. A process with file
+access at that point may see photos, thumbnails or audio. No bulk media encryption or decryption runs.
+Profiles with the MediaBox marker retain HKDF-derived read keys for the older format. This format
+authenticates the header, not individual content blocks. Mac keeps its independent media policy.
+Read bytes from resource objects, check presence via storage paths, and use ImageIO range reads for
+image sources. Only URL-dependent consumers should request a temporary decrypted copy. Such copies
+have completeUnlessOpen protection and a timed lease. Abandoned process directories are purged on launch.
+The [CGDataProvider callbacks](https://developer.apple.com/documentation/coregraphics/cgdataproviderdirectcallbacks)
+retain the open reader until deferred image decode ends.
+
+After a failed retry only a missing Keychain item for a validated profile ID enables the separate sign-in
+action. The owner verifies the same ID and missing key under the profile lock, prepares and reads back
+an encrypted empty snapshot and checks the missing item again. A single same-volume RENAME_SWAP
+exchanges directories. If the operation fails, the old profile stays active. The normal app-group sweep
+skips the hidden archive. This preserves data, including system-protected media, and consumes disk space.
+It does not recover lost keys or invalidate cloud sessions. Consider that retention when evaluating
+physical access risks. A locked Keychain, bad tag, permission error or wrong profile ID cannot authorize
+the exchange. A new profile on the same installation does not reset wallet or passcode credentials.
+
 AVFoundation receives ranges of at most 256 KiB from a retained reader. Respect the
 [requested offset and end-of-resource flag](https://developer.apple.com/documentation/avfoundation/avassetresourceloadingdatarequest/requestsalldatatoendofresource)
 and yield between chunks to allow cancellation.
@@ -588,8 +606,11 @@ and yield between chunks to allow cancellation.
   Seek backwards and to EOF, cancel during a seek, background the player, then inspect temporary copy lifetime.
   Test both MtProtoKit and Rust with an account enrolled by a previous release. Check that Broadcast Upload
   can still share the screen and cannot query the session group.
-- Restore to a different phone. An absent vault key must preserve the old files and offer retry. A clean
-  installation may be required. Do not downgrade in place or remove the only copy of local data.
+- Restore to a different phone. Check retry and explicit sign-in, interruption before and after the swap,
+  loss and return of the key, suspended extensions, wallet, passcode and the archive. Check English and
+  Ukrainian alerts. Do not downgrade in place or remove the only copy of local data.
+- Confirm no new MediaBox marker on a clean install, no media rewrite on upgrade, old encrypted and new
+  system-protected reads, locked audio and the file protection attributes on a physical device.
 - Compare first upgrade and subsequent cold launches separately against the prior build with matching
   data, including low disk space and a large history. Record p50/p95 time to first usable chat, extension
   duration, CPU, peak memory, disk writes and frame hitches in Instruments and MetricKit per

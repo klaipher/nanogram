@@ -1388,8 +1388,10 @@ Entries below were in the code and CHANGELOG.md but not here; each was checked a
   and Postbox keychain table. A successful migration removes the old file key. A new phone needs its own login.
   In bec0fb9e2 a dedicated Keychain group excludes Broadcast Upload, the owner verifies SQLCipher enrollment
   before extensions may open the profile, and MtProtoKit uses secure coding for stored session objects.
-  MediaBox derives per-account keys and migrates old files. TelegramUniversalVideoContent supplies AVFoundation
-  with ranges. Honor the storage-path and readable-path distinction when importing new media consumers.
+  As of c3943d7c5, new iOS media use system Data Protection. Profiles with a MediaBox encryption marker can
+  still read older encrypted files. ImageIO and AVFoundation use range reads. When the device key is missing,
+  the user can confirm starting a separate profile. The old files stay in an excluded sibling directory.
+  Honor the storage-path and readable-path distinction when importing new media consumers.
 - Why. A copy of the app group should not be sufficient to reuse an authorization.
 - Where. TelegramCore AccountManager/SessionStorage.swift and AccountManagerImpl, Postbox ValueBox,
   SqliteValueBox and KeychainTable, PasscodeCore, AppDelegate, Share, Widget, Siri and Notification Service.
