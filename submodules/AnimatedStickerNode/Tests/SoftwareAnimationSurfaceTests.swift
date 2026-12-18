@@ -442,6 +442,57 @@ final class SoftwareAnimationSurfaceTests: XCTestCase {
 
     // MARK: renderer
 
+    func testSmallDirectFramesUseSurfacesAndMatchBitmapPixels() throws {
+        for side in [64, 72, 80] {
+            let rowBytes = DeviceGraphicsContextSettings.shared.bytesPerRow(forWidth: side)
+            let data = Data((0 ..< (rowBytes * side)).map { UInt8(truncatingIfNeeded: $0 * 37) })
+            for multiply in [true, false] {
+                SoftwareAnimationSurfaceSettings.usesSurfaceContents = false
+                let reference = self.makeRenderer()
+                SoftwareAnimationSurfaceSettings.usesSurfaceContents = true
+                let pooled = self.makeRenderer()
+                for renderer in [reference, pooled] {
+                    let shown = expectation(description: "Direct sticker frame")
+                    renderer.render(queue: self.queue, width: side, height: side, bytesPerRow: rowBytes, data: data, type: .argb, mulAlpha: multiply, completion: {
+                        shown.fulfill()
+                    }, averageColor: nil)
+                    wait(for: [shown], timeout: 5)
+                }
+                XCTAssertTrue(isImage(reference.layer.contents))
+                XCTAssertTrue(isSurface(pooled.layer.contents))
+                let expected = try XCTUnwrap(reference.currentFrameImage?.cgImage)
+                let image = try XCTUnwrap(pooled.currentFrameImage?.cgImage)
+                XCTAssertEqual(bgraBytes(of: image), bgraBytes(of: expected))
+            }
+        }
+    }
+
+    func testDirectFramePolicyKeepsLargerFramesAndTintedTargetsOnBitmaps() {
+        XCTAssertTrue(canPoolStickerFrame(type: .argb, width: 72, height: 72, bytesPerRow: 320, count: 23040))
+        XCTAssertFalse(canPoolStickerFrame(type: .argb, width: 96, height: 80, bytesPerRow: 384, count: 30720))
+        XCTAssertFalse(canPoolStickerFrame(type: .argb, width: 72, height: 72, bytesPerRow: Int.max, count: Int.max))
+        let renderer = self.makeRenderer()
+        renderer.renderAsTemplateImage = true
+        let stride = DeviceGraphicsContextSettings.shared.bytesPerRow(forWidth: 72)
+        let shown = expectation(description: "Direct frame with template tint")
+        renderer.render(queue: self.queue, width: 72, height: 72, bytesPerRow: stride, data: Data(count: stride * 72), type: .argb, mulAlpha: true, completion: {
+            shown.fulfill()
+        }, averageColor: nil)
+        wait(for: [shown], timeout: 5)
+        XCTAssertFalse(isSurface(renderer.layer.contents))
+        XCTAssertEqual(renderer.currentFrameImage?.renderingMode, .alwaysTemplate)
+    }
+
+    func testDirectFrameRejectsIncompleteOrOverflowingRows() throws {
+        let pool = SoftwareFrameSurfacePool()
+        let slot = try XCTUnwrap(pool.acquire(width: 72, height: 72))
+        defer { pool.discard(slot) }
+        let short = Data(count: 72 * 72 * 4 - 1)
+        for stride in [0, 284, 288, Int.max] {
+            XCTAssertFalse(writeArgbStickerFrame(data: short, width: 72, height: 72, bytesPerRow: stride, multiplyAlpha: true, into: slot.buffer))
+        }
+    }
+
     func testYuvaFramesGoIntoPooledSurfaces() throws {
         let renderer = self.makeRenderer()
         var surfaces = Set<IOSurfaceID>()

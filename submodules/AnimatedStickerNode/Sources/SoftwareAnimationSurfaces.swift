@@ -48,6 +48,7 @@ public enum SoftwareAnimationSurfaceDiagnostics {
         /// planes did not fit).
         public var surfaceFrames: Int
         public var fallbackFrames: Int
+        public var directSurfaceFrames: Int = 0
     }
 
     private static let state = Atomic<Snapshot>(value: Snapshot(alive: 0, aliveBytes: 0, made: 0, surfaceFrames: 0, fallbackFrames: 0))
@@ -59,7 +60,7 @@ public enum SoftwareAnimationSurfaceDiagnostics {
     /// "alive 12 (4.4 MB), made 14, surface frames 9120, bitmap fallbacks 0".
     public static var summary: String {
         let value = self.snapshot
-        return "alive \(value.alive) (\(String(format: "%.1f", Double(value.aliveBytes) / (1024.0 * 1024.0))) MB), made \(value.made), surface frames \(value.surfaceFrames), bitmap fallbacks \(value.fallbackFrames)"
+        return "alive \(value.alive) (\(String(format: "%.1f", Double(value.aliveBytes) / (1024.0 * 1024.0))) MB), made \(value.made), surface frames \(value.surfaceFrames), bitmap fallbacks \(value.fallbackFrames), direct surface frames \(value.directSurfaceFrames)"
     }
 
     private static let loggedFirstSurface = Atomic<Bool>(value: false)
@@ -87,10 +88,13 @@ public enum SoftwareAnimationSurfaceDiagnostics {
         }
     }
 
-    static func surfaceFrameShown() {
+    static func surfaceFrameShown(direct: Bool) {
         let _ = self.state.modify { current in
             var current = current
             current.surfaceFrames &+= 1
+            if direct {
+                current.directSurfaceFrames &+= 1
+            }
             return current
         }
     }

@@ -86,7 +86,7 @@ final class SoftwareAnimationRenderer: ASDisplayNode, AnimationRenderer {
     private var shownSurfaceSlot: SoftwareFrameSurfacePool.Slot?
     private var shownSurfaceImage: UIImage?
     
-    /// Whether frames that can go into a surface do (untinted YUVA frames). Off: every frame is a bitmap, as before.
+    /// Whether frames that can go into a surface do (untinted YUVA and small direct frames). Off: every frame is a bitmap, as before.
     /// Read once, when the renderer is made (the sticker starts), so a layer never mixes the two paths during one
     /// playback; `SoftwareAnimationSurfaceSettings.usesSurfaceContents` is the public switch.
     private let usesSurfaces: Bool
@@ -189,15 +189,18 @@ final class SoftwareAnimationRenderer: ASDisplayNode, AnimationRenderer {
         assert(bytesPerRow > 0)
         let renderAsTemplateImage = self.renderAsTemplateImage
         // A tint, a template image and the average colour need a bitmap; so do frames that do not fit a surface.
-        let wantsSurface = self.usesSurfaces && type == .yuva && !renderAsTemplateImage && self.highlightedColor == nil && averageColor == nil && width >= 2 && height >= 2 && width % 2 == 0 && height % 2 == 0 && bytesPerRow > 0 && bytesPerRow * height <= data.count
+        let wantsSurface = self.usesSurfaces && !renderAsTemplateImage && self.highlightedColor == nil && averageColor == nil && canPoolStickerFrame(type: type, width: width, height: height, bytesPerRow: bytesPerRow, count: data.count)
         let surfacePool = self.surfacePool
         // The image is made on `queue` and shown on the main thread; within a tick of the sticker clock, together with
         // the other stickers' frames (`hopBatch`).
         AnimationRenderHopBatch.dispatch(hopBatch, queue: queue) { [weak self] in
             switch type {
             case .argb:
-                let calculatedBytesPerRow = DeviceGraphicsContextSettings.shared.bytesPerRow(forWidth: Int(width))
-                assert(bytesPerRow == calculatedBytesPerRow)
+                guard width > 0, width <= Int(Int32.max), height > 0, bytesPerRow > 0,
+                      bytesPerRow == DeviceGraphicsContextSettings.shared.bytesPerRow(forWidth: width),
+                      bytesPerRow <= data.count / height, bytesPerRow * height == data.count else {
+                    return completion
+                }
             case .yuva:
                 break
             case .dct:
@@ -210,7 +213,13 @@ final class SoftwareAnimationRenderer: ASDisplayNode, AnimationRenderer {
             
             if wantsSurface {
                 if let slot = surfacePool.acquire(width: width, height: height) {
-                    if writeYuvaStickerFrame(data: data, width: width, height: height, into: slot.buffer) {
+                    let written: Bool
+                    if type == .argb {
+                        written = writeArgbStickerFrame(data: data, width: width, height: height, bytesPerRow: bytesPerRow, multiplyAlpha: mulAlpha, into: slot.buffer)
+                    } else {
+                        written = writeYuvaStickerFrame(data: data, width: width, height: height, into: slot.buffer)
+                    }
+                    if written {
                         surfaceSlot = slot
                     } else {
                         surfacePool.discard(slot)
@@ -371,7 +380,7 @@ final class SoftwareAnimationRenderer: ASDisplayNode, AnimationRenderer {
                         }
                         surfacePool.discard(surfaceSlot)
                     } else {
-                        strongSelf.displaySurfaceFrame(surfaceSlot)
+                        strongSelf.displaySurfaceFrame(surfaceSlot, direct: type == .argb)
                     }
                 }
                 if surfaceSlot == nil || image != nil {
@@ -394,12 +403,12 @@ final class SoftwareAnimationRenderer: ASDisplayNode, AnimationRenderer {
     
     // Without a tint or overlay the frame goes straight into the layer: UIImageView's image
     // handling cost ~0.4 s of main thread in a 7 min session, for the same picture.
-    private func displaySurfaceFrame(_ slot: SoftwareFrameSurfacePool.Slot) {
+    private func displaySurfaceFrame(_ slot: SoftwareFrameSurfacePool.Slot, direct: Bool) {
         self.currentFrameImageStorage = nil
         self.shownSurfaceImage = nil
         self.surfacePool.show(slot)
         self.shownSurfaceSlot = slot
-        SoftwareAnimationSurfaceDiagnostics.surfaceFrameShown()
+        SoftwareAnimationSurfaceDiagnostics.surfaceFrameShown(direct: direct)
         if self.templateImageSupport, let imageView = self.view as? UIImageView {
             if imageView.image != nil {
                 imageView.image = nil
