@@ -43,7 +43,6 @@ final class EnginePixelAlignmentTests: XCTestCase {
     }
     override func tearDown() { window.isHidden = true; window = nil; editor = nil; super.tearDown() }
 
-    private var scale: CGFloat { UIScreen.main.scale }
     private func isOnWholePoint(_ value: CGFloat) -> Bool { abs(value - value.rounded()) < 0.0001 }
     private func para(_ id: String, _ text: String, style: ParagraphStyleName = .body) -> Block {
         .paragraph(ParagraphBlock(id: BlockID(id), style: style, runs: [TextRun(text: text)]))

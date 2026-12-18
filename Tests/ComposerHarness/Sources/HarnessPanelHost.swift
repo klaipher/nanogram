@@ -263,7 +263,8 @@ public final class HarnessPanelHost {
 
     @discardableResult
     public func updateLayout(width: CGFloat, bottomInset: CGFloat) -> CGFloat {
-        let screenSize = UIScreen.main.bounds.size
+        let hostScreen = self.panel.isNodeLoaded ? self.panel.view.window?.windowScene?.screen : nil
+        let screen = hostScreen ?? mainWindowScreen
         let height = self.panel.updateLayout(
             width: width,
             leftInset: 0.0,
@@ -277,8 +278,8 @@ public final class HarnessPanelHost {
             interfaceState: self.interfaceState,
             metrics: LayoutMetrics(),
             deviceMetrics: DeviceMetrics(
-                screenSize: screenSize,
-                scale: UIScreen.main.scale,
+                screenSize: screen.bounds.size,
+                scale: screen.scale,
                 statusBarHeight: 54.0,
                 onScreenNavigationHeight: 34.0
             ),

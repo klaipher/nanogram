@@ -99,13 +99,19 @@ final class DetailsNestedHostingTests: XCTestCase {
         XCTAssertTrue(placement?.container === v.blockViewForTesting(table.id))   // hosts into the nested table's view
     }
 
-    func test_detailsDraw_isChromeOnly_noCrash() {
+    func test_detailsDraw_isChromeOnly_noCrash() throws {
         let v = canvasWithNestedTable()
         v.syncBlockViews()
-        let details = v.boxes.first { $0 is DetailsBox } as! DetailsBox
-        UIGraphicsBeginImageContext(CGSize(width: 320, height: max(1, details.frame.height)))
-        defer { UIGraphicsEndImageContext() }
-        details.draw(in: UIGraphicsGetCurrentContext()!, imageProvider: { _ in nil })   // chrome only; must not crash
+        let details = try XCTUnwrap(v.boxes.first { $0 is DetailsBox } as? DetailsBox)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = false
+        format.preferredRange = .standard
+        let size = CGSize(width: 320, height: max(1, details.frame.height))
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { renderer in
+            details.draw(in: renderer.cgContext, imageProvider: { _ in nil })
+        }
+        XCTAssertEqual(image.cgImage?.width, 320)
     }
 
     func test_nestedList_markerIsResolved() {

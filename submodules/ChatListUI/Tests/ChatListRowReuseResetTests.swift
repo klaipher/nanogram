@@ -10,12 +10,11 @@ final class ChatListRowReuseResetTests: XCTestCase {
     }
     
     private func makeImage() -> UIImage {
-        UIGraphicsBeginImageContextWithOptions(CGSize(width: 2.0, height: 2.0), true, 1.0)
-        UIColor.red.setFill()
-        UIRectFill(CGRect(x: 0.0, y: 0.0, width: 2.0, height: 2.0))
-        let image = UIGraphicsGetImageFromCurrentImageContext() ?? UIImage()
-        UIGraphicsEndImageContext()
-        return image
+        let size = CGSize(width: 2, height: 2)
+        return renderStandardImage(size: size, scale: 1, opaque: true) { context in
+            context.setFillColor(UIColor.red.cgColor)
+            context.fill(CGRect(origin: .zero, size: size))
+        } ?? UIImage()
     }
     
     func testABareNodeIsRefusedForMissingItem() {
