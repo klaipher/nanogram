@@ -39,7 +39,6 @@ public enum Camera {
         public let photo: Bool
         public let metadata: Bool
         public let preferWide: Bool
-        public let preferLowerFramerate: Bool
         public let reportAudioLevel: Bool
         public let isRoundVideo: Bool
         public let captureMode: CameraCaptureMode?
@@ -52,7 +51,6 @@ public enum Camera {
             photo: Bool,
             metadata: Bool,
             preferWide: Bool = false,
-            preferLowerFramerate: Bool = false,
             reportAudioLevel: Bool = false,
             isRoundVideo: Bool = false,
             captureMode: CameraCaptureMode? = nil
@@ -64,7 +62,6 @@ public enum Camera {
             self.photo = photo
             self.metadata = metadata
             self.preferWide = preferWide
-            self.preferLowerFramerate = preferLowerFramerate
             self.reportAudioLevel = reportAudioLevel
             self.isRoundVideo = isRoundVideo
             self.captureMode = captureMode
