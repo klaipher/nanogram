@@ -132,7 +132,10 @@ func synchronizePinnedChats(transaction: Transaction, postbox: Postbox, network:
     guard let operation = entry.contents as? SynchronizePinnedChatsOperation else {
         return .complete()
     }
-    let groupId = PeerGroupId(rawValue: Int32(entry.peerId.id._internalGetInt64Value()))
+    guard let groupValue = Int32(exactly: entry.peerId.id._internalGetInt64Value()) else {
+        return .complete()
+    }
+    let groupId = PeerGroupId(rawValue: groupValue)
     let initialRemoteItemIds = operation.previousItemIds
     let initialRemoteItemIdsWithoutSecretChats = initialRemoteItemIds.filter { item in
         switch item {

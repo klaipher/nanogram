@@ -105,7 +105,8 @@ def call(method, path, body=None):
             raise ApiError(f"{what}: unreadable answer ({e}): {raw[:200]!r}")
     except urllib.error.HTTPError as e:
         try:
-            body = e.read().decode(errors="replace")[:400]
+            with e:
+                body = e.read(400).decode(errors="replace")
         except (OSError, http.client.HTTPException) as read_error:
             # The error's body timed out or broke off: no answer to judge, so retry.
             raise ApiError(f"{what}: HTTP {e.code}, body unreadable: {read_error or type(read_error).__name__}")

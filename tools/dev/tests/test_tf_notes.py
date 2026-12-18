@@ -108,11 +108,13 @@ def http_error(code, retry_after=None):
 
 class UnreadableBody:
     """An error response whose body times out while it is read."""
+    closed = False
+
     def read(self, *args):
         raise socket.timeout("timed out")
 
     def close(self):
-        pass
+        self.closed = True
 
 
 def http_error_with_unreadable_body(code):
@@ -140,6 +142,14 @@ class TfNotesTests(unittest.TestCase):
 
     def notes_set(self, server):
         return [l["attributes"].get("whatsNew") for l in server.localizations if l["attributes"].get("locale") == "en-US"]
+
+    def test_closes_error_responses_before_retrying(self):
+        server = FakeAppStoreConnect(["VALID"])
+        errors = [http_error(429), http_error_with_unreadable_body(503)]
+        server.fail("builds", *errors)
+        self.run_main(server)
+        for error in errors:
+            self.assertTrue(error.closed)
 
     def test_rate_limit_while_waiting_is_retried(self):
         server = FakeAppStoreConnect(["PROCESSING", "VALID"])
@@ -185,7 +195,10 @@ class TfNotesTests(unittest.TestCase):
 
     def test_gives_up_at_the_end_of_the_wait_window(self):
         server = FakeAppStoreConnect(["PROCESSING"])
-        server.fail("builds", *[http_error(429) for _ in range(1000)])
+        errors = [http_error(429) for _ in range(1000)]
+        for error in errors:
+            self.addCleanup(error.close)
+        server.fail("builds", *errors)
         with self.assertRaises(SystemExit) as raised:
             self.run_main(server, wait_minutes=10)
         self.assertIn("429", str(raised.exception.code))
