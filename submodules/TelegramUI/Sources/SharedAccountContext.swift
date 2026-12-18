@@ -3474,40 +3474,35 @@ public final class SharedAccountContextImpl: SharedAccountContext {
             videoSignal = .single((nil, true))
         }
         
-        let temporaryVideoPath = Atomic<String?>(value: nil)
+        let preparedVideo = Atomic<SuggestedAvatarClip?>(value: nil)
         let subjectThumbnail = Atomic<UIImage?>(value: nil)
         let removeTemporaryVideo: () -> Void = {
-            if let path = temporaryVideoPath.swap(nil) {
-                let _ = try? FileManager.default.removeItem(atPath: path)
-            }
+            let _ = preparedVideo.swap(nil)
         }
-        
+
         let fetchedSubject: Signal<MediaEditorScreenImpl.Subject?, NoError> = combineLatest(imageSignal, videoSignal)
         |> filter { image, video in
             return image.1 && video.1
         }
         |> take(1)
-        |> map { image, video -> MediaEditorScreenImpl.Subject? in
+        |> deliverOnMainQueue
+        |> mapToSignal { image, video -> Signal<MediaEditorScreenImpl.Subject?, NoError> in
             if let videoPath = video.0, let videoRepresentation {
-                var mp4Path = videoPath
-                if !videoPath.lowercased().hasSuffix(".mp4") {
-                    let tempPath = NSTemporaryDirectory() + "\(Int64.random(in: Int64.min ... Int64.max)).mp4"
-                    let _ = try? FileManager.default.removeItem(atPath: tempPath)
-                    let _ = try? FileManager.default.copyItem(atPath: videoPath, toPath: tempPath)
-                    let _ = temporaryVideoPath.swap(tempPath)
-                    mp4Path = tempPath
+                return SuggestedAvatarClip.load(path: videoPath)
+                |> deliverOnMainQueue
+                |> map { clip -> MediaEditorScreenImpl.Subject? in
+                    guard let clip else { return nil }
+                    let _ = preparedVideo.swap(clip)
+                    let _ = subjectThumbnail.swap(image.0)
+                    return .video(videoPath: clip.url.path, thumbnail: image.0, mirror: false, additionalVideoPath: nil, additionalThumbnail: nil, dimensions: videoRepresentation.dimensions, duration: clip.duration, videoPositionChanges: [], additionalVideoPosition: .topLeft, fromCamera: false)
                 }
-                let _ = subjectThumbnail.swap(image.0)
-                let duration = AVURLAsset(url: URL(fileURLWithPath: mp4Path)).duration.seconds
-                return .video(videoPath: mp4Path, thumbnail: image.0, mirror: false, additionalVideoPath: nil, additionalThumbnail: nil, dimensions: videoRepresentation.dimensions, duration: duration, videoPositionChanges: [], additionalVideoPosition: .topLeft, fromCamera: false)
             } else if let image = image.0 {
-                return .image(image: image, dimensions: PixelDimensions(image.size), additionalImage: nil, additionalImagePosition: .topLeft, fromCamera: false)
+                return .single(.image(image: image, dimensions: PixelDimensions(image.size), additionalImage: nil, additionalImagePosition: .topLeft, fromCamera: false))
             } else {
-                return nil
+                return .single(nil)
             }
         }
-        |> deliverOnMainQueue
-        
+
         let subjectPromise = Promise<MediaEditorScreenImpl.Subject?>()
         
         var transitionIn: MediaEditorScreenImpl.TransitionIn?

@@ -245,3 +245,62 @@ extension MediaSourceLoadingTests {
         wait(for: [replied], timeout: 5)
     }
 }
+
+final class SuggestedAvatarClipTests: XCTestCase {
+    func testMissingAndUnreadableSourceLeaveNoTemporaryFile() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = root.appendingPathComponent("video")
+        let missing = await SuggestedAvatarClip.prepare(source: source, directory: root)
+        XCTAssertNil(missing)
+        try Data("not a movie".utf8).write(to: source)
+        let broken = await SuggestedAvatarClip.prepare(source: source, directory: root)
+        XCTAssertNil(broken)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path), ["video"])
+    }
+
+    func testPrecancelledRequestDoesNotOpenOrRemoveTheOriginal() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = root.appendingPathComponent("source")
+        try FileManager.default.copyItem(at: self.fixture(), to: source)
+        let result = await withTaskGroup(of: SuggestedAvatarClip?.self) { group in
+            group.cancelAll()
+            group.addTask {
+                await SuggestedAvatarClip.prepare(source: source, directory: root)
+            }
+            return await group.next() ?? nil
+        }
+        XCTAssertNil(result)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path), ["source"])
+    }
+
+    private func fixture() throws -> URL {
+        let bundle = Bundle(for: Self.self)
+        return try XCTUnwrap(bundle.url(forResource: "video-square", withExtension: "mp4", subdirectory: "Tests/Resources")
+            ?? bundle.url(forResource: "video-square", withExtension: "mp4"))
+    }
+
+    func testStagedCopySurvivesUntilTheLastOwnerAndOriginalIsPreserved() async throws {
+        let original = try self.fixture()
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = root.appendingPathComponent("asset")
+        try FileManager.default.copyItem(at: original, to: source)
+        var clip = await SuggestedAvatarClip.prepare(source: source, directory: root)
+        let url = try XCTUnwrap(clip?.url)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+        XCTAssertGreaterThan(clip?.duration ?? 0, 0)
+        XCTAssertNotEqual(url, source)
+        clip = nil
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: source.path))
+        var existing = await SuggestedAvatarClip.prepare(source: original, directory: root)
+        XCTAssertEqual(existing?.url, original)
+        existing = nil
+        XCTAssertTrue(FileManager.default.fileExists(atPath: original.path))
+    }
+}
