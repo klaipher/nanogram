@@ -1,5 +1,7 @@
 import AVFoundation
 import Foundation
+import SwiftSignalKit
+import Synchronization
 
 /// AudioWaveformComponent reads one native UInt16 magnitude per peak.
 struct EditorWaveform {
@@ -18,7 +20,7 @@ struct EditorWaveform {
         self.data.append(UInt8(truncatingIfNeeded: value >> 8))
     }
 
-    @concurrent static func read(asset: AVAsset) async throws -> EditorWaveform? {
+    @concurrent static func read(asset: sending AVAsset) async throws -> EditorWaveform? {
         try Task.checkCancellation()
         guard let track = try await asset.loadTracks(withMediaType: .audio).first else { return nil }
         try Task.checkCancellation()
@@ -34,8 +36,11 @@ struct EditorWaveform {
         guard reader.canAdd(output) else { return nil }
         let provider = reader.outputProvider(for: output)
         try reader.start()
+        let active = Mutex(reader)
         defer {
-            if !Task.isCancelled && reader.status == .reading { reader.cancelReading() }
+            active.withLock {
+                if $0.status == .reading { $0.cancelReading() }
+            }
         }
 
         return try await withTaskCancellationHandler {
@@ -57,7 +62,7 @@ struct EditorWaveform {
             try Task.checkCancellation()
             return waveform.data.isEmpty ? nil : waveform
         } onCancel: {
-            reader.cancelReading()
+            active.withLock { $0.cancelReading() }
         }
     }
 
@@ -74,11 +79,29 @@ struct EditorWaveform {
             self.task = nil
         }
 
-        func start(asset: AVAsset, completion: @escaping @MainActor (MediaAudioTrackSamples) -> Void) {
+        // Transfer a snapshot once. AVMutableComposition must not be shared with the decoder.
+        func start(asset: AVAsset, completion: @escaping (MediaAudioTrackSamples) -> Void) {
+            let source = Atomic<AVAsset?>(value: asset.copy() as? AVAsset)
+            self.start(source: { source }, completion: completion)
+        }
+
+        func start(item: AVPlayerItem, completion: @escaping (MediaAudioTrackSamples) -> Void) {
+            self.start(source: { @MainActor [weak item] in
+                Atomic<AVAsset?>(value: item?.asset.copy() as? AVAsset)
+            }, completion: completion)
+        }
+
+        private func start(source: @escaping @MainActor @Sendable () -> Atomic<AVAsset?>, completion: @escaping (MediaAudioTrackSamples) -> Void) {
             self.cancel()
-            self.task = Task(priority: .userInitiated) { @MainActor in
-                guard let waveform = try? await EditorWaveform.read(asset: asset), !Task.isCancelled else { return }
-                completion(waveform.samples)
+            // Only the main actor consumes the callback, after checking cancellation again.
+            let callback = Atomic<((MediaAudioTrackSamples) -> Void)?>(value: completion)
+            self.task = Task.detached(priority: .userInitiated) {
+                guard !Task.isCancelled, let snapshot = await source().swap(nil),
+                      let waveform = try? await EditorWaveform.read(asset: snapshot), !Task.isCancelled else { return }
+                await MainActor.run {
+                    guard !Task.isCancelled else { return }
+                    callback.swap(nil)?(waveform.samples)
+                }
             }
         }
     }

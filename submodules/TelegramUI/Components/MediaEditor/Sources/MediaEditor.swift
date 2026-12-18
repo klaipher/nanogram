@@ -2363,7 +2363,7 @@ public final class MediaEditor {
     
     private func maybeGenerateAudioSamples(item: AVPlayerItem, collage: Bool) {
         let request = collage ? self.collageWaveform : self.audioWaveform
-        request.start(asset: item.asset) { [weak self, weak item] samples in
+        request.start(item: item) { [weak self, weak item] samples in
             guard let self, let item else { return }
             let player = collage ? self.player : self.audioPlayer
             guard player?.currentItem === item else { return }
