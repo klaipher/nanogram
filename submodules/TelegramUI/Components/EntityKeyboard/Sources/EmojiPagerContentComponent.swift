@@ -1244,7 +1244,7 @@ public final class EmojiPagerContentComponent: Component {
             private let shimmerView: PortalSourceView?
             private var placeholderView: PortalView?
             private let placeholderMaskLayer: SimpleLayer
-            private var placeholderImageView: UIImageView?
+            private var thumbnailRender: EmojiPlaceholderRender<CGImage>?
             
             public init(
                 context: AccountContext,
@@ -1272,21 +1272,24 @@ public final class EmojiPagerContentComponent: Component {
                 if let content {
                     switch content {
                     case let .thumbnail(immediateThumbnailData):
-                        Queue.concurrentDefaultQueue().async { [weak self] in
-                            if let image = generateStickerPlaceholderImage(data: immediateThumbnailData, size: size, scale: min(2.0, UIScreenScale), imageSize: dimensions ?? CGSize(width: 512.0, height: 512.0), backgroundColor: nil, foregroundColor: useDirectContent ? color : .black) {
-                                Queue.mainQueue().async {
-                                    guard let strongSelf = self else {
-                                        return
-                                    }
-                                    
-                                    if useDirectContent {
-                                        strongSelf.layer.contents = image.cgImage
-                                    } else {
-                                        strongSelf.placeholderMaskLayer.contents = image.cgImage
-                                    }
+                        let scale = min(2.0, UIScreenScale)
+                        self.thumbnailRender = EmojiPlaceholderRender(
+                            on: Queue.concurrentDefaultQueue().async,
+                            deliverOn: Queue.mainQueue().async,
+                            draw: {
+                                return generateStickerPlaceholderImage(data: immediateThumbnailData, size: size, scale: scale, imageSize: dimensions ?? CGSize(width: 512.0, height: 512.0), backgroundColor: nil, foregroundColor: useDirectContent ? color : .black)?.cgImage
+                            },
+                            apply: { [weak self] image in
+                                guard let self, self.thumbnailRender != nil else {
+                                    return
+                                }
+                                if useDirectContent {
+                                    self.layer.contents = image
+                                } else {
+                                    self.placeholderMaskLayer.contents = image
                                 }
                             }
-                        }
+                        )
                     case let .template(templateImage):
                         if useDirectContent {
                             self.layer.contents = templateImage.cgImage
@@ -1302,6 +1305,20 @@ public final class EmojiPagerContentComponent: Component {
                 fatalError("init(coder:) has not been implemented")
             }
             
+            // Transition snapshots can be reinserted after a temporary removal.
+            // Only relinquish the mask and pending work after their last frame.
+            fileprivate func removePermanently() {
+                self.removeFromSuperview()
+                self.thumbnailRender = nil
+                self.layer.contents = nil
+                self.placeholderMaskLayer.contents = nil
+                if let placeholderView = self.placeholderView {
+                    placeholderView.view.layer.mask = nil
+                    self.shimmerView?.removePortal(view: placeholderView)
+                    self.placeholderView = nil
+                }
+            }
+
             public func update(size: CGSize) {
                 if let placeholderView = self.placeholderView {
                     placeholderView.view.frame = CGRect(origin: CGPoint(), size: size)
@@ -2219,7 +2236,7 @@ public final class EmojiPagerContentComponent: Component {
                 for (id, layer) in self.visibleItemSelectionLayers {
                     previousVisibleItemSelectionLayers[id] = (layer, layer.frame.offsetBy(dx: 0.0, dy: -self.scrollView.bounds.minY))
                 }
-                var previousVisiblePlaceholderViews: [EmojiKeyboardItemLayer.Key: (UIView, CGRect)] = [:]
+                var previousVisiblePlaceholderViews: [EmojiKeyboardItemLayer.Key: (ItemPlaceholderView, CGRect)] = [:]
                 for (id, view) in self.visibleItemPlaceholderViews {
                     previousVisiblePlaceholderViews[id] = (view, view.frame.offsetBy(dx: 0.0, dy: -self.scrollView.bounds.minY))
                 }
@@ -2248,7 +2265,7 @@ public final class EmojiPagerContentComponent: Component {
                 self.scrollView.bounds = CGRect(origin: CGPoint(x: 0.0, y: scrollPosition), size: self.scrollView.bounds.size)
                 self.ignoreScrolling = wasIgnoringScrollingEvents
                 
-                self.updateVisibleItems(transition: .immediate, attemptSynchronousLoads: true, previousItemPositions: nil, updatedItemPositions: nil)
+                self.updateVisibleItems(transition: .immediate, attemptSynchronousLoads: true, previousItemPositions: nil, updatedItemPositions: nil, preserveRemovedPlaceholders: true)
                 
                 var commonItemOffset: CGFloat?
                 var previousVisibleBoundingRect: CGRect?
@@ -2360,7 +2377,7 @@ public final class EmojiPagerContentComponent: Component {
                         let view = viewAndFrame.0
                         self.placeholdersContainerView.addSubview(view)
                         view.layer.animatePosition(from: CGPoint(x: 0.0, y: commonItemOffset), to: CGPoint(), duration: duration, timingFunction: timingFunction, removeOnCompletion: false, additive: true, completion: { [weak view] _ in
-                            view?.removeFromSuperview()
+                            view?.removePermanently()
                         })
                     }
                     
@@ -2538,7 +2555,7 @@ public final class EmojiPagerContentComponent: Component {
                             view.frame = viewAndFrame.1.offsetBy(dx: 0.0, dy: self.scrollView.bounds.minY)
                             self.placeholdersContainerView.addSubview(view)
                             view.layer.animatePosition(from: CGPoint(), to: CGPoint(x: 0.0, y: -commonItemOffset), duration: duration, timingFunction: timingFunction, removeOnCompletion: false, additive: true, completion: { [weak view] _ in
-                                view?.removeFromSuperview()
+                                view?.removePermanently()
                             })
                         }
                         
@@ -2713,7 +2730,7 @@ public final class EmojiPagerContentComponent: Component {
                     for (id, layer) in self.visibleItemSelectionLayers {
                         previousVisibleItemSelectionLayers[id] = (layer, layer.frame.offsetBy(dx: 0.0, dy: -self.scrollView.bounds.minY))
                     }
-                    var previousVisiblePlaceholderViews: [EmojiKeyboardItemLayer.Key: (UIView, CGRect)] = [:]
+                    var previousVisiblePlaceholderViews: [EmojiKeyboardItemLayer.Key: (ItemPlaceholderView, CGRect)] = [:]
                     for (id, view) in self.visibleItemPlaceholderViews {
                         previousVisiblePlaceholderViews[id] = (view, view.frame.offsetBy(dx: 0.0, dy: -self.scrollView.bounds.minY))
                     }
@@ -2742,7 +2759,7 @@ public final class EmojiPagerContentComponent: Component {
                     self.scrollView.bounds = CGRect(origin: CGPoint(x: 0.0, y: scrollPosition), size: self.scrollView.bounds.size)
                     self.ignoreScrolling = wasIgnoringScrollingEvents
                     
-                    self.updateVisibleItems(transition: .immediate, attemptSynchronousLoads: true, previousItemPositions: nil, updatedItemPositions: nil)
+                    self.updateVisibleItems(transition: .immediate, attemptSynchronousLoads: true, previousItemPositions: nil, updatedItemPositions: nil, preserveRemovedPlaceholders: true)
                     
                     var commonItemOffset: CGFloat?
                     var previousVisibleBoundingRect: CGRect?
@@ -2871,7 +2888,7 @@ public final class EmojiPagerContentComponent: Component {
                             let view = viewAndFrame.0
                             self.placeholdersContainerView.addSubview(view)
                             view.layer.animatePosition(from: CGPoint(x: 0.0, y: commonItemOffset), to: CGPoint(), duration: duration, timingFunction: timingFunction, removeOnCompletion: false, additive: true, completion: { [weak view] _ in
-                                view?.removeFromSuperview()
+                                view?.removePermanently()
                             })
                         }
                         
@@ -3052,7 +3069,7 @@ public final class EmojiPagerContentComponent: Component {
                                 view.frame = viewAndFrame.1.offsetBy(dx: 0.0, dy: self.scrollView.bounds.minY)
                                 self.placeholdersContainerView.addSubview(view)
                                 view.layer.animatePosition(from: CGPoint(), to: CGPoint(x: 0.0, y: -commonItemOffset), duration: duration, timingFunction: timingFunction, removeOnCompletion: false, additive: true, completion: { [weak view] _ in
-                                    view?.removeFromSuperview()
+                                    view?.removePermanently()
                                 })
                             }
                             
@@ -3479,7 +3496,7 @@ public final class EmojiPagerContentComponent: Component {
             self.updateScrollingOffset(isReset: false, transition: transition)
         }
         
-        private func updateVisibleItems(transition: ComponentTransition, attemptSynchronousLoads: Bool, previousItemPositions: [VisualItemKey: CGPoint]?, previousAbsoluteItemPositions: [VisualItemKey: CGPoint]? = nil, updatedItemPositions: [VisualItemKey: CGPoint]?, hintDisappearingGroupFrame: (groupId: AnyHashable, frame: CGRect)? = nil) {
+        private func updateVisibleItems(transition: ComponentTransition, attemptSynchronousLoads: Bool, previousItemPositions: [VisualItemKey: CGPoint]?, previousAbsoluteItemPositions: [VisualItemKey: CGPoint]? = nil, updatedItemPositions: [VisualItemKey: CGPoint]?, hintDisappearingGroupFrame: (groupId: AnyHashable, frame: CGRect)? = nil, preserveRemovedPlaceholders: Bool = false) {
             self.cachedItemAccessibilityElements = nil
             guard let component = self.component, let pagerEnvironment = self.pagerEnvironment, let keyboardChildEnvironment = self.keyboardChildEnvironment, let itemLayout = self.itemLayout else {
                 return
@@ -3925,14 +3942,11 @@ public final class EmojiPagerContentComponent: Component {
                                             if duration > 0.0 {
                                                 placeholderView.layer.opacity = 0.0
                                                 placeholderView.layer.animateAlpha(from: 1.0, to: 0.0, duration: duration, completion: { [weak self, weak placeholderView] _ in
-                                                    guard let strongSelf = self else {
-                                                        return
-                                                    }
-                                                    placeholderView?.removeFromSuperview()
-                                                    strongSelf.updateShimmerIfNeeded()
+                                                    placeholderView?.removePermanently()
+                                                    self?.updateShimmerIfNeeded()
                                                 })
                                             } else {
-                                                placeholderView.removeFromSuperview()
+                                                placeholderView.removePermanently()
                                                 strongSelf.updateShimmerIfNeeded()
                                             }
                                         }
@@ -4267,7 +4281,11 @@ public final class EmojiPagerContentComponent: Component {
                 self.visibleItemSelectionLayers.removeValue(forKey: id)
                 
                 if let view = self.visibleItemPlaceholderViews.removeValue(forKey: id) {
-                    view.removeFromSuperview()
+                    if preserveRemovedPlaceholders {
+                        view.removeFromSuperview()
+                    } else {
+                        view.removePermanently()
+                    }
                     removedPlaceholerViews = true
                 }
             }
@@ -4309,10 +4327,10 @@ public final class EmojiPagerContentComponent: Component {
                     if !transition.animation.isImmediate {
                         placeholderView.alpha = 0.0
                         placeholderView.layer.animateAlpha(from: 1.0, to: 0.0, duration: 0.2, completion: { [weak placeholderView] _ in
-                            placeholderView?.removeFromSuperview()
+                            placeholderView?.removePermanently()
                         })
                     } else {
-                        placeholderView.removeFromSuperview()
+                        placeholderView.removePermanently()
                     }
                     
                     removedFillPlaceholderIndices.append(index)
