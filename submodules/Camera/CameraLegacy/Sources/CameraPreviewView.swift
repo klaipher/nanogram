@@ -9,6 +9,7 @@ import CoreMedia
 import Vision
 import ImageBlur
 import Camera
+import CameraMultitaskingPolicy
 
 private class SimpleCapturePreviewLayer: AVCaptureVideoPreviewLayer {
     var didEnterHierarchy: (() -> Void)?
@@ -94,11 +95,11 @@ final class LegacyCameraSimplePreviewView: UIView, CameraSimplePreviewView {
 
     func updateOrientation() {
         let windowScene = self.window?.windowScene ?? UIApplication.shared.connectedScenes.first(where: { $0 is UIWindowScene }) as? UIWindowScene
-        let statusBarOrientation = windowScene?.interfaceOrientation ?? .portrait
+        let interfaceOrientation = CameraTabletPolicy.interfaceOrientation(of: windowScene)
         // The window's orientation is measured against its screen, the connection's against the body that holds the
         // camera: a quarter turn apart on iPhone Duo's inner screen.
-        let windowSize = self.window?.bounds.size ?? windowScene?.coordinateSpace.bounds.size ?? .zero
-        let videoOrientation = CameraVideoOrientation(interfaceOrientation: CameraVideoOrientation(statusBarOrientation), screenPortrait: CameraVideoOrientation(screenPortraitDeviceOrientationForWindow(size: windowSize))).avCaptureVideoOrientation
+        let windowSize = self.window?.bounds.size ?? windowScene?.effectiveGeometry.coordinateSpace.bounds.size ?? .zero
+        let videoOrientation = CameraVideoOrientation(interfaceOrientation: CameraVideoOrientation(interfaceOrientation), screenPortrait: CameraVideoOrientation(screenPortraitDeviceOrientationForWindow(size: windowSize))).avCaptureVideoOrientation
         let layer = self.videoPreviewLayer
         let state = self.orientationState
         if state.request(videoOrientation) {

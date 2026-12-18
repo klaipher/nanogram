@@ -7,21 +7,16 @@ import AVFoundation
 // beside A-4's first half, so they are tested without the rest of Camera. Phones keep upstream's behaviour.
 
 public enum CameraTabletPolicy {
-    /// The interface orientation the camera preview follows: on an iPad with iOS 26, the scene's effective geometry
-    /// (which follows a resizable window); else the deprecated `UIWindowScene.interfaceOrientation` upstream reads.
-    public static func interfaceOrientation(isTablet: Bool, legacy: UIInterfaceOrientation, effectiveGeometry: UIInterfaceOrientation?) -> UIInterfaceOrientation {
-        if isTablet, let effectiveGeometry, effectiveGeometry != .unknown {
-            return effectiveGeometry
-        }
-        return legacy
+    /// The window defines the interface orientation even when rotation is locked or the scene is resizable.
+    /// The camera converts this to a body position separately for iPhone Duo's inner screen.
+    static func interfaceOrientation(effectiveGeometry: UIInterfaceOrientation?) -> UIInterfaceOrientation {
+        guard let effectiveGeometry, effectiveGeometry != .unknown else { return .portrait }
+        return effectiveGeometry
     }
 
-    /// `interfaceOrientation` for a window scene (portrait without one, as upstream).
-    public static func interfaceOrientation(of scene: UIWindowScene?, isTablet: Bool = UIDevice.current.userInterfaceIdiom == .pad) -> UIInterfaceOrientation {
-        guard let scene else {
-            return .portrait
-        }
-        return CameraTabletPolicy.interfaceOrientation(isTablet: isTablet, legacy: scene.interfaceOrientation, effectiveGeometry: scene.effectiveGeometry.interfaceOrientation)
+    @MainActor
+    public static func interfaceOrientation(of scene: UIWindowScene?) -> UIInterfaceOrientation {
+        return self.interfaceOrientation(effectiveGeometry: scene?.effectiveGeometry.interfaceOrientation)
     }
 
     /// A-4: the log line for a change of a capture device's system pressure, or nil when it is not logged (phones;

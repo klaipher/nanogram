@@ -5,15 +5,16 @@ import UIKit
 /// iPad camera decisions, second batch of the iPadOS 27 audit (A-8 orientation, A-4 pressure log, A-1 rotation
 /// diagnostics). Phones keep upstream's behaviour.
 final class CameraTabletPolicyTests: XCTestCase {
-    func test_tablet_followsEffectiveGeometry() {
-        XCTAssertEqual(CameraTabletPolicy.interfaceOrientation(isTablet: true, legacy: .portrait, effectiveGeometry: .landscapeRight), .landscapeRight)
-        XCTAssertEqual(CameraTabletPolicy.interfaceOrientation(isTablet: true, legacy: .portrait, effectiveGeometry: nil), .portrait)
-        XCTAssertEqual(CameraTabletPolicy.interfaceOrientation(isTablet: true, legacy: .landscapeLeft, effectiveGeometry: .unknown), .landscapeLeft)
+    func testWindowOrientationUsesEveryKnownSceneOrientation() {
+        for orientation in [UIInterfaceOrientation.portrait, .portraitUpsideDown, .landscapeLeft, .landscapeRight] {
+            XCTAssertEqual(CameraTabletPolicy.interfaceOrientation(effectiveGeometry: orientation), orientation)
+        }
     }
 
-    func test_phone_keepsLegacyOrientation() {
-        XCTAssertEqual(CameraTabletPolicy.interfaceOrientation(isTablet: false, legacy: .portrait, effectiveGeometry: .landscapeRight), .portrait)
-        XCTAssertEqual(CameraTabletPolicy.interfaceOrientation(of: nil, isTablet: true), .portrait)
+    @MainActor
+    func testUnattachedOrUnresolvedWindowDefaultsToPortrait() {
+        XCTAssertEqual(CameraTabletPolicy.interfaceOrientation(effectiveGeometry: .unknown), .portrait)
+        XCTAssertEqual(CameraTabletPolicy.interfaceOrientation(of: nil), .portrait)
     }
 
     func test_pressure_loggedOnTabletOnChangeOnly() {
