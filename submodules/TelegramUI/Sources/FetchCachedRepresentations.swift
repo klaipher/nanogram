@@ -404,69 +404,26 @@ private func fetchCachedScaledImageRepresentation(resource: MediaResource, resou
     }) |> runOn(Queue.concurrentDefaultQueue())
 }
 
-func generateVideoFirstFrame(_ path: String, maxDimensions: CGSize) -> UIImage? {
-    let tempFilePath = NSTemporaryDirectory() + "\(arc4random()).mov"
-    
-    do {
-        let _ = try? FileManager.default.removeItem(atPath: tempFilePath)
-        try FileManager.default.linkItem(atPath: path, toPath: tempFilePath)
-        
-        let asset = AVAsset(url: URL(fileURLWithPath: tempFilePath))
-        let imageGenerator = AVAssetImageGenerator(asset: asset)
-        imageGenerator.maximumSize = maxDimensions
-        imageGenerator.appliesPreferredTrackTransform = true
-        let fullSizeImage = try imageGenerator.copyCGImage(at: CMTime(seconds: 0.0, preferredTimescale: asset.duration.timescale), actualTime: nil)
-        let _ = try? FileManager.default.removeItem(atPath: tempFilePath)
-        return UIImage(cgImage: fullSizeImage)
-    } catch {
-        return nil
-    }
-}
-
 public enum FetchVideoFirstFrameError {
     case generic
 }
 
 private func fetchCachedVideoFirstFrameRepresentation(resource: MediaResource, resourceData: MediaResourceData) -> Signal<CachedMediaResourceRepresentationResult, FetchVideoFirstFrameError> {
-    return Signal { subscriber in
-            let tempFilePath = NSTemporaryDirectory() + "\(arc4random()).mov"
-            do {
-                let _ = try? FileManager.default.removeItem(atPath: tempFilePath)
-                try FileManager.default.linkItem(atPath: resourceData.path, toPath: tempFilePath)
-                
-                let asset = AVAsset(url: URL(fileURLWithPath: tempFilePath))
-                let imageGenerator = AVAssetImageGenerator(asset: asset)
-                imageGenerator.maximumSize = CGSize(width: 800.0, height: 800.0)
-                imageGenerator.appliesPreferredTrackTransform = true
-                
-                let fullSizeImage = try imageGenerator.copyCGImage(at: CMTime(seconds: 0.0, preferredTimescale: asset.duration.timescale), actualTime: nil)
-                
-                let path = NSTemporaryDirectory() + "\(Int64.random(in: Int64.min ... Int64.max))"
-                let url = URL(fileURLWithPath: path)
-                
-                if let colorDestination = CGImageDestinationCreateWithURL(url as CFURL, UTType.jpeg.identifier as CFString, 1, nil) {
-                    CGImageDestinationSetProperties(colorDestination, NSDictionary() as CFDictionary)
-                    
-                    let colorQuality: Float = 0.6
-                    
-                    let options = NSMutableDictionary()
-                    options.setObject(colorQuality as NSNumber, forKey: kCGImageDestinationLossyCompressionQuality as NSString)
-                    
-                    CGImageDestinationAddImage(colorDestination, fullSizeImage, options as CFDictionary)
-                    if CGImageDestinationFinalize(colorDestination) {
-                        subscriber.putNext(.temporaryPath(path))
-                        subscriber.putCompletion()
-                    }
-                }
-                
-                let _ = try? FileManager.default.removeItem(atPath: tempFilePath)
-            } catch  _ {
-                let _ = try? FileManager.default.removeItem(atPath: tempFilePath)
-                subscriber.putError(.generic)
-                subscriber.putCompletion()
-            }
-        return EmptyDisposable
-    } |> runOn(Queue.concurrentDefaultQueue())
+    return mediaVideoPreview(path: resourceData.path, maximumSize: CGSize(width: 800, height: 800))
+    |> castError(FetchVideoFirstFrameError.self)
+    |> mapToSignal { image -> Signal<CachedMediaResourceRepresentationResult, FetchVideoFirstFrameError> in
+        guard let image else { return .fail(.generic) }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        guard let destination = CGImageDestinationCreateWithURL(url as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else {
+            return .fail(.generic)
+        }
+        CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: 0.6] as CFDictionary)
+        guard CGImageDestinationFinalize(destination) else {
+            try? FileManager.default.removeItem(at: url)
+            return .fail(.generic)
+        }
+        return .single(.temporaryPath(url.path))
+    }
 }
 
 private func fetchCachedScaledVideoFirstFrameRepresentation(account: Account, resource: MediaResource, resourceData: MediaResourceData, representation: CachedScaledVideoFirstFrameRepresentation) -> Signal<CachedMediaResourceRepresentationResult, NoError> {

@@ -77,11 +77,13 @@ public enum ChatListNodeEntrySortIndex: Comparable {
             case .sectionHeader:
                 return false
             case let .contact(rhsId, rhsPresense):
-                if lhsPresense != rhsPresense {
-                    return rhsPresense.status > rhsPresense.status
-                } else {
-                    return lhsId < rhsId
+                if lhsPresense.status > rhsPresense.status {
+                    return true
                 }
+                if lhsPresense.status < rhsPresense.status {
+                    return false
+                }
+                return lhsId < rhsId
             default:
                 return false
             }

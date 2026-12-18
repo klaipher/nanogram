@@ -221,9 +221,12 @@ final class TopicListFixesTests: StateSyncTestCase {
         self.fixture.eventually(timeout: 10.0) {
             return self.server.requestNames.contains("messages.getForumTopics")
         }
-        let deadline = Date().addingTimeInterval(5.0)
-        while Date() < deadline && (self.fixture.transaction { $0.getStory(id: storyId) } ?? nil) == nil {
-            Thread.sleep(forTimeInterval: 0.02)
+        // The story lookup and topic replay commit independently.
+        let messageId = MessageId(peerId: channel.id, namespace: Namespaces.Message.Cloud, id: 40)
+        self.fixture.eventually(timeout: 5.0) {
+            return self.fixture.transaction { transaction in
+                transaction.getStory(id: storyId) != nil && transaction.getMessage(messageId) != nil
+            } == true
         }
         XCTAssertNotNil(self.fixture.transaction { $0.getMessage(MessageId(peerId: channel.id, namespace: Namespaces.Message.Cloud, id: 40)) } ?? nil, "the topic's top message was not stored: \(self.server.requestNames)")
         XCTAssertNotNil(self.fixture.transaction { $0.getStory(id: storyId) } ?? nil, "the reset topic's top message story was never resolved: \(self.server.requestNames)")

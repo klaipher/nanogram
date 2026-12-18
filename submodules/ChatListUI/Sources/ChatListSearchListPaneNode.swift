@@ -1697,7 +1697,7 @@ final class GlobalPeerSearchContext {
                     guard let self, let queryContext else {
                         return
                     }
-                    guard let currentContext = self.queryContexts[searchKey], queryContext === queryContext else {
+                    guard let currentContext = self.queryContexts[searchKey], currentContext === queryContext else {
                         return
                     }
                     currentContext.subscribers.remove(index)

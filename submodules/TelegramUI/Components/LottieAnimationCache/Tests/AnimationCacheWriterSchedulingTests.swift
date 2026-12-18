@@ -2,6 +2,7 @@ import Foundation
 import XCTest
 import SwiftSignalKit
 import AnimationCache
+import LottieAnimationCache
 
 final class AnimationCacheWriterSchedulingTests: XCTestCase {
     private final class Writer: AnimationCacheItemWriter {

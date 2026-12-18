@@ -55,76 +55,35 @@ public func transformOutgoingMessageMedia(postbox: Postbox, network: Network, me
                 if data.complete {
                     if file.mimeType.hasPrefix("image/") && !file.mimeType.hasSuffix("/webp") {
                         return Signal { subscriber in
-                            if let fullSizeData = try? Data(contentsOf: URL(fileURLWithPath: data.path)) {
-                                let options = NSMutableDictionary()
-                                options[kCGImageSourceShouldCache as NSString] = false as NSNumber
-                                if let imageSource = CGImageSourceCreateWithData(fullSizeData as CFData, nil), let cgImage = CGImageSourceCreateImageAtIndex(imageSource, 0, options as CFDictionary) {
-                                    let imageOrientation = imageOrientationFromSource(imageSource)
-                                    
-                                    let image = UIImage(cgImage: cgImage, scale: 1.0, orientation: imageOrientation)
-                            
-                                    if let scaledImage = generateImage(image.size.fitted(CGSize(width: 320.0, height: 320.0)), contextGenerator: { size, context in
-                                        context.setBlendMode(.copy)
-                                        drawImage(context: context, image: image.cgImage!, orientation: image.imageOrientation, in: CGRect(origin: CGPoint(), size: size))
-                                    }, scale: 1.0), let thumbnailData = scaledImage.jpegData(compressionQuality: 0.6) {
-                                        let imageDimensions = CGSize(width: image.size.width * image.scale, height: image.size.height * image.scale)
-                                        
-                                        let thumbnailResource = LocalFileMediaResource(fileId: Int64.random(in: Int64.min ... Int64.max))
-                                        postbox.mediaBox.storeResourceData(thumbnailResource.id, data: thumbnailData)
-                                        
-                                        let scaledImageSize = CGSize(width: scaledImage.size.width * scaledImage.scale, height: scaledImage.size.height * scaledImage.scale)
-                                        
-                                        var attributes = file.attributes
-                                        loop: for i in 0 ..< attributes.count {
-                                            switch attributes[i] {
-                                                case .ImageSize:
-                                                    attributes.remove(at: i)
-                                                    break loop
-                                                default:
-                                                    break
-                                            }
-                                        }
-                                        attributes.append(.ImageSize(size: PixelDimensions(imageDimensions)))
-                                        let updatedFile = file.withUpdatedSize(data.size).withUpdatedPreviewRepresentations([TelegramMediaImageRepresentation(dimensions: PixelDimensions(scaledImageSize), resource: thumbnailResource, progressiveSizes: [], immediateThumbnailData: nil, hasVideo: false, isPersonal: false)]).withUpdatedAttributes(attributes)
-                                        subscriber.putNext(media.withUpdatedMedia(updatedFile))
-                                        subscriber.putCompletion()
-                                    } else {
-                                        let updatedFile = file.withUpdatedSize(data.size)
-                                        subscriber.putNext(media.withUpdatedMedia(updatedFile))
-                                        subscriber.putCompletion()
-                                    }
-                                } else {
-                                    let updatedFile = file.withUpdatedSize(data.size)
-                                    subscriber.putNext(media.withUpdatedMedia(updatedFile))
-                                    subscriber.putCompletion()
+                            var updated = file.withUpdatedSize(data.size)
+                            if let preview = mediaPhotoPreview(path: data.path), let jpeg = UIImage(cgImage: preview.image).jpegData(compressionQuality: 0.6) {
+                                let resource = LocalFileMediaResource(fileId: Int64.random(in: Int64.min ... Int64.max))
+                                postbox.mediaBox.storeResourceData(resource.id, data: jpeg)
+                                let dimensions = CGSize(width: preview.image.width, height: preview.image.height)
+                                var attributes = file.attributes
+                                attributes.removeAll { attribute in
+                                    if case .ImageSize = attribute { return true }
+                                    return false
                                 }
-                            } else {
-                                let updatedFile = file.withUpdatedSize(data.size)
-                                subscriber.putNext(media.withUpdatedMedia(updatedFile))
-                                subscriber.putCompletion()
+                                attributes.append(.ImageSize(size: PixelDimensions(preview.originalSize)))
+                                updated = updated.withUpdatedPreviewRepresentations([TelegramMediaImageRepresentation(dimensions: PixelDimensions(dimensions), resource: resource, progressiveSizes: [], immediateThumbnailData: nil, hasVideo: false, isPersonal: false)]).withUpdatedAttributes(attributes)
                             }
-                            
+                            subscriber.putNext(media.withUpdatedMedia(updated))
+                            subscriber.putCompletion()
                             return EmptyDisposable
-                        } |> runOn(opportunistic ? Queue.mainQueue() : Queue.concurrentDefaultQueue())
+                        } |> runOn(Queue.concurrentDefaultQueue())
                     } else if file.mimeType.hasPrefix("video/") && !file.mimeType.hasSuffix("/webm") {
-                        return Signal { subscriber in
-                            if let scaledImage = generateVideoFirstFrame(data.path, maxDimensions: CGSize(width: 320.0, height: 320.0)), let thumbnailData = scaledImage.jpegData(compressionQuality: 0.6) {
-                                let thumbnailResource = LocalFileMediaResource(fileId: Int64.random(in: Int64.min ... Int64.max))
-                                postbox.mediaBox.storeResourceData(thumbnailResource.id, data: thumbnailData)
-                            
-                                let scaledImageSize = CGSize(width: scaledImage.size.width * scaledImage.scale, height: scaledImage.size.height * scaledImage.scale)
-                            
-                                let updatedFile = file.withUpdatedSize(data.size).withUpdatedPreviewRepresentations([TelegramMediaImageRepresentation(dimensions: PixelDimensions(scaledImageSize), resource: thumbnailResource, progressiveSizes: [], immediateThumbnailData: nil, hasVideo: false, isPersonal: false)])
-                                subscriber.putNext(media.withUpdatedMedia(updatedFile))
-                                subscriber.putCompletion()
-                            } else {
-                                let updatedFile = file.withUpdatedSize(data.size)
-                                subscriber.putNext(media.withUpdatedMedia(updatedFile))
-                                subscriber.putCompletion()
+                        return mediaVideoPreview(path: data.path, maximumSize: CGSize(width: 320, height: 320))
+                        |> map { frame -> AnyMediaReference? in
+                            var updated = file.withUpdatedSize(data.size)
+                            if let frame, let jpeg = UIImage(cgImage: frame).jpegData(compressionQuality: 0.6) {
+                                let resource = LocalFileMediaResource(fileId: Int64.random(in: Int64.min ... Int64.max))
+                                postbox.mediaBox.storeResourceData(resource.id, data: jpeg)
+                                let dimensions = CGSize(width: frame.width, height: frame.height)
+                                updated = updated.withUpdatedPreviewRepresentations([TelegramMediaImageRepresentation(dimensions: PixelDimensions(dimensions), resource: resource, progressiveSizes: [], immediateThumbnailData: nil, hasVideo: false, isPersonal: false)])
                             }
-                            
-                            return EmptyDisposable
-                        } |> runOn(opportunistic ? Queue.mainQueue() : Queue.concurrentDefaultQueue())
+                            return media.withUpdatedMedia(updated)
+                        }
                     } else {
                         let updatedFile = file.withUpdatedSize(data.size)
                         return .single(media.withUpdatedMedia(updatedFile))
@@ -164,12 +123,12 @@ public func transformOutgoingMessageMedia(postbox: Postbox, network: Network, me
                 |> mapToSignal { data -> Signal<AnyMediaReference?, NoError> in
                     if data.complete {
                         if let smallest = smallestImageRepresentation(image.representations), smallest.dimensions.width > 100 || smallest.dimensions.height > 100 {
-                            let smallestSize = smallest.dimensions.cgSize.fitted(CGSize(width: 320.0, height: 320.0))
                             let tempFile = TempBox.shared.tempFile(fileName: "file")
                             defer {
                                 TempBox.shared.dispose(tempFile)
                             }
-                            if let fullImage = UIImage(contentsOfFile: data.path), let smallestImage = generateScaledImage(image: fullImage, size: smallestSize, scale: 1.0), let smallestData = compressImageToJPEG(smallestImage, quality: 0.7, tempFilePath: tempFile.path) {
+                            if let preview = mediaPhotoPreview(path: data.path), let smallestData = compressImageToJPEG(UIImage(cgImage: preview.image), quality: 0.7, tempFilePath: tempFile.path) {
+                                let smallestSize = CGSize(width: preview.image.width, height: preview.image.height)
                                 var representations = image.representations
                                 
                                 let thumbnailResource = LocalFileMediaResource(fileId: Int64.random(in: Int64.min ... Int64.max))
