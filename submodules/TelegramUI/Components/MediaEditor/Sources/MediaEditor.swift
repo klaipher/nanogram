@@ -225,7 +225,26 @@ public final class MediaEditor {
     private let playerPromise = Promise<AVPlayer?>()
     private var playerAudioMix: EditorPlaybackMix?
     
-    private var additionalPlayers: [AVPlayer] = []
+    private let additionalDurationRequest = MetaDisposable()
+    private var additionalAssetDuration: Double?
+    private var additionalPlayers: [AVPlayer] = [] {
+        didSet {
+            self.additionalDurationRequest.set(nil)
+            self.additionalAssetDuration = nil
+            guard let item = self.additionalPlayers.first?.currentItem else { return }
+            if case let .loaded(duration) = item.asset.status(of: .duration), duration.isNumeric {
+                self.additionalAssetDuration = duration.seconds
+                return
+            }
+            // A render can precede the first playback tick, especially while the preview is paused.
+            self.additionalDurationRequest.set((mediaEditorTrackDuration(item.asset)
+            |> deliverOnMainQueue).start(next: { [weak self, weak item] duration in
+                guard let self, let item, self.additionalPlayers.first?.currentItem === item else { return }
+                self.additionalAssetDuration = duration
+                self.updateRenderChain()
+            }))
+        }
+    }
     private let additionalPlayersPromise = Promise<[AVPlayer]>([])
     private var additionalPlayerAudioMixes: [EditorPlaybackMix] = []
     
@@ -416,11 +435,11 @@ public final class MediaEditor {
     }
     
     public var additionalVideoDuration: Double? {
-        if let additionalPlayer = self.additionalPlayers.first {
-            return min(self.maxDuration, additionalPlayer.currentItem?.asset.duration.seconds ?? 0.0)
-        } else {
-            return nil
+        if let duration = self.additionalAssetDuration {
+            return min(self.maxDuration, duration)
         }
+        guard let duration = self.additionalPlayers.first?.currentItem?.duration, duration.isNumeric else { return nil }
+        return min(self.maxDuration, duration.seconds)
     }
     
     public var originalDuration: Double? {
@@ -455,13 +474,16 @@ public final class MediaEditor {
             return (artist: artist, title: title)
         }
         
-        func playerAndThumbnails(_ signal: Signal<AVPlayer?, NoError>, mirroringChanges: [VideoMirroringChange] = []) -> Signal<(AVPlayer, [UIImage], Double)?, NoError> {
+        func playerAndThumbnails(_ signal: Signal<AVPlayer?, NoError>, mirroringChanges: [VideoMirroringChange] = []) -> Signal<(Double, [UIImage], Double)?, NoError> {
             return signal
-            |> mapToSignal { player -> Signal<(AVPlayer, [UIImage], Double)?, NoError> in
+            |> mapToSignal { player -> Signal<(Double, [UIImage], Double)?, NoError> in
                 if let player, let asset = player.currentItem?.asset {
-                    return videoFrames(asset: asset, count: framesCount, mirroringChanges: mirroringChanges)
-                    |> map { framesAndUpdateTimestamp in
-                        return (player, framesAndUpdateTimestamp.0, framesAndUpdateTimestamp.1)
+                    return combineLatest(
+                        mediaEditorTrackDuration(asset),
+                        videoFrames(asset: asset, count: framesCount, mirroringChanges: mirroringChanges)
+                    )
+                    |> map { duration, thumbnails in
+                        return (duration, thumbnails.0, thumbnails.1)
                     }
                 } else {
                     return .single(nil)
@@ -483,12 +505,12 @@ public final class MediaEditor {
             let isCollage = !values.collage.isEmpty
             
             var tracks: [MediaEditorPlayerState.Track] = []
-            if let (player, frames, updateTimestamp) = mainPlayerAndThumbnails {
+            if let (assetDuration, frames, updateTimestamp) = mainPlayerAndThumbnails {
                 let duration: Double
                 if !playbackState.duration.isNaN {
                     duration = playbackState.duration
                 } else {
-                    duration = player.currentItem?.asset.duration.seconds ?? 0.0
+                    duration = assetDuration
                 }
                 tracks.append(MediaEditorPlayerState.Track(
                     id: 0,
@@ -506,12 +528,12 @@ public final class MediaEditor {
             
             var index: Int32 = 1
             for maybeValues in additionalPlayerAndThumbnails {
-                if let (player, frames, updateTimestamp) = maybeValues {
+                if let (assetDuration, frames, updateTimestamp) = maybeValues {
                     let duration: Double
                     if !playbackState.duration.isNaN && mainPlayerAndThumbnails == nil {
                         duration = playbackState.duration
                     } else {
-                        duration = player.currentItem?.asset.duration.seconds ?? 0.0
+                        duration = assetDuration
                     }
                     
                     var trimRange: Range<Double>?
@@ -661,6 +683,7 @@ public final class MediaEditor {
     }
     
     deinit {
+        self.additionalDurationRequest.dispose()
         self.additionalPlayback.dispose()
         self.cutoutDisposable.dispose()
         self.textureSourceDisposable?.dispose()
@@ -2410,6 +2433,24 @@ private func mirroredVideoFrame(_ image: UIImage, mirrored: Bool) -> UIImage {
         return image
     }
     return UIImage(cgImage: cgImage, scale: image.scale, orientation: .upMirrored)
+}
+
+// Load the asset independently of AVPlayerItem readiness. An unreadable file still
+// needs one value so combineLatest can publish the timeline's placeholder frames.
+func mediaEditorTrackDuration(_ asset: AVAsset) -> Signal<Double, NoError> {
+    if case let .loaded(duration) = asset.status(of: .duration) {
+        return .single(duration.isNumeric ? duration.seconds : 0.0)
+    }
+    return Signal { subscriber in
+        let task = Task.detached(priority: .userInitiated) {
+            guard !Task.isCancelled else { return }
+            let duration = try? await asset.load(.duration)
+            guard !Task.isCancelled else { return }
+            subscriber.putNext(duration.flatMap { $0.isNumeric ? $0.seconds : nil } ?? 0.0)
+            subscriber.putCompletion()
+        }
+        return ActionDisposable { task.cancel() }
+    }
 }
 
 public func videoFrames(asset: AVAsset?, count: Int, initialPlaceholder: UIImage? = nil, initialTimestamp: Double? = nil, mirroringChanges: [VideoMirroringChange] = []) -> Signal<([UIImage], Double), NoError> {

@@ -304,3 +304,41 @@ final class SuggestedAvatarClipTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: original.path))
     }
 }
+
+extension MediaSourceLoadingTests {
+    func testUnavailableTrackDurationStillCompletesTheTimeline() {
+        let finished = expectation(description: "duration")
+        let result = Atomic<[Double]>(value: [])
+        let request = mediaEditorTrackDuration(self.missing).start(next: { value in
+            let _ = result.modify { $0 + [value] }
+        }, completed: { finished.fulfill() })
+        wait(for: [finished], timeout: 5)
+        request.dispose()
+        XCTAssertEqual(result.with { $0 }, [0])
+    }
+}
+
+extension EditorWaveformTests {
+    func testLoadedDurationDoesNotDependOnPlayerItemReadiness() throws {
+        let asset = try self.audioFile()
+        let finished = expectation(description: "duration")
+        let request = mediaEditorTrackDuration(asset).start(next: { duration in
+            XCTAssertEqual(duration, 1.0, accuracy: 0.001)
+            finished.fulfill()
+        })
+        wait(for: [finished], timeout: 5)
+        request.dispose()
+    }
+}
+
+extension MediaSourceLoadingTests {
+    @MainActor
+    func testDisposingTrackDurationDropsPendingDelivery() {
+        let stale = expectation(description: "discarded timeline")
+        stale.isInverted = true
+        let request = (mediaEditorTrackDuration(self.missing)
+        |> deliverOnMainQueue).start(next: { _ in stale.fulfill() })
+        request.dispose()
+        wait(for: [stale], timeout: 0.1)
+    }
+}

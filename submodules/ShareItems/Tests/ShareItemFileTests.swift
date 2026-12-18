@@ -450,35 +450,21 @@ final class SharedStoryVideoMetadataTests: XCTestCase {
         return result
     }
 
-    // The values the editor got before, when they were read synchronously.
-    func testValuesMatchTheSynchronousReads() {
+    // The fixture writer emits 15 video frames at 10 fps with no transform.
+    func testMetadataMatchesTheEncodedMovie() {
         let path = self.directory + "/story.mp4"
         writeTestMovie(path: path, width: 320, height: 240, frameCount: 15)
-        let asset = AVURLAsset(url: URL(fileURLWithPath: path))
-        let expectedSize = asset.tracks(withMediaType: .video).first?.naturalSize
-        let expectedDuration = asset.duration.seconds
-
         let result = metadata(path: path)
-        XCTAssertNotNil(expectedSize)
-        XCTAssertEqual(result?.dimensions, expectedSize)
-        XCTAssertEqual(result?.duration, expectedDuration)
+        XCTAssertEqual(result?.dimensions, CGSize(width: 320, height: 240))
         XCTAssertEqual(result?.duration ?? 0.0, 1.5, accuracy: 0.01)
     }
 
-    func testUnreadableFileHasNoDimensionsAndTheSameDuration() {
+    func testUnreadableFileHasNoDimensionsAndZeroDuration() throws {
         let path = self.directory + "/broken.mp4"
-        try! Data("not a movie".utf8).write(to: URL(fileURLWithPath: path))
-        let asset = AVURLAsset(url: URL(fileURLWithPath: path))
-        let expectedDuration = asset.duration.seconds
-
-        let result = metadata(path: path)
-        XCTAssertNotNil(result)
-        XCTAssertNil(result?.dimensions)
-        if expectedDuration.isNaN {
-            XCTAssertTrue(result?.duration.isNaN ?? false)
-        } else {
-            XCTAssertEqual(result?.duration, expectedDuration)
-        }
+        try Data("not a movie".utf8).write(to: URL(fileURLWithPath: path))
+        let result = try XCTUnwrap(metadata(path: path))
+        XCTAssertNil(result.dimensions)
+        XCTAssertEqual(result.duration, 0.0)
     }
 
     // The freeze: the reads ran on the main thread while the screen waited. They now run on a
