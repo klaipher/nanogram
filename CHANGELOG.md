@@ -4,6 +4,9 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- Media access (392664c84). Use a narrow engine API for protected files in photo and video
+  consumers. Preserve reader lifetime, range checks and the mapping policy for complete files.
+
 - The next follow-up includes map destinations and postal lookup using MapKit (48a835516).
   Login diagnostics send the agreed missing-code marker without reading CTCarrier (d4322c064).
 - Video playback restarts after late source attachment and releases delayed polling on detach.

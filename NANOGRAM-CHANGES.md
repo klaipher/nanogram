@@ -9,6 +9,9 @@ This file is a first version assembled from docs/local-development.md, CHANGELOG
 marked (check) were not re-verified against the code; correct them on the next change in that area.
 
 ### Clocked video, camera and editor lifetimes
+- Photo and protected video loaders use EngineMediaResource.FileReader and readFile(atPath:complete:)
+  at the module boundary (392664c84). Check MediaFileDataReadingTests, VideoReadRangeTests
+  and PostboxImportCheck after an upstream merge.
 - Keep the player's audio timebase and enqueue through its layer's sample buffer renderer.
   A late frame source resumes polling and detaching it invalidates the wakeup (d479ac59c).
   A generation token prevents reuse after the free layer pool is cleared (d1bc751ec).
