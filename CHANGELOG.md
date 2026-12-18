@@ -4,6 +4,17 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- HTTP and Telegram transfers (bff779fa3). HTTP media checks the whole response status and identity
+  length before delivery. Hand large direct resources to MediaBox via a staged file. Keep httpData
+  on a single Data response. Skip cancelled multiplexer work, bound consecutive reference refreshes
+  without progress and keep committed ranges for unchanged resources.
+- Calls and broadcasts (7dc1579ec). Retain CVMetalTexture through GPU completion, bind the correct V
+  plane, coalesce obsolete input/output frames, and limit the separate stream backdrop to 12 MiB
+  with time coverage and explicit reset on seeks and stop. Preserve the full video and audio clocks.
+- Picker and export (0bcbc5b53). Use PhotoKit resource size on iOS 27 and stop the local probe
+  after the first chunk for single-resource photos. Export reads immutable video buffers, retaining
+  their textures until GPU completion. The portrait and square fixtures matched frame digests.
+
 - Direct CPU sticker frames (0821bb926). Small untinted BGRA frames from a direct source now use
   the existing surface pool during the first playback. The 12–28 KiB range matches the monitored
   allocation sites. Check dimensions and stride before reading and track direct surface presentations

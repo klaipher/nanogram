@@ -8,6 +8,15 @@ History of builds: [CHANGELOG.md](CHANGELOG.md). Last checked against `git diff 
 This file is a first version assembled from docs/local-development.md, CHANGELOG.md and the former CLAUDE.md. Entries
 marked (check) were not re-verified against the code; correct them on the next change in that area.
 
+### Transfers, calls and media (December 18)
+
+- TelegramCore (bff779fa3) validates HTTP media status and length, stages file downloads, suppresses
+  cancelled queued requests and preserves completed ranges across compatible reference refreshes.
+- CallScreen and TelegramCallsUI (7dc1579ec) retain Metal mappings until completion and coalesce
+  work on live frames. The broadcast backdrop has a byte budget independent of the main player.
+- The Photos paths and MediaEditor (0bcbc5b53) use public resource size, a bounded local probe and
+  read-only buffers with GPU lifetime protection. Upstream candidates for the corresponding features.
+
 ### Direct CPU sticker frames (0821bb926)
 
 - AnimatedStickerNode applies the existing pool to small direct BGRA frames as well as cached YUVA.
