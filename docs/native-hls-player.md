@@ -216,7 +216,9 @@ bytes still missing.
 - `HLSSession`, once per node when it goes away:
   `HLSSession file=… network=<class> stalls=… stallMs=… seekWaits=… seekWaitMs=… playedMs=… levels=<key>:<s>,…
   switches=… networkBytes=… diskBytes=… abandons=… estimate=<bps|none>`. A stall is buffering while play is requested
-  after the first frame; buffering after a seek, until playback plays again, is a seek wait (`HLSPlaybackStats`).
+  after the first frame. Buffering after a seek, until playback plays again, is a seek wait (`HLSPlaybackStats`).
+  On iOS, `HLSNativePlaybackMetrics` checks both the source and the generation timestamp. A silent
+  suspended player can still publish `.playing`. Source position updates alone must preserve a pending seek.
 - The inline gate logs a playlist still missing after 10 s, and a gate that ended without a range.
 - `DebugNetworkShaper` (debug builds launched with `-debugNetworkProfile`): the profile, and every 2 s the responses
   it held and the mean hold.

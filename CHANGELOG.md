@@ -4,6 +4,16 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- Emoji pager (582c05a68). Draw the preview immediately. Defer the full renderer subscription and
+  animation cache conversion until playback is allowed. Preserve fallback after a missing preview,
+  template tint updates, badges and the reaction frame hand-off. Keep existing playback once attached.
+- Native HLS metrics (582c05a68). Account for source suspension and zero-generation player statuses
+  in played time, per-level time and buffering. Keep actual background audio and PiP time and preserve
+  pending seek waits. No changes to playback, download priority or the shared HLS controller.
+- Memory reports (582c05a68). Count initial BGRA, YUVA and image-only emoji frames separately under
+  one lock. Log sampled allocation sites from 32 live samples. Keep the main-thread layer inspection
+  threshold at 64 samples per site. The 2215 report ended with 345 live buffers in the 24–28 KiB bucket.
+
 ## 13.5 (202612172215) — 2026-12-17 — 6a11f0250 (TestFlight, since 202612172008 / 466287514)
 
 - CPU sticker playback. Free slots retain the IOSurface without a CVPixelBuffer wrapper. The wrapper itself

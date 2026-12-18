@@ -8,6 +8,18 @@ History of builds: [CHANGELOG.md](CHANGELOG.md). Last checked against `git diff 
 This file is a first version assembled from docs/local-development.md, CHANGELOG.md and the former CLAUDE.md. Entries
 marked (check) were not re-verified against the code; correct them on the next change in that area.
 
+### iOS emoji pager and device diagnostics (582c05a68)
+
+- EntityKeyboard defers a pager tile’s full animation load while its preview suffices and playback is
+  disabled or the pane lacks focus. EmojiAnimationLoad runs the pending subscription once. Templates,
+  badges, failed previews and reaction hand-offs still get a renderer. Upstream candidate for the pager.
+- TelegramUniversalVideoContent combines the native source and player status before reporting HLS
+  playback and waits. A muted background player can report playing with a stopped clock. The native
+  HLS integration and its telemetry are fork-specific.
+- DCTMultiAnimationRendererImpl and AppDelegate distinguish YUVA frames from image-only frames in
+  memory reports. Background site summaries start at ~256 live buffers from one allocation site.
+  The heavier layer inspection still requires ~512. Fork-specific diagnostics.
+
 ### CPU sticker IOSurface lifetime
 
 SoftwareFrameSurfacePool keeps free BGRA surfaces separately from the pixel buffer wrapper used to write and
