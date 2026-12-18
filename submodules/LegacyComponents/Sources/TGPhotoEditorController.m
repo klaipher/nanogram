@@ -2234,7 +2234,7 @@ static UIView<TGPhotoToolbarViewProtocol> *TGPhotoEditorCreatePhotoToolbarView(i
     {
         TGProgressWindow *progressWindow;
         if (!forAvatar) {
-            progressWindow = [[TGProgressWindow alloc] init];
+            progressWindow = [self editorProgressWindow];
             progressWindow.windowLevel = self.view.window.windowLevel + 0.001f;
             [progressWindow performSelector:@selector(showAnimated) withObject:nil afterDelay:0.5];
         }
@@ -2326,9 +2326,15 @@ static UIView<TGPhotoToolbarViewProtocol> *TGPhotoEditorCreatePhotoToolbarView(i
 
 #pragma mark - External Export
 
+- (TGProgressWindow *)editorProgressWindow
+{
+    UIWindowScene *scene = self.viewIfLoaded.window.windowScene ?: TGCurrentWindowScene();
+    return scene != nil ? [[TGProgressWindow alloc] initWithWindowScene:scene] : nil;
+}
+
 - (void)_saveToCameraRoll
 {
-    TGProgressWindow *progressWindow = [[TGProgressWindow alloc] init];
+    TGProgressWindow *progressWindow = [self editorProgressWindow];
     progressWindow.windowLevel = self.view.window.windowLevel + 0.001f;
     [progressWindow performSelector:@selector(showAnimated) withObject:nil afterDelay:0.5];
     
@@ -2350,7 +2356,7 @@ static UIView<TGPhotoToolbarViewProtocol> *TGPhotoEditorCreatePhotoToolbarView(i
 
 - (void)_openInInstagram
 {
-    TGProgressWindow *progressWindow = [[TGProgressWindow alloc] init];
+    TGProgressWindow *progressWindow = [self editorProgressWindow];
     progressWindow.windowLevel = self.view.window.windowLevel + 0.001f;
     [progressWindow performSelector:@selector(showAnimated) withObject:nil afterDelay:0.5];
     

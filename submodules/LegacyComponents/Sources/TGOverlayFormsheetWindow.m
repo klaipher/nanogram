@@ -1,6 +1,7 @@
 #import "TGOverlayFormsheetWindow.h"
 
 #import "LegacyComponentsInternal.h"
+#import <LegacyComponents/TGImageUtils.h>
 #import <LegacyComponents/TGViewController.h>
 
 #import "TGOverlayFormsheetController.h"
@@ -23,9 +24,14 @@
 
 - (instancetype)initWithManager:(id<LegacyComponentsOverlayWindowManager>)manager parentController:(TGViewController *)parentController contentController:(UIViewController *)contentController
 {
-    self = [super initWithFrame:[[manager context] fullscreenBounds]];
+    UIWindowScene *scene = parentController.viewIfLoaded.window.windowScene ?: TGCurrentWindowScene();
+    if (scene == nil) {
+        return nil;
+    }
+    self = [super initWithWindowScene:scene];
     if (self != nil)
     {
+        self.frame = [[manager context] fullscreenBounds];
         _manager = manager;
         self.windowLevel = parentController.view.window.windowLevel + 0.0001f;
         self.backgroundColor = [UIColor clearColor];

@@ -1,6 +1,7 @@
 #import <LegacyComponents/TGOverlayControllerWindow.h>
 
 #import "LegacyComponentsInternal.h"
+#import <LegacyComponents/TGImageUtils.h>
 #import <LegacyComponents/TGHacks.h>
 
 #import <LegacyComponents/TGViewController.h>
@@ -139,7 +140,11 @@
         _managedIsHidden = true;
     }
     
-    self = [super initWithFrame:[[_manager context] fullscreenBounds]];
+    UIWindowScene *scene = parentController.viewIfLoaded.window.windowScene ?: TGCurrentWindowScene();
+    if (scene == nil) {
+        return nil;
+    }
+    self = [super initWithWindowScene:scene];
     if (self != nil)
     {
         self.frame = [[_manager context] fullscreenBounds];

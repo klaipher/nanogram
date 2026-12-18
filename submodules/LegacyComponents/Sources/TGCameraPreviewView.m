@@ -104,7 +104,7 @@
     __weak TGCameraPreviewView *weakSelf = self;
     if ([_wrapperView isKindOfClass:[TGCameraPreviewLayerWrapperView class]])
     {
-        [self.displayLayer flushAndRemoveImage];
+        [self.displayLayer.sampleBufferRenderer flushWithRemovalOfDisplayedImage:YES completionHandler:nil];
         camera.captureSession.outputSampleBuffer = ^(CMSampleBufferRef buffer, AVCaptureConnection *connection)
         {
             __strong TGCameraPreviewView *strongSelf = weakSelf;
@@ -155,7 +155,7 @@
 {
     if ([_wrapperView isKindOfClass:[TGCameraPreviewLayerWrapperView class]])
     {
-        [self.displayLayer flushAndRemoveImage];
+        [self.displayLayer.sampleBufferRenderer flushWithRemovalOfDisplayedImage:YES completionHandler:nil];
         _camera.captureSession.outputSampleBuffer = nil;
     }
     else
@@ -369,7 +369,7 @@
     //self.orientation = connection.videoOrientation;
     //self.mirrored = connection.videoMirrored;
     
-    [self.displayLayer enqueueSampleBuffer:buffer];
+    [self.displayLayer.sampleBufferRenderer enqueueSampleBuffer:buffer];
 }
 
 - (AVSampleBufferDisplayLayer *)displayLayer
