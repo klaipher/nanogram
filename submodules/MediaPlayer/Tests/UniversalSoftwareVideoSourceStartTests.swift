@@ -108,11 +108,11 @@ final class UniversalSoftwareVideoSourceStartTests: XCTestCase {
         let resource = LocalFileMediaResource(fileId: 2, size: 4096)
 
         var source: UniversalSoftwareVideoSource? = UniversalSoftwareVideoSource(mediaBox: mediaBox, source: .direct(resource: resource, size: 4096))
-        weak var weakSource = source
+        let weakSource = { [weak source] in source }
         mediaBox.dataQueue.sync {}
         XCTAssertEqual(source?.hasStartedThread, false)
         source = nil
-        XCTAssertNil(weakSource, "the availability wait does not keep the source alive")
+        XCTAssertNil(weakSource(), "the availability wait does not keep the source alive")
 
         // Bytes that arrive after the owner went start no thread and do not crash.
         mediaBox.storeResourceData(resource.id, data: Data(count: 4096), synchronous: true)

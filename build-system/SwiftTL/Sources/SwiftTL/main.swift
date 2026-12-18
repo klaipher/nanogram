@@ -32,7 +32,8 @@ for arg in CommandLine.arguments[3...] {
     }
 }
 
-guard let data = try? String(contentsOfFile: schemeFilePath) else {
+var schemaEncoding = String.Encoding.utf8
+guard let data = try? String(contentsOfFile: schemeFilePath, usedEncoding: &schemaEncoding) else {
     print("Could not open scheme file \(schemeFilePath)")
     exit(1)
 }

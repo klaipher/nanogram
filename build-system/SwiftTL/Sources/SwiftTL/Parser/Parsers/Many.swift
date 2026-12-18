@@ -73,6 +73,7 @@ import Foundation
 /// ```
 public struct Many<Element: Parser, Result, Separator: Parser, Terminator: Parser>: Parser
 where
+  Element.Input: Collection,
   Separator.Input == Element.Input,
   Terminator.Input == Element.Input
 {
@@ -149,7 +150,7 @@ where
         loopError = error
         break
       }
-      if memcmp(&input, &previous, MemoryLayout<Element.Input>.size) == 0 {
+      if input.startIndex == previous.startIndex, input.endIndex == previous.endIndex {
         throw ParsingError.failed(
           "expected input to be consumed",
           .init(remainingInput: input, debugDescription: "infinite loop", underlyingError: nil)
