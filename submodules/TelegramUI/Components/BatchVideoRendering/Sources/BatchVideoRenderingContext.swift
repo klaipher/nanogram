@@ -168,7 +168,7 @@ public final class BatchVideoRenderingContext {
                 switch reader.readFrame() {
                 case let .frame(frame):
                     self.readerDidProduceFrame = true
-                    return createSampleBuffer(fromSampleBuffer: frame.sampleBuffer, withTimeOffset: .zero, duration: nil, displayImmediately: true)
+                    return frame.sampleBuffer
                 case .error:
                     self.isFailed = true
                     self.releaseReader()
@@ -435,45 +435,4 @@ public final class BatchVideoRenderingContext {
             }
         }
     }
-}
-
-private func createSampleBuffer(fromSampleBuffer sampleBuffer: CMSampleBuffer, withTimeOffset timeOffset: CMTime, duration: CMTime?, displayImmediately: Bool) -> CMSampleBuffer? {
-    var itemCount: CMItemCount = 0
-    var status = CMSampleBufferGetSampleTimingInfoArray(sampleBuffer, entryCount: 0, arrayToFill: nil, entriesNeededOut: &itemCount)
-    if status != 0 {
-        return nil
-    }
-    
-    var timingInfo = [CMSampleTimingInfo](repeating: CMSampleTimingInfo(duration: CMTimeMake(value: 0, timescale: 0), presentationTimeStamp: CMTimeMake(value: 0, timescale: 0), decodeTimeStamp: CMTimeMake(value: 0, timescale: 0)), count: itemCount)
-    status = CMSampleBufferGetSampleTimingInfoArray(sampleBuffer, entryCount: itemCount, arrayToFill: &timingInfo, entriesNeededOut: &itemCount)
-    if status != 0 {
-        return nil
-    }
-    
-    if let dur = duration {
-        for i in 0 ..< itemCount {
-            timingInfo[i].decodeTimeStamp = CMTimeAdd(timingInfo[i].decodeTimeStamp, timeOffset)
-            timingInfo[i].presentationTimeStamp = CMTimeAdd(timingInfo[i].presentationTimeStamp, timeOffset)
-            timingInfo[i].duration = dur
-        }
-    } else {
-        for i in 0 ..< itemCount {
-            timingInfo[i].decodeTimeStamp = CMTimeAdd(timingInfo[i].decodeTimeStamp, timeOffset)
-            timingInfo[i].presentationTimeStamp = CMTimeAdd(timingInfo[i].presentationTimeStamp, timeOffset)
-        }
-    }
-    
-    var sampleBufferOffset: CMSampleBuffer?
-    CMSampleBufferCreateCopyWithNewTiming(allocator: kCFAllocatorDefault, sampleBuffer: sampleBuffer, sampleTimingEntryCount: itemCount, sampleTimingArray: &timingInfo, sampleBufferOut: &sampleBufferOffset)
-    guard let sampleBufferOffset else {
-        return nil
-    }
-    
-    if displayImmediately {
-        let attachments: NSArray = CMSampleBufferGetSampleAttachmentsArray(sampleBufferOffset, createIfNecessary: true)! as NSArray
-        let dict: NSMutableDictionary = attachments[0] as! NSMutableDictionary
-        dict[kCMSampleAttachmentKey_DisplayImmediately as NSString] = true as NSNumber
-    }
-    
-    return sampleBufferOffset
 }

@@ -217,32 +217,42 @@ private func preparedSharePhoto(postbox: Postbox, network: Network, to peerId: P
     )
 }
 
+func consumeSharedGif(_ value: Any?) -> (Data, CGSize, Double)? {
+    guard let result = value as? NSDictionary, let path = result["path"] as? String, !path.isEmpty else {
+        return nil
+    }
+    let url = URL(fileURLWithPath: path)
+    defer { try? FileManager.default.removeItem(at: url) }
+    guard let duration = result["duration"] as? Double, duration.isFinite, duration > 0,
+          let size = (result["dimensions"] as? NSValue)?.cgSizeValue,
+          Int32(exactly: size.width) != nil, Int32(exactly: size.height) != nil, size.width > 0, size.height > 0,
+          let data = try? Data(contentsOf: url, options: .mappedIfSafe), !data.isEmpty else {
+        return nil
+    }
+    return (data, size, duration)
+}
+
 /// A GIF, converted to an MP4 animation when it can be, else sent as it is.
 private func preparedShareGif(postbox: Postbox, network: Network, to peerId: PeerId, data: Data, dimensions imageSize: CGSize, fileName: String?) -> Signal<PreparedShareItem, PreparedShareItemError> {
-    #if DEBUG
-    let signal = SSignal(generator: { _ in
-        return SBlockDisposable(block: {})
-    })
-    let _ = signal.start(next: nil, error: nil, completed: nil)
-    #endif
-    
     let convertedData = Signal<(Data, CGSize, Double, Bool), NoError> { subscriber in
-        let disposable = MetaDisposable()
-        let signalDisposable = TGGifConverter.convertGif(toMp4: data).start(next: { next in
-            if let result = next as? NSDictionary, let path = result["path"] as? String, let convertedData = try? Data(contentsOf: URL(fileURLWithPath: path)), let duration = result["duration"] as? Double {
-                subscriber.putNext((convertedData, imageSize, duration, true))
-                subscriber.putCompletion()
+        let finished = Atomic<Bool>(value: false)
+        let deliver: (Any?) -> Void = { value in
+            guard !finished.swap(true) else {
+                return
             }
-        }, error: { _ in
-            subscriber.putNext((data, imageSize, 0, false))
+            if let (bytes, size, duration) = consumeSharedGif(value) {
+                subscriber.putNext((bytes, size, duration, true))
+            } else {
+                subscriber.putNext((data, imageSize, 0, false))
+            }
             subscriber.putCompletion()
-        }, completed: nil)
-        disposable.set(ActionDisposable {
-            signalDisposable?.dispose()
-        })
-        return disposable
+        }
+        let disposable = TGGifConverter.convertGif(toMp4: data).start(next: deliver, error: { _ in deliver(nil) }, completed: { deliver(nil) })
+        return ActionDisposable {
+            disposable?.dispose()
+        }
     }
-    
+
     return .single(.preparing(true))
     |> then(
         convertedData

@@ -143,54 +143,55 @@ public func chatMediaSendLivePhotoPairedVideoPath(identifier: String) -> String 
     return (directory as NSString).appendingPathComponent("\(name).mp4")
 }
 
-private func chatMediaSendLivePhotoVideoFromFile(path: String) -> ChatMediaSendLivePhotoVideo? {
-    guard let info = chatMediaSendConvertedGifFromFile(path: path) else {
-        return nil
-    }
-    return ChatMediaSendLivePhotoVideo(path: info.path, dimensions: info.dimensions, duration: info.duration)
-}
-
-public func chatMediaSendLivePhotoPairedVideo(identifier: String) -> Signal<ChatMediaSendLivePhotoVideo?, NoError> {
+private func chatMediaSendWritePairedVideo(identifier: String, path: String) -> Signal<Bool, NoError> {
     return Signal { subscriber in
-        let path = chatMediaSendLivePhotoPairedVideoPath(identifier: identifier)
-        if let existing = chatMediaSendLivePhotoVideoFromFile(path: path) {
-            chatMediaSendMarkConvertedMediaUsed(path: path)
-            subscriber.putNext(existing)
-            subscriber.putCompletion()
-            return EmptyDisposable
-        }
         guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [identifier], options: nil).firstObject else {
-            subscriber.putNext(nil)
+            subscriber.putNext(false)
             subscriber.putCompletion()
             return EmptyDisposable
         }
         let resources = PHAssetResource.assetResources(for: asset)
         guard let resource = resources.first(where: { $0.type == .fullSizePairedVideo }) ?? resources.first(where: { $0.type == .pairedVideo }) else {
-            subscriber.putNext(nil)
+            subscriber.putNext(false)
             subscriber.putCompletion()
             return EmptyDisposable
         }
-        let partialPath = path + ".\(Int64.random(in: 1 ... Int64.max)).part"
-        let _ = try? FileManager.default.removeItem(atPath: partialPath)
+        let partialPath = path + "." + UUID().uuidString + ".part"
         let options = PHAssetResourceRequestOptions()
         options.isNetworkAccessAllowed = true
-        PHAssetResourceManager.default().writeData(for: resource, toFile: URL(fileURLWithPath: partialPath), options: options, completionHandler: { error in
-            var result: ChatMediaSendLivePhotoVideo?
-            if error == nil {
-                if let existing = chatMediaSendLivePhotoVideoFromFile(path: path) {
-                    result = existing
-                } else {
-                    let _ = try? FileManager.default.removeItem(atPath: path)
-                    if (try? FileManager.default.moveItem(atPath: partialPath, toPath: path)) != nil {
-                        result = chatMediaSendLivePhotoVideoFromFile(path: path)
-                    }
-                }
+        let cancelled = Atomic<Bool>(value: false)
+        PHAssetResourceManager.default().writeData(for: resource, toFile: URL(fileURLWithPath: partialPath), options: options) { error in
+            guard !cancelled.with({ $0 }) else {
+                try? FileManager.default.removeItem(atPath: partialPath)
+                return
             }
-            let _ = try? FileManager.default.removeItem(atPath: partialPath)
-            subscriber.putNext(result)
+            let installed = error == nil && chatMediaSendMoveConvertedGif(from: partialPath, to: path)
+            if error != nil {
+                try? FileManager.default.removeItem(atPath: partialPath)
+            }
+            subscriber.putNext(installed)
             subscriber.putCompletion()
-        })
-        return EmptyDisposable
+        }
+        return ActionDisposable { _ = cancelled.swap(true) }
+    }
+}
+
+public func chatMediaSendLivePhotoPairedVideo(identifier: String) -> Signal<ChatMediaSendLivePhotoVideo?, NoError> {
+    let path = chatMediaSendLivePhotoPairedVideoPath(identifier: identifier)
+    return chatMediaSendConvertedGifFromFile(path: path)
+    |> mapToSignal { existing -> Signal<ChatMediaSendConvertedGif?, NoError> in
+        if let existing {
+            chatMediaSendMarkConvertedMediaUsed(path: path)
+            return .single(existing)
+        }
+        return chatMediaSendWritePairedVideo(identifier: identifier, path: path)
+        |> mapToSignal { installed -> Signal<ChatMediaSendConvertedGif?, NoError> in
+            return installed ? chatMediaSendConvertedGifFromFile(path: path) : .single(nil)
+        }
+    }
+    |> map { info -> ChatMediaSendLivePhotoVideo? in
+        guard let info else { return nil }
+        return ChatMediaSendLivePhotoVideo(path: info.path, dimensions: info.dimensions, duration: info.duration)
     }
 }
 

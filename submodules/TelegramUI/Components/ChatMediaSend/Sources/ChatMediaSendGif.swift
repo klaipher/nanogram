@@ -45,34 +45,52 @@ public func chatMediaSendConvertedGifPath(identifier: String) -> String {
     return (directory as NSString).appendingPathComponent("\(name).mp4")
 }
 
-public func chatMediaSendConvertedGifFromFile(path: String) -> ChatMediaSendConvertedGif? {
-    guard FileManager.default.fileExists(atPath: path) else {
+private func chatMediaSendVideoInfo(path: String) async -> ChatMediaSendConvertedGif? {
+    guard !Task.isCancelled, FileManager.default.fileExists(atPath: path) else {
         return nil
     }
     let asset = AVURLAsset(url: URL(fileURLWithPath: path))
-    guard let track = asset.tracks(withMediaType: .video).first else {
+    do {
+        guard let track = try await asset.loadTracks(withMediaType: .video).first else {
+            return nil
+        }
+        let (naturalSize, transform) = try await track.load(.naturalSize, .preferredTransform)
+        let size = naturalSize.applying(transform)
+        let duration = try await asset.load(.duration).seconds
+        guard let width = Int32(exactly: abs(size.width).rounded()),
+              let height = Int32(exactly: abs(size.height).rounded()),
+              width > 0, height > 0, duration.isFinite, duration > 0 else {
+            return nil
+        }
+        return ChatMediaSendConvertedGif(path: path, dimensions: PixelDimensions(width: width, height: height), duration: duration)
+    } catch {
         return nil
     }
-    let size = track.naturalSize.applying(track.preferredTransform)
-    let width = Int32(abs(size.width).rounded())
-    let height = Int32(abs(size.height).rounded())
-    let duration = asset.duration.seconds
-    guard width > 0, height > 0, duration.isFinite, duration > 0.0 else {
-        return nil
+}
+
+public func chatMediaSendConvertedGifFromFile(path: String) -> Signal<ChatMediaSendConvertedGif?, NoError> {
+    return Signal { subscriber in
+        let task = Task {
+            let info = await chatMediaSendVideoInfo(path: path)
+            if !Task.isCancelled {
+                subscriber.putNext(info)
+                subscriber.putCompletion()
+            }
+        }
+        return ActionDisposable { task.cancel() }
     }
-    return ChatMediaSendConvertedGif(path: path, dimensions: PixelDimensions(width: width, height: height), duration: duration)
 }
 
 func chatMediaSendMoveConvertedGif(from path: String, to outputPath: String) -> Bool {
-    let fileManager = FileManager.default
-    let _ = try? fileManager.removeItem(atPath: outputPath)
-    do {
-        try fileManager.moveItem(atPath: path, toPath: outputPath)
+    if rename(path, outputPath) == 0 {
         return true
-    } catch {
-        let _ = try? fileManager.removeItem(atPath: path)
-        return false
     }
+    let fileManager = FileManager.default
+    if errno == EXDEV, (try? fileManager.moveItem(atPath: path, toPath: outputPath)) != nil {
+        return true
+    }
+    try? fileManager.removeItem(atPath: path)
+    return false
 }
 
 public func chatMediaSendConvertGifData(_ data: Data, outputPath: String) -> Signal<ChatMediaSendConvertedGif?, NoError> {
@@ -92,27 +110,20 @@ public func chatMediaSendConvertGifData(_ data: Data, outputPath: String) -> Sig
                 deliver(nil)
                 return
             }
-            if path != outputPath {
-                guard chatMediaSendMoveConvertedGif(from: path, to: outputPath) else {
-                    deliver(nil)
-                    return
+            guard let size = (result["dimensions"] as? NSValue)?.cgSizeValue,
+                  let width = Int32(exactly: size.width), let height = Int32(exactly: size.height),
+                  width > 0, height > 0, let duration = result["duration"] as? Double, duration.isFinite, duration > 0 else {
+                if path != outputPath {
+                    try? FileManager.default.removeItem(atPath: path)
                 }
+                deliver(nil)
+                return
             }
-            var dimensions: PixelDimensions?
-            if let value = result["dimensions"] as? NSValue {
-                let size = value.cgSizeValue
-                let width = Int32(size.width.rounded())
-                let height = Int32(size.height.rounded())
-                if width > 0, height > 0 {
-                    dimensions = PixelDimensions(width: width, height: height)
-                }
+            guard path == outputPath || chatMediaSendMoveConvertedGif(from: path, to: outputPath) else {
+                deliver(nil)
+                return
             }
-            let duration = (result["duration"] as? NSNumber)?.doubleValue ?? 0.0
-            if let dimensions, duration.isFinite, duration > 0.0 {
-                deliver(ChatMediaSendConvertedGif(path: outputPath, dimensions: dimensions, duration: duration))
-            } else {
-                deliver(chatMediaSendConvertedGifFromFile(path: outputPath))
-            }
+            deliver(ChatMediaSendConvertedGif(path: outputPath, dimensions: PixelDimensions(width: width, height: height), duration: duration))
         }, error: { _ in
             deliver(nil)
         }, completed: {
@@ -220,24 +231,19 @@ public final class ChatMediaSendGifConverter: ChatMediaSendGifConverting {
 
 private func chatMediaSendDefaultGifConversion(identifier: String) -> Signal<ChatMediaSendConvertedGif?, NoError> {
     let outputPath = chatMediaSendConvertedGifPath(identifier: identifier)
-    return Signal<ChatMediaSendConvertedGif?, NoError> { subscriber in
-        if let existing = chatMediaSendConvertedGifFromFile(path: outputPath) {
+    return chatMediaSendConvertedGifFromFile(path: outputPath)
+    |> mapToSignal { existing -> Signal<ChatMediaSendConvertedGif?, NoError> in
+        if let existing {
             chatMediaSendMarkConvertedMediaUsed(path: outputPath)
-            subscriber.putNext(existing)
-            subscriber.putCompletion()
-            return EmptyDisposable
+            return .single(existing)
         }
-        return (chatMediaSendAssetImageData(identifier: identifier)
+        return chatMediaSendAssetImageData(identifier: identifier)
         |> chatMediaSendDeliverOnBackground
         |> mapToSignal { data -> Signal<ChatMediaSendConvertedGif?, NoError> in
             guard let data else {
                 return .single(nil)
             }
             return chatMediaSendConvertGifData(data, outputPath: outputPath)
-        }).start(next: { value in
-            subscriber.putNext(value)
-        }, completed: {
-            subscriber.putCompletion()
-        })
+        }
     }
 }

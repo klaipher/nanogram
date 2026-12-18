@@ -120,6 +120,7 @@ public func transformOutgoingMessageMedia(postbox: Postbox, network: Network, me
                 }
                 
                 return result
+                |> deliverOn(Queue(name: "org.nanogram.outgoing-photo-preview"))
                 |> mapToSignal { data -> Signal<AnyMediaReference?, NoError> in
                     if data.complete {
                         if let smallest = smallestImageRepresentation(image.representations), smallest.dimensions.width > 100 || smallest.dimensions.height > 100 {

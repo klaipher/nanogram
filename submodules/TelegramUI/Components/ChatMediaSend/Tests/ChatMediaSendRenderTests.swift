@@ -540,7 +540,14 @@ final class ChatMediaSendRenderTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: path))
         XCTAssertEqual(result.dimensions, PixelDimensions(width: 96, height: 96))
         XCTAssertEqual(result.duration, 0.6, accuracy: 0.05)
-        XCTAssertEqual(chatMediaSendConvertedGifFromFile(path: path)?.dimensions, PixelDimensions(width: 96, height: 96))
+        let loaded = self.expectation(description: "read cached GIF metadata")
+        let lookup = chatMediaSendConvertedGifFromFile(path: path).start(next: { value in
+            XCTAssertEqual(value?.dimensions, PixelDimensions(width: 96, height: 96))
+            XCTAssertEqual(value?.duration ?? 0, result.duration, accuracy: 0.01)
+            loaded.fulfill()
+        })
+        self.wait(for: [loaded], timeout: 5)
+        lookup.dispose()
 
         let notGif = self.expectation(description: "not gif")
         var notGifResult: ChatMediaSendConvertedGif?? = .none

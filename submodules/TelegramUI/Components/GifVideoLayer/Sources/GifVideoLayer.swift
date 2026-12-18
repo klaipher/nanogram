@@ -148,11 +148,9 @@ open class GifVideoLayer: AVSampleBufferDisplayLayer, BatchVideoRenderingContext
         }
     }
     
+    private lazy var frameRenderer = GifFrameRenderer(renderer: self.sampleBufferRenderer)
+
     public func setSampleBuffer(sampleBuffer: CMSampleBuffer) {
-        if #available(iOS 17.0, *) {
-            self.sampleBufferRenderer.enqueue(sampleBuffer)
-        } else {
-            self.enqueue(sampleBuffer)
-        }
+        self.frameRenderer.enqueue(sampleBuffer)
     }
 }

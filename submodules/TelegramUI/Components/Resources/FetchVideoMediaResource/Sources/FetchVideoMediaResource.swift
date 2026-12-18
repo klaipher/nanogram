@@ -862,44 +862,55 @@ public func fetchVideoLibraryMediaResourceHash(resource: VideoLibraryMediaResour
     }
 }
 
+private final class ConvertedGifFile: MediaResourceDataFetchCopyLocalItem {
+    private let source: URL
+
+    init(path: String) {
+        self.source = URL(fileURLWithPath: path)
+    }
+
+    deinit {
+        try? FileManager.default.removeItem(at: self.source)
+    }
+
+    func copyTo(url: URL) -> Bool {
+        return (try? FileManager.default.moveItem(at: self.source, to: url)) != nil
+    }
+}
+
 public func fetchLocalFileGifMediaResource(resource: LocalFileGifMediaResource) -> Signal<MediaResourceDataFetchResult, MediaResourceDataFetchError> {
-    return Signal { subscriber in
+    return Signal<MediaResourceDataFetchResult, MediaResourceDataFetchError> { subscriber in
         subscriber.putNext(.reset)
-        
-        let disposable = MetaDisposable()
-        if let data = try? Data(contentsOf: URL(fileURLWithPath: resource.path), options: Data.ReadingOptions.mappedIfSafe) {
-            let signal = TGGifConverter.convertGif(toMp4: data)
-            let signalDisposable = signal.start(next: { next in
-                if let result = next as? NSDictionary, let path = result["path"] as? String {
-                    var value = stat()
-                    if stat(path, &value) == 0 {
-                        subscriber.putNext(.moveLocalFile(path: path))
-                        /*if let data = try? Data(contentsOf: result.fileURL, options: [.mappedRead]) {
-                         var range: Range<Int>?
-                         let _ = updatedSize.modify { updatedSize in
-                         range = updatedSize ..< Int(value.st_size)
-                         return Int(value.st_size)
-                         }
-                         //print("finish size = \(Int(value.st_size)), range: \(range!)")
-                         subscriber.putNext(.dataPart(resourceOffset: range!.lowerBound, data: data, range: range!, complete: false))
-                         subscriber.putNext(.replaceHeader(data: data, range: 0 ..< 1024))
-                         subscriber.putNext(.dataPart(resourceOffset: 0, data: Data(), range: 0 ..< 0, complete: true))
-                         }*/
-                    }
-                    subscriber.putCompletion()
-                }
-            }, error: { _ in
-            }, completed: nil)
-            
-            disposable.set(ActionDisposable {
-                signalDisposable?.dispose()
-            })
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: resource.path), options: .mappedIfSafe), !data.isEmpty else {
+            subscriber.putError(.generic)
+            return EmptyDisposable
         }
-        
+        let finished = Atomic<Bool>(value: false)
+        let fail = {
+            if !finished.swap(true) {
+                subscriber.putError(.generic)
+            }
+        }
+        let disposable = TGGifConverter.convertGif(toMp4: data).start(next: { value in
+            guard let result = value as? NSDictionary, let path = result["path"] as? String, !path.isEmpty else {
+                fail()
+                return
+            }
+            let file = ConvertedGifFile(path: path)
+            guard let size = try? URL(fileURLWithPath: path).resourceValues(forKeys: [.fileSizeKey]).fileSize, size > 0 else {
+                fail()
+                return
+            }
+            if !finished.swap(true) {
+                subscriber.putNext(.copyLocalItem(file))
+                subscriber.putCompletion()
+            }
+        }, error: { _ in fail() }, completed: fail)
         return ActionDisposable {
-            disposable.dispose()
+            disposable?.dispose()
         }
     }
+    |> runOn(Queue.concurrentDefaultQueue())
 }
 
 private extension MediaQualityPreset {
