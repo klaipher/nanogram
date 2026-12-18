@@ -49,7 +49,7 @@
     metrics->_widescreenWidth = widescreenWidth;
     
     CGSize itemSize = TGPhotoThumbnailSizeForCurrentScreen();
-    if ([UIScreen mainScreen].scale >= 2.0f - FLT_EPSILON)
+    if (TGCurrentDisplay().scale >= 2.0f - FLT_EPSILON)
     {
         if (widescreenWidth >= 852.0f - FLT_EPSILON)
         {

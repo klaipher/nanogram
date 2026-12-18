@@ -1,4 +1,5 @@
 #import <LegacyComponents/TGMediaPickerCell.h>
+#import "TGImageRenderer.h"
 #import "LegacyComponentsInternal.h"
 #import <LegacyComponents/TGImageView.h>
 
@@ -195,17 +196,13 @@
             }
         }
         
-        UIGraphicsBeginImageContextWithOptions(CGSizeMake(self.frame.size.width, self.frame.size.height), true, 0.0f);
-        CGContextRef context = UIGraphicsGetCurrentContext();
-        CGContextScaleCTM(context, scale, scale);
-        [self.imageView.image drawInRect:CGRectMake((scaledBoundsSize.width - self.imageView.image.size.width) / 2,
-                                                    (scaledBoundsSize.height - self.imageView.image.size.height) / 2,
-                                                    self.imageView.image.size.width,
-                                                    self.imageView.image.size.height)];
-        UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
-        UIGraphicsEndImageContext();
-        
-        return image;
+        return TGRenderImage(self.frame.size, YES, self.traitCollection.displayScale, ^(CGContextRef context) {
+            CGContextScaleCTM(context, scale, scale);
+            [self.imageView.image drawInRect:CGRectMake((scaledBoundsSize.width - self.imageView.image.size.width) / 2,
+                                                        (scaledBoundsSize.height - self.imageView.image.size.height) / 2,
+                                                        self.imageView.image.size.width,
+                                                        self.imageView.image.size.height)];
+        });
     }
     
     return self.imageView.image;

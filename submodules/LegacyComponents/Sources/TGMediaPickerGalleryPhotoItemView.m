@@ -1,4 +1,5 @@
 #import <LegacyComponents/LegacyComponents.h>
+#import "TGImageRenderer.h"
 #import "TGMediaPickerGalleryPhotoItemView.h"
 
 #import "LegacyComponentsInternal.h"
@@ -563,26 +564,22 @@ static TGMediaLivePhotoMode TGMediaPickerGalleryResolvedLivePhotoMode(TGMediaEdi
     CGFloat paintingRatio = _paintingSourceImage.size.width / originalSize.width;
     CGSize rotatedContentSize = TGRotatedContentSize(_paintingSourceImage.size, rotation);
     
-    UIGraphicsBeginImageContextWithOptions(size, false, 0.0f);
-    CGContextRef context = UIGraphicsGetCurrentContext();
-    CGContextClearRect(context, CGRectMake(0.0f, 0.0f, size.width, size.height));
-    
-    CGAffineTransform transform = CGAffineTransformIdentity;
-    transform = CGAffineTransformTranslate(transform, size.width / 2.0f, size.height / 2.0f);
-    transform = CGAffineTransformScale(transform, scale, scale);
-    transform = CGAffineTransformRotate(transform, TGRotationForOrientation(orientation));
-    transform = CGAffineTransformTranslate(transform, (rotatedContentSize.width / 2.0f - CGRectGetMidX(cropRect) * paintingRatio), (rotatedContentSize.height / 2.0f - CGRectGetMidY(cropRect) * paintingRatio));
-    transform = CGAffineTransformRotate(transform, rotation);
-    CGContextConcatCTM(context, transform);
-    
-    if (mirrored)
-        CGContextScaleCTM(context, -1.0f, 1.0f);
-    
-    [_paintingSourceImage drawAtPoint:CGPointMake(-_paintingSourceImage.size.width / 2.0f, -_paintingSourceImage.size.height / 2.0f)];
-    
-    UIImage *result = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    return result;
+    return TGRenderImage(size, NO, self.traitCollection.displayScale, ^(CGContextRef context) {
+        CGContextClearRect(context, CGRectMake(0.0f, 0.0f, size.width, size.height));
+
+        CGAffineTransform transform = CGAffineTransformIdentity;
+        transform = CGAffineTransformTranslate(transform, size.width / 2.0f, size.height / 2.0f);
+        transform = CGAffineTransformScale(transform, scale, scale);
+        transform = CGAffineTransformRotate(transform, TGRotationForOrientation(orientation));
+        transform = CGAffineTransformTranslate(transform, (rotatedContentSize.width / 2.0f - CGRectGetMidX(cropRect) * paintingRatio), (rotatedContentSize.height / 2.0f - CGRectGetMidY(cropRect) * paintingRatio));
+        transform = CGAffineTransformRotate(transform, rotation);
+        CGContextConcatCTM(context, transform);
+
+        if (mirrored)
+            CGContextScaleCTM(context, -1.0f, 1.0f);
+
+        [self->_paintingSourceImage drawAtPoint:CGPointMake(-self->_paintingSourceImage.size.width / 2.0f, -self->_paintingSourceImage.size.height / 2.0f)];
+    });
 }
 
 - (void)layoutEditedSubviews

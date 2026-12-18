@@ -289,12 +289,15 @@
     NSTimeInterval duration = notification.userInfo[UIKeyboardAnimationDurationUserInfoKey] == nil ? 0.3 : [notification.userInfo[UIKeyboardAnimationDurationUserInfoKey] doubleValue];
     int curve = [notification.userInfo[UIKeyboardAnimationCurveUserInfoKey] intValue];
     CGRect screenKeyboardFrame = [notification.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue];
-    CGRect keyboardFrame = [parentView convertRect:screenKeyboardFrame fromView:nil];
-    
-    CGFloat keyboardHeight = (keyboardFrame.size.height <= FLT_EPSILON || keyboardFrame.size.width <= FLT_EPSILON) ? 0.0f : (parentView.frame.size.height - keyboardFrame.origin.y);
-    keyboardHeight = MAX(keyboardHeight, 0.0f);
-    
-    if (CGRectGetMaxY(keyboardFrame) < [UIScreen mainScreen].bounds.size.height || keyboardHeight < 20.0f) {
+    UIWindowScene *scene = parentView.window.windowScene;
+    UIScreen *screen = [notification.object isKindOfClass:[UIScreen class]] ? notification.object : scene.screen;
+    if (scene != nil && screen != scene.screen) {
+        return;
+    }
+    CGRect keyboardFrame = screen != nil ? [parentView convertRect:screenKeyboardFrame fromCoordinateSpace:screen.coordinateSpace] : [parentView convertRect:screenKeyboardFrame fromView:nil];
+    CGRect overlap = CGRectIntersection(parentView.bounds, keyboardFrame);
+    CGFloat keyboardHeight = CGRectIsEmpty(overlap) ? 0.0f : CGRectGetHeight(overlap);
+    if (CGRectGetMaxY(keyboardFrame) < CGRectGetMaxY(parentView.bounds) || keyboardHeight < 20.0f) {
         keyboardHeight = 0.0f;
     }
     
@@ -304,7 +307,8 @@
     CGRect containerFrame = [self _inputPanelContainerFrameForFrame:frame edgeInsets:edgeInsets];
 
     _keyboardHeight = keyboardHeight;
-    if (!UIInterfaceOrientationIsPortrait([[LegacyComponentsGlobals provider] applicationStatusBarOrientation]) && !TGIsPad()) {
+    UIInterfaceOrientation orientation = scene != nil ? scene.effectiveGeometry.interfaceOrientation : self.interfaceOrientation;
+    if (!UIInterfaceOrientationIsPortrait(orientation) && !TGIsPad()) {
         if (usesContainerLayout)
             _inputPanelView.frame = containerFrame;
         return;

@@ -1,4 +1,5 @@
 #import <LegacyComponents/LegacyComponents.h>
+#import "TGImageRenderer.h"
 #import <LegacyComponents/TGMediaPickerGalleryVideoItemView.h>
 
 #import "LegacyComponentsInternal.h"
@@ -196,12 +197,10 @@
         static dispatch_once_t onceToken;
         dispatch_once(&onceToken, ^
         {
-            UIGraphicsBeginImageContextWithOptions(CGSizeMake(circleDiameter, circleDiameter), false, 0.0f);
-            CGContextRef context = UIGraphicsGetCurrentContext();
-            CGContextSetFillColorWithColor(context, UIColorRGBA(0x000000, 0.4f).CGColor);
-            CGContextFillEllipseInRect(context, CGRectMake(0.0f, 0.0f, circleDiameter, circleDiameter));
-            highlightImage = UIGraphicsGetImageFromCurrentImageContext();
-            UIGraphicsEndImageContext();
+            highlightImage = TGRenderImage(CGSizeMake(circleDiameter, circleDiameter), NO, 0, ^(CGContextRef context) {
+                CGContextSetFillColorWithColor(context, UIColorRGBA(0x000000, 0.4f).CGColor);
+                CGContextFillEllipseInRect(context, CGRectMake(0.0f, 0.0f, circleDiameter, circleDiameter));
+            });
         });
         
         _actionButton.highlightImage = highlightImage;
@@ -949,87 +948,74 @@
     return _coverScrubberView.value;
 }
 
+- (AVAssetImageGenerator *)videoFrameGenerator
+{
+    AVAsset *asset = _player.currentItem.asset;
+    if (asset == nil) {
+        return nil;
+    }
+    AVAssetImageGenerator *generator = [[AVAssetImageGenerator alloc] initWithAsset:asset];
+    generator.appliesPreferredTrackTransform = true;
+    generator.maximumSize = TGFitSize(_videoDimensions, CGSizeMake(1280.0f, 1280.0f));
+    generator.requestedTimeToleranceAfter = kCMTimeZero;
+    generator.requestedTimeToleranceBefore = kCMTimeZero;
+    return generator;
+}
+
 - (UIImage *)screenImage
 {
-    if (_videoView != nil)
-    {
-        if (_lastRenderedScreenImage != nil)
-            return _lastRenderedScreenImage;
-        
-        UIImage *image = nil;
-        
-        UIGraphicsBeginImageContextWithOptions(_videoView.bounds.size, true, [UIScreen mainScreen].scale);
-        AVAssetImageGenerator *generator = [[AVAssetImageGenerator alloc] initWithAsset:_player.currentItem.asset];
-        generator.appliesPreferredTrackTransform = true;
-        generator.maximumSize = TGFitSize(_videoDimensions, CGSizeMake(1280.0f, 1280.0f));
-        generator.requestedTimeToleranceAfter = kCMTimeZero;
-        generator.requestedTimeToleranceBefore = kCMTimeZero;
-        CGImageRef imageRef = [generator copyCGImageAtTime:_player.currentTime actualTime:nil error:NULL];
-        image = [UIImage imageWithCGImage:imageRef];
-        CGImageRelease(imageRef);
-
-        return image;
-    }
-    else
-    {
+    if (_videoView == nil) {
         return _imageView.image;
     }
+    if (_lastRenderedScreenImage != nil) {
+        return _lastRenderedScreenImage;
+    }
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations" // screenImage and transitionImage must return the exact current frame synchronously.
+    CGImageRef imageRef = [[self videoFrameGenerator] copyCGImageAtTime:_player.currentTime actualTime:NULL error:NULL];
+#pragma clang diagnostic pop
+    if (imageRef == NULL) {
+        return nil;
+    }
+    UIImage *image = [UIImage imageWithCGImage:imageRef];
+    CGImageRelease(imageRef);
+    return image;
 }
 
 - (UIImage *)transitionImage
 {
-    UIGraphicsBeginImageContextWithOptions(_playerWrapperView.bounds.size, true, 0.0f);
-
     _lastRenderedScreenImage = nil;
-    
-    if (_videoView == nil || CMTimeCompare(_player.currentTime, kCMTimeZero) == 0)
-    {
-        [_playerWrapperView.layer renderInContext:UIGraphicsGetCurrentContext()];
+    CGSize size = _playerWrapperView.bounds.size;
+    CGFloat displayScale = _playerWrapperView.traitCollection.displayScale;
+    UIImage *renderedImage = nil;
+    if (_videoView != nil && CMTimeCompare(_player.currentTime, kCMTimeZero) != 0) {
+        renderedImage = [self screenImage];
     }
-    else
-    {
-        AVAssetImageGenerator *generator = [[AVAssetImageGenerator alloc] initWithAsset:_player.currentItem.asset];
-        generator.appliesPreferredTrackTransform = true;
-        generator.maximumSize = TGFitSize(_videoDimensions, CGSizeMake(1280.0f, 1280.0f));
-        generator.requestedTimeToleranceAfter = kCMTimeZero;
-        generator.requestedTimeToleranceBefore = kCMTimeZero;
-        CGImageRef imageRef = [generator copyCGImageAtTime:_player.currentTime actualTime:nil error:NULL];
-        
-        TGVideoEditAdjustments *adjustments = (TGVideoEditAdjustments *)[self.item.editingContext adjustmentsForItem:self.item.editableMediaItem];
-        
-        UIImage *renderedImage = [UIImage imageWithCGImage:imageRef];
-        CGImageRelease(imageRef);
-        
-        if (adjustments.toolsApplied) {
-            renderedImage = [PGPhotoEditor resultImageForImage:renderedImage adjustments:adjustments];
-        }
-        _lastRenderedScreenImage = renderedImage;
-         
-        CGSize originalSize = _videoDimensions;
-        CGRect cropRect = CGRectMake(0, 0, _videoDimensions.width, _videoDimensions.height);
-        UIImageOrientation cropOrientation = UIImageOrientationUp;
-        __unused bool cropMirrored = false;
-        if (adjustments != nil)
-        {
-            cropRect = adjustments.cropRect;
-            cropOrientation = adjustments.cropOrientation;
-            cropMirrored = adjustments.cropMirrored;
-        }
-        
-        CGContextConcatCTM(UIGraphicsGetCurrentContext(), TGVideoCropTransformForOrientation(cropOrientation, _playerWrapperView.bounds.size, false));
-
-        CGFloat ratio = TGOrientationIsSideward(cropOrientation, NULL) ? _playerWrapperView.bounds.size.width / cropRect.size.height : _playerWrapperView.bounds.size.width / cropRect.size.width;
-
-        CGRect drawRect = CGRectMake(-cropRect.origin.x * ratio, -cropRect.origin.y * ratio, originalSize.width * ratio, originalSize.height * ratio);
-        [_lastRenderedScreenImage drawInRect:drawRect];
-                
-        if (_paintingImageView.image != nil)
-            [_paintingImageView.image drawInRect:drawRect];
+    if (renderedImage == nil) {
+        return TGRenderImage(size, YES, displayScale, ^(CGContextRef context) {
+            [self->_playerWrapperView.layer renderInContext:context];
+        });
     }
 
-    UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    return image;
+    TGVideoEditAdjustments *adjustments = (TGVideoEditAdjustments *)[self.item.editingContext adjustmentsForItem:self.item.editableMediaItem];
+    if (adjustments.toolsApplied) {
+        renderedImage = [PGPhotoEditor resultImageForImage:renderedImage adjustments:adjustments] ?: renderedImage;
+    }
+    _lastRenderedScreenImage = renderedImage;
+    CGSize originalSize = _videoDimensions;
+    CGRect cropRect = adjustments != nil ? adjustments.cropRect : (CGRect){CGPointZero, originalSize};
+    UIImageOrientation orientation = adjustments != nil ? adjustments.cropOrientation : UIImageOrientationUp;
+    CGFloat cropWidth = TGOrientationIsSideward(orientation, NULL) ? cropRect.size.height : cropRect.size.width;
+    if (!(cropWidth > 0.0)) {
+        return renderedImage;
+    }
+    CGFloat ratio = size.width / cropWidth;
+    CGRect drawRect = CGRectMake(-cropRect.origin.x * ratio, -cropRect.origin.y * ratio, originalSize.width * ratio, originalSize.height * ratio);
+    return TGRenderImage(size, YES, displayScale, ^(CGContextRef context) {
+        CGContextConcatCTM(context, TGVideoCropTransformForOrientation(orientation, size, false));
+        [renderedImage drawInRect:drawRect];
+        [self->_paintingImageView.image drawInRect:drawRect];
+    });
 }
 
 - (CGRect)editorTransitionViewRect
@@ -1610,40 +1596,38 @@
     {
         if (fabs(_scrubberView.trimStartValue - adjustments.trimStartValue) > DBL_EPSILON)
         {
+            AVAssetImageGenerator *generator = [self videoFrameGenerator];
+            CMTime frameTime = _player.currentTime;
+            NSTimeInterval trimStart = _scrubberView.trimStartValue;
             UIImage *paintingImage = _paintingImageView.image;
-            
-            [[SQueue concurrentDefaultQueue] dispatch:^
-            {
-                AVAssetImageGenerator *generator = [[AVAssetImageGenerator alloc] initWithAsset:_player.currentItem.asset];
-                generator.appliesPreferredTrackTransform = true;
-                generator.maximumSize = TGFitSize(_videoDimensions, CGSizeMake(1280.0f, 1280.0f));
-                generator.requestedTimeToleranceAfter = kCMTimeZero;
-                generator.requestedTimeToleranceBefore = kCMTimeZero;
-                CGImageRef imageRef = [generator copyCGImageAtTime:_player.currentTime actualTime:nil error:NULL];
+            TGMediaEditingContext *editingContext = self.item.editingContext;
+            id<TGMediaEditableItem> editableItem = self.item.editableMediaItem;
+            CGSize thumbnailSize = TGPhotoThumbnailSizeForCurrentScreen();
+            thumbnailSize.width = CGCeil(thumbnailSize.width);
+            thumbnailSize.height = CGCeil(thumbnailSize.height);
+            CGSize fillSize = TGScaleToFillSize(_videoDimensions, thumbnailSize);
+            CGFloat displayScale = self.traitCollection.displayScale;
+            [generator generateCGImageAsynchronouslyForTime:frameTime completionHandler:^(CGImageRef imageRef, __unused CMTime actualTime, __unused NSError *error) {
+                if (imageRef == NULL) {
+                    return;
+                }
                 UIImage *image = [UIImage imageWithCGImage:imageRef];
-                CGImageRelease(imageRef);
-                
-                CGSize thumbnailSize = TGPhotoThumbnailSizeForCurrentScreen();
-                thumbnailSize.width = CGCeil(thumbnailSize.width);
-                thumbnailSize.height = CGCeil(thumbnailSize.height);
-                
-                CGSize fillSize = TGScaleToFillSize(_videoDimensions, thumbnailSize);
-                
-                UIImage *thumbnailImage = nil;
-                
-                UIGraphicsBeginImageContextWithOptions(fillSize, true, 0.0f);
-                CGContextRef context = UIGraphicsGetCurrentContext();
-                CGContextSetInterpolationQuality(context, kCGInterpolationMedium);
-                
-                [image drawInRect:CGRectMake(0, 0, fillSize.width, fillSize.height)];
-                
-                if (paintingImage != nil)
-                    [paintingImage drawInRect:CGRectMake(0, 0, fillSize.width, fillSize.height)];
-                
-                thumbnailImage = UIGraphicsGetImageFromCurrentImageContext();
-                UIGraphicsEndImageContext();
-                
-                [self.item.editingContext setImage:image thumbnailImage:thumbnailImage forItem:self.item.editableMediaItem synchronous:true];
+                [[SQueue concurrentDefaultQueue] dispatch:^{
+                    UIImage *thumbnailImage = TGRenderImage(fillSize, YES, displayScale, ^(CGContextRef context) {
+                        CGContextSetInterpolationQuality(context, kCGInterpolationMedium);
+                        [image drawInRect:CGRectMake(0, 0, fillSize.width, fillSize.height)];
+                        [paintingImage drawInRect:CGRectMake(0, 0, fillSize.width, fillSize.height)];
+                    });
+                    if (thumbnailImage == nil) {
+                        return;
+                    }
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        TGVideoEditAdjustments *current = (TGVideoEditAdjustments *)[editingContext adjustmentsForItem:editableItem];
+                        if ([current isKindOfClass:[TGVideoEditAdjustments class]] && fabs(current.trimStartValue - trimStart) <= DBL_EPSILON) {
+                            [editingContext setImage:image thumbnailImage:thumbnailImage forItem:editableItem synchronous:false];
+                        }
+                    });
+                }];
             }];
         }
         else if (_scrubberView.trimStartValue < DBL_EPSILON)

@@ -1,4 +1,5 @@
 #import "TGMediaPickerPhotoStripView.h"
+#import "TGImageRenderer.h"
 
 #import "LegacyComponentsInternal.h"
 #import <LegacyComponents/TGImageUtils.h>
@@ -42,14 +43,12 @@
         static dispatch_once_t onceToken;
         dispatch_once(&onceToken, ^
         {
-            UIGraphicsBeginImageContextWithOptions(CGSizeMake(6, 6), false, 0.0f);
-            CGContextRef context = UIGraphicsGetCurrentContext();
-            CGContextSetFillColorWithColor(context, [TGPhotoEditorInterfaceAssets selectedImagesPanelBackgroundColor].CGColor);
+            background = [TGRenderImage(CGSizeMake(6, 6), NO, 0, ^(CGContextRef context) {
+                CGContextSetFillColorWithColor(context, [TGPhotoEditorInterfaceAssets selectedImagesPanelBackgroundColor].CGColor);
 
-            UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, 6, 6) cornerRadius:2];
-            [path fill];
-            background = [UIGraphicsGetImageFromCurrentImageContext() resizableImageWithCapInsets:UIEdgeInsetsMake(3, 3, 3, 3)];
-            UIGraphicsEndImageContext();
+                UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, 6, 6) cornerRadius:2];
+                [path fill];
+            }) resizableImageWithCapInsets:UIEdgeInsetsMake(3, 3, 3, 3)];
         });
         
         _wrapperView = [[UIView alloc] initWithFrame:self.bounds];

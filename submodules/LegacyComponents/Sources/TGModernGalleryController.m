@@ -28,20 +28,12 @@
 
 #define TGModernGalleryItemPadding 20.0f
 
-static void adjustFrameRate(CAAnimation *animation) {
-    if (@available(iOS 15.0, *)) {
-        float maxFps = [UIScreen mainScreen].maximumFramesPerSecond;
-        if (maxFps > 61.0f) {
-            float preferredFps = maxFps;
-            if ([animation isKindOfClass:[CABasicAnimation class]]) {
-                CABasicAnimation *basicAnimation = (CABasicAnimation *)animation;
-                if ([basicAnimation.keyPath isEqualToString:@"opacity"]) {
-                    preferredFps = 60.0f;
-                }
-            }
-            animation.preferredFrameRateRange = CAFrameRateRangeMake(30.0, preferredFps, maxFps);
-        }
+static void adjustFrameRate(CAAnimation *animation, UIView *view) {
+    CGFloat maximum = view.window.windowScene.screen.maximumFramesPerSecond;
+    if (maximum <= 61 || ([animation isKindOfClass:[CABasicAnimation class]] && [((CABasicAnimation *)animation).keyPath isEqualToString:@"opacity"])) {
+        return;
     }
+    animation.preferredFrameRateRange = CAFrameRateRangeMake(30, maximum, maximum);
 }
 
 static bool TGModernGalleryViewHasFirstResponder(UIView *view) {
@@ -941,7 +933,7 @@ static CGFloat transformRotation(CGAffineTransform transform)
     positionAnimation.removedOnCompletion = true;
     positionAnimation.fillMode = kCAFillModeForwards;
     positionAnimation.durationFactor = durationFactor;
-    adjustFrameRate(positionAnimation);
+    adjustFrameRate(positionAnimation, view);
     TGAnimationBlockDelegate *delegate = [[TGAnimationBlockDelegate alloc] initWithLayer:view.layer];
     delegate.completion = ^(BOOL finished)
     {
@@ -964,7 +956,7 @@ static CGFloat transformRotation(CGAffineTransform transform)
         scaleAnimation.removedOnCompletion = true;
         scaleAnimation.fillMode = kCAFillModeForwards;
         scaleAnimation.durationFactor = durationFactor;
-        adjustFrameRate(scaleAnimation);
+        adjustFrameRate(scaleAnimation, view);
         [view.layer addAnimation:scaleAnimation forKey:@"transform.scale.x"];
     }
     {
@@ -976,7 +968,7 @@ static CGFloat transformRotation(CGAffineTransform transform)
         scaleAnimation.removedOnCompletion = true;
         scaleAnimation.fillMode = kCAFillModeForwards;
         scaleAnimation.durationFactor = durationFactor;
-        adjustFrameRate(scaleAnimation);
+        adjustFrameRate(scaleAnimation, view);
         [view.layer addAnimation:scaleAnimation forKey:@"transform.scale.y"];
     }
     
