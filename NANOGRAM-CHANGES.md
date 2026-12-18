@@ -8,6 +8,23 @@ History of builds: [CHANGELOG.md](CHANGELOG.md). Last checked against `git diff 
 This file is a first version assembled from docs/local-development.md, CHANGELOG.md and the former CLAUDE.md. Entries
 marked (check) were not re-verified against the code; correct them on the next change in that area.
 
+### Live frame delivery, GIF registration and editor audio
+- Call conversion checks plane lengths, stride, chroma rounding, destination dimensions
+  and the libyuv return value. The display-layer stream path uses the same bounded pool
+  policy as the Metal path, one pending frame and ImmediateVideoRenderer. Keep the iOS 26
+  renderer fallback while the receiver API requires iOS 27 (36d8e8696, 93563a580).
+- Each GIF tile registration owns its decoder lifetime. Apply thumbnail generations in order
+  before updating NSCache, and stop idle display callbacks after draining queued frames
+  (a86f5a167).
+- MediaEditor coalesces gain changes for the first real audio track, preserves user mute,
+  and cancels replacement requests. A waveform uses one UInt16 magnitude per PCM block,
+  preserving the magnitude of Int16.min (d059666ed, 1459d0780). Video stickers use the same
+  30 fps ceiling as other capture modes without reading the source frame rate (ba50b02d7).
+- When syncing, run CallI420FrameTests, CallFrameDeliveryTests, ImmediateVideoRendererTests,
+  GifTargetStateTests, GifThumbnailCacheTests, EditorWaveformTests, EditorPlaybackMixTests
+  and tools/dev/source-guards/test_camera_recording.py. Check PiP after backgrounding,
+  rapid GIF reuse, muted collage playback and waveform replacement on a device.
+
 ### Local follow-up after 1440
 - What: use view or window scale, load media asynchronously, validate imported files, refresh
   biometric state and handle missing camera frames. End obsolete placeholder work and only

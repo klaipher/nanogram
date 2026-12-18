@@ -4,6 +4,18 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- Calls and live streams (36d8e8696, 93563a580). Validate the three I420 planes and conversion
+  result before presentation. Stream views keep the newest pending frame, reuse a bounded
+  pixel buffer pool and use ImmediateVideoRenderer on iOS 26 and 27.
+- GIF grid (a86f5a167). A registration owns its queued frames and reader. Idle tiles do not
+  request display ticks. Failed readers release their slots, and cancelled or superseded
+  thumbnail draws cannot overwrite the active tile's cached result.
+- Editor audio (d059666ed, 1459d0780). Load a real track ID once per player, gate playback
+  gain until the mix is ready and preserve explicit mute. Decode signed PCM to unsigned
+  waveform peaks. Replace pending waveform and Photos requests when the source changes.
+- Video sticker recording (ba50b02d7). Remove the obsolete source-rate query and preference.
+  The camera still negotiates a supported rate with a 30 fps ceiling.
+
 - Follow-up to TestFlight 1440, local branch only. Limit full GIF downloads to the visible
   intersection of both clips and the scroll view (7ba8e135f). Dispose cancelled placeholder
   rendering, detach final portals and clear the mask when its owner dies (27972b4dc, f33b1eaf8).
