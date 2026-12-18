@@ -192,7 +192,9 @@ final class DebugControllerEntriesTests: XCTestCase {
     /// The back-swipe preparation switch (148) was retired on 2026-12-01: the preparation always runs.
     func testPerformanceSectionHoldsTheHitchLog() {
         let header = DebugControllerEntry.performanceHeader(defaultPresentationTheme)
-        let all = self.entries(isMainApp: true, isDevAccount: false, engineKind: nil, settings: .defaultSettings)
+        var settings = ExperimentalUISettings.defaultSettings
+        settings.stickerRendererMode = .gpuLarge
+        let all = self.entries(isMainApp: true, isDevAccount: false, engineKind: nil, settings: settings)
         XCTAssertEqual(all.filter { $0.section == header.section }.map(\.stableId), [137, 143, 183, 184, 185, 186, 187, 188])
         XCTAssertEqual(all.filter { $0.section == header.section }.map(\.stableId), [header.stableId, DebugControllerEntry.frameHitchLog(false).stableId, DebugControllerEntry.stickerClock(.displayLink).stableId, DebugControllerEntry.stickerSurfaceContents(true).stableId, DebugControllerEntry.videoStickerHardwareVP9(true).stableId, DebugControllerEntry.gifHardwareDecode(true).stableId, DebugControllerEntry.stickerMetalSurfaceOutput(false).stableId, DebugControllerEntry.stickerMetalInt16Coefficients(false).stableId])
         XCTAssertFalse(all.contains(where: { $0.stableId == 148 }), "the retired back-swipe switch's id is not reused")
@@ -215,13 +217,64 @@ final class DebugControllerEntriesTests: XCTestCase {
     /// The render-strategy switches (2026-12-17) are in the main app's performance section, and "Stickers: renderer" stays in
     /// the experiments section.
     func testRenderStrategySwitchesAreShownInTheMainApp() {
-        let main = self.entries(isMainApp: true, isDevAccount: false, engineKind: "mtproto", settings: .defaultSettings)
+        var settings = ExperimentalUISettings.defaultSettings
+        settings.stickerRendererMode = .gpuAll
+        let main = self.entries(isMainApp: true, isDevAccount: false, engineKind: "mtproto", settings: settings)
         let ids = Set(main.map(\.stableId))
-        for entry: DebugControllerEntry in [.stickerRendererMode(.cpu), .stickerClock(.displayLink), .stickerSurfaceContents(true), .videoStickerHardwareVP9(true), .gifHardwareDecode(true), .stickerMetalSurfaceOutput(false), .stickerMetalInt16Coefficients(false)] {
+        for entry: DebugControllerEntry in [.stickerRendererMode(.gpuAll), .stickerClock(.displayLink), .stickerSurfaceContents(true), .videoStickerHardwareVP9(true), .gifHardwareDecode(true), .stickerMetalSurfaceOutput(false), .stickerMetalInt16Coefficients(false)] {
             XCTAssertTrue(ids.contains(entry.stableId), "\(entry)")
         }
         let extension_ = Set(self.entries(isMainApp: false, isDevAccount: false, engineKind: "mtproto", settings: .defaultSettings).map(\.stableId))
         XCTAssertFalse(extension_.contains(DebugControllerEntry.stickerClock(.displayLink).stableId))
+    }
+
+    func testSwitchingRendererRestoresStoredMetalOptions() {
+        var settings = ExperimentalUISettings.defaultSettings
+        settings.stickerMetalSurfaceOutput = true
+        settings.stickerMetalInt16Coefficients = false
+        let section = DebugControllerEntry.performanceHeader(defaultPresentationTheme).section
+        for mode in [ExperimentalUISettings.StickerRendererMode.cpu, .gpuLarge, .cpu, .gpuAll] {
+            settings.stickerRendererMode = mode
+            let rows = self.entries(isMainApp: true, isDevAccount: false, engineKind: "mtproto", settings: settings)
+            let ids = rows.filter { $0.section == section }.map(\.stableId)
+            XCTAssertTrue(rows.contains(.stickerRendererMode(mode)))
+            if mode == .cpu {
+                XCTAssertEqual(ids, [137, 143, 183, 184, 185, 186])
+            } else {
+                XCTAssertEqual(ids, [137, 143, 183, 184, 185, 186, 187, 188])
+                XCTAssertTrue(rows.contains(.stickerMetalSurfaceOutput(true)))
+                XCTAssertTrue(rows.contains(.stickerMetalInt16Coefficients(false)))
+            }
+        }
+    }
+
+    func testCloseFocusFollowsTheEffectiveCameraAndRestoresItsValue() {
+        var settings = ExperimentalUISettings.defaultSettings
+        settings.videoMessageCloseFocus = false
+        var environment = DebugControllerEntriesEnvironment(isMainApp: true, hasAccount: true, isDevAccount: false, modernVideoMessagePipelineKilled: false, networkEngineKind: "mtproto", useBetaFeatures: false)
+        func rows() -> [DebugControllerEntry] {
+            return debugControllerEntries(environment: environment, theme: defaultPresentationTheme, loggingSettings: .defaultSettings, experimentalSettings: settings, networkSettings: nil, networkEngineSettings: .defaultSettings)
+        }
+        let focusId = DebugControllerEntry.videoMessageCloseFocus(false).stableId
+        settings.videoMessageCameraMode = .legacy
+        XCTAssertFalse(rows().contains(where: { $0.stableId == focusId }))
+        settings.videoMessageCameraMode = .hdBilinear
+        settings.useModernVideoMessagePipeline = false
+        XCTAssertFalse(rows().contains(where: { $0.stableId == focusId }))
+        settings.useModernVideoMessagePipeline = nil
+        environment.modernVideoMessagePipelineKilled = true
+        XCTAssertFalse(rows().contains(where: { $0.stableId == focusId }))
+        environment.modernVideoMessagePipelineKilled = false
+        XCTAssertTrue(rows().contains(.videoMessageCloseFocus(false)))
+    }
+
+    func testNetworkOverridesRequireAnAccount() {
+        for kind in [nil, "mtproto", "rust"] as [String?] {
+            let rows = self.entries(isMainApp: true, isDevAccount: false, engineKind: kind, settings: .defaultSettings)
+            XCTAssertEqual(rows.contains(.enableNetworkFramework(false)), kind != nil)
+            XCTAssertEqual(rows.contains(.enableNetworkExperiments(true)), kind != nil)
+            XCTAssertTrue(rows.contains(where: { $0.stableId == DebugControllerEntry.rustMTProtoEngine(false).stableId }))
+        }
     }
 
     func testCpuSavingSwitchesAreShown() {

@@ -1530,7 +1530,9 @@ func debugControllerEntries(environment: DebugControllerEntriesEnvironment, them
     entries.append(.respectSystemMicrophone(experimentalSettings.respectSystemMicrophone))
     let useModernVideoMessagePipeline = (experimentalSettings.useModernVideoMessagePipeline ?? !environment.modernVideoMessagePipelineKilled) && experimentalSettings.videoMessageCameraMode != .legacy
     entries.append(.videoMessageCameraMode(useModernVideoMessagePipeline ? experimentalSettings.videoMessageCameraMode : .legacy))
-    entries.append(.videoMessageCloseFocus(experimentalSettings.videoMessageCloseFocus))
+    if useModernVideoMessagePipeline {
+        entries.append(.videoMessageCloseFocus(experimentalSettings.videoMessageCloseFocus))
+    }
     #if DEBUG
     // Debug builds only (App Review 5.6): it crashes the app on purpose when a chat loads slowly.
     entries.append(.crashOnSlowQueries(theme, experimentalSettings.crashOnLongQueries))
@@ -1593,22 +1595,25 @@ func debugControllerEntries(environment: DebugControllerEntriesEnvironment, them
         entries.append(.transcriptionEngine(transcriptionEngine))
         entries.append(.transcriptionEngineInfo)
         
-        // Performance: the frame-hitch log (the other performance switches are always on now, back-swipe preparation since 2026-12-01).
         entries.append(.performanceHeader(theme))
         entries.append(.frameHitchLog(experimentalSettings.frameHitchLog))
         entries.append(.stickerClock(experimentalSettings.stickerClock))
         entries.append(.stickerSurfaceContents(experimentalSettings.stickerSurfaceContents))
         entries.append(.videoStickerHardwareVP9(experimentalSettings.videoStickerHardwareVP9))
         entries.append(.gifHardwareDecode(experimentalSettings.gifHardwareDecode))
-        entries.append(.stickerMetalSurfaceOutput(experimentalSettings.stickerMetalSurfaceOutput))
-        entries.append(.stickerMetalInt16Coefficients(experimentalSettings.stickerMetalInt16Coefficients))
+        if experimentalSettings.stickerRendererMode != .cpu {
+            entries.append(.stickerMetalSurfaceOutput(experimentalSettings.stickerMetalSurfaceOutput))
+            entries.append(.stickerMetalInt16Coefficients(experimentalSettings.stickerMetalInt16Coefficients))
+        }
     }
 
     if isMainApp {
         entries.append(.resetWebViewCache(theme))
 
-        entries.append(.enableNetworkFramework(networkSettings?.useNetworkFramework ?? environment.useBetaFeatures))
-        entries.append(.enableNetworkExperiments(networkSettings?.useExperimentalDownload ?? true))
+        if environment.hasAccount {
+            entries.append(.enableNetworkFramework(networkSettings?.useNetworkFramework ?? environment.useBetaFeatures))
+            entries.append(.enableNetworkExperiments(networkSettings?.useExperimentalDownload ?? true))
+        }
         entries.append(.rustMTProtoEngine(networkEngineSettings.engine == .rust))
         if let networkEngineKind = environment.networkEngineKind {
             // The engine this account actually runs. The switch alone does not say: the factory
