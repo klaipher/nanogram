@@ -45,7 +45,7 @@ typedef enum
 
 @end
 
-@interface TGMenuSheetController () <UIGestureRecognizerDelegate, UIPopoverPresentationControllerDelegate, UIPopoverControllerDelegate>
+@interface TGMenuSheetController () <UIGestureRecognizerDelegate, UIPopoverPresentationControllerDelegate>
 {
     bool _dark;
     
@@ -72,11 +72,6 @@ typedef enum
     
     CGFloat _keyboardOffset;
     id _keyboardWillChangeFrameProxy;
-    
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-    UIPopoverController *_popoverController;
-#pragma clang diagnostic pop
     
     id<LegacyComponentsContext> _context;
 }
@@ -376,20 +371,6 @@ typedef enum
         *rect = self.sourceRect();
 }
 
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-- (void)popoverControllerDidDismissPopover:(UIPopoverController *)__unused popoverController
-{
-    _popoverController = nil;
-}
-
-- (void)popoverController:(UIPopoverController *)__unused popoverController willRepositionPopoverToRect:(inout CGRect *)rect inView:(inout UIView **)__unused view
-{
-    if (self.sourceRect != nil)
-        *rect = self.sourceRect();
-}
-#pragma clang diagnostic pop
-
 #pragma mark -
 
 - (void)_presentPopoverInController:(UIViewController *)controller
@@ -397,53 +378,26 @@ typedef enum
     if (_sourceView == nil && self.barButtonItem == nil)
         return;
     
-    if (iosMajorVersion() >= 8)
+    [controller presentViewController:self animated:false completion:nil];
+    if (self.popoverPresentationController == nil)
+        return;
+
+    UIColor *backgroundColor = self.pallete != nil ? self.pallete.backgroundColor : [UIColor whiteColor];
+    self.popoverPresentationController.backgroundColor = _dark ? UIColorRGB(0x161616) : backgroundColor;
+    self.popoverPresentationController.delegate = self;
+    self.popoverPresentationController.permittedArrowDirections = self.permittedArrowDirections;
+
+    if (self.barButtonItem != nil)
     {
-        [controller presentViewController:self animated:false completion:nil];
-        if (self.popoverPresentationController == nil)
-            return;
-        
-        UIColor *backgroundColor = self.pallete != nil ? self.pallete.backgroundColor : [UIColor whiteColor];
-        self.popoverPresentationController.backgroundColor = _dark ? UIColorRGB(0x161616) : backgroundColor;
-        self.popoverPresentationController.delegate = self;
-        self.popoverPresentationController.permittedArrowDirections = self.permittedArrowDirections;
-        
-        if (self.barButtonItem != nil)
-        {
-            self.popoverPresentationController.barButtonItem = self.barButtonItem;
-        }
-        else
-        {
-            self.popoverPresentationController.sourceView = _sourceView;
-            CGRect sourceRect = _sourceView.bounds;
-            if (self.sourceRect != nil)
-                sourceRect = self.sourceRect();
-            self.popoverPresentationController.sourceRect = sourceRect;
-        }
+        self.popoverPresentationController.barButtonItem = self.barButtonItem;
     }
     else
     {
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-        _popoverController = [[UIPopoverController alloc] initWithContentViewController:self];
-#pragma clang diagnostic pop
-        
-        UIColor *backgroundColor = self.pallete != nil ? self.pallete.backgroundColor : [UIColor whiteColor];
-        if ([_popoverController respondsToSelector:@selector(setBackgroundColor:)])
-            _popoverController.backgroundColor = _dark ? UIColorRGB(0x161616) : backgroundColor;
-        
-        if (self.barButtonItem != nil)
-        {
-            [_popoverController presentPopoverFromBarButtonItem:self.barButtonItem permittedArrowDirections:self.permittedArrowDirections animated:false];
-        }
-        else
-        {
-            CGRect sourceRect = _sourceView.bounds;
-            if (self.sourceRect != nil)
-                sourceRect = self.sourceRect();
-            
-            [_popoverController presentPopoverFromRect:sourceRect inView:self.sourceView permittedArrowDirections:self.permittedArrowDirections animated:false];
-        }
+        self.popoverPresentationController.sourceView = _sourceView;
+        CGRect sourceRect = _sourceView.bounds;
+        if (self.sourceRect != nil)
+            sourceRect = self.sourceRect();
+        self.popoverPresentationController.sourceRect = sourceRect;
     }
 }
 
@@ -631,15 +585,7 @@ typedef enum
             }
         };
         
-        if (_popoverController == nil)
-        {
-            [self.presentingViewController dismissViewControllerAnimated:false completion:dismissedBlock];
-        }
-        else
-        {
-            [_popoverController dismissPopoverAnimated:false];
-            dismissedBlock();
-        }
+        [self.presentingViewController dismissViewControllerAnimated:false completion:dismissedBlock];
     }
 }
 
@@ -1211,4 +1157,3 @@ typedef enum
 }
 
 @end
-

@@ -31,9 +31,6 @@
 #import <LegacyComponents/TGOverlayControllerWindow.h>
 #import <LegacyComponents/TGPhotoEditorSparseView.h>
 
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-
 const NSTimeInterval TGVideoMessageMaximumDuration = 60.0;
 
 typedef enum
@@ -437,6 +434,8 @@ typedef enum
         
         _switchButton = [[TGModernButton alloc] initWithFrame:CGRectMake(0.0f, 0.0f, 44.0f, 44.0f)];
         _switchButton.alpha = 0.0f;
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
         _switchButton.adjustsImageWhenHighlighted = false;
         _switchButton.adjustsImageWhenDisabled = false;
         [_switchButton setImage:switchImage forState:UIControlStateNormal];
@@ -611,9 +610,8 @@ typedef enum
         .x = _circleBandMinX + _circleBandWidth / 2.0f,
         .y = _wrapperView.frame.size.height / 2.0f - _controlsView.frame.size.height
     };
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
     switch (self.interfaceOrientation)
+#pragma clang diagnostic pop
     {
         case UIInterfaceOrientationLandscapeLeft:
             break;
@@ -631,7 +629,6 @@ typedef enum
             targetPosition.y = MAX(minY, targetPosition.y);
             break;
     }
-#pragma clang diagnostic pop
     
     if (TGIsPad()) {
         _circleWrapperView.center = targetPosition;
@@ -976,7 +973,7 @@ typedef enum
 - (void)_seekToPosition:(NSTimeInterval)position
 {
     CMTime targetTime = CMTimeMakeWithSeconds(MIN(position, _duration - 0.1), NSEC_PER_SEC);
-    [_player.currentItem seekToTime:targetTime toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero];
+    [_player.currentItem seekToTime:targetTime toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero completionHandler:nil];
 }
 
 - (void)playerItemDidPlayToEndTime:(NSNotification *)__unused notification
@@ -1100,7 +1097,10 @@ typedef enum
                 AVAssetImageGenerator *imageGenerator = [[AVAssetImageGenerator alloc] initWithAsset:asset];
                 imageGenerator.maximumSize = dimensions;
                 imageGenerator.appliesPreferredTrackTransform = true;
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
                 CGImageRef imageRef = [imageGenerator copyCGImageAtTime:CMTimeMakeWithSeconds(trimStartValue, 24) actualTime:nil error:nil];
+#pragma clang diagnostic pop
                 if (imageRef != nil) {
                     image = [UIImage imageWithCGImage:imageRef];
                     CGImageRelease(imageRef);
@@ -1436,13 +1436,6 @@ static UIImage *startImage = nil;
 
 + (void)requestMicrophoneAccess:(void (^)(bool granted, bool wasNotDetermined))resultBlock
 {
-    if (iosMajorVersion() < 7)
-    {
-        if (resultBlock != nil)
-            resultBlock(true, false);
-        return;
-    }
-    
     bool wasNotDetermined = ([AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio] == AVAuthorizationStatusNotDetermined);
     void (^completion)(BOOL) = ^(BOOL granted)
     {
@@ -1452,10 +1445,7 @@ static UIImage *startImage = nil;
                 resultBlock(granted, wasNotDetermined);
         });
     };
-    if (@available(iOS 17.0, *))
-        [AVAudioApplication requestRecordPermissionWithCompletionHandler:completion];
-    else
-        [[AVAudioSession sharedInstance] requestRecordPermission:completion];
+    [AVAudioApplication requestRecordPermissionWithCompletionHandler:completion];
 }
 
 #pragma mark - Scrubbing
@@ -1653,5 +1643,3 @@ static UIImage *startImage = nil;
 }
 
 @end
-
-#pragma clang diagnostic pop

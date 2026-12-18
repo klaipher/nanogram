@@ -579,13 +579,10 @@ NSString * const TGPhotoCropOriginalAspectRatio = @"original";
                 [strongSelf _updateTabs];
             };
             
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-            if (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad)
+            if ([[UIDevice currentDevice] userInterfaceIdiom] == UIUserInterfaceIdiomPad)
                 setAspectRatioBlock();
             else
                 TGDispatchAfter(0.1f, dispatch_get_main_queue(), setAspectRatioBlock);
-#pragma clang diagnostic pop
         };
         
         NSMutableArray *actions = [[NSMutableArray alloc] init];

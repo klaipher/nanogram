@@ -273,11 +273,8 @@
                 };
             }
             
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-            PHImageRequestID token = [[self imageManager] requestImageDataForAsset:asset.backingAsset options:options resultHandler:^(NSData *imageData, NSString *dataUTI, __unused UIImageOrientation orientation, NSDictionary *info)
+            PHImageRequestID token = [[self imageManager] requestImageDataAndOrientationForAsset:asset.backingAsset options:options resultHandler:^(NSData *imageData, NSString *dataUTI, __unused CGImagePropertyOrientation orientation, NSDictionary *info)
             {
-#pragma clang diagnostic pop
                 bool inCloud = [info[PHImageResultIsInCloudKey] boolValue];
                 if (inCloud && imageData.length == 0)
                 {
@@ -372,7 +369,6 @@
         if (imageProperties != NULL)
         {
             NSDictionary *metadata = (__bridge_transfer NSDictionary *)imageProperties;
-            CFRelease(imageProperties);
             CFRelease(imageSource);
             return metadata;
         }
@@ -389,11 +385,8 @@
         PHImageRequestOptions *options = [[PHImageRequestOptions alloc] init];
         options.networkAccessAllowed = false;
         
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-        PHContentEditingInputRequestID token = [[self imageManager] requestImageDataForAsset:asset.backingAsset options:options resultHandler:^(NSData *imageData, __unused NSString * dataUTI, __unused UIImageOrientation orientation, __unused NSDictionary *info)
+        PHImageRequestID token = [[self imageManager] requestImageDataAndOrientationForAsset:asset.backingAsset options:options resultHandler:^(NSData *imageData, __unused NSString * dataUTI, __unused CGImagePropertyOrientation orientation, __unused NSDictionary *info)
         {
-#pragma clang diagnostic pop
             if (imageData != nil)
             {
                 NSDictionary *metadata = [self metadataWithImageData:imageData];
@@ -408,7 +401,7 @@
         
         return [[SBlockDisposable alloc] initWithBlock:^
         {
-            [asset.backingAsset cancelContentEditingInputRequest:token];
+            [[self imageManager] cancelImageRequest:token];
         }];
     }];
 }

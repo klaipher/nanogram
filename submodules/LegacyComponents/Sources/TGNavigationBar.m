@@ -106,10 +106,7 @@ static id<TGNavigationBarMusicPlayerProvider> _musicPlayerProvider;
     self = [super initWithFrame:frame];
     if (self)
     {
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-        [self commonInit:[self isKindOfClass:[TGBlackNavigationBar class]] ? UIBarStyleBlackTranslucent : UIBarStyleDefault];
-#pragma clang diagnostic pop
+        [self commonInit:[self isKindOfClass:[TGBlackNavigationBar class]] ? UIBarStyleBlack : UIBarStyleDefault];
     }
     return self;
 }
@@ -630,4 +627,3 @@ static id<TGNavigationBarMusicPlayerProvider> _musicPlayerProvider;
 }
 
 @end
-

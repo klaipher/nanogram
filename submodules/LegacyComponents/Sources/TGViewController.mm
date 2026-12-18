@@ -14,9 +14,6 @@
 
 #import <set>
 
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-
 static __strong NSTimer *autorotationEnableTimer = nil;
 static bool autorotationDisabled = false;
 
@@ -349,7 +346,10 @@ static id<LegacyComponentsContext> _defaultContext = nil;
 {
     if ([TGViewController autorotationAllowed])
     {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
         [UIViewController attemptRotationToDeviceOrientation];
+#pragma clang diagnostic pop
     }
 }
 
@@ -411,10 +411,13 @@ static id<LegacyComponentsContext> _defaultContext = nil;
     } file:__FILE_NAME__ line:__LINE__];
     initializedSizeClass = true;
     
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
     if ([self respondsToSelector:@selector(setAutomaticallyAdjustsScrollViewInsets:)])
         [self setAutomaticallyAdjustsScrollViewInsets:false];
     
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(viewControllerStatusBarWillChangeFrame:) name:UIApplicationWillChangeStatusBarFrameNotification object:nil];
+#pragma clang diagnostic pop
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(viewControllerKeyboardWillChangeFrame:) name:UIKeyboardWillChangeFrameNotification object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(viewControllerKeyboardWillHide:) name:UIKeyboardWillHideNotification object:nil];
 }
@@ -423,7 +426,10 @@ static id<LegacyComponentsContext> _defaultContext = nil;
 {
     [_sizeClassDisposable dispose];
     
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
     [[NSNotificationCenter defaultCenter] removeObserver:self name:UIApplicationWillChangeStatusBarFrameNotification object:nil];
+#pragma clang diagnostic pop
     [[NSNotificationCenter defaultCenter] removeObserver:self name:UIKeyboardWillChangeFrameNotification object:nil];
     [[NSNotificationCenter defaultCenter] removeObserver:self name:UIKeyboardWillHideNotification object:nil];
 }
@@ -634,15 +640,6 @@ static id<LegacyComponentsContext> _defaultContext = nil;
     _viewControllerIsAppearing = true;
     //_viewControllerHasEverAppeared = true;
     
-    if ([[UIDevice currentDevice] userInterfaceIdiom] == UIUserInterfaceIdiomPad && iosMajorVersion() < 7)
-    {
-        CGSize size = CGSizeMake(320, 491);
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-        self.contentSizeForViewInPopover = size;
-#pragma clang diagnostic pop
-    }
-    
     if ([self.navigationController isKindOfClass:[TGNavigationController class]])
         [(TGNavigationController *)self.navigationController setupNavigationBarForController:self animated:animated];
 
@@ -713,7 +710,10 @@ static id<LegacyComponentsContext> _defaultContext = nil;
 {
     float additionalKeyboardHeight = [self _keyboardAdditionalDeltaHeightWhenRotatingFrom:_viewControllerRotatingFromOrientation toOrientation:toInterfaceOrientation];
     
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
     CGFloat statusBarHeight = [[UIApplication sharedApplication] statusBarFrame].size.height;
+#pragma clang diagnostic pop
     [self _updateControllerInsetForOrientation:toInterfaceOrientation statusBarHeight:statusBarHeight keyboardHeight:[self _currentKeyboardHeight:toInterfaceOrientation] + additionalKeyboardHeight force:false notify:true];
 }
 
@@ -822,20 +822,17 @@ static id<LegacyComponentsContext> _defaultContext = nil;
 {
     if (!_viewControllerIsChangingInterfaceOrientation)
     {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
         CGRect statusBarFrame = [[[notification userInfo] objectForKey:UIApplicationStatusBarFrameUserInfoKey] CGRectValue];
         CGFloat minStatusBarHeight = [self prefersStatusBarHidden] ? 0.0f : 20.0f;
         CGFloat statusBarHeight = MAX(minStatusBarHeight, MIN(statusBarFrame.size.width, statusBarFrame.size.height));
         statusBarHeight = MIN(40.0f, statusBarHeight + _additionalStatusBarHeight);
 
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
         CGFloat keyboardHeight = [self _currentKeyboardHeight:self.interfaceOrientation];
-#pragma clang diagnostic pop
         
         [UIView animateWithDuration:0.35 delay:0 options:UIViewAnimationOptionBeginFromCurrentState animations:^
         {
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
             [self _updateControllerInsetForOrientation:self.interfaceOrientation statusBarHeight:statusBarHeight keyboardHeight:keyboardHeight force:false notify:true];
 #pragma clang diagnostic pop
         } completion:nil];
@@ -865,6 +862,8 @@ static id<LegacyComponentsContext> _defaultContext = nil;
         
         CGRect keyboardFrame = [[[notification userInfo] objectForKey:UIKeyboardFrameEndUserInfoKey] CGRectValue];
         CGFloat keyboardHeight = MIN(keyboardFrame.size.height, keyboardFrame.size.width);
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
         if (CGRectGetMaxY(keyboardFrame) < [UIScreen mainScreen].bounds.size.height) {
             keyboardHeight = 0.0f;
         }
@@ -878,18 +877,13 @@ static id<LegacyComponentsContext> _defaultContext = nil;
         {
             [UIView performWithoutAnimation:^
             {
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
                 [self _updateControllerInsetForOrientation:self.interfaceOrientation statusBarHeight:statusBarHeight keyboardHeight:keyboardHeight force:false notify:true];
-#pragma clang diagnostic pop
             }];
         }
         else
         {
             [UIView animateWithDuration:duration delay:0 options:UIViewAnimationOptionBeginFromCurrentState animations:^
             {
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
                 [self _updateControllerInsetForOrientation:self.interfaceOrientation statusBarHeight:statusBarHeight keyboardHeight:keyboardHeight force:false notify:true];
 #pragma clang diagnostic pop
             } completion:nil];
@@ -917,15 +911,12 @@ static id<LegacyComponentsContext> _defaultContext = nil;
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
                 [self _updateControllerInsetForOrientation:self.interfaceOrientation statusBarHeight:statusBarHeight keyboardHeight:keyboardHeight force:false notify:true];
-#pragma clang diagnostic pop
             }];
         }
         else
         {
             [UIView animateWithDuration:duration delay:0 options:UIViewAnimationOptionBeginFromCurrentState animations:^
             {
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
                 [self _updateControllerInsetForOrientation:self.interfaceOrientation statusBarHeight:statusBarHeight keyboardHeight:keyboardHeight force:false notify:true];
 #pragma clang diagnostic pop
             } completion:nil];
@@ -1023,7 +1014,6 @@ static id<LegacyComponentsContext> _defaultContext = nil;
     CGFloat keyboardHeight = [self _currentKeyboardHeight:self.interfaceOrientation];
     
     [self _updateControllerInsetForOrientation:self.interfaceOrientation statusBarHeight:statusBarHeight keyboardHeight:keyboardHeight force:false notify:true];
-#pragma clang diagnostic pop
 }
 
 - (void)setAdditionalStatusBarHeight:(CGFloat)additionalStatusBarHeight
@@ -1031,12 +1021,9 @@ static id<LegacyComponentsContext> _defaultContext = nil;
     _additionalStatusBarHeight = additionalStatusBarHeight;
     
     CGFloat statusBarHeight = [self _currentStatusBarHeight];
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
     CGFloat keyboardHeight = [self _currentKeyboardHeight:self.interfaceOrientation];
     
     [self _updateControllerInsetForOrientation:self.interfaceOrientation statusBarHeight:statusBarHeight keyboardHeight:keyboardHeight force:false notify:true];
-#pragma clang diagnostic pop
 }
 
 - (void)setExplicitTableInset:(UIEdgeInsets)explicitTableInset scrollIndicatorInset:(UIEdgeInsets)scrollIndicatorInset
@@ -1045,18 +1032,13 @@ static id<LegacyComponentsContext> _defaultContext = nil;
     _explicitScrollIndicatorInset = scrollIndicatorInset;
     
     CGFloat statusBarHeight = [self _currentStatusBarHeight];
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
     CGFloat keyboardHeight = [self _currentKeyboardHeight:self.interfaceOrientation];
     
     [self _updateControllerInsetForOrientation:self.interfaceOrientation statusBarHeight:statusBarHeight keyboardHeight:keyboardHeight force:false notify:true];
-#pragma clang diagnostic pop
 }
 
 - (bool)_updateControllerInset:(bool)force
 {
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
     return [self _updateControllerInsetForOrientation:self.interfaceOrientation force:force notify:true];
 #pragma clang diagnostic pop
 }
@@ -1078,7 +1060,7 @@ static id<LegacyComponentsContext> _defaultContext = nil;
     {
         CGSize screenSize = TGScreenSize();
         CGFloat widescreenWidth = MAX(screenSize.width, screenSize.height);
-        if (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPhone && ABS(widescreenWidth - 736) > FLT_EPSILON)
+        if ([[UIDevice currentDevice] userInterfaceIdiom] == UIUserInterfaceIdiomPhone && ABS(widescreenWidth - 736) > FLT_EPSILON)
         {
             portraitHeight = 56.0f;
             landscapeHeight = 56.0f;
@@ -1095,7 +1077,7 @@ static id<LegacyComponentsContext> _defaultContext = nil;
 
 - (CGFloat)tabBarHeight:(bool)landscape
 {
-    if (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPhone)
+    if ([[UIDevice currentDevice] userInterfaceIdiom] == UIUserInterfaceIdiomPhone)
         return iosMajorVersion() >= 11 ? (landscape ? 32.0f : 49.0f) : 49.0f;
     else
         return 56.0f;
@@ -1109,7 +1091,10 @@ static bool TGViewControllerUsesContextSafeArea(id<LegacyComponentsContext> cont
     if (context == nil || TGIsPad())
         return false;
     // The main screen itself, not TGScreenSize(), which follows the app's window onto the inner screen.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
     CGSize screenSize = [UIScreen mainScreen].bounds.size;
+#pragma clang diagnostic pop
     return (int)MIN(screenSize.width, screenSize.height) == 466 && (int)MAX(screenSize.width, screenSize.height) == 678;
 }
 
@@ -1574,5 +1559,3 @@ static UIEdgeInsets TGViewControllerContextSafeAreaInset(id<LegacyComponentsCont
 }
 
 @end
-
-#pragma clang diagnostic pop
