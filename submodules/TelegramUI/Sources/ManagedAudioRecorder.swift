@@ -28,13 +28,6 @@ private func audioRecorderNativeStreamDescription(sampleRate: Float64) -> AudioS
     return canonicalBasicStreamDescription
 }
 
-private let beginToneData: TonePlayerData? = {
-    guard let url = Bundle.main.url(forResource: "begin_record", withExtension: "mp3") else {
-        return nil
-    }
-    return loadTonePlayerData(path: url.path)
-}()
-
 final class ManagedAudioRecorderContext {
     private let micLevel: ValuePromise<Float>
     private let recordingState: ValuePromise<AudioRecordingState>
@@ -79,6 +72,8 @@ final class ManagedAudioRecorderContext {
     private var audioSessionDisposable: Disposable?
     
     //private var tonePlayer: TonePlayer?
+    private var toneLoading: MetaDisposable?
+    private var toneConfigured = false
     private var toneRenderer: MediaPlayerAudioRenderer?
     private var toneRendererAudioSession: MediaPlayerAudioSessionCustomControl?
     private var toneRendererAudioSessionActivated = false
@@ -127,7 +122,60 @@ final class ManagedAudioRecorderContext {
             self.dataItem = TGDataItem()
         }
         
-        if beginWithTone, let toneData = audioRecordingToneData {
+        if let resumeData {
+            guard let stateDict = try? JSONSerialization.jsonObject(with: resumeData.resumeData, options: []) as? [String: Any] else {
+                Logger.shared.log("ManagedAudioRecorder", "Failed to deserialize JSON")
+                return
+            }
+            // A draft's compressed data is the finished stream, which the paused encoder state does not match;
+            // appending re-encodes it into a fresh writer instead.
+            if !self.oggWriter.resume(with: self.dataItem, encoderState: stateDict) {
+                self.oggWriter = TGOggOpusWriter()
+                if !self.oggWriter.beginAppend(with: self.dataItem) {
+                    Logger.shared.log("ManagedAudioRecorder", "Failed to resume OggWriter")
+                    return
+                }
+            }
+            // Restore the waveform of the audio recorded before the draft was saved (written by stop()).
+            // Fewer than 200 entries keeps the `== 200` compaction trigger reachable.
+            if let waveformString = stateDict["tg_waveform"] as? String, let waveformData = Data(base64Encoded: waveformString), waveformData.count % 2 == 0, waveformData.count / 2 < 200, let waveformFactor = stateDict["tg_waveformFactor"] as? Int, waveformFactor > 0 {
+                self.compressedWaveformSamples = waveformData
+                self.peakCompressionFactor = waveformFactor
+            }
+        } else {
+            self.oggWriter.begin(with: self.dataItem)
+        }
+
+        self.idleTimerExtensionDisposable = (Signal<Void, NoError> { subscriber in
+            return pushIdleTimerExtension()
+        } |> delay(5.0, queue: queue)).start()
+
+        if self.beginWithTone {
+            self.prepareTone()
+        } else {
+            self.processSamples = true
+        }
+    }
+
+    private func prepareTone() {
+        guard self.toneLoading == nil else { return }
+        let request = MetaDisposable()
+        self.toneLoading = request
+        request.set((audioRecordingToneData()
+        |> deliverOn(self.queue)).start(next: { [weak self, weak request] data in
+            guard let self, let request, self.toneLoading === request else { return }
+            self.toneLoading = nil
+            self.configureTone(data)
+            if !self.paused {
+                self.start()
+            }
+        }))
+    }
+
+    private func configureTone(_ toneData: Data?) {
+        self.toneConfigured = true
+        let queue = self.queue
+        if let toneData {
             self.processSamples = false
             let toneRenderer = MediaPlayerAudioRenderer(audioSession: .custom({ [weak self] control in
                 queue.async {
@@ -216,57 +264,8 @@ final class ManagedAudioRecorderContext {
         } else {
             self.processSamples = true
         }
-        
-        /*if beginWithTone, let beginToneData = beginToneData {
-         self.tonePlayer = TonePlayer()
-         self.tonePlayer?.play(data: beginToneData, completed: { [weak self] in
-         queue.async {
-         guard let strongSelf = self else {
-         return
-         }
-         let toneTimer = SwiftSignalKit.Timer(timeout: 0.3, repeat: false, completion: { [weak self] in
-         guard let strongSelf = self else {
-         return
-         }
-         strongSelf.processSamples = true
-         }, queue: queue)
-         strongSelf.toneTimer = toneTimer
-         toneTimer.start()
-         }
-         })
-         } else {
-         self.processSamples = true
-         }*/
-        
-        if let resumeData {
-            guard let stateDict = try? JSONSerialization.jsonObject(with: resumeData.resumeData, options: []) as? [String: Any] else {
-                Logger.shared.log("ManagedAudioRecorder", "Failed to deserialize JSON")
-                return
-            }
-            // A draft's compressed data is the finished stream, which the paused encoder state does not match;
-            // appending re-encodes it into a fresh writer instead.
-            if !self.oggWriter.resume(with: self.dataItem, encoderState: stateDict) {
-                self.oggWriter = TGOggOpusWriter()
-                if !self.oggWriter.beginAppend(with: self.dataItem) {
-                    Logger.shared.log("ManagedAudioRecorder", "Failed to resume OggWriter")
-                    return
-                }
-            }
-            // Restore the waveform of the audio recorded before the draft was saved (written by stop()).
-            // Fewer than 200 entries keeps the `== 200` compaction trigger reachable.
-            if let waveformString = stateDict["tg_waveform"] as? String, let waveformData = Data(base64Encoded: waveformString), waveformData.count % 2 == 0, waveformData.count / 2 < 200, let waveformFactor = stateDict["tg_waveformFactor"] as? Int, waveformFactor > 0 {
-                self.compressedWaveformSamples = waveformData
-                self.peakCompressionFactor = waveformFactor
-            }
-        } else {
-            self.oggWriter.begin(with: self.dataItem)
-        }
-        
-        self.idleTimerExtensionDisposable = (Signal<Void, NoError> { subscriber in
-            return pushIdleTimerExtension()
-        } |> delay(5.0, queue: queue)).start()
     }
-    
+
     deinit {
         assert(self.queue.isCurrent())
         
@@ -350,7 +349,13 @@ final class ManagedAudioRecorderContext {
         assert(self.queue.isCurrent())
         
         self.paused = false
-    
+        if self.beginWithTone && !self.toneConfigured {
+            // Wait for the renderer before starting microphone input. Stop cancels this
+            // request and a later resume can prepare the tone again.
+            self.prepareTone()
+            return
+        }
+
         if self.audioSessionDisposable == nil {
             let queue = self.queue
             // A voice message may record during a call (concurrent session only; the call mutes itself meanwhile).
@@ -467,6 +472,8 @@ final class ManagedAudioRecorderContext {
     func stop() {
         assert(self.queue.isCurrent())
         
+        self.toneLoading?.dispose()
+        self.toneLoading = nil
         var stoppedAudioUnit: AudioUnit?
         if let audioUnit = self.audioUnit.swap(nil) {
             stoppedAudioUnit = audioUnit

@@ -854,6 +854,7 @@ public final class PresentationGroupCallImpl: PresentationGroupCall {
     
     public let isStream: Bool
     private let streamPeerId: EnginePeer.Id?
+    private let toneRequest = CallToneRequest()
     private let sharedAudioContext: SharedCallAudioContext?
     
     public let isConference: Bool
@@ -3050,25 +3051,17 @@ public final class PresentationGroupCallImpl: PresentationGroupCall {
                 break
             }
         }
-        if let tone, let toneData = presentationCallToneData(tone) {
+        self.toneRequest.replace(with: tone?.data) { [weak self] data in
+            guard let self else { return }
+            let loopCount = tone?.loopCount ?? 100000
             if let sharedAudioContext = self.sharedAudioContext {
-                sharedAudioContext.audioDevice?.setTone(tone: OngoingCallContext.Tone(
-                    samples: toneData,
-                    sampleRate: 48000,
-                    loopCount: tone.loopCount ?? 100000
-                ))
+                sharedAudioContext.audioDevice?.setTone(tone: data.map {
+                    OngoingCallContext.Tone(samples: $0, sampleRate: 48000, loopCount: loopCount)
+                })
             } else {
-                self.genericCallContext?.setTone(tone: OngoingGroupCallContext.Tone(
-                    samples: toneData,
-                    sampleRate: 48000,
-                    loopCount: tone.loopCount ?? 100000
-                ))
-            }
-        } else {
-            if let sharedAudioContext = self.sharedAudioContext {
-                sharedAudioContext.audioDevice?.setTone(tone: nil)
-            } else {
-                self.genericCallContext?.setTone(tone: nil)
+                self.genericCallContext?.setTone(tone: data.map {
+                    OngoingGroupCallContext.Tone(samples: $0, sampleRate: 48000, loopCount: loopCount)
+                })
             }
         }
     }

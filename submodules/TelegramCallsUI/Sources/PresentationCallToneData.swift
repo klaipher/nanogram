@@ -1,77 +1,56 @@
 import Foundation
 import AVFoundation
+import SwiftSignalKit
 
-private func loadToneData(name: String, addSilenceDuration: Double = 0.0) -> Data? {
-    let outputSettings: [String: Any] = [
-        AVFormatIDKey: kAudioFormatLinearPCM as NSNumber,
-        AVSampleRateKey: 48000.0 as NSNumber,
-        AVLinearPCMBitDepthKey: 16 as NSNumber,
-        AVLinearPCMIsNonInterleaved: false as NSNumber,
-        AVLinearPCMIsFloatKey: false as NSNumber,
-        AVLinearPCMIsBigEndianKey: false as NSNumber,
-        AVNumberOfChannelsKey: 1 as NSNumber
+func bundledTonePCM(url: URL, sampleRate: Double, mono: Bool) async -> Data? {
+    var settings: [String: Any] = [
+        AVFormatIDKey: kAudioFormatLinearPCM,
+        AVSampleRateKey: sampleRate,
+        AVLinearPCMBitDepthKey: 16,
+        AVLinearPCMIsNonInterleaved: false,
+        AVLinearPCMIsFloatKey: false,
+        AVLinearPCMIsBigEndianKey: false
     ]
-    
-    let nsName: NSString = name as NSString
-    let baseName: String
-    let nameExtension: String
-    let pathExtension = nsName.pathExtension
-    if pathExtension.isEmpty {
-        baseName = name
-        nameExtension = "caf"
-    } else {
-        baseName = nsName.substring(with: NSRange(location: 0, length: (name.count - pathExtension.count - 1)))
-        nameExtension = pathExtension
-    }
-    
-    guard let url = Bundle.main.url(forResource: baseName, withExtension: nameExtension) else {
-        return nil
-    }
-    
+    if mono { settings[AVNumberOfChannelsKey] = 1 }
     let asset = AVURLAsset(url: url)
-    
-    guard let assetReader = try? AVAssetReader(asset: asset) else {
-        return nil
-    }
-    
-    let readerOutput = AVAssetReaderAudioMixOutput(audioTracks: asset.tracks, audioSettings: outputSettings)
-    
-    if !assetReader.canAdd(readerOutput) {
-        return nil
-    }
-    
-    assetReader.add(readerOutput)
-    
-    if !assetReader.startReading() {
-        return nil
-    }
-    
-    var data = Data()
-    
-    while assetReader.status == .reading {
-        if let nextBuffer = readerOutput.copyNextSampleBuffer() {
-            var abl = AudioBufferList()
-            var blockBuffer: CMBlockBuffer? = nil
-            CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(nextBuffer, bufferListSizeNeededOut: nil, bufferListOut: &abl, bufferListSize: MemoryLayout<AudioBufferList>.size, blockBufferAllocator: nil, blockBufferMemoryAllocator: nil, flags: kCMSampleBufferFlag_AudioBufferList_Assure16ByteAlignment, blockBufferOut: &blockBuffer)
-            let size = Int(CMSampleBufferGetTotalSampleSize(nextBuffer))
-            if size != 0, let mData = abl.mBuffers.mData {
-                data.append(Data(bytes: mData, count: size))
-            }
-        } else {
-            break
+    do {
+        try Task.checkCancellation()
+        let tracks = try await asset.loadTracks(withMediaType: .audio)
+        guard !tracks.isEmpty, !Task.isCancelled else { return nil }
+        let reader = try AVAssetReader(asset: asset)
+        let output = AVAssetReaderAudioMixOutput(audioTracks: tracks, audioSettings: settings)
+        guard reader.canAdd(output) else { return nil }
+        let provider = reader.outputProvider(for: output)
+        try reader.start()
+        defer {
+            if reader.status == .reading { reader.cancelReading() }
         }
+        var data = Data()
+        while let sample = try await provider.next() {
+            try Task.checkCancellation()
+            if case let .dataBuffer(block) = sample.content {
+                for region in block.regions {
+                    data.append(contentsOf: region)
+                }
+            }
+        }
+        return Task.isCancelled || data.isEmpty ? nil : data
+    } catch {
+        return nil
     }
-    
-    if !addSilenceDuration.isZero {
-        let sampleRate = 48000
-        let numberOfSamples = Int(Double(sampleRate) * addSilenceDuration)
-        let numberOfChannels = 1
-        let numberOfBytes = numberOfSamples * 2 * numberOfChannels
-        
-        data.append(Data(count: numberOfBytes))
+}
+
+/// Recording uses the bundled stereo source at 44.1 kHz. Call devices consume mono at 48 kHz.
+public func bundledToneData(url: URL, sampleRate: Double, mono: Bool) -> Signal<Data?, NoError> {
+    return Signal { subscriber in
+        let task = Task.detached(priority: .userInitiated) {
+            let data = await bundledTonePCM(url: url, sampleRate: sampleRate, mono: mono)
+            guard !Task.isCancelled else { return }
+            subscriber.putNext(data)
+            subscriber.putCompletion()
+        }
+        return ActionDisposable { task.cancel() }
     }
-    
-    return data
 }
 
 enum PresentationCallTone: Equatable {
@@ -103,27 +82,58 @@ enum PresentationCallTone: Equatable {
                 return nil
         }
     }
+
+    func playbackData(_ data: Data) -> Data {
+        guard self == .groupConnecting else { return data }
+        // Two seconds between loops, 48 kHz mono Int16.
+        return data + Data(count: 2 * 48000 * 2)
+    }
+
+    private var fileName: String {
+        switch self {
+        case .ringing: return "voip_ringback.mp3"
+        case .connecting: return "voip_connecting.mp3"
+        case .busy: return "voip_busy.mp3"
+        case .failed: return "voip_fail.mp3"
+        case .ended: return "voip_end.mp3"
+        case .groupJoined: return "voip_group_joined.mp3"
+        case .groupLeft: return "voip_group_left.mp3"
+        case .groupConnecting: return "voip_group_connecting.mp3"
+        case let .custom(name, _): return name
+        }
+    }
+
+    var data: Signal<Data?, NoError> {
+        let file = self.fileName as NSString
+        let ext = file.pathExtension
+        guard let url = Bundle.main.url(forResource: file.deletingPathExtension, withExtension: ext.isEmpty ? "caf" : ext) else {
+            return .single(nil)
+        }
+        return bundledToneData(url: url, sampleRate: 48000, mono: true)
+        |> map { data in data.map(self.playbackData) }
+    }
 }
 
-func presentationCallToneData(_ tone: PresentationCallTone) -> Data? {
-    switch tone {
-        case .ringing:
-            return loadToneData(name: "voip_ringback.mp3")
-        case .connecting:
-            return loadToneData(name: "voip_connecting.mp3")
-        case .busy:
-            return loadToneData(name: "voip_busy.mp3")
-        case .failed:
-            return loadToneData(name: "voip_fail.mp3")
-        case .ended:
-            return loadToneData(name: "voip_end.mp3")
-        case .groupJoined:
-            return loadToneData(name: "voip_group_joined.mp3")
-        case .groupLeft:
-            return loadToneData(name: "voip_group_left.mp3")
-        case .groupConnecting:
-            return loadToneData(name: "voip_group_connecting.mp3", addSilenceDuration: 2.0)
-        case let .custom(name, _):
-            return loadToneData(name: name)
+/// Tone changes and audio device updates run on main. Replacing a request drops queued deliveries too.
+final class CallToneRequest {
+    private let current = MetaDisposable()
+
+    deinit {
+        self.current.dispose()
+    }
+
+    func cancel() {
+        self.current.set(nil)
+    }
+
+    func replace(with source: Signal<Data?, NoError>?, completion: @escaping (Data?) -> Void) {
+        self.cancel()
+        guard let source else {
+            completion(nil)
+            return
+        }
+        let request = MetaDisposable()
+        self.current.set(request)
+        request.set((source |> deliverOnMainQueue).start(next: completion))
     }
 }

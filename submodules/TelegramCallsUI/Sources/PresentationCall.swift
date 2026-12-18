@@ -133,6 +133,7 @@ public final class PresentationCallImpl: PresentationCall {
     private var audioSessionActiveDisposable: Disposable?
     private var isAudioSessionActive = false
     
+    private let toneRequest = CallToneRequest()
     private var currentTone: PresentationCallTone?
     
     private var droppedCall = false
@@ -542,6 +543,7 @@ public final class PresentationCallImpl: PresentationCall {
             return
         }
         self.isMovedToConference = true
+        self.toneRequest.cancel()
         
         self.sharedAudioContext = nil
         self.sessionState = nil
@@ -1502,6 +1504,7 @@ public final class PresentationCallImpl: PresentationCall {
         }
         
         if isConference {
+            self.toneRequest.cancel()
             if self.currentTone != nil {
                 self.currentTone = nil
                 self.sharedAudioContext?.audioDevice?.setTone(tone: nil)
@@ -1562,9 +1565,7 @@ public final class PresentationCallImpl: PresentationCall {
         }
         if tone != self.currentTone {
             self.currentTone = tone
-            self.sharedAudioContext?.audioDevice?.setTone(tone: tone.flatMap(presentationCallToneData).flatMap { data in
-                return OngoingCallContext.Tone(samples: data, sampleRate: 48000, loopCount: tone?.loopCount ?? 1000000)
-            })
+            self.beginTone(tone: tone, defaultLoopCount: 1000000)
         }
     }
     
@@ -2091,22 +2092,14 @@ public final class PresentationCallImpl: PresentationCall {
         self.beginTone(tone: .custom(name: name, loopCount: 1))
     }
     
-    private func beginTone(tone: PresentationCallTone?) {
-        if let tone, let toneData = presentationCallToneData(tone) {
-            if let sharedAudioContext = self.sharedAudioContext {
-                sharedAudioContext.audioDevice?.setTone(tone: OngoingCallContext.Tone(
-                    samples: toneData,
-                    sampleRate: 48000,
-                    loopCount: tone.loopCount ?? 100000
-                ))
-            }
-        } else {
-            if let sharedAudioContext = self.sharedAudioContext {
-                sharedAudioContext.audioDevice?.setTone(tone: nil)
-            }
+    private func beginTone(tone: PresentationCallTone?, defaultLoopCount: Int = 100000) {
+        self.toneRequest.replace(with: tone?.data) { [weak self] data in
+            self?.sharedAudioContext?.audioDevice?.setTone(tone: data.map {
+                OngoingCallContext.Tone(samples: $0, sampleRate: 48000, loopCount: tone?.loopCount ?? defaultLoopCount)
+            })
         }
     }
-    
+
     func deactivateIncomingAudio() {
         if let conferenceCallContext = self.conferenceCallContext {
             let _ = conferenceCallContext
