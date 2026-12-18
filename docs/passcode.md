@@ -35,6 +35,7 @@ explicitly disabled. Every query specifies an access group.
 
 | Service / account | Contents | Access group and accessibility |
 | --- | --- | --- |
+| `org.nanogram.session.v1` / installation UUID (iOS) | SQLCipher key and salt, independent AES-256-GCM key, migration phase. | Shared app group, `AfterFirstUnlockThisDeviceOnly`. |
 | `org.telegram.passcode.v1` / `credential` | Versioned JSON credential, wrappers, protection settings, and biometric cleanup journal. | Shared `group.<baseAppBundleId>`; `WhenUnlockedThisDeviceOnly`. |
 | `org.telegram.passcode.v1` / `device` | Random 32-byte device secret used in passcode derivation. | Same shared group and accessibility. |
 | `org.telegram.passcode.v1` / `attempts` | JSON failure count, boot identity, and monotonic cooldown deadline. | Same shared group and accessibility. |
@@ -527,3 +528,47 @@ against arbitrary execution in the main app, a compromised OS, or possession of
 the recovery phrase. Swift `String`/`Data` and cryptographic libraries may retain
 copies, so explicit buffer clearing is best effort rather than guaranteed physical
 RAM erasure.
+
+## iOS session storage review (9e681005b)
+
+The threat is a copy of app-group files without Keychain access. A compromised process, a malicious
+entitled extension, rollback of a complete valid snapshot and a previously copied live authorization
+remain outside that protection. The app passcode and the wallet retain their independent policies.
+The notification service opens Postbox to synchronize accounts. All processes with the shared group
+are in the trust boundary. This change grants no additional entitlements.
+
+[Apple Keychain accessibility](https://developer.apple.com/documentation/security/restricting-keychain-item-accessibility)
+and SecItem.h in SDK 27.3 support background access after the first unlock and prevent restoring this item
+to another device. [App groups](https://developer.apple.com/documentation/security/sharing-access-to-keychain-items-among-a-collection-of-apps)
+allow the existing extensions to query the item. [SecItemCopyMatching](https://developer.apple.com/documentation/security/secitemcopymatching(_:_:))
+can block, so the app opens the vault off the main thread. The synchronous extension entry points still
+need timing on a device. [CryptoKit AES.GCM](https://developer.apple.com/documentation/cryptokit/aes/gcm)
+authenticates file purpose or account and row name with each fresh nonce.
+
+The main app serializes adoption with the old key lock. It verifies the Keychain item and the random
+lookup ID before adopting the two JSON files. Only a pending Keychain item may import plaintext.
+The owner verifies each atomic replacement, removes the old key file and commits the phase. On restart
+it can resume between any two of those steps. A completed item rejects a reappearing legacy key.
+The old BuildConfig API remains for source compatibility. No production iOS caller should invoke it.
+The SQLCipher conversion uses the existing Postbox space and recovery policy. A conversion skipped for
+space can leave the database plaintext. Credential rows are sealed separately on open in a single
+transaction. Old copies, SQLite free pages and backups are not guaranteed to be erased. A known leaked
+session must be revoked from a trusted device. No automatic session revocation is performed.
+
+### Verification before release
+
+- Run SessionStorageTests and SessionRowTests plus existing account-manager, passcode, SQLCipher
+  rotation, extension and PushKit suites in the combined pipeline. Use disposable test accounts.
+- Upgrade with several accounts and both network engines. Interrupt adoption after every durable step.
+  Verify the same account IDs and keys survive. Confirm no raw test secrets in logical database rows
+  or snapshots, including after a second launch and logout. Check missing, altered and locked keys.
+- Confirm the owner's first upgraded launch precedes extension access. Test a cold VoIP push, background
+  wake, Share, Siri and widgets. Test notification fallback before first unlock, then re-lock the phone
+  and check preview policy, media and actions. Test opening links while the owner is still starting.
+- Restore to a different phone. An absent vault key must preserve the old files and offer retry. A clean
+  installation may be required. Do not downgrade in place or remove the only copy of local data.
+- Compare first upgrade and subsequent cold launches separately against the prior build with matching
+  data, including low disk space and a large history. Record p50/p95 time to first usable chat, extension
+  duration, CPU, peak memory, disk writes and frame hitches in Instruments and MetricKit per
+  [Apple performance guidance](https://developer.apple.com/documentation/xcode/improving-your-app-s-performance).
+  Verify normal and interrupted SQLCipher conversion, concurrent extension opens and WAL recovery.

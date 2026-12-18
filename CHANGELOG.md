@@ -4,6 +4,11 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- iOS session storage (9e681005b). The app adopts the existing database key and a new AES-GCM key into a
+  non-synchronizing, device-only Keychain item. Encrypt account snapshots, login tokens and Postbox keychain
+  rows. Request SQLCipher conversion on owner open. Extensions use the same protected storage after adoption.
+  A lost device key can require a fresh sign-in. Signed-device migration, push and performance tests are pending.
+
 - Shared HTTP lifetime (90e43999d). One locked handoff transfers the subscriber to the URLSession
   completion or releases it on cancellation. Avoid staging a file after disposal won the race.
   The lock protects the transfer only. Network work and callbacks run outside it.

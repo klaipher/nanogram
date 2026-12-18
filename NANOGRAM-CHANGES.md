@@ -1382,3 +1382,15 @@ Entries below were in the code and CHANGELOG.md but not here; each was checked a
 - Message context menu: no "Send Logs" item on media messages (upstream shows it while logging is on); Settings > Send Report covers it.
 - Animated stickers tick from the shared display link (one tick per refresh, rate hint 30 or 60, half rate in Low Power Mode and under thermal pressure with frames dropped to keep the speed); upstream runs one timer per sticker. Debug Settings switch back to the timer. The sticker renderer defaults to the CPU path; GIF panel link at 30 Hz; Debug switches for sticker clock, IOSurface contents, hardware VP9, GIF hardware decode and the Metal options.
 - CPU stickers (`SoftwareAnimationRenderer`): untinted frames are shown as pooled 32BGRA IOSurface buffers carrying the bitmap's pixels and colour space (since 9d87a2012; 1b8de3d2d first made them 420v+alpha, which were wrong in colour and are gone) (`SoftwareAnimationSurfaces.swift`, switch `SoftwareAnimationSurfaceSettings.usesSurfaceContents`) instead of a new CGImage per frame; upstream makes a bitmap per frame. A playing sticker keeps 3-4 BGRA surfaces (about 35 MB for 20 playing 384 px stickers), trimmed when the app goes to the background or on a memory warning. `render(in:)` of the surface layers (`SurfaceSnapshotLayer`, `dctRenderWithImageContents` in the emoji layers) draws a CGImage of the surface, on the main thread only, and works through a parent layer's `render(in:)` too (tests). Sync: conflicts likely in `SoftwareAnimationRenderer.render`/`displayFrame`; `currentFrameImage` is now computed.
+
+### iOS session storage (9e681005b)
+- What changed. The owner enrols the container in Keychain and encrypts the account snapshot, login tokens
+  and Postbox keychain table. A successful migration removes the old file key. A new phone needs its own login.
+- Why. A copy of the app group should not be sufficient to reuse an authorization.
+- Where. TelegramCore AccountManager/SessionStorage.swift and AccountManagerImpl, Postbox ValueBox,
+  SqliteValueBox and KeychainTable, PasscodeCore, AppDelegate, Share, Widget, Siri and Notification Service.
+- Upstream applicability. The row and file protection interfaces are reusable. Enrollment and shared Keychain
+  policy depend on the iOS app group. Mac callers retain their existing policy until explicitly configured.
+- Sync. Keep every caller on the protected parameters, including the Siri snapshot read. Check
+  tools/dev/tests/test_session_storage.py, SessionStorageTests and SessionRowTests. See docs/passcode.md for
+  release checks. Do not run an older binary against a migrated container.
