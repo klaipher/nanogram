@@ -192,23 +192,23 @@ public class ItemListInviteRequestItemNode: ListViewItemNode, ItemListItemNode {
         self.titleNode = TextNode()
         self.titleNode.isUserInteractionEnabled = false
         self.titleNode.contentMode = .left
-        self.titleNode.contentsScale = UIScreen.main.scale
+        self.titleNode.contentsScale = mainWindowDisplayScale
     
         self.subtitleNode = TextNode()
         self.subtitleNode.isUserInteractionEnabled = false
         self.subtitleNode.contentMode = .left
-        self.subtitleNode.contentsScale = UIScreen.main.scale
+        self.subtitleNode.contentsScale = mainWindowDisplayScale
         
         self.expandedSubtitleNode = TextNode()
         self.expandedSubtitleNode.alpha = 0.0
         self.expandedSubtitleNode.isUserInteractionEnabled = false
         self.expandedSubtitleNode.contentMode = .left
-        self.expandedSubtitleNode.contentsScale = UIScreen.main.scale
+        self.expandedSubtitleNode.contentsScale = mainWindowDisplayScale
         
         self.dateNode = TextNode()
         self.dateNode.isUserInteractionEnabled = false
         self.dateNode.contentMode = .left
-        self.dateNode.contentsScale = UIScreen.main.scale
+        self.dateNode.contentsScale = mainWindowDisplayScale
         
         self.measureAddNode = TextNode()
         
