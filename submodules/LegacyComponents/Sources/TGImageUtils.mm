@@ -651,14 +651,6 @@ bool TGIsPad()
     return value;
 }
 
-UIScreen *TGDeviceDisplay(void)
-{
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-    return UIScreen.mainScreen;
-#pragma clang diagnostic pop
-}
-
 UIWindowScene *TGCurrentWindowScene(void)
 {
     if (![NSThread isMainThread]) {
@@ -684,19 +676,27 @@ UIWindowScene *TGCurrentWindowScene(void)
 
 UIScreen *TGCurrentDisplay(void)
 {
-    return TGCurrentWindowScene().screen ?: TGDeviceDisplay();
+    if (![NSThread isMainThread]) return nil;
+    return [[LegacyComponentsGlobals provider] hostDisplay] ?: TGCurrentWindowScene().screen;
+}
+
+static CGSize TGPortraitDisplaySize(CGSize size)
+{
+    return CGSizeMake(MIN(size.width, size.height), MAX(size.width, size.height));
 }
 
 CGSize TGScreenSize()
 {
     UIScreen *screen = TGCurrentDisplay();
-    return [screen.coordinateSpace convertRect:screen.bounds toCoordinateSpace:screen.fixedCoordinateSpace].size;
+    CGSize size = screen != nil ? screen.bounds.size : [[LegacyComponentsGlobals provider] hostDisplaySize];
+    return TGPortraitDisplaySize(size);
 }
 
 CGSize TGNativeScreenSize()
 {
     UIScreen *screen = TGCurrentDisplay();
-    return [screen.coordinateSpace convertRect:screen.nativeBounds toCoordinateSpace:screen.fixedCoordinateSpace].size;
+    CGSize size = screen != nil ? screen.nativeBounds.size : [[LegacyComponentsGlobals provider] hostNativeDisplaySize];
+    return TGPortraitDisplaySize(size);
 }
 
 uint32_t TGColorHexCode(UIColor *color)

@@ -1,5 +1,6 @@
 #import <LegacyComponents/PGCamera.h>
 #import "TGImageRenderer.h"
+#import "PGCameraRotation.h"
 
 #import "LegacyComponentsInternal.h"
 
@@ -39,6 +40,7 @@ NSString *const PGCameraAdjustingFocusKey = @"adjustingFocus";
     TGCameraPreviewView *_previewView;
     
     UIInterfaceOrientation _currentPhotoOrientation;
+    AVCaptureDeviceRotationCoordinator *_photoRotationCoordinator;
     
     NSTimeInterval _captureStartTime;
 }
@@ -392,10 +394,11 @@ NSString *const PGCameraAdjustingFocusKey = @"adjustingFocus";
 
 - (void)takePhotoWithCompletion:(void (^)(UIImage *result, PGCameraShotMetadata *metadata))completion
 {
-    bool videoMirrored = !self.disableResultMirroring ? _previewView.captureConnection.videoMirrored : false;
-    
     void (^takePhoto)(void) = ^
     {
+        bool videoMirrored = !self.disableResultMirroring && _previewView.captureConnection.videoMirrored;
+        UIInterfaceOrientation (^request)(bool *) = self.requestedCurrentInterfaceOrientation;
+        UIInterfaceOrientation orientation = request ? request(NULL) : UIInterfaceOrientationPortrait;
         self.photoCaptureCompletionBlock = completion;
         [[PGCameraCaptureSession cameraQueue] dispatch:^
         {
@@ -403,12 +406,17 @@ NSString *const PGCameraAdjustingFocusKey = @"adjustingFocus";
                 return;
             
             AVCaptureConnection *imageConnection = [self.captureSession.imageOutput connectionWithMediaType:AVMediaTypeVideo];
-            [imageConnection setVideoMirrored:videoMirrored];
+            if ([imageConnection isVideoMirroringSupported]) {
+                imageConnection.videoMirrored = videoMirrored;
+            }
             
-            UIInterfaceOrientation orientation = UIInterfaceOrientationPortrait;
-            if (self.requestedCurrentInterfaceOrientation != nil)
-                orientation = self.requestedCurrentInterfaceOrientation(NULL);
-            [imageConnection setVideoOrientation:[PGCamera _videoOrientationForInterfaceOrientation:orientation mirrored:false]];
+            AVCaptureDevice *device = self.captureSession.videoDevice;
+            if (device && _photoRotationCoordinator.device != device) {
+                _photoRotationCoordinator = [[AVCaptureDeviceRotationCoordinator alloc] initWithDevice:device previewLayer:nil];
+            }
+            if (device) {
+                PGCameraApplyRotation(imageConnection, _photoRotationCoordinator, [PGCamera _videoOrientationForInterfaceOrientation:orientation mirrored:false], _deviceAngleSampler.deviceOrientation);
+            }
             
             _currentPhotoOrientation = orientation;
             
@@ -420,9 +428,9 @@ NSString *const PGCameraAdjustingFocusKey = @"adjustingFocus";
     
     NSTimeInterval delta = CFAbsoluteTimeGetCurrent() - _captureStartTime;
     if (CFAbsoluteTimeGetCurrent() - _captureStartTime > 0.4)
-        takePhoto();
+        TGDispatchOnMainThread(takePhoto);
     else
-        TGDispatchAfter(0.4 - delta, [[PGCameraCaptureSession cameraQueue] _dispatch_queue], takePhoto);
+        TGDispatchAfter(0.4 - delta, dispatch_get_main_queue(), takePhoto);
 }
 
 - (void)captureOutput:(AVCapturePhotoOutput *)output didFinishProcessingPhoto:(AVCapturePhoto *)photo error:(NSError *)error {
@@ -705,19 +713,18 @@ NSString *const PGCameraAdjustingFocusKey = @"adjustingFocus";
 
 - (PGCameraPosition)togglePosition
 {
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-    if ([AVCaptureDevice devicesWithMediaType:AVMediaTypeVideo].count < 2 || self.disabled)
+    if (self.disabled)
         return self.captureSession.currentCameraPosition;
-#pragma clang diagnostic pop
-    
-    [self _unsubscribeFromCameraChanges];
     
     PGCameraPosition targetCameraPosition = PGCameraPositionFront;
     if (self.captureSession.currentCameraPosition == PGCameraPositionFront)
         targetCameraPosition = PGCameraPositionRear;
     
     AVCaptureDevice *targetDevice = [PGCameraCaptureSession _deviceWithCameraPosition:targetCameraPosition];
+    if (!targetDevice || [targetDevice isEqual:self.captureSession.videoDevice])
+        return self.captureSession.currentCameraPosition;
+
+    [self _unsubscribeFromCameraChanges];
     
     __weak PGCamera *weakSelf = self;
     void(^commitBlock)(void) = ^

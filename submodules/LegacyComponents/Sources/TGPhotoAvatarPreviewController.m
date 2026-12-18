@@ -53,6 +53,7 @@ const CGFloat TGPhotoAvatarPreviewLandscapePanelSize = TGPhotoAvatarPreviewPanel
     UIView<TGPhotoSolidRoundedButtonView> *_doneButton;
     
     bool _wasPlayingBeforeCropping;
+    bool _croppingInteraction;
     
     bool _scheduledTransitionIn;
     
@@ -100,6 +101,7 @@ const CGFloat TGPhotoAvatarPreviewLandscapePanelSize = TGPhotoAvatarPreviewPanel
         if (strongSelf == nil)
             return;
         
+        [strongSelf setCroppingInteraction:true];
         if (strongSelf.isVideoPlaying != nil) {
             strongSelf->_wasPlayingBeforeCropping =  strongSelf.isVideoPlaying() || strongSelf->_wasPlayingBeforeCropping;
         }
@@ -112,8 +114,7 @@ const CGFloat TGPhotoAvatarPreviewLandscapePanelSize = TGPhotoAvatarPreviewPanel
         if (strongSelf == nil)
             return;
         
-        if ([strongSelf shouldAutorotate])
-            [TGViewController attemptAutorotation];
+        [strongSelf setCroppingInteraction:false];
         
         if (strongSelf->_wasPlayingBeforeCropping) {
             strongSelf.controlVideoPlayback(true);
@@ -280,10 +281,38 @@ const CGFloat TGPhotoAvatarPreviewLandscapePanelSize = TGPhotoAvatarPreviewPanel
         [_cropView setImage:_imagePendingLoad];
 }
 
-- (BOOL)shouldAutorotate
+- (void)setCroppingInteraction:(bool)active
 {
-    TGPhotoEditorPreviewView *previewView = self.previewView;
-    return (!previewView.isTracking && !_cropView.isTracking && [super shouldAutorotate]);
+    _croppingInteraction = active;
+    [self setNeedsUpdateOfPrefersInterfaceOrientationLocked];
+    [self setNeedsUpdateOfSupportedInterfaceOrientations];
+    [self.parentViewController setNeedsUpdateOfPrefersInterfaceOrientationLocked];
+    [self.parentViewController setNeedsUpdateOfSupportedInterfaceOrientations];
+}
+
+- (BOOL)prefersInterfaceOrientationLocked
+{
+    return _croppingInteraction || self.previewView.isTracking || _cropView.isTracking || ![TGViewController autorotationAllowed];
+}
+
+- (UIInterfaceOrientationMask)supportedInterfaceOrientations
+{
+    UIInterfaceOrientationMask supported = [super supportedInterfaceOrientations];
+    UIInterfaceOrientation orientation = self.viewIfLoaded.window.windowScene.effectiveGeometry.interfaceOrientation;
+    if (self.prefersInterfaceOrientationLocked && orientation != UIInterfaceOrientationUnknown) {
+        UIInterfaceOrientationMask current = (UIInterfaceOrientationMask)(1UL << orientation);
+        if ((supported & current) != 0) return current;
+    }
+    return supported;
+}
+
+- (UIInterfaceOrientation)effectiveOrientation
+{
+    UIInterfaceOrientation orientation = self.viewIfLoaded.window.windowScene.effectiveGeometry.interfaceOrientation;
+    if (orientation == UIInterfaceOrientationUnknown) {
+        orientation = [[LegacyComponentsGlobals provider] applicationStatusBarOrientation];
+    }
+    return [self effectiveOrientation:orientation];
 }
 
 - (bool)isDismissAllowed
@@ -736,11 +765,10 @@ const CGFloat TGPhotoAvatarPreviewLandscapePanelSize = TGPhotoAvatarPreviewPanel
 
 #pragma mark - Layout
 
-- (void)willRotateToInterfaceOrientation:(UIInterfaceOrientation)toInterfaceOrientation duration:(NSTimeInterval)duration
+- (void)viewWillTransitionToSize:(CGSize)size withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator
 {
-    [self.view setNeedsLayout];
-    
-    [super willRotateToInterfaceOrientation:toInterfaceOrientation duration:duration];
+    [super viewWillTransitionToSize:size withTransitionCoordinator:coordinator];
+    [self.viewIfLoaded setNeedsLayout];
 }
 
 - (void)viewWillLayoutSubviews
@@ -748,7 +776,7 @@ const CGFloat TGPhotoAvatarPreviewLandscapePanelSize = TGPhotoAvatarPreviewPanel
     [super viewWillLayoutSubviews];
     
     
-    [self updateLayout:[[LegacyComponentsGlobals provider] applicationStatusBarOrientation]];
+    [self updateLayout:self.effectiveOrientation];
     
     if (_scheduledTransitionIn) {
         _scheduledTransitionIn = false;
@@ -807,10 +835,7 @@ const CGFloat TGPhotoAvatarPreviewLandscapePanelSize = TGPhotoAvatarPreviewPanel
 
 - (void)updateToolViews
 {
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-    UIInterfaceOrientation orientation = self.interfaceOrientation;
-#pragma clang diagnostic pop
+    UIInterfaceOrientation orientation = self.effectiveOrientation;
     if ([self inFormSheet] || TGIsPad())
     {
         _landscapeToolsWrapperView.hidden = true;

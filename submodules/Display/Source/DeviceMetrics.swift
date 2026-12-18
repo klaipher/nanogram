@@ -79,7 +79,7 @@ public enum DeviceMetrics: CaseIterable, Equatable {
     /// are taken from the system instead. Keyed on the model identifier rather than on the resolved
     /// profile, because the profile is matched by screen size and depends on which display was
     /// active at launch.
-    static let hasMultipleDisplays: Bool = DeviceMetrics.currentModelIdentifier == "iPhone19,4"
+    public static let hasMultipleDisplays: Bool = DeviceMetrics.currentModelIdentifier == "iPhone19,4"
 
     public static var allCases: [DeviceMetrics] {
         return [

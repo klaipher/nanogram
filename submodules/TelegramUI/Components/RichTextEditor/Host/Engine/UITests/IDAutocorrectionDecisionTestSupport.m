@@ -446,6 +446,11 @@ IDAutocorrectionPhaseSnapshot *IDCaptureAutocorrectionPhase(
             compactDescription:[NSString stringWithFormat:
                 @"Invalid autocorrection status for %@: %@ raw=%@", phase,
                 parseError.localizedDescription, serialized]]];
+    } else if (![status.keyboardState[@"locale"] isEqualToString:@"en-US"]) {
+        [testCase recordIssue:[[XCTIssue alloc]
+            initWithType:XCTIssueTypeAssertionFailure
+            compactDescription:[NSString stringWithFormat:
+                @"Autocorrection requires the en-US input mode at phase %@", phase]]];
     }
     NSString *screenshotName = [NSString stringWithFormat:@"autocorrection-%@", phase];
     XCTAttachment *attachment =

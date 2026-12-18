@@ -85,8 +85,6 @@ CGFloat TGSeparatorHeight();
 UIWindowScene *TGCurrentWindowScene(void);
 /// The foreground window's display when available on the main thread.
 UIScreen *TGCurrentDisplay(void);
-/// The device display before a scene exists, or for comparison with the unfolded display.
-UIScreen *TGDeviceDisplay(void);
 CGSize TGScreenSize();
 CGSize TGNativeScreenSize();
     

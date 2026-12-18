@@ -1,32 +1,66 @@
 import UIKit
 
-/// The window the app lays out in, once registered: what the system reports about the screen is read from it.
-weak var registeredMainWindow: UIWindow?
+struct WindowDisplayGeometry: Equatable, Sendable {
+    let bounds: CGRect
+    let nativeSize: CGSize
+    let scale: CGFloat
+    let maximumFramesPerSecond: Int
 
-/// Registers the window the app lays out in, so `mainWindowScreenBounds` can answer for the screen it is on.
+    static let empty = WindowDisplayGeometry(screen: nil, hostBounds: .zero, scale: 1)
+
+    init(screen: UIScreen?, hostBounds: CGRect, scale: CGFloat) {
+        let validScale = DisplayScaleSnapshot.resolve(scale, fallback: 1)
+        self.bounds = screen?.bounds ?? hostBounds
+        self.scale = screen?.scale ?? validScale
+        self.nativeSize = screen?.nativeBounds.size ?? CGSize(width: hostBounds.width * validScale, height: hostBounds.height * validScale)
+        self.maximumFramesPerSecond = max(1, screen?.maximumFramesPerSecond ?? 60)
+    }
+
+    init(window: UIWindow) {
+        self.init(screen: window.windowScene?.screen ?? window.screen, hostBounds: window.bounds, scale: window.traitCollection.displayScale)
+    }
+}
+
+weak var registeredMainWindow: UIWindow?
+private weak var embeddedWindowHost: UIView?
+
 func registerMainWindowForScreenBounds(_ window: UIWindow) {
     registeredMainWindow = window
-    mainWindowScaleSnapshot.register(window, scale: window.traitCollection.displayScale)
+    let metrics = WindowDisplayGeometry(window: window)
+    mainWindowScaleSnapshot.register(window, scale: metrics.scale, geometry: metrics)
 }
 
-/// The bounds of the screen the app's main window is on: what "the whole screen" means for content that spans it,
-/// such as a context menu's content area.
-///
-/// `UIScreen.main` names the device's main screen, which is not always the one the app is on. On iPhone Duo with
-/// the phone unfolded it stays the 466x678 cover screen while the window is on the 669x951 inner screen (measured
-/// on the simulator), so a rect taken from it is ~200pt short in both directions. Falls back to `UIScreen.main`
-/// before a window is registered and outside the app (extensions, tests).
+func publishWindowGeometry(_ window: UIWindow) {
+    guard registeredMainWindow === window else { return }
+    let metrics = WindowDisplayGeometry(window: window)
+    mainWindowScaleSnapshot.update(window, scale: metrics.scale, geometry: metrics)
+}
+
+func registerEmbeddedWindowHost(_ host: UIView) {
+    guard registeredMainWindow == nil else { return }
+    embeddedWindowHost = host
+    let metrics = WindowDisplayGeometry(screen: host.window?.windowScene?.screen ?? host.window?.screen, hostBounds: host.bounds, scale: host.traitCollection.displayScale)
+    mainWindowScaleSnapshot.register(host, scale: metrics.scale, geometry: metrics)
+}
+
+/// The actual hosting display. There is no screen to manipulate before the host is installed.
+public var mainWindowScreen: UIScreen? {
+    guard Thread.isMainThread else { return nil }
+    let window = registeredMainWindow ?? embeddedWindowHost?.window
+    return window?.windowScene?.screen ?? window?.screen
+}
+
+/// Background layout uses a numeric snapshot, without retaining the scene.
 public var mainWindowScreenBounds: CGRect {
-    return mainWindowScreen.bounds
+    return mainWindowScreen?.bounds ?? mainWindowScaleSnapshot.geometry.bounds
 }
 
-/// The screen the app's main window is on (see `mainWindowScreenBounds`): the one whose brightness a screen that lights
-/// the user's face or shows a code to scan should raise. Falls back to `UIScreen.main` as `mainWindowScreenBounds` does.
-public var mainWindowScreen: UIScreen {
-    if let screen = registeredMainWindow?.windowScene?.screen {
-        return screen
-    }
-    return registeredMainWindow?.screen ?? UIScreen.main
+public var mainWindowNativeSize: CGSize {
+    return mainWindowScreen?.nativeBounds.size ?? mainWindowScaleSnapshot.geometry.nativeSize
+}
+
+public var mainWindowMaximumFramesPerSecond: Int {
+    return mainWindowScreen?.maximumFramesPerSecond ?? mainWindowScaleSnapshot.geometry.maximumFramesPerSecond
 }
 
 let mainWindowScaleSnapshot = DisplayScaleSnapshot()

@@ -68,7 +68,6 @@ typedef enum
 + (SSignal *)playerItemForVideoAsset:(TGMediaAsset *)asset;
 + (SSignal *)avAssetForVideoAsset:(TGMediaAsset *)asset;
 + (SSignal *)avAssetForVideoAsset:(TGMediaAsset *)asset allowNetworkAccess:(bool)allowNetworkAccess;
-+ (UIImageOrientation)videoOrientationOfAVAsset:(AVAsset *)avAsset;
 
 + (bool)usesPhotoFramework;
 

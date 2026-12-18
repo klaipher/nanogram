@@ -109,42 +109,72 @@ static Class TGMediaAssetImageSignalsClass = nil;
 
 + (SSignal *)videoThumbnailsForAVAsset:(AVAsset *)avAsset size:(CGSize)size timestamps:(NSArray *)timestamps
 {
-    SSignal *signal = [[SSignal alloc] initWithGenerator:^id<SDisposable>(SSubscriber *subscriber)
-    {
-        NSMutableArray *images = [[NSMutableArray alloc] init];
-        
+    SQueue *queue = [self _thumbnailQueue];
+    timestamps = [timestamps copy];
+    SSignal *signal = [[SSignal alloc] initWithGenerator:^id<SDisposable>(SSubscriber *subscriber) {
+        if (timestamps.count == 0) {
+            [subscriber putNext:@[]];
+            [subscriber putCompletion];
+            return nil;
+        }
+        if (![avAsset isKindOfClass:[AVAsset class]] || !isfinite(size.width) || !isfinite(size.height) || size.width < 0 || size.height < 0) {
+            [subscriber putError:nil];
+            return nil;
+        }
+        NSMutableArray<NSValue *> *times = [[NSMutableArray alloc] initWithCapacity:timestamps.count];
+        for (id timestamp in timestamps) {
+            CMTime time = kCMTimeInvalid;
+            if ([timestamp isKindOfClass:[NSNumber class]]) {
+                double seconds = [timestamp doubleValue];
+                if (isfinite(seconds) && seconds >= 0) {
+                    time = CMTimeMakeWithSeconds(seconds, NSEC_PER_SEC);
+                }
+            } else if ([timestamp isKindOfClass:[NSValue class]] && strcmp([timestamp objCType], @encode(CMTime)) == 0) {
+                time = [timestamp CMTimeValue];
+            }
+            if (!CMTIME_IS_NUMERIC(time) || time.timescale <= 0 || time.value < 0) {
+                [subscriber putError:nil];
+                return nil;
+            }
+            [times addObject:[NSValue valueWithCMTime:time]];
+        }
+
         AVAssetImageGenerator *generator = [AVAssetImageGenerator assetImageGeneratorWithAsset:avAsset];
         generator.appliesPreferredTrackTransform = true;
         generator.maximumSize = size;
         generator.requestedTimeToleranceBefore = kCMTimeZero;
         generator.requestedTimeToleranceAfter = kCMTimeZero;
-        
-        [generator generateCGImagesAsynchronouslyForTimes:timestamps completionHandler:^(__unused CMTime requestedTime, CGImageRef imageRef, __unused CMTime actualTime, AVAssetImageGeneratorResult result, NSError *error)
-        {
-           if (error != nil)
-           {
-               [subscriber putError:error];
-               return;
-           }
-            
-            UIImage *image = [UIImage imageWithCGImage:imageRef];
-            if (result == AVAssetImageGeneratorSucceeded && image != nil)
-                [images addObject:image];
-            
-            if (images.count == timestamps.count)
-            {
-                [subscriber putNext:images];
-                [subscriber putCompletion];
-            }
+
+        NSMutableArray *images = [times mutableCopy];
+        NSMutableIndexSet *pending = [NSMutableIndexSet indexSetWithIndexesInRange:NSMakeRange(0, times.count)];
+        [generator generateCGImagesAsynchronouslyForTimes:times completionHandler:^(CMTime requestedTime, CGImageRef imageRef, __unused CMTime actualTime, AVAssetImageGeneratorResult result, NSError *error) {
+            UIImage *image = result == AVAssetImageGeneratorSucceeded && imageRef != NULL ? [UIImage imageWithCGImage:imageRef] : nil;
+            [queue dispatch:^{
+                if (pending.count == 0) {
+                    return;
+                }
+                NSUInteger index = [pending indexPassingTest:^BOOL(NSUInteger candidate, __unused BOOL *stop) {
+                    return CMTimeCompare(times[candidate].CMTimeValue, requestedTime) == 0;
+                }];
+                if (image == nil || index == NSNotFound) {
+                    [pending removeAllIndexes];
+                    [subscriber putError:error];
+                    return;
+                }
+                images[index] = image;
+                [pending removeIndex:index];
+                if (pending.count == 0) {
+                    [subscriber putNext:images];
+                    [subscriber putCompletion];
+                }
+            }];
         }];
-        
-        return [[SBlockDisposable alloc] initWithBlock:^
-        {
+
+        return [[SBlockDisposable alloc] initWithBlock:^{
             [generator cancelAllCGImageGeneration];
         }];
     }];
-    
-    return [signal startOn:[self _thumbnailQueue]];
+    return [signal startOn:queue];
 }
 
 + (SSignal *)videoThumbnailForAsset:(TGMediaAsset *)asset size:(CGSize)size timestamp:(CMTime)timestamp
@@ -157,6 +187,10 @@ static Class TGMediaAssetImageSignalsClass = nil;
 
 + (SSignal *)videoThumbnailForAVAsset:(AVAsset *)avAsset size:(CGSize)size timestamp:(CMTime)timestamp
 {
+    if (!avAsset || !CMTIME_IS_NUMERIC(timestamp) || timestamp.value < 0 || timestamp.timescale <= 0 ||
+        !isfinite(size.width) || !isfinite(size.height) || size.width < 0 || size.height < 0) {
+        return [SSignal fail:nil];
+    }
     SSignal *signal = [[SSignal alloc] initWithGenerator:^id<SDisposable>(SSubscriber *subscriber)
     {
         AVAssetImageGenerator *generator = [[AVAssetImageGenerator alloc] initWithAsset:avAsset];
@@ -164,17 +198,15 @@ static Class TGMediaAssetImageSignalsClass = nil;
         generator.maximumSize = size;
         generator.requestedTimeToleranceBefore = kCMTimeZero;
         generator.requestedTimeToleranceAfter = kCMTimeZero;
-        
-        [generator generateCGImagesAsynchronouslyForTimes:@[ [NSValue valueWithCMTime:timestamp] ] completionHandler:^(__unused CMTime requestedTime, CGImageRef imageRef, __unused CMTime actualTime, AVAssetImageGeneratorResult result, __unused NSError *error)
-        {
-            UIImage *image = [UIImage imageWithCGImage:imageRef];
-            if (result == AVAssetImageGeneratorSucceeded && image != nil)
-            {
-                [subscriber putNext:image];
-                [subscriber putCompletion];
+        [generator generateCGImageAsynchronouslyForTime:timestamp completionHandler:^(CGImageRef imageRef, __unused CMTime actualTime, NSError *error) {
+            if (imageRef == NULL || error != nil) {
+                [subscriber putError:error];
+                return;
             }
+            [subscriber putNext:[UIImage imageWithCGImage:imageRef]];
+            [subscriber putCompletion];
         }];
-    
+
         return [[SBlockDisposable alloc] initWithBlock:^
         {
             [generator cancelAllCGImageGeneration];
@@ -216,39 +248,6 @@ static Class TGMediaAssetImageSignalsClass = nil;
         return [SSignal fail:nil];
     
     return [TGMediaAssetImageSignalsClass avAssetForVideoAsset:asset allowNetworkAccess:allowNetworkAccess];
-}
-
-+ (UIImageOrientation)videoOrientationOfAVAsset:(AVAsset *)avAsset
-{
-    NSArray *videoTracks = [avAsset tracksWithMediaType:AVMediaTypeVideo];
-    AVAssetTrack *videoTrack = videoTracks.firstObject;
-    if (videoTrack == nil)
-        return UIImageOrientationUp;
-    
-    CGAffineTransform transform = videoTrack.preferredTransform;
-    CGFloat angle = TGRadiansToDegrees((CGFloat)atan2(transform.b, transform.a));
-    
-    UIImageOrientation orientation = 0;
-    switch ((NSInteger)angle)
-    {
-        case 0:
-            orientation = UIImageOrientationUp;
-            break;
-        case 90:
-            orientation = UIImageOrientationRight;
-            break;
-        case 180:
-            orientation = UIImageOrientationDown;
-            break;
-        case -90:
-            orientation	= UIImageOrientationLeft;
-            break;
-        default:
-            orientation = UIImageOrientationUp;
-            break;
-    }
-    
-    return orientation;
 }
 
 + (bool)usesPhotoFramework

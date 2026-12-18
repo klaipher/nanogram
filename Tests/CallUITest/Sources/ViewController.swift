@@ -184,7 +184,7 @@ public final class ViewController: UIViewController {
         
         transition.setFrame(view: callScreenView, frame: CGRect(origin: CGPoint(), size: size))
         let screen = self.view.window?.windowScene?.screen ?? mainWindowScreen
-        callScreenView.update(size: size, insets: insets, interfaceOrientation: interfaceOrientation, screenCornerRadius: screen.displayCornerRadius, state: self.callState, transition: transition)
+        callScreenView.update(size: size, insets: insets, interfaceOrientation: interfaceOrientation, screenCornerRadius: screen?.displayCornerRadius ?? 0, state: self.callState, transition: transition)
     }
     
     override public func viewWillLayoutSubviews() {

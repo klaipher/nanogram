@@ -398,7 +398,8 @@ class AccelerateCheckTests(RepoTestCase):
         spec = importlib.util.spec_from_file_location(
             'check_accelerate', os.path.join(HERE, '..', '..', 'native', 'check_accelerate.py'))
         check_accelerate = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(check_accelerate)
+        with mock.patch.dict(sys.modules, {spec.name: check_accelerate}):
+            spec.loader.exec_module(check_accelerate)
         for target in check_accelerate.TARGETS:
             for path in (target.build, target.submodule):
                 self.assertTrue(path.startswith(tglint.ACCELERATE_PATHS), path)

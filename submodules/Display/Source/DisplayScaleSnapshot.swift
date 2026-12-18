@@ -7,6 +7,7 @@ final class DisplayScaleSnapshot: Sendable {
     private struct State: Sendable {
         var owner: ObjectIdentifier?
         var scale: CGFloat?
+        var geometry: WindowDisplayGeometry = .empty
     }
 
     private let state = Mutex(State())
@@ -23,16 +24,23 @@ final class DisplayScaleSnapshot: Sendable {
         return self.state.withLock { $0.scale }
     }
 
-    func register(_ window: AnyObject, scale: CGFloat) {
-        let owner = ObjectIdentifier(window)
-        self.state.withLock { $0 = State(owner: owner, scale: Self.valid(scale)) }
+    var geometry: WindowDisplayGeometry {
+        return self.state.withLock { $0.geometry }
     }
 
-    func update(_ window: AnyObject, scale: CGFloat) {
+    func register(_ window: AnyObject, scale: CGFloat, geometry: WindowDisplayGeometry = .empty) {
+        let owner = ObjectIdentifier(window)
+        self.state.withLock { $0 = State(owner: owner, scale: Self.valid(scale), geometry: geometry) }
+    }
+
+    func update(_ window: AnyObject, scale: CGFloat, geometry: WindowDisplayGeometry? = nil) {
         let owner = ObjectIdentifier(window)
         self.state.withLock { state in
             if state.owner == owner {
                 state.scale = Self.valid(scale)
+                if let geometry {
+                    state.geometry = geometry
+                }
             }
         }
     }

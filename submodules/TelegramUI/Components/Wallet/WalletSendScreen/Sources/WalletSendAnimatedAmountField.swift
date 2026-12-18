@@ -739,7 +739,7 @@ final class WalletSendAnimatedAmountField: WalletSendAmountField {
             group.beginTime = view.layer.convertTime(timing.start, from: nil)
             group.timingFunction = CAMediaTimingFunction(name: .linear)
             if #available(iOS 15.0, *) {
-                let maxRate = Float((self.window?.windowScene?.screen ?? mainWindowScreen).maximumFramesPerSecond)
+                let maxRate = Float(self.window?.windowScene?.screen.maximumFramesPerSecond ?? mainWindowMaximumFramesPerSecond)
                 group.preferredFrameRateRange = CAFrameRateRange(minimum: min(30.0, maxRate), maximum: maxRate, preferred: maxRate)
             }
             group.completion = { [weak self, weak view] completed in

@@ -69,6 +69,7 @@ final class ChildWindowHostView: UIView, WindowHost {
 }
 
 public func childWindowHostView(parent: UIView) -> WindowHostView {
+    registerEmbeddedWindowHost(parent)
     let view = ChildWindowHostView()
     view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     

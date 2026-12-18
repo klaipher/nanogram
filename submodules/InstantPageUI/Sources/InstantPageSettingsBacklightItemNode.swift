@@ -41,7 +41,7 @@ final class InstantPageSettingsBacklightItemNode: InstantPageSettingsItemNode {
         
         self.updateTheme(theme)
         
-        self.sliderView.value = mainWindowScreen.brightness * 100.0
+        self.sliderView.value = (self.view.window?.windowScene?.screen.brightness ?? mainWindowScreen?.brightness ?? 0.5) * 100.0
         self.sliderView.addTarget(self, action: #selector(self.sliderChanged), for: .valueChanged)
         self.view.addSubview(self.sliderView)
         
@@ -73,6 +73,6 @@ final class InstantPageSettingsBacklightItemNode: InstantPageSettingsItemNode {
     }
     
     @objc func sliderChanged() {
-        mainWindowScreen.brightness = self.sliderView.value / 100.0
+        (self.view.window?.windowScene?.screen ?? mainWindowScreen)?.brightness = self.sliderView.value / 100.0
     }
 }

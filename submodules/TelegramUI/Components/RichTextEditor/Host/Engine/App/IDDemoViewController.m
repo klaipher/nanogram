@@ -19,40 +19,12 @@
 #import "IDTextViewInternal.h"
 #import "IDUIKitBehaviorKernel.h"
 #import "IDUIKitCapabilityResolver.h"
-#import <objc/message.h>
 
 static UITextInputMode *IDDemoEnglishUSInputMode(void) {
-    Class modeClass = NSClassFromString(@"UIKeyboardInputMode");
-    SEL selector = NSSelectorFromString(@"keyboardInputModeWithIdentifier:");
-    if ([modeClass respondsToSelector:selector]) {
-        id (*send)(id, SEL, id) = (void *)objc_msgSend;
-        UITextInputMode *mode = send(
-            modeClass, selector, @"en_US@hw=Automatic");
+    for (UITextInputMode *mode in UITextInputMode.activeInputModes) {
         if ([mode.primaryLanguage isEqualToString:@"en-US"]) return mode;
     }
     return nil;
-}
-
-static void IDDemoForceEnglishUSInputMode(void) {
-    UITextInputMode *mode = IDDemoEnglishUSInputMode();
-    if (mode == nil) return;
-    Class controllerClass =
-        NSClassFromString(@"UIKeyboardInputModeController");
-    SEL sharedSelector = NSSelectorFromString(@"sharedInputModeController");
-    if (![controllerClass respondsToSelector:sharedSelector]) return;
-    id (*sendShared)(id, SEL) = (void *)objc_msgSend;
-    id controller = sendShared(controllerClass, sharedSelector);
-    SEL preferenceSelector =
-        NSSelectorFromString(@"setCurrentInputModeInPreference:");
-    if ([controller respondsToSelector:preferenceSelector]) {
-        void (*sendPreference)(id, SEL, id) = (void *)objc_msgSend;
-        sendPreference(controller, preferenceSelector, mode);
-    }
-    SEL forceSelector = NSSelectorFromString(@"_setCurrentInputMode:force:");
-    if ([controller respondsToSelector:forceSelector]) {
-        void (*sendForced)(id, SEL, id, BOOL) = (void *)objc_msgSend;
-        sendForced(controller, forceSelector, mode, YES);
-    }
 }
 
 @interface IDDemoEnglishUSTextView : IDTextView
@@ -64,8 +36,7 @@ static void IDDemoForceEnglishUSInputMode(void) {
 @implementation IDDemoEnglishUSBlockTextView
 
 - (UITextInputMode *)textInputMode {
-    UITextInputMode *forcedMode = IDDemoEnglishUSInputMode();
-    return forcedMode != nil ? forcedMode : super.textInputMode;
+    return IDDemoEnglishUSInputMode() ?: super.textInputMode;
 }
 
 @end
@@ -73,12 +44,7 @@ static void IDDemoForceEnglishUSInputMode(void) {
 @implementation IDDemoEnglishUSTextView
 
 - (UITextInputMode *)textInputMode {
-    UITextInputMode *forcedMode = IDDemoEnglishUSInputMode();
-    if (forcedMode != nil) return forcedMode;
-    for (UITextInputMode *mode in UITextInputMode.activeInputModes) {
-        if ([mode.primaryLanguage isEqualToString:@"en-US"]) return mode;
-    }
-    return super.textInputMode;
+    return IDDemoEnglishUSInputMode() ?: super.textInputMode;
 }
 
 @end
@@ -1665,17 +1631,11 @@ selectionPresentationBackendFactory:
     [self.blockEditor setNeedsLayout];
     [self.view layoutIfNeeded];
     [self.blockEditor layoutIfNeeded];
-    if ([NSProcessInfo.processInfo.environment[
-            @"IDForceEnglishUSInputMode"] isEqualToString:@"1"]) {
-        IDDemoForceEnglishUSInputMode();
-    }
     [self.blockEditor becomeFirstResponder];
     if ([NSProcessInfo.processInfo.environment[
             @"IDForceEnglishUSInputMode"] isEqualToString:@"1"]) {
-        IDDemoForceEnglishUSInputMode();
         [self.blockEditor reloadInputViews];
         dispatch_async(dispatch_get_main_queue(), ^{
-            IDDemoForceEnglishUSInputMode();
             [self.blockEditor reloadInputViews];
         });
     }

@@ -141,7 +141,7 @@ func generateParabollicMotionKeyframes(from sourcePoint: CGPoint, to targetPosit
     let x3 = targetPosition.x
     let y3 = targetPosition.y
     
-    let numPoints: Int = Int(ceil(Double(mainWindowScreen.maximumFramesPerSecond) * duration))
+    let numPoints: Int = Int(ceil(Double(mainWindowMaximumFramesPerSecond) * duration))
     
     var keyframes: [CGPoint] = []
     if abs(y1 - y3) < 5.0 || abs(x1 - x3) < 5.0 {

@@ -51,7 +51,7 @@ final class CAAnimationFrameRateTests: XCTestCase {
     func testGroupAndSpringKeepFullRate() {
         let layer = CALayer()
         let spring = layer.springAnimation(from: 0.0 as NSNumber, to: 1.0 as NSNumber, keyPath: "transform.scale", duration: 0.3)
-        let maxFps = Float(mainWindowScreen.maximumFramesPerSecond)
+        let maxFps = Float(mainWindowMaximumFramesPerSecond)
         if maxFps > 61.0 {
             XCTAssertEqual(spring.preferredFrameRateRange, CAFrameRateRange(minimum: 30.0, maximum: maxFps, preferred: maxFps))
         } else {

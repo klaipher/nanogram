@@ -46,7 +46,7 @@ public final class SharedDisplayLinkDriver {
     /// The last frame's target timestamp and duration, for code that must land a change on a frame (a caught
     /// transition's swap). Nil before the first frame.
     public private(set) var lastTargetTimestamp: Double?
-    public private(set) var frameDuration: Double = 1.0 / Double(max(60, mainWindowScreen.maximumFramesPerSecond))
+    public private(set) var frameDuration: Double = 1.0 / Double(max(60, mainWindowMaximumFramesPerSecond))
 
 
     public enum FramesPerSecond: Comparable {
@@ -204,7 +204,7 @@ public final class SharedDisplayLinkDriver {
                 self.displayLink = displayLink
                 displayLink.add(to: .main, forMode: .common)
             }
-            let maxFps = Float((scene?.screen ?? mainWindowScreen).maximumFramesPerSecond)
+            let maxFps = Float(scene?.screen.maximumFramesPerSecond ?? mainWindowMaximumFramesPerSecond)
             let range = sharedDisplayLinkFrameRateRange(requested: maxFramesPerSecond, displayMaxFramesPerSecond: maxFps)
             if displayLink.preferredFrameRateRange != range {
                 displayLink.preferredFrameRateRange = range

@@ -945,9 +945,10 @@ private final class CameraScreenComponent: CombinedComponent {
             let isFrontCamera = controller.cameraState.position == .front || controller.cameraState.isDualCameraEnabled
             let isFlashOn = controller.cameraState.flashMode == .on
             
-            if isFrontCamera && isFlashOn {
-                let previousBrightness = mainWindowScreen.brightness
-                mainWindowScreen.brightness = 1.0
+            if isFrontCamera && isFlashOn, let screen = controller.viewIfLoaded?.window?.windowScene?.screen ?? mainWindowScreen {
+                let previousBrightness = screen.brightness
+                self.brightnessScreen = screen
+                screen.brightness = 1.0
                 
                 let flashController = CameraFrontFlashOverlayController(color: controller.cameraState.flashTint.color)
                 controller.presentInGlobalOverlay(flashController)
@@ -958,7 +959,7 @@ private final class CameraScreenComponent: CombinedComponent {
                     Queue.mainQueue().after(0.5, {
                         self.isTakingPhoto = false
                         
-                        self.brightnessArguments = (CACurrentMediaTime(), 0.25, mainWindowScreen.brightness, previousBrightness)
+                        self.brightnessArguments = (CACurrentMediaTime(), 0.25, screen.brightness, previousBrightness)
                         self.animateBrightnessChange()
                         flashController.dismissAnimated()
                     })
@@ -971,6 +972,7 @@ private final class CameraScreenComponent: CombinedComponent {
             }
         }
         
+        private weak var brightnessScreen: UIScreen?
         private var initialBrightness: CGFloat?
         private var brightnessArguments: (Double, Double, CGFloat, CGFloat)?
         private var brightnessAnimator: ConstantDisplayLinkAnimator?
@@ -984,15 +986,16 @@ private final class CameraScreenComponent: CombinedComponent {
             let isFlashOn = flashOn ?? (controller.cameraState.flashMode == .on)
             
             if isFrontCamera && isVideo && isFlashOn {
-                if self.initialBrightness == nil {
-                    self.initialBrightness = mainWindowScreen.brightness
-                    self.brightnessArguments = (CACurrentMediaTime(), 0.2, mainWindowScreen.brightness, 1.0)
+                if self.initialBrightness == nil, let screen = controller.viewIfLoaded?.window?.windowScene?.screen ?? mainWindowScreen {
+                    self.brightnessScreen = screen
+                    self.initialBrightness = screen.brightness
+                    self.brightnessArguments = (CACurrentMediaTime(), 0.2, screen.brightness, 1.0)
                     self.animateBrightnessChange()
                 }
             } else {
                 if let initialBrightness = self.initialBrightness {
                     self.initialBrightness = nil
-                    self.brightnessArguments = (CACurrentMediaTime(), 0.2, mainWindowScreen.brightness, initialBrightness)
+                    self.brightnessArguments = (CACurrentMediaTime(), 0.2, self.brightnessScreen?.brightness ?? initialBrightness, initialBrightness)
                     self.animateBrightnessChange()
                 }
             }
@@ -1012,7 +1015,7 @@ private final class CameraScreenComponent: CombinedComponent {
                 let t = CGFloat(max(0.0, min(1.0, (CACurrentMediaTime() - startTime) / duration)))
                 let value = initial + (target - initial) * t
                 
-                mainWindowScreen.brightness = value
+                self.brightnessScreen?.brightness = value
                 
                 if t >= 1.0 {
                     self.brightnessArguments = nil
@@ -1160,7 +1163,7 @@ private final class CameraScreenComponent: CombinedComponent {
             
             if case .front = controller.cameraState.position, let initialBrightness = self.initialBrightness {
                 self.initialBrightness = nil
-                self.brightnessArguments = (CACurrentMediaTime(), 0.2, mainWindowScreen.brightness, initialBrightness)
+                self.brightnessArguments = (CACurrentMediaTime(), 0.2, self.brightnessScreen?.brightness ?? initialBrightness, initialBrightness)
                 self.animateBrightnessChange()
             }
         }
