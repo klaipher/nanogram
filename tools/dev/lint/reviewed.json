@@ -2,7 +2,7 @@
   {
     "path": "Telegram/NotificationService/Sources/NotificationService.swift",
     "rule": "synchronous_main_dispatch",
-    "line": 3890,
+    "line": 3867,
     "reason": "The same branch runs inline on main. Only an off-main caller synchronizes.",
     "sha256": "d79461c9242325abe2eb0f8aef283246e13beb6be4d382f0e1e2cf8246c97a9e"
   },
@@ -127,10 +127,10 @@
   },
   {
     "path": "tools/dev/lint/tglint.py",
-    "line": 867,
+    "line": 909,
     "rule": "ruff:S603",
     "reason": "Calls this repository’s quality checker via the running interpreter, without a shell and with git commit hashes.",
-    "sha256": "7c5ddc51a8350fc7edccc61541bcd0f49ccd885110d78ca12740f32d07e9b7fa"
+    "sha256": "ee6cf9d9cbfa2f218ce05a30ec2a8161e8b9c5dd39232b9c7b35d490a2eeeb24"
   },
   {
     "path": "tools/dev/source-guards/test_call_video_planes.py",

@@ -4,6 +4,29 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- The next follow-up includes map destinations and postal lookup using MapKit (48a835516).
+  Login diagnostics send the agreed missing-code marker without reading CTCarrier (d4322c064).
+- Video playback restarts after late source attachment and releases delayed polling on detach.
+  The clocked player uses AVSampleBufferVideoRenderer (d479ac59c). The layer pool honors
+  purges during asynchronous flush (d1bc751ec). Wallet language and architecture lookups use
+  current Foundation and Mach APIs in the same change.
+- Editor, photo and file handling. Load sticker frames and preview transforms asynchronously
+  (bcaefe870). Read file tags and source durations without blocking the caller and preserve
+  concatenation order (2e74bba49). Keep a temporary suggested avatar clip only for the editor
+  and upload (e3f9446af). Match PhotoKit cancellation to the image request and balance metadata
+  ownership (96ee5f1d8). Preserve existing map URL escaping and encode malformed UTF-8 literally
+  (c3aae7063, cf1055412).
+- Recording and call tones start preparing off the caller queue and discard superseded work
+  (205c43ed0). Both camera previews use the effective scene geometry (ec0c559d2).
+- Retire global menu icon overrides on NSString and UILabel (a90b01fc4). Use the text field’s
+  own edit menu for speech and formatting, including short system menus (2da4b1abf).
+  Use scene capture traits in the gallery and chat and remove the Debug override that ignored
+  recording (edf2ed29b).
+- Use the host display for refresh-rate selection and photo caching (a00d25306). Use typed
+  bitmap settings for the same BGRA pixel layout (d796ee019).
+- Restore test lint checks and prevent broad suppression of compiler diagnostics (dd3f5968d).
+  Remove 17 test exceptions for fixture lifetime, integer arithmetic and parsing (9ba88fb9d).
+
 - Calls and live streams (36d8e8696, 93563a580). Validate the three I420 planes and conversion
   result before presentation. Stream views keep the newest pending frame, reuse a bounded
   pixel buffer pool and use ImmediateVideoRenderer on iOS 26 and 27.

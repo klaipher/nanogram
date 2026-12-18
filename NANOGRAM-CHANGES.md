@@ -8,6 +8,29 @@ History of builds: [CHANGELOG.md](CHANGELOG.md). Last checked against `git diff 
 This file is a first version assembled from docs/local-development.md, CHANGELOG.md and the former CLAUDE.md. Entries
 marked (check) were not re-verified against the code; correct them on the next change in that area.
 
+### Clocked video, camera and editor lifetimes
+- Keep the player's audio timebase and enqueue through its layer's sample buffer renderer.
+  A late frame source resumes polling and detaching it invalidates the wakeup (d479ac59c).
+  A generation token prevents reuse after the free layer pool is cleared (d1bc751ec).
+- Stage avatars, sticker frames and media segments under cancellable lifetimes. A failed copy
+  cannot become an editor input. An invalid segment cannot leave an empty conversion running
+  (e3f9446af, bcaefe870, 2e74bba49). Recording and call tone requests cancel on replacement
+  (205c43ed0). PhotoKit image request IDs are cancelled with PHImageManager (96ee5f1d8).
+- When syncing, run MediaPlayerNodeDeliveryTests, SuggestedAvatarClipTests, VideoSourceTests,
+  MediaSourceLoadingTests and PresentationCallToneDataTests. Check recording start latency
+  and pause/resume, rotating the camera, HDR previews and a mixed photo/video collage.
+
+### Input menus, capture observation and location sharing
+- On iOS 26 and later, use the owner's edit-menu interaction, without global text hooks
+  (a90b01fc4, 2da4b1abf). Observe recording for the presenting controller in both Debug
+  and Release. Filter repeated screenshot notifications separately per observer (edf2ed29b).
+- Keep street-level geocoding where the current map representation lacks structured street
+  and state fields. Coordinate-only requests use MapKit (48a835516). URL query values decode
+  once and preserve malformed percent escapes (c3aae7063, cf1055412).
+- When syncing, run TextInputMenuTests, ScreenCaptureDetectionTests, CoordinateGeocodingTests
+  and ShareLocationQueryTests. Verify VoiceOver, custom paste, detached windows and capture
+  on an iPhone. Login diagnostics keep the existing unavailable network code (d4322c064).
+
 ### Live frame delivery, GIF registration and editor audio
 - Call conversion checks plane lengths, stride, chroma rounding, destination dimensions
   and the libyuv return value. The display-layer stream path uses the same bounded pool
