@@ -127,7 +127,7 @@ public extension Document {
     /// and still work anywhere.
     /// PUBLIC because the engine editor's clipboard is a second consumer of this rule — a pasted
     /// button must not carry an opaque action there either.
-    public func convertingUnsupportedButtonActions() -> Document {
+    func convertingUnsupportedButtonActions() -> Document {
         Document(schemaVersion: schemaVersion, blocks: convertUnsupportedButtonActions(blocks))
     }
 }

@@ -39,12 +39,22 @@ NS_ASSUME_NONNULL_BEGIN
       alternatives:(NSArray<NSString *> *)alternatives;
 
 /// A replacement whose attributed string carries the annotations itself (dictation, the checker).
+- (void)tgpn_replaceRange:(UITextRange *)range
+      withAnnotatedString:(NSAttributedString *)annotatedString
+ relativeReplacementRange:(NSRange)relativeReplacementRange;
+- (void)tgpn_addTextAlternativesDisplayStyle:(NSInteger)style toRange:(UITextRange *)range;
 
 /// Annotates the primary string's occurrence that ends at the selection, as the controller does.
 - (void)addTextAlternatives:(id)alternatives;
 
 /// The tap's question: the alternatives at `position` — or one before it, where a tap on a word's
 /// last letter parks the caret — and their range, or nil.
+- (nullable UITextRange *)tgpn_rangeWithTextAlternatives:(id _Nullable * _Nullable)alternatives
+                                              atPosition:(UITextPosition *)position;
+- (NSAttributedString *)tgpn_annotatedSubstringForRange:(UITextRange *)range;
+- (void)tgpn_removeAllTextAlternatives;
+- (void)tgpn_removeAlternativesForCurrentWord;
+- (void)tgpn_removeEmojiAlternatives;
 
 - (void)removeAnnotation:(id)annotation forRange:(UITextRange *)range;
 

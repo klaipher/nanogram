@@ -171,21 +171,42 @@ extension DocumentCanvasView {
     /// as flat `UIMenuItem`s (UIMenuController has no submenus, so the iOS-16+ "Format" submenu is flattened).
     /// `Translate` is iOS 17.4+, so it never appears on this path. Reuses the shared responder actions.
     private func presentLegacyEditMenu(targetRect: CGRect) {
+        guard #unavailable(iOS 16.0) else { return }
+        func legacyCustomMenuItems() -> [UIMenuItem] {
+            guard selFrom < selTo else { return [] }
+            return [
+                UIMenuItem(title: editMenuStrings.bold, action: #selector(legacyBold)),
+                UIMenuItem(title: editMenuStrings.italic, action: #selector(legacyItalic)),
+                UIMenuItem(title: editMenuStrings.underline, action: #selector(legacyUnderline)),
+                UIMenuItem(title: editMenuStrings.lookUp, action: #selector(legacyLookUp)),
+                UIMenuItem(title: editMenuStrings.share, action: #selector(legacyShare)),
+            ]
+        }
+
+        func legacySpellingMenuItems() -> [UIMenuItem] {
+            guard let pending = pendingSpellingMenu else {
+                return [UIMenuItem(title: "No Replacements Found", action: #selector(spellNoop))]
+            }
+            var items: [UIMenuItem] = []
+            // N5: a fixed selector (mirrors spellGuess0…3) — UIMenuItem needs an Obj-C #selector, so unlike the
+            // iOS-16+ UIAction closure this can't just close over `revertTo`; `spellRevert` re-reads it from
+            // `pendingSpellingMenu` at invocation time.
+            if let revertTo = pending.revertTo {
+                items.append(UIMenuItem(title: "Revert to \u{201C}\(revertTo)\u{201D}", action: #selector(spellRevert)))
+            }
+            if pending.guesses.isEmpty {
+                items.append(UIMenuItem(title: "No Replacements Found", action: #selector(spellNoop)))
+                return items
+            }
+            let sels: [Selector] = [#selector(spellGuess0), #selector(spellGuess1),
+                                    #selector(spellGuess2), #selector(spellGuess3)]
+            items.append(contentsOf: zip(pending.guesses.prefix(4), sels).map { UIMenuItem(title: $0.0, action: $0.1) })
+            return items
+        }
         let mc = UIMenuController.shared
         mc.menuItems = pendingSpellingMenu != nil ? legacySpellingMenuItems() : legacyCustomMenuItems()
         mc.showMenu(from: self, rect: targetRect)
         editMenuVisible = true
-    }
-
-    private func legacyCustomMenuItems() -> [UIMenuItem] {
-        guard selFrom < selTo else { return [] }
-        return [
-            UIMenuItem(title: editMenuStrings.bold, action: #selector(legacyBold)),
-            UIMenuItem(title: editMenuStrings.italic, action: #selector(legacyItalic)),
-            UIMenuItem(title: editMenuStrings.underline, action: #selector(legacyUnderline)),
-            UIMenuItem(title: editMenuStrings.lookUp, action: #selector(legacyLookUp)),
-            UIMenuItem(title: editMenuStrings.share, action: #selector(legacyShare)),
-        ]
     }
 
     @objc private func legacyBold() { toggleBold() }
@@ -194,26 +215,6 @@ extension DocumentCanvasView {
     @objc private func legacyLookUp() { presentLookUp() }
     @objc private func legacyShare() { presentShare() }
 
-    private func legacySpellingMenuItems() -> [UIMenuItem] {
-        guard let pending = pendingSpellingMenu else {
-            return [UIMenuItem(title: "No Replacements Found", action: #selector(spellNoop))]
-        }
-        var items: [UIMenuItem] = []
-        // N5: a fixed selector (mirrors spellGuess0…3) — UIMenuItem needs an Obj-C #selector, so unlike the
-        // iOS-16+ UIAction closure this can't just close over `revertTo`; `spellRevert` re-reads it from
-        // `pendingSpellingMenu` at invocation time.
-        if pending.revertTo != nil {
-            items.append(UIMenuItem(title: "Revert to \u{201C}\(pending.revertTo!)\u{201D}", action: #selector(spellRevert)))
-        }
-        if pending.guesses.isEmpty {
-            items.append(UIMenuItem(title: "No Replacements Found", action: #selector(spellNoop)))
-            return items
-        }
-        let sels: [Selector] = [#selector(spellGuess0), #selector(spellGuess1),
-                                #selector(spellGuess2), #selector(spellGuess3)]
-        items.append(contentsOf: zip(pending.guesses.prefix(4), sels).map { UIMenuItem(title: $0.0, action: $0.1) })
-        return items
-    }
     @objc private func spellNoop() {}
     @objc private func spellRevert() {
         guard let revertTo = pendingSpellingMenu?.revertTo else { return }

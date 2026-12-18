@@ -1,4 +1,5 @@
 #import "TGIDEngineObservation.h"
+#import "TGIDTextAlternatives.h"
 
 #if TARGET_OS_IOS
 
@@ -1014,9 +1015,12 @@ static BOOL TGIDDirectionIsBackward(UITextDirection direction) {
                 [(UIEditMenuInteraction *)interaction dismissMenu];
             }
         }
-    } else {
+    }
+#if __IPHONE_OS_VERSION_MIN_REQUIRED < 160000
+    else {
         [[UIMenuController sharedMenuController] hideMenu];
     }
+#endif
 }
 
 - (BOOL)canPerformAction:(SEL)action withSender:(nullable id)sender {

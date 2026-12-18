@@ -23,25 +23,9 @@ public func windowPrefersInterfaceOrientationLocked(deviceType: DeviceType, supp
     return portraitAxis.isSuperset(of: supportedOrientations) || UIInterfaceOrientationMask.landscape.isSuperset(of: supportedOrientations)
 }
 
-/// The interface orientation of a window scene: on a tablet with iOS 26, the scene's effective geometry
-/// (`effectiveGeometry.interfaceOrientation`), which follows a resizable window; else the deprecated
-/// `UIWindowScene.interfaceOrientation` upstream reads. Both agree outside resizable windows.
-public func sceneInterfaceOrientation(deviceType: DeviceType, legacy: UIInterfaceOrientation, effectiveGeometry: UIInterfaceOrientation?) -> UIInterfaceOrientation {
-    if case .tablet = deviceType, let effectiveGeometry, effectiveGeometry != .unknown {
-        return effectiveGeometry
-    }
-    return legacy
-}
-
 public extension UIWindowScene {
-    /// `sceneInterfaceOrientation` for this scene. `isTablet` defaults to the device's idiom.
-    func nanogramInterfaceOrientation(isTablet: Bool = UIDevice.current.userInterfaceIdiom == .pad) -> UIInterfaceOrientation {
-        var effective: UIInterfaceOrientation?
-        if #available(iOS 26.0, *) {
-            effective = self.effectiveGeometry.interfaceOrientation
-        }
-        let legacy = self.interfaceOrientation
-        return sceneInterfaceOrientation(deviceType: isTablet ? .tablet : .phone, legacy: legacy, effectiveGeometry: effective)
+    /// Follow the scene even in resizable windows and with rotation lock enabled.
+    func nanogramInterfaceOrientation() -> UIInterfaceOrientation {
+        return self.effectiveGeometry.interfaceOrientation
     }
-
 }

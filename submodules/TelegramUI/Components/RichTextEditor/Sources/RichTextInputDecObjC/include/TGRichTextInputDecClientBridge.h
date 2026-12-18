@@ -71,6 +71,7 @@ typedef NS_ENUM(NSInteger, TGRichTextInputDecSelectionReason) {
 /// commits without mutating a character, so this backend retires its own `state.markedRange`
 /// directly (`IDTextEditorBackend.commitMarkedTextStateIfComposing()`), never through this protocol.
 /// See `DIVERGENCES.md` entry 9.
+NS_SWIFT_UI_ACTOR
 @protocol TGRichTextInputDecClientBridging <NSObject>
 
 /// The NSTextStorage the private input controller mutates through. Never Telegram's model.
@@ -89,7 +90,7 @@ typedef NS_ENUM(NSInteger, TGRichTextInputDecSelectionReason) {
 
 - (NSInteger)documentUTF16Length;
 - (uint64_t)documentRevision;
-- (nullable NSString *)documentPlainTextInRange:(NSRange)range;
+- (nullable NSString *)documentPlainTextInRange:(NSRange)range NS_SWIFT_NAME(documentPlainText(inRange:));
 - (NSInteger)documentClampedOffset:(NSInteger)offset;
 - (BOOL)documentIsValidInsertionOffset:(NSInteger)offset;
 - (BOOL)documentRebaseOffset:(NSInteger)offset
@@ -111,12 +112,12 @@ typedef NS_ENUM(NSInteger, TGRichTextInputDecSelectionReason) {
 
 - (NSArray<TGRichTextInputDecSelectionRect *> *)selectionRectsForRange:(NSRange)range
                                                             visibleRect:(CGRect)visibleRect
-                                                               revision:(uint64_t)revision;
+                                                               revision:(uint64_t)revision NS_SWIFT_NAME(selectionRects(forRange:visibleRect:revision:));
 
 - (BOOL)closestOffsetToPoint:(CGPoint)point
                  withinRange:(NSRange)range
                     revision:(uint64_t)revision
-                   outOffset:(NSInteger *)outOffset;
+                   outOffset:(NSInteger *)outOffset NS_SWIFT_NAME(closestOffset(toPoint:withinRange:revision:outOffset:));
 
 // Task C6: selected range and input-delegate ownership (four methods).
 //
@@ -209,7 +210,7 @@ typedef NS_ENUM(NSInteger, TGRichTextInputDecSelectionReason) {
 /// Backs `id_annotatedSubstringForRange:` (row 41). `nil` ⇒ no answer (never a fabricated empty
 /// string) — mirrors `RichTextInputAnnotationClient.annotatedSubstring(in:revision:)` verbatim.
 - (nullable NSAttributedString *)annotatedSubstringForRange:(NSRange)range
-                                                    revision:(uint64_t)revision;
+                                                    revision:(uint64_t)revision NS_SWIFT_NAME(annotatedSubstring(forRange:revision:));
 
 /// Backs `id_annotationAttribute:atPosition:` (row 43). `key` is opaque (mirrors
 /// `AnyHashable` on the Swift side — see this header's own opaque-annotation-key rule stated at
@@ -247,7 +248,7 @@ typedef NS_ENUM(NSInteger, TGRichTextInputDecSelectionReason) {
 /// Backs `id_invalidateTemporaryAttributesInRange:` (row 47). Void — a pure "repaint, nothing
 /// changed" request; mirrors `invalidateTemporaryAttributes(in:revision:)`, which returns nothing.
 - (void)invalidateTemporaryAttributesInRange:(NSRange)range
-                                     revision:(uint64_t)revision;
+                                     revision:(uint64_t)revision NS_SWIFT_NAME(invalidateTemporaryAttributes(inRange:revision:));
 
 // The two spellchecking canvas thunks (`TGRichTextInputDecCanvasCallbacks.m` installs
 // `setContinuousSpellCheckingEnabled:`/`isContinuousSpellCheckingEnabled` onto the canvas,

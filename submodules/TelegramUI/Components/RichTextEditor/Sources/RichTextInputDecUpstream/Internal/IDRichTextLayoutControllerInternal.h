@@ -73,7 +73,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (NSRange)id_rangeOfCharacterClusterAtIndex:(NSUInteger)index type:(NSInteger)type;
 - (NSArray *)id_selectionRectsForRange:(UITextRange *)range
                               fromView:(UIView *)view
-               forContainerPassingTest:(BOOL (^)(id container))predicate;
+               forContainerPassingTest:(nullable BOOL (^)(id container))predicate;
 - (nullable NSArray<IDRichTextSelectionRect *> *)
     id_exactSelectionRectsForRange:(UITextRange *)range
                            fromView:(nullable UIView *)view

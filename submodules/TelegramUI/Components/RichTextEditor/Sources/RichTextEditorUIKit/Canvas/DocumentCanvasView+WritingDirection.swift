@@ -8,7 +8,13 @@ extension DocumentCanvasView {
     /// when unknown/absent. Used as the empty-paragraph fallback so the caret opens on the correct side.
     static func writingDirection(forPrimaryLanguage code: String?) -> NSWritingDirection? {
         guard let code, !code.isEmpty else { return nil }
-        switch Locale.characterDirection(forLanguage: code) {
+        let direction: Locale.LanguageDirection
+        if #available(iOS 16.0, *) {
+            direction = Locale.Language(identifier: code).characterDirection
+        } else {
+            direction = Locale.characterDirection(forLanguage: code)
+        }
+        switch direction {
         case .rightToLeft: return .rightToLeft
         case .leftToRight: return .leftToRight
         default: return nil

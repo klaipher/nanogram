@@ -94,6 +94,21 @@ final class IDClientBridgeSelectorConformanceTests: XCTestCase {
         ("C14", "isNativeContinuousSpellCheckingEnabled"),
     ]
 
+    /// The Swift importer and the explicit Objective-C witnesses must agree on both
+    /// the argument labels and the selectors used by the callbacks.
+    func testImportedRangeSelectorsPreserveTheObjectiveCNames() {
+        let pairs: [(Selector, String)] = [
+            (#selector(TGRichTextInputDecClientBridging.documentPlainText(inRange:)), "documentPlainTextInRange:"),
+            (#selector(TGRichTextInputDecClientBridging.selectionRects(forRange:visibleRect:revision:)), "selectionRectsForRange:visibleRect:revision:"),
+            (#selector(TGRichTextInputDecClientBridging.closestOffset(toPoint:withinRange:revision:outOffset:)), "closestOffsetToPoint:withinRange:revision:outOffset:"),
+            (#selector(TGRichTextInputDecClientBridging.annotatedSubstring(forRange:revision:)), "annotatedSubstringForRange:revision:"),
+            (#selector(TGRichTextInputDecClientBridging.invalidateTemporaryAttributes(inRange:revision:)), "invalidateTemporaryAttributesInRange:revision:")
+        ]
+        for (selector, name) in pairs {
+            XCTAssertEqual(NSStringFromSelector(selector), name)
+        }
+    }
+
     /// Coarse tripwire: the header currently declares exactly 25 `@optional` requirements (see the
     /// class doc comment for how that was counted and why it differs from the commissioning task's
     /// 27 estimate). If this fails, a group was added to or removed from the header's `@optional`

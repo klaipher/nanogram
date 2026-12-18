@@ -276,9 +276,12 @@ final class TabletSecondBatchRulesTests: XCTestCase {
         XCTAssertFalse(windowPrefersInterfaceOrientationLocked(deviceType: .phone, supportedOrientations: .portrait))
     }
 
-    func test_sceneOrientation() {
-        XCTAssertEqual(sceneInterfaceOrientation(deviceType: .tablet, legacy: .portrait, effectiveGeometry: .landscapeLeft), .landscapeLeft)
-        XCTAssertEqual(sceneInterfaceOrientation(deviceType: .tablet, legacy: .portrait, effectiveGeometry: nil), .portrait)
-        XCTAssertEqual(sceneInterfaceOrientation(deviceType: .phone, legacy: .portrait, effectiveGeometry: .landscapeLeft), .portrait)
+    @MainActor
+    func test_sceneOrientation() throws {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard !scenes.isEmpty else { throw XCTSkip("A window scene is required") }
+        for scene in scenes {
+            XCTAssertEqual(scene.nanogramInterfaceOrientation(), scene.effectiveGeometry.interfaceOrientation)
+        }
     }
 }

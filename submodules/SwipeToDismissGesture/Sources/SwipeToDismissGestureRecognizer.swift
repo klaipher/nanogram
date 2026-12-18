@@ -2,6 +2,7 @@ import Foundation
 import UIKit
 import UIKit.UIGestureRecognizerSubclass
 
+@MainActor
 private func traceScrollView(view: UIView, point: CGPoint) -> UIScrollView? {
     for subview in view.subviews {
         let subviewPoint = view.convert(point, to: subview)

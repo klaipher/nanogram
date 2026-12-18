@@ -8,7 +8,7 @@ import Foundation
 enum RichTextInputContractViolation {
     static var reporter: ((String) -> Void)?
 
-    static func report(_ message: String, file: StaticString = #filePath, line: UInt = #line) {
+    static func report(_ message: String, file: StaticString = #file, line: UInt = #line) {
         if let reporter {
             reporter(message)
             return

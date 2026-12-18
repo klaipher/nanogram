@@ -28,8 +28,8 @@ final class BlockquoteUnderlay: UIView {
     // iOS-16 fallback for the iOS-17 `registerForTraitChanges` registered in init. (Deprecated on iOS 17+,
     // where the registration handles appearance changes; the guard avoids a redundant rebuild there.)
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
-        super.traitCollectionDidChange(previousTraitCollection)
         guard #unavailable(iOS 17.0) else { return }
+        super.traitCollectionDidChange(previousTraitCollection)
         if traitCollection.userInterfaceStyle != previousTraitCollection?.userInterfaceStyle {
             rebuildFillForAppearanceChange()
         }

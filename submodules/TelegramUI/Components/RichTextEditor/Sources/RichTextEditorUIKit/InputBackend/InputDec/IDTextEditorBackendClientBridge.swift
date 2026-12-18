@@ -57,13 +57,9 @@ private extension TGRichTextInputDecSelectionReason {
 /// below, and its `revision` is kept in step with the transaction outcome inside
 /// `prepareAndCommitReplacement(in:text:intent:expectedRevision:outOutcome:)`.
 ///
-/// `@MainActor`: every Swift-side type it touches (`RichTextInputHost` and its six clients) is
-/// `@MainActor`-isolated, but `TGRichTextInputDecClientBridging` is a plain Objective-C protocol
-/// with no actor annotation, so a conforming class defaults to nonisolated — verified the hard
-/// way (an `xcodebuild` simulator build, which SwiftPM's `swift build` does not reproduce, failed
-/// with "main actor-isolated property 'lifecycleClient'/'editPolicy' can not be referenced from a
-/// nonisolated context" on `canvasKeyboardInputShouldDelete()`). Matches the precedent already
-/// established for other types touching this seam (`CanvasFactoryTests.swift`, `IsSupportedTests.swift`).
+/// The UIKit bridge and its host clients run on the main actor. The Objective-C protocol
+/// declares this isolation and names the Swift requirements explicitly so selector dispatch
+/// agrees with the Swift witnesses.
 @available(iOS 17.0, *)
 @MainActor
 final class IDTextEditorBackendClientBridge: NSObject, TGRichTextInputDecClientBridging {

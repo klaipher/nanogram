@@ -24,6 +24,7 @@
 #import "IDRichTextLayoutController.h"
 #import "IDRichTextLayoutControllerInternal.h"
 #import "IDRichTextSelectionRect.h"
+#import "IDTextLayoutCanvasView.h"
 
 #include <math.h>
 
