@@ -145,5 +145,12 @@
     "line": 48,
     "reason": "Invoke the fixed system Swift interpreter on a synthetic test fixture, without a shell or real biometric data.",
     "sha256": "f96a84afae0363228ac223386cb8cf80ce299318712a4ff28330ed873aa68ba1"
+  },
+  {
+    "path": "tools/dev/source-guards/test_math_font_cache.py",
+    "rule": "ruff:S603",
+    "line": 32,
+    "reason": "Run /usr/bin/xcrun for the macOS Swift interpreter with fixed options and two paths in the private test directory. No shell, external input or downloaded code.",
+    "sha256": "4985a3317d977d01b12c3fdb7d56fa5031a2bd5c1f49e12a191a820a00d87d9a"
   }
 ]

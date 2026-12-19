@@ -30,7 +30,7 @@ precondition(math.ctFont(withSize: 17) === font)
 precondition(CTFontCopyPostScriptName(font) as String == "LatinModernMath-Regular")
 """)
             result = subprocess.run(
-                ["xcrun", "swift", "-warnings-as-errors", str(program), str(bundle)],
+                ["/usr/bin/xcrun", "--sdk", "macosx", "swift", "-warnings-as-errors", str(program), str(bundle)],
                 text=True, capture_output=True, check=False,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
