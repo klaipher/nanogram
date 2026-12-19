@@ -8,6 +8,11 @@ History of builds: [CHANGELOG.md](CHANGELOG.md). Last checked against `git diff 
 This file is a first version assembled from docs/local-development.md, CHANGELOG.md and the former CLAUDE.md. Entries
 marked (check) were not re-verified against the code; correct them on the next change in that area.
 
+### Sync test coverage
+- Give the OneMachine suite the same four class filters as the other sync modes.
+  Compare the complete list of executed test names before and after sharding.
+  Keep both environment settings on the manual target used by --testFilter.
+
 ### Hosted display tests
 - Run navigation put-back tests in DisplayAccessibilityTestHost with a real application
   scene. A missing scene fails setup. Keep the hostless tests independent.

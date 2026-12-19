@@ -4,6 +4,10 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- Sync testing (a05dd7647). Run OneMachine in four parallel shards using the
+  shared class lists. Keep the single-bundle path for filters and read all
+  XCTest durations even when two output streams share a line.
+
 - Tests (d54fd7ac5). Check two ranges of the partial backing file before and after
   reopening with its own reader. Close the test context on its queue. Verify sync
   completion and object lifetimes, use updated UIKit and Core Graphics declarations,
