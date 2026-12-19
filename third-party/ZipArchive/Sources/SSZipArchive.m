@@ -410,202 +410,70 @@ static bool filenameIsDirectory(const char *filename, uint16_t size)
         return false;
     }
     
-    unz_global_info globalInfo = {};
-    unzGetGlobalInfo(zip, &globalInfo);
-    
-    // Begin unzipping
-    int ret = 0;
-    ret = unzGoToFirstFile(zip);
-    if (ret != UNZ_OK && ret != MZ_END_OF_LIST) {
-        unzClose(zip);
-        return false;
-    }
-    
-    BOOL success = YES;
-    int crc_ret = 0;
-    unsigned char buffer[4096] = {0};
-    NSFileManager *fileManager = [NSFileManager defaultManager];
-    
-    NSInteger currentFileNumber = -1;
-    NSError *unzippingError;
-    do {
-        currentFileNumber++;
-        if (ret == MZ_END_OF_LIST) {
-            break;
-        }
+    BOOL extracted = NO;
+    unsigned char buffer[4096];
+    NSInteger index = 0;
+    for (int ret = unzGoToFirstFile(zip); ret == UNZ_OK; ret = unzGoToNextFile(zip), index++) {
         @autoreleasepool {
-            ret = unzOpenCurrentFile(zip);
-            
-            if (ret != UNZ_OK) {
-                unzippingError = [NSError errorWithDomain:@"SSZipArchiveErrorDomain" code:SSZipArchiveErrorCodeFailedOpenFileInZip userInfo:@{NSLocalizedDescriptionKey: @"failed to open file in zip file"}];
-                success = NO;
+            unz_file_info info = {};
+            if (unzGetCurrentFileInfo(zip, &info, NULL, 0, NULL, 0, NULL, 0) != UNZ_OK) {
                 break;
             }
-            
-            // Reading data and write to file
-            unz_file_info fileInfo;
-            memset(&fileInfo, 0, sizeof(unz_file_info));
-            
-            ret = unzGetCurrentFileInfo(zip, &fileInfo, NULL, 0, NULL, 0, NULL, 0);
-            if (ret != UNZ_OK) {
-                unzippingError = [NSError errorWithDomain:@"SSZipArchiveErrorDomain" code:SSZipArchiveErrorCodeFileInfoNotLoadable userInfo:@{NSLocalizedDescriptionKey: @"failed to retrieve info for file"}];
-                success = NO;
-                unzCloseCurrentFile(zip);
-                break;
-            }
-            
-            char *filename = (char *)malloc(fileInfo.size_filename + 1);
-            if (filename == NULL)
-            {
-                success = NO;
-                break;
-            }
-            
-            unzGetCurrentFileInfo(zip, &fileInfo, filename, fileInfo.size_filename + 1, NULL, 0, NULL, 0);
-            filename[fileInfo.size_filename] = '\0';
-            
-            BOOL fileIsSymbolicLink = _fileIsSymbolicLink(&fileInfo);
-            
-            NSString * strPath = [SSZipArchive _filenameStringWithCString:filename
-                                                          version_made_by:fileInfo.version
-                                                     general_purpose_flag:fileInfo.flag
-                                                                     size:fileInfo.size_filename];
-            if ([strPath hasPrefix:@"__MACOSX/"]) {
-                // ignoring resource forks: https://superuser.com/questions/104500/what-is-macosx-folder
-                unzCloseCurrentFile(zip);
-                ret = unzGoToNextFile(zip);
-                free(filename);
+            if (info.size_filename == 0) {
                 continue;
             }
-            
-            BOOL isDirectory = filenameIsDirectory(filename, fileInfo.size_filename);
-            free(filename);
-            
-            // Sanitize paths in the file name.
-            strPath = [strPath _sanitizedPath];
-            if (!strPath.length) {
-                // if filename data is unsalvageable, we default to currentFileNumber
-                strPath = @(currentFileNumber).stringValue;
+            char *name = malloc((size_t)info.size_filename + 1);
+            if (name == NULL) {
+                break;
             }
-            
-            if (![strPath isEqual:filePath]) {
-                unzCloseCurrentFile(zip);
-                ret = unzGoToNextFile(zip);
+            if (unzGetCurrentFileInfo(zip, &info, name, info.size_filename + 1, NULL, 0, NULL, 0) != UNZ_OK) {
+                free(name);
+                break;
+            }
+            name[info.size_filename] = '\0';
+            BOOL directory = filenameIsDirectory(name, info.size_filename);
+            NSString *entry = [SSZipArchive _filenameStringWithCString:name
+                                                       version_made_by:info.version
+                                                    general_purpose_flag:info.flag
+                                                                  size:info.size_filename];
+            free(name);
+            if ([entry hasPrefix:@"__MACOSX/"]) {
                 continue;
             }
-            
-            // Single-file extraction must never materialize a link or directory as a regular file.
-            if (fileIsSymbolicLink || isDirectory) {
-                unzCloseCurrentFile(zip);
-                success = NO;
+            NSString *sanitized = [entry _sanitizedPath];
+            if (!sanitized.length) {
+                sanitized = @(index).stringValue;
+            }
+            if (![sanitized isEqualToString:filePath]) {
+                continue;
+            }
+            if (directory || _fileIsSymbolicLink(&info) || unzOpenCurrentFile(zip) != UNZ_OK) {
                 break;
             }
 
-            NSString *fullPath = toPath;
-            
-            if ([fileManager fileExistsAtPath:fullPath]) {
-                //FIXME: couldBe CRC Check?
+            // Create exclusively. Never truncate or clean up a pre-existing destination.
+            FILE *output = fopen(toPath.fileSystemRepresentation, "wbx");
+            if (output == NULL) {
                 unzCloseCurrentFile(zip);
-                ret = unzGoToNextFile(zip);
-                continue;
-            }
-            
-            // ensure we are not creating stale file entries
-            int readBytes = unzReadCurrentFile(zip, buffer, 4096);
-            if (readBytes >= 0) {
-                FILE *fp = fopen(fullPath.fileSystemRepresentation, "wb");
-                while (fp) {
-                    if (readBytes > 0) {
-                        if (0 == fwrite(buffer, readBytes, 1, fp)) {
-                            if (ferror(fp)) {
-                                NSString *message = [NSString stringWithFormat:@"Failed to write file (check your free space)"];
-                                NSLog(@"[SSZipArchive] %@", message);
-                                success = NO;
-                                unzippingError = [NSError errorWithDomain:@"SSZipArchiveErrorDomain" code:SSZipArchiveErrorCodeFailedToWriteFile userInfo:@{NSLocalizedDescriptionKey: message}];
-                                break;
-                            }
-                        }
-                    } else {
-                        break;
-                    }
-                    readBytes = unzReadCurrentFile(zip, buffer, 4096);
-                    if (readBytes < 0) {
-                        // Let's assume error Z_DATA_ERROR is caused by an invalid password
-                        // Let's assume other errors are caused by Content Not Readable
-                        success = NO;
-                    }
-                }
-                
-                if (fp) {
-                    fclose(fp);
-                }
-                else
-                {
-                    // if we couldn't open file descriptor we can validate global errno to see the reason
-                    int errnoSave = errno;
-                    BOOL isSeriousError = NO;
-                    switch (errnoSave) {
-                        case EISDIR:
-                            // Is a directory
-                            // assumed case
-                            break;
-                            
-                        case ENOSPC:
-                        case EMFILE:
-                            // No space left on device
-                            //  or
-                            // Too many open files
-                            isSeriousError = YES;
-                            break;
-                            
-                        default:
-                            // ignore case
-                            // Just log the error
-                        {
-                            NSError *errorObject = [NSError errorWithDomain:NSPOSIXErrorDomain
-                                                                       code:errnoSave
-                                                                   userInfo:nil];
-                            NSLog(@"[SSZipArchive] Failed to open file on unzipping.(%@)", errorObject);
-                        }
-                            break;
-                    }
-                    
-                    if (isSeriousError) {
-                        // serious case
-                        unzippingError = [NSError errorWithDomain:NSPOSIXErrorDomain
-                                                             code:errnoSave
-                                                         userInfo:nil];
-                        unzCloseCurrentFile(zip);
-                        // Log the error
-                        NSLog(@"[SSZipArchive] Failed to open file on unzipping.(%@)", unzippingError);
-
-                        // Break unzipping
-                        success = NO;
-                        break;
-                    }
-                }
-            } else {
-                // Let's assume error Z_DATA_ERROR is caused by an invalid password
-                // Let's assume other errors are caused by Content Not Readable
-                success = NO;
                 break;
             }
-            
-            crc_ret = unzCloseCurrentFile(zip);
-            if (crc_ret == MZ_CRC_ERROR) {
-                // CRC ERROR
-                success = NO;
-                break;
+            int count;
+            while ((count = unzReadCurrentFile(zip, buffer, sizeof(buffer))) > 0) {
+                if (fwrite(buffer, 1, (size_t)count, output) != (size_t)count) {
+                    break;
+                }
             }
-            ret = unzGoToNextFile(zip);
+            int writeStatus = fclose(output);
+            int closeStatus = unzCloseCurrentFile(zip);
+            extracted = count == 0 && writeStatus == 0 && closeStatus == UNZ_OK;
+            if (!extracted) {
+                [[NSFileManager defaultManager] removeItemAtPath:toPath error:nil];
+            }
             break;
         }
-    } while (ret == UNZ_OK && success);
-    
-    // Close
+    }
     unzClose(zip);
-    
-    return success;
+    return extracted;
 }
 
 + (BOOL)unzipFileAtPath:(NSString *)path

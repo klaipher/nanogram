@@ -159,5 +159,19 @@
     "line": 229,
     "reason": "The build supplies its flatc executable. Pass the resolved path, constant compiler options and generated local schema paths as arguments without a shell.",
     "sha256": "18c7e33e22e108060da13ba53c6cfd93093ba1622f2e40c3dbf408aef12ee40e"
+  },
+  {
+    "path": "tools/dev/source-guards/test_zip_extraction.py",
+    "rule": "ruff:S603",
+    "line": 35,
+    "reason": "Compile the bundled minizip and single-file extraction test using /usr/bin/xcrun and fixed compiler options. The input is repository source, not archive content.",
+    "sha256": "a202dbd6ffc50c904df162ec9dcd4125eac07fbe629f07ed78280d018226321c"
+  },
+  {
+    "path": "tools/dev/source-guards/test_zip_extraction.py",
+    "rule": "ruff:S603",
+    "line": 53,
+    "reason": "Run only the local extractor just compiled in the private test folder. The archive and entry names are test fixtures. No shell is involved.",
+    "sha256": "fded7da8cd64148b1a673f929071278e5c188adc49e8bf7157f7f7b1a0ec25d8"
   }
 ]
