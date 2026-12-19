@@ -4,6 +4,9 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- Read-state test (c3fd141c9). Observe both requests, wait for the first validation
+  to reach the store before reseeding in legacy mode and compare both payloads.
+
 - Sync testing (a05dd7647). Run OneMachine in four parallel shards using the
   shared class lists. Keep the single-bundle path for filters and read all
   XCTest durations even when two output streams share a line.
