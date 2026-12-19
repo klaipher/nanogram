@@ -152,5 +152,12 @@
     "line": 32,
     "reason": "Run /usr/bin/xcrun for the macOS Swift interpreter with fixed options and two paths in the private test directory. No shell, external input or downloaded code.",
     "sha256": "4985a3317d977d01b12c3fdb7d56fa5031a2bd5c1f49e12a191a820a00d87d9a"
+  },
+  {
+    "path": "submodules/TelegramCore/FlatSerialization/generate_swift.py",
+    "rule": "ruff:S603",
+    "line": 229,
+    "reason": "The build supplies its flatc executable. Pass the resolved path, constant compiler options and generated local schema paths as arguments without a shell.",
+    "sha256": "18c7e33e22e108060da13ba53c6cfd93093ba1622f2e40c3dbf408aef12ee40e"
   }
 ]

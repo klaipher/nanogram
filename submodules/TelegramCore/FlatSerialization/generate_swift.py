@@ -217,6 +217,7 @@ def swift_schema(source: str) -> str:
 
 
 def generate(flatc: str, output: Path, models: list[Path]) -> None:
+    compiler = Path(flatc).resolve(strict=True)
     with tempfile.TemporaryDirectory(prefix="swift-fbs-", dir=output) as folder:
         staged = []
         for model in models:
@@ -226,7 +227,7 @@ def generate(flatc: str, output: Path, models: list[Path]) -> None:
             destination.write_text(swift_schema(model.read_text(encoding="utf-8")), encoding="utf-8")
             staged.append(str(destination))
         subprocess.run(
-            [flatc, "--warnings-as-errors", "--require-explicit-ids", "--swift", "-o", str(output), *staged],
+            [str(compiler), "--warnings-as-errors", "--require-explicit-ids", "--swift", "-o", str(output), *staged],
             check=True,
         )
 
