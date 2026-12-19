@@ -373,13 +373,17 @@ private func instances(atPoint maybePoint: CGPoint?, inObservation observation: 
     let instanceMap = observation.instanceMask
     let coords = VNImagePointForNormalizedPoint(point, CVPixelBufferGetWidth(instanceMap) - 1, CVPixelBufferGetHeight(instanceMap) - 1)
     
-    CVPixelBufferLockBaseAddress(instanceMap, .readOnly)
+    guard CVPixelBufferLockBaseAddress(instanceMap, .readOnly) == kCVReturnSuccess else {
+        return IndexSet()
+    }
+    defer {
+        CVPixelBufferUnlockBaseAddress(instanceMap, .readOnly)
+    }
     guard let pixels = CVPixelBufferGetBaseAddress(instanceMap) else {
-        fatalError()
+        return IndexSet()
     }
     let bytesPerRow = CVPixelBufferGetBytesPerRow(instanceMap)
     let instanceLabel = pixels.load(fromByteOffset: Int(coords.y) * bytesPerRow + Int(coords.x), as: UInt8.self)
-    CVPixelBufferUnlockBaseAddress(instanceMap, .readOnly)
     
     return instanceLabel == 0 ? observation.allInstances : [Int(instanceLabel)]
 }
@@ -415,8 +419,15 @@ private func buffer(from image: UIImage) -> CVPixelBuffer? {
         return nil
     }
     
-    CVPixelBufferLockBaseAddress(pixelBufferUnwrapped, CVPixelBufferLockFlags(rawValue: 0))
-    let pixelData = CVPixelBufferGetBaseAddress(pixelBufferUnwrapped)
+    guard CVPixelBufferLockBaseAddress(pixelBufferUnwrapped, []) == kCVReturnSuccess else {
+        return nil
+    }
+    defer {
+        CVPixelBufferUnlockBaseAddress(pixelBufferUnwrapped, [])
+    }
+    guard let pixelData = CVPixelBufferGetBaseAddress(pixelBufferUnwrapped) else {
+        return nil
+    }
     
     let rgbColorSpace = CGColorSpaceCreateDeviceRGB()
     
@@ -430,7 +441,6 @@ private func buffer(from image: UIImage) -> CVPixelBuffer? {
     UIGraphicsPushContext(context)
     image.draw(in: CGRect(x: 0, y: 0, width: image.size.width, height: image.size.height))
     UIGraphicsPopContext()
-    CVPixelBufferUnlockBaseAddress(pixelBufferUnwrapped, CVPixelBufferLockFlags(rawValue: 0))
     
     return pixelBufferUnwrapped
 }

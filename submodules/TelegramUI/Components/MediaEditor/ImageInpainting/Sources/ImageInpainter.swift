@@ -177,7 +177,12 @@ public final class ImageInpainter {
             guard !selected.isEmpty, let mask = try? observation.generateScaledMaskForImage(forInstances: selected, from: handler) else {
                 continue
             }
-            CVPixelBufferLockBaseAddress(mask, .readOnly)
+            guard CVPixelBufferLockBaseAddress(mask, .readOnly) == kCVReturnSuccess else {
+                continue
+            }
+            defer {
+                CVPixelBufferUnlockBaseAddress(mask, .readOnly)
+            }
             let maskWidth = CVPixelBufferGetWidth(mask)
             let maskHeight = CVPixelBufferGetHeight(mask)
             let bytesPerRow = CVPixelBufferGetBytesPerRow(mask)
@@ -190,13 +195,14 @@ public final class ImageInpainter {
                     }
                 }
             }
-            CVPixelBufferUnlockBaseAddress(mask, .readOnly)
         }
     }
 
     private func matchingInstances(in observation: VNInstanceMaskObservation, stroke: [UInt8], width: Int, analysisRect: PixelRect) -> IndexSet {
         let labels = observation.instanceMask
-        CVPixelBufferLockBaseAddress(labels, .readOnly)
+        guard CVPixelBufferLockBaseAddress(labels, .readOnly) == kCVReturnSuccess else {
+            return IndexSet()
+        }
         defer {
             CVPixelBufferUnlockBaseAddress(labels, .readOnly)
         }

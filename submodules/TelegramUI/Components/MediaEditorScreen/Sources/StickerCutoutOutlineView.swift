@@ -207,14 +207,20 @@ func findEdgePoints(in pixelBuffer: CVPixelBuffer) -> [CGPoint] {
     var edgePoints: Set<Point> = []
     var edgePath: [Point] = []
     
-    CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
-    let baseAddress = CVPixelBufferGetBaseAddress(pixelBuffer)
+    guard CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly) == kCVReturnSuccess else {
+        return []
+    }
+    defer {
+        CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly)
+    }
+    guard let baseAddress = CVPixelBufferGetBaseAddress(pixelBuffer) else {
+        return []
+    }
     let bytesPerRow = CVPixelBufferGetBytesPerRow(pixelBuffer)
     
     func isPixelWhiteAt(x: Int, y: Int) -> Bool {
         let pixelOffset = y * bytesPerRow + x
-        let pixelPtr = baseAddress?.advanced(by: pixelOffset)
-        let pixel = pixelPtr?.load(as: UInt8.self) ?? 0
+        let pixel = baseAddress.load(fromByteOffset: pixelOffset, as: UInt8.self)
         return pixel >= 235
     }
     
@@ -295,8 +301,6 @@ func findEdgePoints(in pixelBuffer: CVPixelBuffer) -> [CGPoint] {
         }
     } while true
     
-    CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly)
-    
     return Array(edgePath.map { $0.cgPoint })
 }
 
@@ -321,10 +325,15 @@ private func getEdgesBitmap(_ ciImage: CIImage) -> CVPixelBuffer? {
         return nil
     }
     
-    CVPixelBufferLockBaseAddress(buffer, [])
-    defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
-    
-    let pixelData = CVPixelBufferGetBaseAddress(buffer)
+    guard CVPixelBufferLockBaseAddress(buffer, []) == kCVReturnSuccess else {
+        return nil
+    }
+    defer {
+        CVPixelBufferUnlockBaseAddress(buffer, [])
+    }
+    guard let pixelData = CVPixelBufferGetBaseAddress(buffer) else {
+        return nil
+    }
     let rgbColorSpace = CGColorSpaceCreateDeviceGray()
     guard let context = CGContext(data: pixelData,
                                   width: Int(size.width),

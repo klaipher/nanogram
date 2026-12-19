@@ -635,8 +635,15 @@ private func render(width: Int, height: Int, bytesPerRow: Int, data: Data, type:
     let calculatedBytesPerRow = (4 * Int(width) + 31) & (~31)
     //assert(bytesPerRow == calculatedBytesPerRow)
     
-    CVPixelBufferLockBaseAddress(pixelBuffer, CVPixelBufferLockFlags(rawValue: 0))
-    let dest = CVPixelBufferGetBaseAddress(pixelBuffer)
+    guard CVPixelBufferLockBaseAddress(pixelBuffer, []) == kCVReturnSuccess else {
+        return nil
+    }
+    defer {
+        CVPixelBufferUnlockBaseAddress(pixelBuffer, [])
+    }
+    guard let dest = CVPixelBufferGetBaseAddress(pixelBuffer) else {
+        return nil
+    }
     
     switch type {
         case .yuva:
@@ -658,11 +665,9 @@ private func render(width: Int, height: Int, bytesPerRow: Int, data: Data, type:
     }
     
     var tintedImage: CGImage?
-    if let tintColor, let dest, let context = CGContext(data: dest, width: CVPixelBufferGetWidth(pixelBuffer), height: CVPixelBufferGetHeight(pixelBuffer), bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(pixelBuffer), space: deviceColorSpace, bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue), let image = context.makeImage() {
+    if let tintColor, let context = CGContext(data: dest, width: CVPixelBufferGetWidth(pixelBuffer), height: CVPixelBufferGetHeight(pixelBuffer), bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(pixelBuffer), space: deviceColorSpace, bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue), let image = context.makeImage() {
         tintedImage = generateTintedImage(image: UIImage(cgImage: image), color: tintColor)?.cgImage
     }
-    
-    CVPixelBufferUnlockBaseAddress(pixelBuffer, CVPixelBufferLockFlags(rawValue: 0))
     
     if let tintedImage {
         return MediaEditorComposerEntityFrame(content: .image(tintedImage), alphaMask: nil)

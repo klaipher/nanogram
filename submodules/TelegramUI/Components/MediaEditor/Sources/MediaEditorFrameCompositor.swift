@@ -495,7 +495,9 @@ final class MediaEditorFrameCompositor {
         guard self.render(scene: scene, into: pixelBuffer) else {
             return nil
         }
-        CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
+        guard CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly) == kCVReturnSuccess else {
+            return nil
+        }
         defer {
             CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly)
         }
@@ -557,7 +559,9 @@ final class MediaEditorFrameCompositor {
     }
 
     private func coreGraphicsTexture(_ pixelBuffer: CVPixelBuffer, colorSpace: CGColorSpace, width: Int, height: Int) -> MTLTexture? {
-        CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
+        guard CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly) == kCVReturnSuccess else {
+            return nil
+        }
         defer {
             CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly)
         }
