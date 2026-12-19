@@ -5,7 +5,7 @@ public protocol AccountRecordAttribute: Codable {
     func isEqual(to: AccountRecordAttribute) -> Bool
 }
 
-public struct AccountRecordId: Comparable, Hashable, Codable {
+public struct AccountRecordId: Comparable, Hashable, Codable, Sendable {
     let rawValue: Int64
     
     public init(rawValue: Int64) {

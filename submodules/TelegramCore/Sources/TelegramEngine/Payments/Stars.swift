@@ -275,7 +275,7 @@ func _internal_starsGiveawayOptions(account: Account) -> Signal<[StarsGiveawayOp
     }
 }
 
-public struct StarsAmount: Equatable, Comparable, Hashable, Codable, CustomStringConvertible {
+public struct StarsAmount: Equatable, Comparable, Hashable, Codable, CustomStringConvertible, Sendable {
     public static let zero: StarsAmount = StarsAmount(value: 0, nanos: 0)
     
     public var value: Int64

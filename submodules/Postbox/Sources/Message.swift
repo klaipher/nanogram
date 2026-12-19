@@ -1,6 +1,6 @@
 import Foundation
 
-public struct MessageId: Hashable, Comparable, CustomStringConvertible, PostboxCoding, Codable {
+public struct MessageId: Hashable, Comparable, CustomStringConvertible, PostboxCoding, Codable, Sendable {
     public typealias Namespace = Int32
     public typealias Id = Int32
     
@@ -148,7 +148,7 @@ public struct MessageId: Hashable, Comparable, CustomStringConvertible, PostboxC
     }
 }
 
-public struct MessageIndex: Codable, Comparable, Hashable {
+public struct MessageIndex: Codable, Comparable, Hashable, Sendable {
     public let id: MessageId
     public let timestamp: Int32
     

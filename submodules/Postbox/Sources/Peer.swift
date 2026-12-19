@@ -1,11 +1,11 @@
 import Foundation
 
-public struct PeerId: Hashable, CustomStringConvertible, Comparable, Codable {
+public struct PeerId: Hashable, CustomStringConvertible, Comparable, Codable, Sendable {
     enum CodingKeys: String, CodingKey {
         case internalValue = "iv"
     }
 
-    public struct Namespace: Comparable, Hashable, Codable, CustomStringConvertible {
+    public struct Namespace: Comparable, Hashable, Codable, CustomStringConvertible, Sendable {
         public static var max: Namespace {
             return Namespace(rawValue: 0x7)
         }
@@ -51,7 +51,7 @@ public struct PeerId: Hashable, CustomStringConvertible, Comparable, Codable {
         }
     }
 
-    public struct Id: Comparable, Hashable, Codable {
+    public struct Id: Comparable, Hashable, Codable, Sendable {
         public static var min: Id {
             return Id(rawValue: 0)
         }

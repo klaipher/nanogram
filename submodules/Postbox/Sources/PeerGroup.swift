@@ -1,6 +1,6 @@
 import Foundation
 
-public enum PeerGroupId: Hashable, Equatable, RawRepresentable {
+public enum PeerGroupId: Hashable, Equatable, RawRepresentable, Sendable {
     case root
     case group(Int32)
     
