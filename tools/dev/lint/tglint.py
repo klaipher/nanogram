@@ -620,8 +620,8 @@ def python_suites(paths):
            or re.match(r'^submodules/(TelegramCore|Postbox)/(Tests/|BUILD$|test_shards\.bzl$)', p)
            for p in paths):
         suites.append('tools/dev/tests')
-    # Pure-Python source guards (no build): they read the Swift sources, so any Swift change runs them.
-    if any(p.startswith('tools/dev/source-guards/') or (p.endswith('.swift') and p.startswith(('submodules/', 'Telegram/'))) for p in paths):
+    if any(p.startswith('tools/dev/source-guards/') or
+           (p.endswith(('.swift', '.metal')) and p.startswith(('submodules/', 'Telegram/'))) for p in paths):
         suites.append('tools/dev/source-guards')
     return suites
 

@@ -239,7 +239,7 @@ final class CameraVideoLayer: MetalEngineSubjectLayer, MetalEngineSubject {
                 computeEncoder.setComputePipelineState(blurState.computePipelineStateYUVTriPlanarToRGBA)
                 computeEncoder.setTexture(triPlanar.y, index: 0)
                 computeEncoder.setTexture(triPlanar.u, index: 1)
-                computeEncoder.setTexture(triPlanar.u, index: 2)
+                computeEncoder.setTexture(triPlanar.v, index: 2)
                 computeEncoder.setTexture(rgbaTexture, index: 3)
             }
             computeEncoder.dispatchThreadgroups(threadgroupCount, threadsPerThreadgroup: threadgroupSize)
