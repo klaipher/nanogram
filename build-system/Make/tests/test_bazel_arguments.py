@@ -74,7 +74,8 @@ class BazelArgumentsTest(unittest.TestCase):
 
     def test_filters_run_once_on_the_matching_bundle(self):
         for label in ['//submodules/Postbox:PostboxTests', '//submodules/TelegramCore:TelegramCoreTests',
-                      '//submodules/TelegramCore:TelegramCoreTestsLeanSyncCore', '//foo:bar']:
+                      '//submodules/TelegramCore:TelegramCoreTestsLeanSyncCore',
+                      '//submodules/TelegramCore:TelegramCoreTestsOneMachine', '//foo:bar']:
             self.command_line.invoke_test(test_patterns=[label], test_filter="Example/test")
             self.assertEqual(self.calls[-1][-1], label if label == '//foo:bar' else label + 'Unsharded')
             self.assertIn('--test_filter=Example/test', self.calls[-1])

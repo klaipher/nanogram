@@ -3,6 +3,7 @@
 Run: python3 -m unittest discover -s tools/dev/tests -p 'test_test_shards.py' -v
 """
 
+import ast
 import os
 import sys
 import tempfile
@@ -29,6 +30,33 @@ class ShardListsTest(unittest.TestCase):
                 self.assertGreaterEqual(len(shards), 3)
                 self.assertEqual(test_shards.problems(classes, shards), [],
                                  'regenerate with tools/dev/test_shards.py generate (docs/build-and-test.md)')
+
+    def test_one_machine_splits_the_same_bundle_and_keeps_the_filter_target_manual(self):
+        directory = os.path.join(ROOT, 'submodules/TelegramCore')
+        shards = test_shards.read_shards(os.path.join(directory, 'test_shards.bzl'), 'TELEGRAM_CORE_TEST_SHARDS')
+        self.assertEqual(len(shards), 4)
+        with open(os.path.join(directory, 'BUILD'), encoding='utf-8') as source:
+            rules = ast.parse(source.read()).body
+        name = 'TelegramCoreTestsOneMachine'
+        targets = {}
+        for statement in rules:
+            if not isinstance(statement, ast.Expr) or not isinstance(statement.value, ast.Call):
+                continue
+            call = statement.value
+            args = {kw.arg: kw.value for kw in call.keywords}
+            if 'name' in args and ast.literal_eval(args['name']) in (name, name + 'Unsharded'):
+                targets[ast.literal_eval(args['name'])] = (call.func.id, args)
+        self.assertEqual(set(targets), {name, name + 'Unsharded'})
+        for _, args in targets.values():
+            self.assertEqual(ast.literal_eval(args['deps']), [':TelegramCoreTestsLib'])
+            self.assertEqual(ast.literal_eval(args['env']), {'LEAN_SYNC_CORE': '1', 'LEAN_SYNC_ONE_MACHINE': '1'})
+        kind, suite = targets[name]
+        self.assertEqual(kind, 'sharded_ios_unit_test')
+        self.assertEqual(suite['shards'].id, 'TELEGRAM_CORE_TEST_SHARDS')
+        self.assertNotIn('tags', suite)
+        kind, manual = targets[name + 'Unsharded']
+        self.assertEqual(kind, 'ios_unit_test')
+        self.assertEqual(ast.literal_eval(manual['tags']), ['manual'])
 
     def test_the_last_shard_is_the_exclusion_of_the_others(self):
         for package, var in SUITES:
@@ -67,6 +95,19 @@ class ShardListsTest(unittest.TestCase):
                         'extension TwoTests {\n    func testTwo() {}\n}\n'
                         'final class NotATest: NSObject {\n    func testX() {}\n}\n')
             self.assertEqual(test_shards.source_classes(tmp), ['OneTests', 'TwoTests'])
+
+    def test_timings_survive_interleaved_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            first, other = (os.path.join(tmp, name) for name in ("first", "other"))
+            with open(first, "w") as f:
+                f.write("Test Case '-[Mod.A testStart]' started.\n")
+                f.write("Test Case '-[Mod.A testStart]' passed (0.25 seconds).\n")
+                f.write("logTest Case '-[Mod.A testSlow]' passed (9.75 seconds).more log\n")
+                f.write("log Test Case '-[Mod.B testError]' failed (1.0 seconds)."
+                        "Test Case '-[Mod.B testPass]' passed (0.25 seconds).\n")
+            with open(other, "w") as f:
+                f.write("Test Case '-[A testOther]' passed (3.0 seconds).\n")
+            self.assertEqual(test_shards.class_seconds([first, other]), {"A": 10.0, "B": 1.25})
 
     def test_generate_balances_and_keeps_unknown_classes_in_the_last_shard(self):
         seconds = {'A': 100.0, 'B': 60.0, 'C': 50.0, 'D': 5.0}

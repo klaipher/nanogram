@@ -146,7 +146,7 @@ ios_unit_test(
 # core path's environment, every gate on `LEAN_SYNC_CORE` as there, and StateSyncFixture builds every manager on the one
 # machine (`LEAN_SYNC_ONE_MACHINE`). One class: `Make.py test --target //submodules/TelegramCore:TelegramCoreTestsOneMachine
 # --testFilter <Class>`.
-ios_unit_test(
+sharded_ios_unit_test(
     name = "TelegramCoreTestsOneMachine",
     timeout = "eternal",
     minimum_os_version = "26.0",
@@ -155,6 +155,23 @@ ios_unit_test(
         "LEAN_SYNC_CORE": "1",
         "LEAN_SYNC_ONE_MACHINE": "1",
     },
+    shards = TELEGRAM_CORE_TEST_SHARDS,
+    deps = [
+        ":TelegramCoreTestsLib",
+    ],
+)
+
+# Keep --testFilter on a single unfiltered bundle, matching the other two modes.
+ios_unit_test(
+    name = "TelegramCoreTestsOneMachineUnsharded",
+    timeout = "eternal",
+    minimum_os_version = "26.0",
+    runner = ":TelegramCoreTestRunner",
+    env = {
+        "LEAN_SYNC_CORE": "1",
+        "LEAN_SYNC_ONE_MACHINE": "1",
+    },
+    tags = ["manual"],
     deps = [
         ":TelegramCoreTestsLib",
     ],

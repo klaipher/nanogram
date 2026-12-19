@@ -86,7 +86,7 @@ The slow suites are split into shards that run in parallel simulators: `sharded_
 (`build-system/bazel-utils/sharded_ios_unit_test.bzl`) makes one `ios_unit_test` per entry of a list, over the same test
 library, using rules_apple's `test_filter` (`Class,Class/testMethod`; `-Class` skips; rules_apple 5.5 has no
 `shard_count`), and a `test_suite` under the old name, so `//submodules/TelegramCore:TelegramCoreTests`,
-`:TelegramCoreTestsLeanSyncCore` and `//submodules/Postbox:PostboxTests` are used as before (the summary lists the shards
+`:TelegramCoreTestsLeanSyncCore`, `:TelegramCoreTestsOneMachine` and `//submodules/Postbox:PostboxTests` are used as before (the summary lists the shards
 `..._shard1`, ...; the hook counts a sharded label as passed when all its shards passed). The lists are in
 `submodules/TelegramCore/test_shards.bzl` and `submodules/Postbox/test_shards.bzl`: the first shards name their classes,
 the last one skips them all. For simulator logic tests xctestrunner ignores the runner's skip_tests. The macro therefore
@@ -102,7 +102,7 @@ python3 tools/dev/test_shards.py generate --tests-dir submodules/TelegramCore/Te
 lists are valid. After updating Xcode or the runner, pass one --log per shard in numeric order to
 tools/dev/test_shards.py check to detect ignored exclusions and duplicate classes in actual XCTest logs. Deleting or renaming a class that a list names fails it until the list is regenerated. A bazel
 `--test_filter` (`--testFilter`) is added to a shard's own filter instead of narrowing it, so Make.py routes exact filtered targets to their manual
-unsharded bundles, including TelegramCoreTestsLeanSyncCoreUnsharded. For example, `--target //submodules/TelegramCore:TelegramCoreTestsUnsharded --testFilter Class` (same for
+unsharded bundles, including `TelegramCoreTestsLeanSyncCoreUnsharded` and `TelegramCoreTestsOneMachineUnsharded`. For example, `--target //submodules/TelegramCore:TelegramCoreTestsUnsharded --testFilter Class` (same for
 `PostboxTestsUnsharded`). Each shard is its own `.xctest` bundle and simulator: more link time and disk
 than one bundle, 3 to 4 shards is the sweet spot.
 

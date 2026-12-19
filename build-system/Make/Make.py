@@ -401,7 +401,8 @@ class BazelCommandLine:
         if test_filter:
             combined_arguments += ['--test_filter={}'.format(test_filter)]
             sharded = {'//submodules/Postbox:PostboxTests', '//submodules/TelegramCore:TelegramCoreTests',
-                       '//submodules/TelegramCore:TelegramCoreTestsLeanSyncCore'}
+                       '//submodules/TelegramCore:TelegramCoreTestsLeanSyncCore',
+                       '//submodules/TelegramCore:TelegramCoreTestsOneMachine'}
             test_patterns = [label + 'Unsharded' if label in sharded else label for label in test_patterns]
 
         combined_arguments += self.common_args

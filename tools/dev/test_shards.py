@@ -63,8 +63,8 @@ def class_seconds(logs):
         total = collections.defaultdict(float)
         with open(path, encoding='utf-8', errors='replace') as f:
             for line in f:
-                m = LOG_LINE.match(line)
-                if m:
+                # XCTest status lines can be interleaved with buffered test output.
+                for m in LOG_LINE.finditer(line):
                     total[m.group(1)] += float(m.group(2))
         for cls, seconds in total.items():
             best[cls] = max(best[cls], seconds)
