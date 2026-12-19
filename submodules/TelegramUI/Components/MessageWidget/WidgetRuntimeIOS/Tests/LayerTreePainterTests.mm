@@ -208,7 +208,8 @@ size_t paintedPixels(CGImageRef image) {
     CGImageRef whole = wr::ios::LayerTreePainter::copyImage(*tree, CGRectMake(0, 0, 256, 256), 2);
     CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
     CGContextRef composed = CGBitmapContextCreate(nullptr, 512, 512, 8, 0, space,
-                                                  kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
+                                                  CGBitmapInfoMake(kCGImageAlphaPremultipliedFirst, kCGImageComponentInteger,
+                                                                   kCGImageByteOrder32Little, kCGImagePixelFormatPacked));
     for (int ty = 0; ty < 2; ty++) {
         for (int tx = 0; tx < 2; tx++) {
             CGImageRef tile = wr::ios::LayerTreePainter::copyImage(*tree, CGRectMake(tx * 128, ty * 128, 128, 128), 2);

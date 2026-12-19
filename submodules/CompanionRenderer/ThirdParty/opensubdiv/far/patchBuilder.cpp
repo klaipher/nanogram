@@ -3,7 +3,7 @@
 //
 //   Licensed under the terms set forth in the LICENSE.txt file available at
 //   https://opensubdiv.org/license.
-//
+// Modified locally: annotate the ring size because NDEBUG removes the assertion that reads it.
 
 #include "../far/patchBuilder.h"
 #include "../far/catmarkPatchBuilder.h"
@@ -1172,7 +1172,7 @@ PatchBuilder::gatherIrregularSourcePoints(
         Index cornerVertex = faceVerts[corner];
         
         //  Gather the ring of source points from the Vtr level:
-        int sourceRingSize = 0;
+        [[maybe_unused]] int sourceRingSize = 0;
         if (cornerSpans[corner].isAssigned()) {
             sourceRingSize = gatherRegularPartialRingAroundVertex(level,
                 cornerVertex, cornerSpans[corner], sourceRingVertices,

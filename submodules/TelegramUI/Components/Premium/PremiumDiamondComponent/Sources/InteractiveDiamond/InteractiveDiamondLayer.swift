@@ -783,13 +783,9 @@ final class InteractiveDiamondLayer: MetalEngineSubjectLayer, MetalEngineSubject
     private func updateDynamicRange(highDynamicRange: Bool) {
         guard self.isHighDynamicRange != highDynamicRange else { return }
         self.isHighDynamicRange = highDynamicRange
-        if #available(iOS 26.0, *) {
-            // 1.4 in extended sRGB is approximately 2.2 in linear-light headroom.
-            self.contentsHeadroom = highDynamicRange ? 2.2 : 1.0
-            self.preferredDynamicRange = highDynamicRange ? .high : .standard
-        } else if #available(iOS 17.0, *) {
-            self.wantsExtendedDynamicRangeContent = highDynamicRange
-        }
+        // 1.4 in extended sRGB is approximately 2.2 in linear-light headroom.
+        self.contentsHeadroom = highDynamicRange ? 2.2 : 1.0
+        self.preferredDynamicRange = highDynamicRange ? .high : .standard
     }
 
     func update(context: MetalEngineSubjectContext) {

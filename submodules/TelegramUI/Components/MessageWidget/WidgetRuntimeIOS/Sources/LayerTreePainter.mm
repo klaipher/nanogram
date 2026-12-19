@@ -32,8 +32,8 @@ CGContextRef createBitmap(size_t width, size_t height) {
 // draws the document with every later item skipped.
 class Walk {
 public:
-    Walk(const LayerTree& tree, LHHostContainer& host, const PaintItem* stopAt, bool effects, size_t& openFilters)
-        : m_tree(tree), m_host(host), m_container(host.container()), m_stopAt(stopAt), m_effects(effects),
+    Walk(LHHostContainer& host, const PaintItem* stopAt, bool effects, size_t& openFilters)
+        : m_host(host), m_container(host.container()), m_stopAt(stopAt), m_effects(effects),
           m_openFilters(openFilters) {}
 
     bool stopped() const { return m_stopped; }
@@ -241,7 +241,6 @@ private:
         }
     }
 
-    const LayerTree& m_tree;
     LHHostContainer& m_host;
     litehtml::document_container& m_container;
     const PaintItem* m_stopAt;
@@ -322,7 +321,7 @@ void paintWith(const LayerTree& tree, CGContextRef context, const PaintItem* sto
     host.allowBackdrops(backdrops);
     CGContextSaveGState(context);
     host.beginPaint(context);
-    Walk walk(tree, host, stopAt, drawsEffects, open);
+    Walk walk(host, stopAt, drawsEffects, open);
     walk.layer(tree.root(), context);
     host.endPaint();
     CGContextRestoreGState(context);
