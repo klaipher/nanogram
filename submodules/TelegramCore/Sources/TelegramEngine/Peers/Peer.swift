@@ -100,7 +100,7 @@ public enum EnginePeer: Equatable {
     }
     
     public struct StatusSettings: Equatable {
-        public struct Flags: OptionSet {
+        public struct Flags: OptionSet, Sendable {
             public var rawValue: Int32
             
             public init(rawValue: Int32) {

@@ -2,7 +2,7 @@ import Foundation
 import Postbox
 
 public final class TelegramMediaTodo: Media, Equatable {
-    public struct Flags: OptionSet {
+    public struct Flags: OptionSet, Sendable {
         public var rawValue: Int32
         
         public init() {

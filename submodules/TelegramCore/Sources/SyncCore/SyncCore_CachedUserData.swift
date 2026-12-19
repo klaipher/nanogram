@@ -598,7 +598,7 @@ extension PeerEmojiStatus {
     }
 }
 
-public struct CachedUserFlags: OptionSet {
+public struct CachedUserFlags: OptionSet, Sendable {
     public var rawValue: Int32
     
     public init() {

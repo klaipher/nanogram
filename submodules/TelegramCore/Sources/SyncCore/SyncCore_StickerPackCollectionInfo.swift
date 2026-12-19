@@ -3,7 +3,7 @@ import Postbox
 import FlatBuffers
 import FlatSerialization
 
-public struct StickerPackCollectionInfoFlags: OptionSet {
+public struct StickerPackCollectionInfoFlags: OptionSet, Sendable {
     public var rawValue: Int32
     
     public init(rawValue: Int32) {

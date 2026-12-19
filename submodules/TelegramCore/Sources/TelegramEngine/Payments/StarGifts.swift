@@ -34,7 +34,7 @@ public enum StarGift: Equatable, Codable, PostboxCoding {
     }
     
     public struct Gift: Equatable, Codable, PostboxCoding {
-        public struct Flags: OptionSet {
+        public struct Flags: OptionSet, Sendable {
             public var rawValue: Int32
             
             public init(rawValue: Int32) {
@@ -421,7 +421,7 @@ public enum StarGift: Equatable, Codable, PostboxCoding {
             case craftChancePermille
         }
         
-        public struct Flags: OptionSet {
+        public struct Flags: OptionSet, Sendable {
             public var rawValue: Int32
             
             public init(rawValue: Int32) {
@@ -3083,7 +3083,7 @@ private final class ProfileGiftsContextImpl {
 }
 
 public final class ProfileGiftsContext {
-    public struct Filters: OptionSet {
+    public struct Filters: OptionSet, Sendable {
         public var rawValue: Int32
         
         public init(rawValue: Int32) {

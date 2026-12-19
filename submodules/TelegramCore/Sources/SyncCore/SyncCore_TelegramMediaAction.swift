@@ -148,7 +148,7 @@ public enum TelegramMediaActionType: PostboxCoding, Equatable {
     }
     
     public struct ConferenceCall: Equatable {
-        public struct Flags: OptionSet {
+        public struct Flags: OptionSet, Sendable {
             public var rawValue: Int32
             public init(rawValue: Int32) {
                 self.rawValue = rawValue
@@ -260,7 +260,7 @@ public enum TelegramMediaActionType: PostboxCoding, Equatable {
         }
     }
     
-    public struct StarGiftAuctionBidFlags: OptionSet {
+    public struct StarGiftAuctionBidFlags: OptionSet, Sendable {
         public var rawValue: Int32
         public init(rawValue: Int32) {
             self.rawValue = rawValue

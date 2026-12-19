@@ -205,7 +205,7 @@ public enum ReplyMarkupButtonRequestPeerType: Codable, Equatable {
 }
 
 public enum ReplyMarkupButtonAction: PostboxCoding, Equatable {
-    public struct PeerTypes: OptionSet {
+    public struct PeerTypes: OptionSet, Sendable {
         public var rawValue: Int32
         
         public init(rawValue: Int32) {
@@ -469,7 +469,7 @@ public struct ReplyMarkupRow: PostboxCoding, Equatable {
     }
 }
 
-public struct ReplyMarkupMessageFlags: OptionSet {
+public struct ReplyMarkupMessageFlags: OptionSet, Sendable {
     public var rawValue: Int32
     
     public init(rawValue: Int32) {

@@ -297,7 +297,7 @@ public enum StickerPackReference: PostboxCoding, Hashable, Equatable, Codable {
     }
 }
 
-public struct TelegramMediaVideoFlags: OptionSet {
+public struct TelegramMediaVideoFlags: OptionSet, Sendable {
     public var rawValue: Int32
     
     public init() {

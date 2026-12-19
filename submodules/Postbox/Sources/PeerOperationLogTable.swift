@@ -44,7 +44,7 @@ public struct PeerOperationLogEntry {
     }
 }
 
-public struct PeerOperationLogTag: Equatable {
+public struct PeerOperationLogTag: Equatable, Sendable {
     let rawValue: UInt8
     
     public init(value: Int) {

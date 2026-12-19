@@ -219,7 +219,7 @@ public struct NetworkUsageStats: Equatable {
     public var resetCellularTimestamp: Int32
 }
 
-public struct ResetNetworkUsageStats: OptionSet {
+public struct ResetNetworkUsageStats: OptionSet, Sendable {
     public var rawValue: Int32
     
     public init(rawValue: Int32) {
@@ -911,7 +911,7 @@ private extension NetworkContextProxyId {
     }
 }
 
-public struct NetworkRequestAdditionalInfo: OptionSet {
+public struct NetworkRequestAdditionalInfo: OptionSet, Sendable {
     public var rawValue: Int32
     
     public init(rawValue: Int32) {

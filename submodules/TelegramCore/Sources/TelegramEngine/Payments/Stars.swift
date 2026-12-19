@@ -787,7 +787,7 @@ private extension StarsContext.State.Subscription {
 public final class StarsContext {
     public struct State: Equatable {
         public struct Transaction: Equatable {
-            public struct Flags: OptionSet {
+            public struct Flags: OptionSet, Sendable {
                 public var rawValue: Int32
                 
                 public init(rawValue: Int32) {
@@ -972,7 +972,7 @@ public final class StarsContext {
         }
         
         public struct Subscription: Equatable {
-            public struct Flags: OptionSet {
+            public struct Flags: OptionSet, Sendable {
                 public var rawValue: Int32
                 
                 public init(rawValue: Int32) {
@@ -1049,7 +1049,7 @@ public final class StarsContext {
             }
         }
         
-        public struct Flags: OptionSet {
+        public struct Flags: OptionSet, Sendable {
             public var rawValue: Int32
             
             public init(rawValue: Int32) {

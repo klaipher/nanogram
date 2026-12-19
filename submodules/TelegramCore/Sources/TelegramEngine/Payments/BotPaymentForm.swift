@@ -23,7 +23,7 @@ public enum BotPaymentInvoiceSource {
     case starGiftAuctionBid(update: Bool, hideName: Bool, peerId: EnginePeer.Id?, giftId: Int64, bidAmount: Int64, text: String?, entities: [MessageTextEntity]?)
 }
 
-public struct BotPaymentInvoiceFields: OptionSet {
+public struct BotPaymentInvoiceFields: OptionSet, Sendable {
     public var rawValue: Int32
     
     public init(rawValue: Int32) {
@@ -963,7 +963,7 @@ func _internal_requestBotPaymentReceipt(account: Account, messageId: MessageId) 
     }
 }
 
-public struct BotPaymentInfo: OptionSet {
+public struct BotPaymentInfo: OptionSet, Sendable {
     public var rawValue: Int32
     
     public init(rawValue: Int32) {

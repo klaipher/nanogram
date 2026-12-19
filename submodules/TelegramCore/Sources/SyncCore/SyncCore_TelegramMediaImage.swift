@@ -93,7 +93,7 @@ public enum TelegramMediaImageReference: PostboxCoding, Equatable {
     }
 }
 
-public struct TelegramMediaImageFlags: OptionSet {
+public struct TelegramMediaImageFlags: OptionSet, Sendable {
     public var rawValue: Int32
     
     public init(rawValue: Int32) {

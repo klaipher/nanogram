@@ -2,7 +2,7 @@ import Postbox
 import FlatBuffers
 import FlatSerialization
 
-public struct TelegramChatBannedRightsFlags: OptionSet, Hashable {
+public struct TelegramChatBannedRightsFlags: OptionSet, Hashable, Sendable {
     public var rawValue: Int32
     
     public init(rawValue: Int32) {

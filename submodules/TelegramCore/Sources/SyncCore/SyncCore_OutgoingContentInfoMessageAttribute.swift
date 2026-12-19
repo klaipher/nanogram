@@ -1,7 +1,7 @@
 import Foundation
 import Postbox
 
-public struct OutgoingContentInfoFlags: OptionSet {
+public struct OutgoingContentInfoFlags: OptionSet, Sendable {
     public var rawValue: Int32
     
     public init() {

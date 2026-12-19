@@ -376,7 +376,7 @@ public struct PeerSummaryCounterData: Equatable {
     }
 }
 
-public struct PeerSummaryCounterTags: OptionSet, Sequence, Hashable {
+public struct PeerSummaryCounterTags: OptionSet, Sequence, Hashable, Sendable {
     public var rawValue: Int32
     
     public init(rawValue: Int32) {

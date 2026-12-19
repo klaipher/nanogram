@@ -1011,7 +1011,7 @@ public final class AccountAuxiliaryMethods {
 }
 
 public struct AccountRunningImportantTasks: Equatable {
-    public struct TaskTypes: OptionSet {
+    public struct TaskTypes: OptionSet, Sendable {
         public var rawValue: Int32
         
         public init(rawValue: Int32) {

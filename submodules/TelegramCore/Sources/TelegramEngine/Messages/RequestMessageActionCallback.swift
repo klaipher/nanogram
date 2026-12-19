@@ -221,7 +221,7 @@ func _internal_requestMessageActionCallback(account: Account, messageId: Message
 }
 
 public enum MessageActionUrlAuthResult {
-    public struct Flags: OptionSet {
+    public struct Flags: OptionSet, Sendable {
         public var rawValue: Int32
         
         public init(rawValue: Int32) {

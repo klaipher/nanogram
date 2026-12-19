@@ -105,7 +105,7 @@ public enum TelegramGroupMembership: Int32 {
     case Removed
 }
 
-public struct TelegramGroupFlags: OptionSet {
+public struct TelegramGroupFlags: OptionSet, Sendable {
     public var rawValue: Int32
     
     public init() {

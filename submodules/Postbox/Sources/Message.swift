@@ -295,7 +295,7 @@ public struct ChatListIndex: Comparable, Hashable {
     }
 }
 
-public struct MessageTags: OptionSet, Sequence, Hashable {
+public struct MessageTags: OptionSet, Sequence, Hashable, Sendable {
     public var rawValue: UInt32
     
     public init(rawValue: UInt32) {
@@ -343,7 +343,7 @@ public struct MessageTags: OptionSet, Sequence, Hashable {
     }
 }
 
-public struct GlobalMessageTags: OptionSet, Sequence, Hashable {
+public struct GlobalMessageTags: OptionSet, Sequence, Hashable, Sendable {
     public var rawValue: UInt32
     
     public init(rawValue: UInt32) {
@@ -383,7 +383,7 @@ public struct GlobalMessageTags: OptionSet, Sequence, Hashable {
     }
 }
 
-public struct LocalMessageTags: OptionSet, Sequence, Hashable {
+public struct LocalMessageTags: OptionSet, Sequence, Hashable, Sendable {
     public var rawValue: UInt32
     
     public init(rawValue: UInt32) {
@@ -423,7 +423,7 @@ public struct LocalMessageTags: OptionSet, Sequence, Hashable {
     }
 }
 
-public struct MessageFlags: OptionSet {
+public struct MessageFlags: OptionSet, Sendable {
     public var rawValue: UInt32
     
     public init(rawValue: UInt32) {
@@ -524,7 +524,7 @@ public struct StoreMessageForwardInfo {
 }
 
 public struct MessageForwardInfo: Equatable {
-    public struct Flags: OptionSet {
+    public struct Flags: OptionSet, Sendable {
         public var rawValue: Int32
         
         public init(rawValue: Int32) {
@@ -812,7 +812,7 @@ public final class Message {
     }
 }
 
-public struct StoreMessageFlags: OptionSet {
+public struct StoreMessageFlags: OptionSet, Sendable {
     public var rawValue: UInt32
     
     public init(rawValue: UInt32) {

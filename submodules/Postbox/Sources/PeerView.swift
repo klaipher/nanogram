@@ -1,6 +1,6 @@
 import Foundation
 
-public struct PeerViewComponents: OptionSet {
+public struct PeerViewComponents: OptionSet, Sendable {
     public var rawValue: Int32
     
     public init(rawValue: Int32) {

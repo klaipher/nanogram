@@ -373,7 +373,7 @@ private final class ChannelBoostersContextImpl {
 public final class ChannelBoostersContext {
     public struct State: Equatable {
         public struct Boost: Equatable {
-            public struct Flags: OptionSet {
+            public struct Flags: OptionSet, Sendable {
                 public var rawValue: Int32
                 
                 public init(rawValue: Int32) {

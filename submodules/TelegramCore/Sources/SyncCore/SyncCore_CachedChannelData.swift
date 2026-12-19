@@ -1,6 +1,6 @@
 import Postbox
 
-public struct CachedChannelFlags: OptionSet {
+public struct CachedChannelFlags: OptionSet, Sendable {
     public var rawValue: Int32
     
     public init() {

@@ -1,7 +1,7 @@
 import Foundation
 import Postbox
 
-public struct TelegramMediaInvoiceFlags: OptionSet {
+public struct TelegramMediaInvoiceFlags: OptionSet, Sendable {
     public var rawValue: Int32
     
     public init(rawValue: Int32) {

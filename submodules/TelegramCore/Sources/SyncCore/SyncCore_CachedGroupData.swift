@@ -26,7 +26,7 @@ public final class CachedPeerBotInfo: PostboxCoding, Equatable {
     }
 }
 
-public struct CachedGroupFlags: OptionSet {
+public struct CachedGroupFlags: OptionSet, Sendable {
     public var rawValue: Int32
     
     public init() {

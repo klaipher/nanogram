@@ -1,7 +1,7 @@
 import Foundation
 internal import TelegramApi
 
-public struct AccountSessionFlags: OptionSet {
+public struct AccountSessionFlags: OptionSet, Sendable {
     public var rawValue: Int32
     
     public init() {

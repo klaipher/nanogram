@@ -237,7 +237,7 @@ public enum MessageHistoryViewRelativeHoleDirection: Equatable, Hashable, Custom
     }
 }
 
-public struct MessageHistoryViewOrderStatistics: OptionSet, Equatable {
+public struct MessageHistoryViewOrderStatistics: OptionSet, Equatable, Sendable {
     public var rawValue: Int32
     
     public init(rawValue: Int32) {

@@ -8,7 +8,7 @@ public enum TelegramCommunityParticipationStatus: Int32 {
     case kicked
 }
 
-public struct TelegramCommunityFlags: OptionSet {
+public struct TelegramCommunityFlags: OptionSet, Sendable {
     public var rawValue: Int32
 
     public init() {

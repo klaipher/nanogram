@@ -47,7 +47,7 @@ public final class FoundStickerItem: Equatable {
     }
 }
 
-public struct SearchStickersScope: OptionSet {
+public struct SearchStickersScope: OptionSet, Sendable {
     public var rawValue: Int32
     
     public init(rawValue: Int32) {

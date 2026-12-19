@@ -170,7 +170,7 @@ public enum KeepWebViewError {
 }
 
 public struct RequestWebViewResult {
-    public struct Flags: OptionSet {
+    public struct Flags: OptionSet, Sendable {
         public var rawValue: Int32
         
         public init(rawValue: Int32) {

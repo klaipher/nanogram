@@ -2,7 +2,7 @@ import Foundation
 
 /// What a counter counts: the messages the server counts as an unseen mention, an unseen reaction or an unseen poll
 /// vote. A message may be a member of several kinds; a counter key has exactly one.
-public struct MessageCounterKind: OptionSet, Hashable {
+public struct MessageCounterKind: OptionSet, Hashable, Sendable {
     public var rawValue: Int32
 
     public init(rawValue: Int32) {

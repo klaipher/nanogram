@@ -189,7 +189,7 @@ public enum DropCallReason {
     case missed
 }
 
-public struct CallTerminationOptions: OptionSet {
+public struct CallTerminationOptions: OptionSet, Sendable {
     public let rawValue: Int
     
     public init(rawValue: Int) {

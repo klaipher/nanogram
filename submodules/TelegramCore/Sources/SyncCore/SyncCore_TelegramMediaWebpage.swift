@@ -115,7 +115,7 @@ public final class TelegraMediaWebpageThemeAttribute: PostboxCoding, Equatable {
 }
 
 public final class TelegramMediaWebpageStickerPackAttribute: PostboxCoding, Equatable {
-    public struct Flags: OptionSet {
+    public struct Flags: OptionSet, Sendable {
         public var rawValue: Int32
         
         public init() {

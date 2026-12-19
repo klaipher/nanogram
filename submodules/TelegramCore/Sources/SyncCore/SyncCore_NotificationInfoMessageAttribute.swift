@@ -1,7 +1,7 @@
 import Foundation
 import Postbox
 
-public struct NotificationInfoMessageAttributeFlags: OptionSet {
+public struct NotificationInfoMessageAttributeFlags: OptionSet, Sendable {
     public var rawValue: Int32
     
     public init(rawValue: Int32) {

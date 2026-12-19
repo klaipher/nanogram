@@ -414,7 +414,7 @@ func _internal_applySentQuickReplyMessage(transaction: Transaction, shortcut: St
 }
 
 public final class TelegramBusinessRecipients: Codable, Equatable {
-    public struct Categories: OptionSet {
+    public struct Categories: OptionSet, Sendable {
         public var rawValue: Int32
         
         public init(rawValue: Int32) {
@@ -1141,7 +1141,7 @@ public final class TelegramAccountConnectedBot: Codable, Equatable {
     }
 }
 
-public struct TelegramBusinessBotRights: OptionSet, Codable {
+public struct TelegramBusinessBotRights: OptionSet, Codable, Sendable {
     public var rawValue: Int32
     
     public init() {

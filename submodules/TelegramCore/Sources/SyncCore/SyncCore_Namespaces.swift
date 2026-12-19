@@ -268,7 +268,7 @@ public struct OperationLogTags {
     public static let SynchronizeMarkAllUnseenPollVotes = PeerOperationLogTag(value: 27)
 }
 
-public struct LegacyPeerSummaryCounterTags: OptionSet, Sequence, Hashable {
+public struct LegacyPeerSummaryCounterTags: OptionSet, Sequence, Hashable, Sendable {
     public var rawValue: Int32
     
     public init(rawValue: Int32) {

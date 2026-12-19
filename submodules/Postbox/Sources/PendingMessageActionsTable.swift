@@ -14,7 +14,7 @@ public struct PendingMessageActionsEntry {
     }
 }
 
-public struct PendingMessageActionType: RawRepresentable, Equatable, Hashable {
+public struct PendingMessageActionType: RawRepresentable, Equatable, Hashable, Sendable {
     public var rawValue: UInt32
     
     public init(rawValue: UInt32) {

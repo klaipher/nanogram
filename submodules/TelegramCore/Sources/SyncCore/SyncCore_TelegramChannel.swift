@@ -21,7 +21,7 @@ public enum TelegramChannelParticipationStatus: Int32 {
     }
 }
 
-public struct TelegramChannelBroadcastFlags: OptionSet {
+public struct TelegramChannelBroadcastFlags: OptionSet, Sendable {
     public var rawValue: Int32
     
     public init() {
@@ -50,7 +50,7 @@ public struct TelegramChannelBroadcastInfo: Equatable {
     }
 }
 
-public struct TelegramChannelGroupFlags: OptionSet {
+public struct TelegramChannelGroupFlags: OptionSet, Sendable {
     public var rawValue: Int32
     
     public init() {
@@ -159,7 +159,7 @@ public enum TelegramChannelInfo: Equatable {
     }
 }
 
-public struct TelegramChannelFlags: OptionSet {
+public struct TelegramChannelFlags: OptionSet, Sendable {
     public var rawValue: Int32
     
     public init() {

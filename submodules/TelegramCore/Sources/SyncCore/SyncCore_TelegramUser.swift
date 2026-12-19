@@ -2,7 +2,7 @@ import Postbox
 import FlatBuffers
 import FlatSerialization
 
-public struct UserInfoFlags: OptionSet {
+public struct UserInfoFlags: OptionSet, Sendable {
     public var rawValue: Int32
     
     public init() {
@@ -24,7 +24,7 @@ public struct UserInfoFlags: OptionSet {
     public static let requireStars = UserInfoFlags(rawValue: (1 << 8))
 }
 
-public struct BotUserInfoFlags: OptionSet {
+public struct BotUserInfoFlags: OptionSet, Sendable {
     public var rawValue: Int32
     
     public init() {
@@ -92,7 +92,7 @@ public struct BotUserInfo: PostboxCoding, Equatable {
 }
 
 public struct TelegramPeerUsername: PostboxCoding, Equatable {
-    public struct Flags: OptionSet {
+    public struct Flags: OptionSet, Sendable {
         public var rawValue: Int32
         
         public init() {

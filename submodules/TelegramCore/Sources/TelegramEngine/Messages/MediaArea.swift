@@ -154,7 +154,7 @@ public enum MediaArea: Codable, Equatable {
     case weather(coordinates: Coordinates, emoji: String, temperature: Double, color: Int32)
     case starGift(coordinates: Coordinates, slug: String)
    
-    public struct ReactionFlags: OptionSet {
+    public struct ReactionFlags: OptionSet, Sendable {
         public var rawValue: Int32
         
         public init(rawValue: Int32) {

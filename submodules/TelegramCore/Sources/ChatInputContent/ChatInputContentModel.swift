@@ -256,7 +256,7 @@ public struct ChatInputContent: Equatable {
     }
 
     /// Options that tune which blocks `isEntityExpressible(options:)` accepts on the plain text + entities path.
-    public struct EntityExpressibleOptions: OptionSet {
+    public struct EntityExpressibleOptions: OptionSet, Sendable {
         public let rawValue: Int32
         public init(rawValue: Int32) {
             self.rawValue = rawValue

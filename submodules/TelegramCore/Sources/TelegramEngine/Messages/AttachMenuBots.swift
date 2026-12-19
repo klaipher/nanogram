@@ -46,7 +46,7 @@ public final class AttachMenuBots: Equatable, Codable {
             }
         }
         
-        public struct Flags: OptionSet {
+        public struct Flags: OptionSet, Sendable {
             public var rawValue: Int32
             
             public init(rawValue: Int32) {
@@ -65,7 +65,7 @@ public final class AttachMenuBots: Equatable, Codable {
             public static let notActivated = Flags(rawValue: 1 << 5)
         }
         
-        public struct PeerFlags: OptionSet, Codable {
+        public struct PeerFlags: OptionSet, Codable, Sendable {
             public var rawValue: UInt32
             
             public init(rawValue: UInt32) {
@@ -647,7 +647,7 @@ public final class BotApp: Equatable, Codable {
         case flags
     }
     
-    public struct Flags: OptionSet {
+    public struct Flags: OptionSet, Sendable {
         public var rawValue: Int32
         
         public init(rawValue: Int32) {

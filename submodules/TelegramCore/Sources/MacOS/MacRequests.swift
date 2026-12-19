@@ -26,7 +26,7 @@ public func requestAppConfiguration(network: Network, hash: Int32) -> Signal<App
     }
 }
 
-public struct TakeoutSessionContents: OptionSet {
+public struct TakeoutSessionContents: OptionSet, Sendable {
     public var rawValue: Int32
 
     public init(rawValue: Int32) {

@@ -305,7 +305,7 @@ func updateGlobalMessageAutoremoveTimeoutSettings(transaction: Transaction, _ f:
     })
 }
 
-public struct TelegramDisallowedGifts: OptionSet, Codable {
+public struct TelegramDisallowedGifts: OptionSet, Codable, Sendable {
     public var rawValue: Int32
     
     public init() {
