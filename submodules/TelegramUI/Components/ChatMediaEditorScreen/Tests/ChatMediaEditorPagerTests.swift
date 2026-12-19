@@ -8,7 +8,8 @@ import ChatMediaSend
 import Display
 @testable import ChatMediaEditorScreen
 
-private final class IdentifiedStubAsset: PHAsset {
+// PHAsset is immutable. This final test subclass only adds immutable value types.
+private final class IdentifiedStubAsset: PHAsset, @unchecked Sendable {
     private let stubIdentifier: String
 
     init(identifier: String) {

@@ -10,7 +10,8 @@ import ChatMediaSend
 import LegacyMediaPickerUI
 import ChatMediaEditorScreen
 
-private final class StubGifAsset: PHAsset {
+// PHAsset is immutable. This final test subclass only adds immutable value types.
+private final class StubGifAsset: PHAsset, @unchecked Sendable {
     private let stubIdentifier: String
     private let stubUniformType: String?
 

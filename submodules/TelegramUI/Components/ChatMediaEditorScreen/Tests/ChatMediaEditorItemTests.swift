@@ -6,7 +6,8 @@ import TelegramCore
 import MediaEditor
 import ChatMediaEditorScreen
 
-private final class StubAsset: PHAsset {
+// PHAsset is immutable. This final test subclass only adds immutable value types.
+private final class StubAsset: PHAsset, @unchecked Sendable {
     private let stubPixelWidth: Int
     private let stubPixelHeight: Int
     private let stubMediaType: PHAssetMediaType

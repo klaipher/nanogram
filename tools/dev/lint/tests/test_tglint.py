@@ -765,6 +765,19 @@ class LowDiskTestBundleTests(unittest.TestCase):
         self.assertEqual(failed, [])
         self.assertEqual(left, ['FooTestsLib.a', 'libFoo.a'])
 
+    def test_compiler_failure_still_blocks_the_push_but_passed_tests_can_be_cleaned(self):
+        summary = self.BOTH_PASSED + "Compiler diagnostics: 1 unreviewed, 0 compatibility, 0 host tools. Target: 0.\n"
+        failed, left = self.run_both(1, summary, 10)
+        self.assertEqual(len(failed), 2)
+        self.assertEqual(left, ["FooTestsLib.a", "libFoo.a"])
+
+    def test_unconfirmed_results_stay_available_when_the_gate_fails(self):
+        summary = "Compiler diagnostics: 1 unreviewed, 0 compatibility, 0 host tools. Target: 0.\n"
+        failed, left = self.run_both(1, summary, 10)
+        self.assertEqual(len(failed), 2)
+        self.assertIn("FooTests.__internal__.__test_bundle.zip", left)
+        self.assertIn("FooTestsBar.__internal__.__test_bundle.zip", left)
+
     def test_a_failed_target_keeps_its_bundle(self):
         failed, left = self.run_both(3, self.BAR_FAILED, 10)
         self.assertEqual(failed, ['//submodules/Foo:FooTestsBar'])

@@ -37,6 +37,7 @@ swift_library(
         "Tests/CollectionIndexAccessibilityTests.swift",
         "Tests/TextLinkAccessibilityTests.swift",
         "Tests/WindowTouchReleaseStateTests.swift",
+        "Tests/NavigationBarTransitionPutBackTests.swift",
     ]),
     deps = [
         ":Display",
@@ -44,7 +45,7 @@ swift_library(
 )
 
 # The ASDK accessibility collector (`_ASDisplayViewAccessiblity.mm`) driven through Display's nodes and ListView, and
-# the other tests that need a running app (`WindowTouchReleaseStateTests`: a recognizer's state machine).
+# the tests that need a connected scene for touch handling or real didMoveToWindow callbacks.
 swift_library(
     name = "DisplayAccessibilityTestsLib",
     testonly = True,
@@ -54,6 +55,7 @@ swift_library(
         "Tests/TextLinkAccessibilityTests.swift",
         "Tests/AccessibilityTextLinksTests.swift",
         "Tests/WindowTouchReleaseStateTests.swift",
+        "Tests/NavigationBarTransitionPutBackTests.swift",
     ],
     deps = [
         ":Display",

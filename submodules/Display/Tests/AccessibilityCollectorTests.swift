@@ -4,22 +4,36 @@ import AsyncDisplayKit
 import SwiftSignalKit
 @testable import Display
 
+// DisplayAccessibilityTestHost has one application scene. Each fixture gets a
+// separate window so its subviews and geometry never affect the host's key window.
+@MainActor
+func makeHostedDisplayTestWindow(size: CGSize) throws -> UIWindow {
+    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    let scene = try XCTUnwrap(scenes.first { $0.session.role == .windowApplication })
+    let window = UIWindow(windowScene: scene)
+    window.frame = CGRect(origin: .zero, size: size)
+    XCTAssertTrue(window.windowScene === scene)
+    return window
+}
+
 /// The ASDK accessibility collector behind `-[_ASDisplayView accessibilityElements]`: node overrides forwarded as-is,
 /// invisible subtrees skipped, ListView rows limited to the visible ones, one walk per run loop turn, and the
 /// `accessibilityUsesViewElements` opt-out.
 final class AccessibilityCollectorTests: XCTestCase {
     private var window: UIWindow!
 
-    override func setUp() {
-        super.setUp()
-        self.window = UIWindow(frame: CGRect(x: 0.0, y: 0.0, width: 1000.0, height: 1000.0))
+    @MainActor
+    override func setUp() async throws {
+        try await super.setUp()
+        self.window = try makeHostedDisplayTestWindow(size: CGSize(width: 1000, height: 1000))
         self.window.isHidden = false
     }
 
-    override func tearDown() {
-        self.window.isHidden = true
+    @MainActor
+    override func tearDown() async throws {
+        self.window?.isHidden = true
         self.window = nil
-        super.tearDown()
+        try await super.tearDown()
     }
 
     // MARK: - Helpers

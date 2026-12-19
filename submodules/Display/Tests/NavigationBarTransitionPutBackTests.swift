@@ -82,9 +82,8 @@ private final class InertRenderer: NavigationBarTransitionRenderer {
     }
 }
 
-/// One window for the whole process: a logic-test process traps after the suite if a window it made is freed.
-private let testWindow = UIWindow(frame: CGRect(x: 0.0, y: 0.0, width: 390.0, height: 844.0))
-
+// Run in the scene-based host so UIKit delivers real didMoveToWindow events.
+@MainActor
 final class NavigationBarTransitionPutBackTests: XCTestCase {
     private struct Scene {
         let window: UIWindow
@@ -95,8 +94,11 @@ final class NavigationBarTransitionPutBackTests: XCTestCase {
         let topScreen: UIView
     }
 
-    private func makeScene(subviewCount: Int) -> Scene {
-        let window = testWindow
+    private func makeWindow() throws -> UIWindow {
+        try makeHostedDisplayTestWindow(size: CGSize(width: 390, height: 844))
+    }
+
+    private func makeScene(in window: UIWindow, subviewCount: Int) -> Scene {
         window.subviews.forEach { $0.removeFromSuperview() }
         let container = UIView(frame: window.bounds)
         window.addSubview(container)
@@ -116,11 +118,13 @@ final class NavigationBarTransitionPutBackTests: XCTestCase {
 
     /// The lifted contents stay in the window while they go back to their bars: one reparent within the window
     /// instead of leaving it with their clip and entering it again.
-    func testPutBackKeepsTheContentsInTheWindow() {
-        let scene = self.makeScene(subviewCount: 12)
+    func testPutBackKeepsTheContentsInTheWindow() throws {
+        let scene = self.makeScene(in: try self.makeWindow(), subviewCount: 12)
         for source in [scene.bottom, scene.top] {
             XCTAssertTrue(source.contentView.window === scene.window, "lifted into the layer, in the window")
             for probe in source.probes {
+                XCTAssertTrue(probe.window === scene.window)
+                XCTAssertGreaterThan(probe.enteredWindow, 0)
                 probe.leftWindow = 0
                 probe.enteredWindow = 0
             }
@@ -136,9 +140,9 @@ final class NavigationBarTransitionPutBackTests: XCTestCase {
     }
 
     /// The hierarchy and frames after putBack are what they were before the bars were lifted.
-    func testPutBackRestoresTheBarsExactly() {
+    func testPutBackRestoresTheBarsExactly() throws {
         let reference = (bottom: BarSource(subviewCount: 12), top: BarSource(subviewCount: 12))
-        let scene = self.makeScene(subviewCount: 12)
+        let scene = self.makeScene(in: try self.makeWindow(), subviewCount: 12)
         scene.layer.putBack()
 
         for (source, original) in [(scene.bottom, reference.bottom), (scene.top, reference.top)] {
@@ -158,10 +162,11 @@ final class NavigationBarTransitionPutBackTests: XCTestCase {
     /// Simulator timing of putBack for bar contents of a realistic size (a chat-list header with its title, search
     /// field, story strip and buttons runs to a few hundred views). Prints the median; the device number is the
     /// trace's NavigationBarTransitionLayer.putBack.
-    func testPutBackTiming() {
+    func testPutBackTiming() throws {
+        let window = try self.makeWindow()
         var samples: [Double] = []
         for _ in 0 ..< 15 {
-            let scene = self.makeScene(subviewCount: 300)
+            let scene = self.makeScene(in: window, subviewCount: 300)
             let start = CACurrentMediaTime()
             scene.layer.putBack()
             samples.append((CACurrentMediaTime() - start) * 1000.0)

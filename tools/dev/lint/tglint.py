@@ -825,8 +825,14 @@ def run_tests(labels, free_gb=free_disk_gb, floor_gb=None, bin_dirs=bazel_bin_di
         batch_failed = failed_test_labels(batch, output, returncode)
         failed += batch_failed
         if start < len(labels) or free_gb() < floor:
+            # A compiler-gate failure must still reject the push. Retain failing
+            # test bundles, but a confirmed pass can be cleaned independently.
+            confirmed = set()
+            if returncode and re.search(r'^Compiler diagnostics: [1-9][0-9]* unreviewed,', output, re.M):
+                statuses = test_summary_statuses(output)
+                confirmed = {label for label in batch if statuses.get(canonical_label(label)) == 'PASSED'}
             for label in batch:
-                if label in batch_failed:
+                if label in batch_failed and label not in confirmed:
                     continue
                 freed = sum(remove_output(p) for p in test_bundle_paths(label, bin_dirs()))
                 if freed:
