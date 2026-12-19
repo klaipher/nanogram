@@ -2,71 +2,26 @@ import Foundation
 import AVFoundation
 import SwiftSignalKit
 
-private final class StoryCaptionsAudioReaderState: @unchecked Sendable {
-    private let lock = NSLock()
-    private var reader: AVAssetReader?
-    private var cancelled = false
-
-    func set(_ reader: AVAssetReader) -> Bool {
-        self.lock.lock()
-        defer { self.lock.unlock() }
-        if self.cancelled {
-            return false
-        }
-        self.reader = reader
-        return true
-    }
-
-    var isCancelled: Bool {
-        self.lock.lock()
-        defer { self.lock.unlock() }
-        return self.cancelled
-    }
-
-    func cancel() {
-        self.lock.lock()
-        self.cancelled = true
-        let reader = self.reader
-        self.reader = nil
-        self.lock.unlock()
-        reader?.cancelReading()
-    }
-}
-
 /// The first audio track of `asset` as 16 kHz mono Float32 samples (what tinyasr takes), at most `maxDuration` seconds
-/// from `start` (asset seconds): sample 0 is at `start`. Nil when the asset has no audio track or reading fails. Read on
-/// a background queue; disposal cancels the reader.
+/// from `start` (asset seconds). Sample 0 is at `start`. Nil when the asset has no audio track or reading fails.
 func storyCaptionsReadAudio(asset: AVAsset, duration: Double, start: Double, maxDuration: Double) -> Signal<[Float]?, NoError> {
     return Signal { subscriber in
-        let state = StoryCaptionsAudioReaderState()
         let task = Task.detached(priority: .userInitiated) {
-            let track = try? await asset.loadTracks(withMediaType: .audio).first
-            guard !Task.isCancelled, !state.isCancelled else { return }
-            guard let track else {
-                subscriber.putNext(nil)
-                subscriber.putCompletion()
-                return
-            }
-            // Keep synchronous PCM pulls off the cooperative executor.
-            Queue.concurrentDefaultQueue().justDispatch {
-                guard !state.isCancelled else { return }
-                let samples = storyCaptionsReadAudioSync(asset: asset, track: track, duration: duration, start: start, maxDuration: maxDuration, state: state)
-                guard !state.isCancelled else { return }
-                subscriber.putNext(samples)
-                subscriber.putCompletion()
-            }
+            let samples = try? await storyCaptionsSamples(asset: asset, duration: duration, start: start, maxDuration: maxDuration)
+            guard !Task.isCancelled else { return }
+            subscriber.putNext(samples)
+            subscriber.putCompletion()
         }
-        return ActionDisposable {
-            task.cancel()
-            state.cancel()
-        }
+        return ActionDisposable { task.cancel() }
     }
 }
 
-private func storyCaptionsReadAudioSync(asset: AVAsset, track: AVAssetTrack, duration: Double, start: Double, maxDuration: Double, state: StoryCaptionsAudioReaderState) -> [Float]? {
-    guard let reader = try? AVAssetReader(asset: asset) else {
-        return nil
-    }
+private func storyCaptionsSamples(asset: AVAsset, duration: Double, start: Double, maxDuration: Double) async throws -> [Float]? {
+    try Task.checkCancellation()
+    guard let maxCount = Int(exactly: (maxDuration * 16000.0).rounded(.down)), maxCount > 0,
+          let track = try await asset.loadTracks(withMediaType: .audio).first else { return nil }
+    try Task.checkCancellation()
+    let reader = try AVAssetReader(asset: asset)
     let start = max(0.0, start)
     if start > 0.0 || (duration.isFinite && duration > maxDuration) {
         reader.timeRange = CMTimeRange(start: CMTime(seconds: start, preferredTimescale: 1000), duration: CMTime(seconds: maxDuration, preferredTimescale: 1000))
@@ -80,29 +35,27 @@ private func storyCaptionsReadAudioSync(asset: AVAsset, track: AVAssetTrack, dur
         AVLinearPCMIsBigEndianKey: false,
         AVLinearPCMIsNonInterleaved: true
     ])
-    output.alwaysCopiesSampleData = false
-    guard reader.canAdd(output) else {
-        return nil
-    }
-    reader.add(output)
-    guard state.set(reader) else {
-        return nil
-    }
-    guard reader.startReading() else {
-        return nil
+    guard reader.canAdd(output) else { return nil }
+    let provider = reader.outputProvider(for: output)
+    try reader.start()
+    // The task owns the reader. Disposal only requests cancellation, so a stop
+    // never races an in-flight buffer read, including an early exit at maxCount.
+    defer {
+        if reader.status == .reading { reader.cancelReading() }
     }
 
-    guard let maxCount = Int(exactly: (maxDuration * 16000.0).rounded(.down)), maxCount > 0 else { return nil }
     var samples: [Float] = []
     let expectedDuration = duration.isFinite ? min(maxDuration, max(0, duration - start)) : maxDuration
     samples.reserveCapacity(Int(expectedDuration * 16000.0))
     var isFirstBuffer = true
-    while !state.isCancelled, let sampleBuffer = output.copyNextSampleBuffer() {
+    var chunk: [Float] = []
+    while !Task.isCancelled, let sampleBuffer = try await provider.next() {
+        try Task.checkCancellation()
         if isFirstBuffer {
             isFirstBuffer = false
             // An audio track that starts after `start` (later than the video): silence up to its first sample, so
             // sample i stays at `start + i / 16000` and the words' times are not shifted early.
-            let firstTime = CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds
+            let firstTime = sampleBuffer.presentationTimeStamp.seconds
             if firstTime.isFinite && firstTime > start {
                 let padding = min(maxCount, Int((min(maxDuration, firstTime - start) * 16000.0).rounded()))
                 if padding > 0 {
@@ -110,35 +63,17 @@ private func storyCaptionsReadAudioSync(asset: AVAsset, track: AVAssetTrack, dur
                 }
             }
         }
-        guard let blockBuffer = CMSampleBufferGetDataBuffer(sampleBuffer) else {
-            continue
+        guard case let .dataBuffer(block) = sampleBuffer.content, !block.isEmpty else { continue }
+        guard block.count.isMultiple(of: MemoryLayout<Float>.size) else { return nil }
+        let count = block.count / MemoryLayout<Float>.size
+        if chunk.count != count {
+            chunk = Array(repeating: 0, count: count)
         }
-        let length = CMBlockBufferGetDataLength(blockBuffer)
-        let count = length / MemoryLayout<Float>.size
-        if count == 0 {
-            continue
-        }
-        var chunk = [Float](repeating: 0.0, count: count)
-        let status = chunk.withUnsafeMutableBytes { bytes -> OSStatus in
-            return CMBlockBufferCopyDataBytes(blockBuffer, atOffset: 0, dataLength: count * MemoryLayout<Float>.size, destination: bytes.baseAddress!)
-        }
-        if status != kCMBlockBufferNoErr {
-            continue
-        }
-        samples.append(contentsOf: chunk)
-        if samples.count >= maxCount {
-            samples.removeLast(samples.count - maxCount)
-            break
-        }
+        let copied = chunk.withUnsafeMutableBytes { block.copyBytes(to: $0) }
+        guard copied == block.count else { return nil }
+        samples.append(contentsOf: chunk.prefix(maxCount - samples.count))
+        if samples.count == maxCount { break }
     }
-    if state.isCancelled {
-        return nil
-    }
-    if reader.status == .failed {
-        return nil
-    }
-    if reader.status == .reading {
-        reader.cancelReading()
-    }
+    try Task.checkCancellation()
     return samples
 }

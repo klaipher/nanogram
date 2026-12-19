@@ -48,6 +48,21 @@ final class EditorAudioImportTests: XCTestCase {
         wait(for: [released], timeout: 5)
     }
 
+    func testCaptionReaderStopsAtWindowBoundary() throws {
+        let source = try self.directory().appendingPathComponent("captions.wav")
+        try self.writeAudio(to: source)
+        let received = expectation(description: "caption window received")
+        let completed = expectation(description: "caption window complete")
+        let request = storyCaptionsReadAudio(asset: AVURLAsset(url: source), duration: 1, start: 0, maxDuration: 0.25)
+            .start(next: { samples in
+                XCTAssertEqual(samples?.count, 4000)
+                XCTAssertTrue(samples?.allSatisfy { $0 == 0 } == true)
+                received.fulfill()
+            }, completed: { completed.fulfill() })
+        wait(for: [received, completed], timeout: 5, enforceOrder: true)
+        request.dispose()
+    }
+
     func testCaptionsWithoutATrackReturnNoSamplesAndComplete() throws {
         let asset = AVURLAsset(url: try self.directory().appendingPathComponent("unknown.mp4"))
         let failed = expectation(description: "missing audio")
