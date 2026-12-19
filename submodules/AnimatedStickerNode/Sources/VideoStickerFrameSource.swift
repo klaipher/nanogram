@@ -488,10 +488,8 @@ public final class VideoStickerDirectFrameSource: AnimatedStickerFrameSource {
             guard let imageBuffer = CMSampleBufferGetImageBuffer(frame.sampleBuffer) else {
                 return nil
             }
-            CVPixelBufferLockBaseAddress(imageBuffer, CVPixelBufferLockFlags(rawValue: 0))
-            defer {
-                CVPixelBufferUnlockBaseAddress(imageBuffer, CVPixelBufferLockFlags(rawValue: 0))
-            }
+            guard CVPixelBufferLockBaseAddress(imageBuffer, .readOnly) == kCVReturnSuccess else { return nil }
+            defer { CVPixelBufferUnlockBaseAddress(imageBuffer, .readOnly) }
             guard let srcData = CVPixelBufferGetBaseAddress(imageBuffer) else {
                 return nil
             }

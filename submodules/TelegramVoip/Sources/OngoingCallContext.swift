@@ -396,12 +396,10 @@ private extension UIImage {
             return nil
         }
         
-        // 3) Lock the CVPixelBuffer to get direct access to its planes.
-        CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
-        defer {
-            CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly)
-        }
-        
+        // The converter writes both planes.
+        guard CVPixelBufferLockBaseAddress(pixelBuffer, []) == kCVReturnSuccess else { return nil }
+        defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, []) }
+
         // Plane 0: Y-plane
         guard let yBaseAddress = CVPixelBufferGetBaseAddressOfPlane(pixelBuffer, 0) else {
             return nil

@@ -256,16 +256,10 @@ private final class EmbeddedBroadcastUploadImpl: BroadcastUploadImpl {
         guard let outputPixelBuffer = self.makeOutputPixelBuffer(width: width, height: height, format: pixelFormat) else {
             return
         }
-        CVPixelBufferLockBaseAddress(sourcePixelBuffer, .readOnly)
-        CVPixelBufferLockBaseAddress(outputPixelBuffer, [])
-        defer {
-            CVPixelBufferUnlockBaseAddress(sourcePixelBuffer, .readOnly)
-            CVPixelBufferUnlockBaseAddress(outputPixelBuffer, [])
-        }
-        
-        func copyRows(source: UnsafeMutableRawPointer?, sourceBytesPerRow: Int, output: UnsafeMutableRawPointer?, outputBytesPerRow: Int, rows: Int) {
-            guard let source, let output else {
-                return
+
+        func copyRows(source: UnsafeMutableRawPointer?, sourceBytesPerRow: Int, output: UnsafeMutableRawPointer?, outputBytesPerRow: Int, rows: Int) -> Bool {
+            guard let source, let output, sourceBytesPerRow > 0, outputBytesPerRow > 0, rows > 0 else {
+                return false
             }
             if sourceBytesPerRow == outputBytesPerRow {
                 memcpy(output, source, rows * outputBytesPerRow)
@@ -275,31 +269,43 @@ private final class EmbeddedBroadcastUploadImpl: BroadcastUploadImpl {
                     memcpy(output.advanced(by: y * outputBytesPerRow), source.advanced(by: y * sourceBytesPerRow), rowBytes)
                 }
             }
+            return true
         }
-        
-        // ReplayKit's frames are bi-planar YUV: each plane has its own base address, stride and height. The
-        // buffer's base address on a planar buffer is not the luma plane.
-        if CVPixelBufferIsPlanar(sourcePixelBuffer) {
-            let planeCount = min(CVPixelBufferGetPlaneCount(sourcePixelBuffer), CVPixelBufferGetPlaneCount(outputPixelBuffer))
-            for plane in 0 ..< planeCount {
-                copyRows(
-                    source: CVPixelBufferGetBaseAddressOfPlane(sourcePixelBuffer, plane),
-                    sourceBytesPerRow: CVPixelBufferGetBytesPerRowOfPlane(sourcePixelBuffer, plane),
-                    output: CVPixelBufferGetBaseAddressOfPlane(outputPixelBuffer, plane),
-                    outputBytesPerRow: CVPixelBufferGetBytesPerRowOfPlane(outputPixelBuffer, plane),
-                    rows: min(CVPixelBufferGetHeightOfPlane(sourcePixelBuffer, plane), CVPixelBufferGetHeightOfPlane(outputPixelBuffer, plane))
-                )
+
+        do {
+            guard CVPixelBufferLockBaseAddress(sourcePixelBuffer, .readOnly) == kCVReturnSuccess else { return }
+            defer { CVPixelBufferUnlockBaseAddress(sourcePixelBuffer, .readOnly) }
+            guard CVPixelBufferLockBaseAddress(outputPixelBuffer, []) == kCVReturnSuccess else { return }
+            defer { CVPixelBufferUnlockBaseAddress(outputPixelBuffer, []) }
+
+            // ReplayKit's YUV planes have independent addresses and strides.
+            // A failed copy must not publish stale pixels from the output pool.
+            if CVPixelBufferIsPlanar(sourcePixelBuffer) {
+                let planeCount = CVPixelBufferGetPlaneCount(sourcePixelBuffer)
+                guard planeCount > 0, planeCount == CVPixelBufferGetPlaneCount(outputPixelBuffer) else { return }
+                for plane in 0 ..< planeCount {
+                    let rows = CVPixelBufferGetHeightOfPlane(sourcePixelBuffer, plane)
+                    guard rows == CVPixelBufferGetHeightOfPlane(outputPixelBuffer, plane) else { return }
+                    guard copyRows(
+                        source: CVPixelBufferGetBaseAddressOfPlane(sourcePixelBuffer, plane),
+                        sourceBytesPerRow: CVPixelBufferGetBytesPerRowOfPlane(sourcePixelBuffer, plane),
+                        output: CVPixelBufferGetBaseAddressOfPlane(outputPixelBuffer, plane),
+                        outputBytesPerRow: CVPixelBufferGetBytesPerRowOfPlane(outputPixelBuffer, plane),
+                        rows: rows
+                    ) else { return }
+                }
+            } else {
+                guard !CVPixelBufferIsPlanar(outputPixelBuffer) else { return }
+                guard copyRows(
+                    source: CVPixelBufferGetBaseAddress(sourcePixelBuffer),
+                    sourceBytesPerRow: CVPixelBufferGetBytesPerRow(sourcePixelBuffer),
+                    output: CVPixelBufferGetBaseAddress(outputPixelBuffer),
+                    outputBytesPerRow: CVPixelBufferGetBytesPerRow(outputPixelBuffer),
+                    rows: height
+                ) else { return }
             }
-        } else {
-            copyRows(
-                source: CVPixelBufferGetBaseAddress(sourcePixelBuffer),
-                sourceBytesPerRow: CVPixelBufferGetBytesPerRow(sourcePixelBuffer),
-                output: CVPixelBufferGetBaseAddress(outputPixelBuffer),
-                outputBytesPerRow: CVPixelBufferGetBytesPerRow(outputPixelBuffer),
-                rows: height
-            )
         }
-        
+
         var orientation = CGImagePropertyOrientation.up
         if #available(iOS 11.0, *) {
             if let orientationAttachment = CMGetAttachment(sampleBuffer, key: RPVideoSampleOrientationKey as CFString, attachmentModeOut: nil) as? NSNumber {

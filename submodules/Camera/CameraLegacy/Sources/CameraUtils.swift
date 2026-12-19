@@ -279,12 +279,13 @@ func resizePixelBuffer(_ pixelBuffer: CVPixelBuffer,
 }
 
 func imageFromCVPixelBuffer(_ pixelBuffer: CVPixelBuffer, orientation: UIImage.Orientation) -> UIImage? {
-    CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
-    
+    guard CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly) == kCVReturnSuccess else { return nil }
+    defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }
+
     let width = CVPixelBufferGetWidth(pixelBuffer)
     let height = CVPixelBufferGetHeight(pixelBuffer)
     let bytesPerRow = CVPixelBufferGetBytesPerRow(pixelBuffer)
-    let baseAddress = CVPixelBufferGetBaseAddress(pixelBuffer)
+    guard let baseAddress = CVPixelBufferGetBaseAddress(pixelBuffer) else { return nil }
     
     let colorSpace = CGColorSpaceCreateDeviceRGB()
     
@@ -297,17 +298,13 @@ func imageFromCVPixelBuffer(_ pixelBuffer: CVPixelBuffer, orientation: UIImage.O
         space: colorSpace,
         bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue
     ) else {
-        CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly)
         return nil
     }
     
     guard let cgImage = context.makeImage() else {
-        CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly)
         return nil
     }
     
-    CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly)
-        
     return UIImage(cgImage: cgImage, scale: 1.0, orientation: orientation)
 }
 
@@ -336,13 +333,13 @@ extension CVPixelBuffer {
             return nil
         }
         
-        CVPixelBufferLockBaseAddress(self, .readOnly)
-        CVPixelBufferLockBaseAddress(unwrappedPixelBuffer, [])
-        
+        guard CVPixelBufferLockBaseAddress(self, .readOnly) == kCVReturnSuccess else { return nil }
+        defer { CVPixelBufferUnlockBaseAddress(self, .readOnly) }
+        guard CVPixelBufferLockBaseAddress(unwrappedPixelBuffer, []) == kCVReturnSuccess else { return nil }
+        defer { CVPixelBufferUnlockBaseAddress(unwrappedPixelBuffer, []) }
+
         guard let sourceBaseAddress = CVPixelBufferGetBaseAddress(self),
               let destinationBaseAddress = CVPixelBufferGetBaseAddress(unwrappedPixelBuffer) else {
-            CVPixelBufferUnlockBaseAddress(self, .readOnly)
-            CVPixelBufferUnlockBaseAddress(unwrappedPixelBuffer, [])
             return nil
         }
         
@@ -352,9 +349,6 @@ extension CVPixelBuffer {
         let imageSize = height * min(sourceBytesPerRow, destinationBytesPerRow)
         
         memcpy(destinationBaseAddress, sourceBaseAddress, imageSize)
-        
-        CVPixelBufferUnlockBaseAddress(self, .readOnly)
-        CVPixelBufferUnlockBaseAddress(unwrappedPixelBuffer, [])
         
         return unwrappedPixelBuffer
     }

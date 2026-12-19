@@ -836,14 +836,12 @@ public extension UIImage {
         guard let pixelBuffer = maybePixelBuffer else {
             return nil
         }
-        CVPixelBufferLockBaseAddress(pixelBuffer, CVPixelBufferLockFlags(rawValue: 0))
-        defer {
-            CVPixelBufferUnlockBaseAddress(pixelBuffer, CVPixelBufferLockFlags(rawValue: 0))
-        }
+        guard CVPixelBufferLockBaseAddress(pixelBuffer, []) == kCVReturnSuccess else { return nil }
+        defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, []) }
 
-        let baseAddress = CVPixelBufferGetBaseAddress(pixelBuffer)
+        guard let baseAddress = CVPixelBufferGetBaseAddress(pixelBuffer) else { return nil }
 
-        let context = CGContext(
+        guard let context = CGContext(
             data: baseAddress,
             width: Int(self.size.width * self.scale),
             height: Int(self.size.height * self.scale),
@@ -853,7 +851,7 @@ public extension UIImage {
             bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue,
             releaseCallback: nil,
             releaseInfo: nil
-        )!
+        ) else { return nil }
         context.clear(CGRect(origin: .zero, size: CGSize(width: self.size.width * self.scale, height: self.size.height * self.scale)))
         context.draw(cgImage, in: CGRect(origin: .zero, size: CGSize(width: self.size.width * self.scale, height: self.size.height * self.scale)))
 

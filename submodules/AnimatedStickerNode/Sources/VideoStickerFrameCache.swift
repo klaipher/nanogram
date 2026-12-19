@@ -235,9 +235,10 @@ private func writeVideoStickerFrameCache(path: String, size: CGSize, file: Manag
         guard let imageBuffer = CMSampleBufferGetImageBuffer(frame.sampleBuffer) else {
             break
         }
-        CVPixelBufferLockBaseAddress(imageBuffer, CVPixelBufferLockFlags(rawValue: 0))
-        encoder.add(source: CVPixelBufferGetBaseAddress(imageBuffer).map(UnsafeRawPointer.init), width: CVPixelBufferGetWidth(imageBuffer), height: CVPixelBufferGetHeight(imageBuffer), bytesPerRow: CVPixelBufferGetBytesPerRow(imageBuffer))
-        CVPixelBufferUnlockBaseAddress(imageBuffer, CVPixelBufferLockFlags(rawValue: 0))
+        guard CVPixelBufferLockBaseAddress(imageBuffer, .readOnly) == kCVReturnSuccess else { return false }
+        defer { CVPixelBufferUnlockBaseAddress(imageBuffer, .readOnly) }
+        guard let source = CVPixelBufferGetBaseAddress(imageBuffer) else { return false }
+        encoder.add(source: UnsafeRawPointer(source), width: CVPixelBufferGetWidth(imageBuffer), height: CVPixelBufferGetHeight(imageBuffer), bytesPerRow: CVPixelBufferGetBytesPerRow(imageBuffer))
     }
     return encoder.finish(complete: complete)
 }
