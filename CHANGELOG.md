@@ -4,6 +4,9 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- Low disk (d24050ab9). Keep the local Bazel output base and skip the duplicate
+  disk cache below the shared soft floor. Verify both modes and the hard guard.
+
 - AppLock (81412ae13). Treat failed clock reads as locked when autolock is enabled.
   Keep the boot identity compatible and compare time intervals without 32-bit overflow.
 - Camera and media (1ddd80559, 527b79cd6, 8a7526f80). Bind both chroma planes on

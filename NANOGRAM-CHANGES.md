@@ -18,7 +18,8 @@ marked (check) were not re-verified against the code; correct them on the next c
   In the iOS-only OpenSubdiv copy, the ring size remains checked in debug builds.
 - Keep the compiler gate on normal device, simulator and watch paths. Recheck
   source-specific reviews on every dependency change. Run Metal guards for shader
-  edits and preserve the free-space checks between test groups.
+  edits and preserve the free-space checks between test groups. Keep only the
+  local incremental state below the soft floor to avoid retaining deleted bundles.
 
 ### Animated stickers and Story caption audio
 - Track klaipher/tlottie at 58e8275 on all platforms and check its published pin.
