@@ -111,6 +111,8 @@ build --@rules_rust//rust/settings:extra_rustc_flags=-Ctarget-cpu=apple-a12
 # the configuration, so the analysis cache survives. `tg profile` copies and summarises the profile.
 # https://bazel.build/reference/command-line-reference#flag--experimental_profile_include_target_label
 build --experimental_profile_include_target_label
+# Keep per-action output names in the profile instead of merging small actions.
+build --noslim_profile
 build --experimental_profile_include_primary_output
 
 # Per-developer overrides (disk cache path, jobs, ...). Not checked in.

@@ -24,7 +24,9 @@ mkdir native-build
 cd native-build
 # CCACHE_FOUND=OFF: TDLib's CMake finds Homebrew's ccache and launches it by name, but the genrule's PATH has no
 # /opt/homebrew/bin ("ccache: command not found", exit 127). Bazel caches these outputs anyway.
-cmake -G Ninja -DCCACHE_FOUND=OFF -DTD_GENERATE_SOURCE_FILES=ON ../td
+# Honor the host linker's single-pass archive lookup when linking TD generators.
+cmake -G Ninja -DCCACHE_FOUND=OFF -DTD_GENERATE_SOURCE_FILES=ON \
+  -DCMAKE_POLICY_DEFAULT_CMP0156=NEW -DCMAKE_POLICY_DEFAULT_CMP0179=NEW ../td
 cmake --build . --parallel "$(sysctl -n hw.ncpu)"
 cd ..
 

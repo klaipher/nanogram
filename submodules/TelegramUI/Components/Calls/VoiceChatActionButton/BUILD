@@ -41,9 +41,14 @@ apple_resource_bundle(
     ],
 )
 
+# An empty catalog contains only metadata. Keep color-only catalogs and the
+# parent metadata whenever a future import adds an actual asset.
+asset_files = glob(["VoiceChatActionButtonAssets.xcassets/**"], allow_empty = True)
+has_assets = any([not path.endswith("/Contents.json") or path.endswith(".colorset/Contents.json") for path in asset_files])
+
 filegroup(
     name = "Assets",
-    srcs = glob(["VoiceChatActionButtonAssets.xcassets/**"]),
+    srcs = asset_files if has_assets else [],
     visibility = ["//visibility:public"],
 )
 

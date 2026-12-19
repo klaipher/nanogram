@@ -1,7 +1,8 @@
 
-config_setting(
-	name = "ios_sim_arm64",
-	values = {"cpu": "ios_sim_arm64"},
+alias(
+    name = "ios_sim_arm64",
+    actual = "@build_bazel_rules_apple//apple:ios_sim_arm64",
+    visibility = ["//visibility:public"],
 )
 
 config_setting(

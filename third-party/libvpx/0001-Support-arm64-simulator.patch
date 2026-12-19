@@ -7,6 +7,16 @@ diff --git a/build/make/configure.sh b/build/make/configure.sh
 index b37b9986f..5e5a7ae3f 100644
 --- a/build/make/configure.sh
 +++ b/build/make/configure.sh
+@@ -917,7 +917,7 @@
+   if enabled shared; then
+     IOS_VERSION_OPTIONS="--enable-shared"
+-    IOS_VERSION_MIN="8.0"
++    IOS_VERSION_MIN="26.0"
+   else
+     IOS_VERSION_OPTIONS=""
+-    IOS_VERSION_MIN="7.0"
++    IOS_VERSION_MIN="26.0"
+   fi
 @@ -1181,9 +1181,14 @@ EOF
            esac
            ;;
