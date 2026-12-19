@@ -4,6 +4,8 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+## 13.5 (202612191319) — 2026-12-19 — 39184ff95 (TestFlight, since 202612181440 / 33ab63218)
+
 - Session startup (110fe94d8). Capture the app delegate weakly across the storage
   and UI queues and the completion retained by the retry. Keep the existing
   unlock, retry and explicit recovery flow.
