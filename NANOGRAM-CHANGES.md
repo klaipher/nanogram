@@ -8,6 +8,12 @@ History of builds: [CHANGELOG.md](CHANGELOG.md). Last checked against `git diff 
 This file is a first version assembled from docs/local-development.md, CHANGELOG.md and the former CLAUDE.md. Entries
 marked (check) were not re-verified against the code; correct them on the next change in that area.
 
+### Animated stickers and Story caption audio
+- Track klaipher/tlottie at 4d929a3 on all platforms and check its published pin.
+  Compare raster output and peak allocations when updating the renderer.
+- The caption reader task owns AVAssetReader cancellation, including when the
+  subscriber disposes of a read while the next sample is pending.
+
 ### SwiftTL input progress
 - Repeated parsing in the schema generator requires a collection input and checks the
   remaining bounds after the separator. Exercise empty matches, separator-only progress

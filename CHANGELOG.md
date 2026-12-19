@@ -4,6 +4,11 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- Animated stickers (f899bf20b) use the shared tlottie fork. Allocate CPU draw
+  surfaces on first write and clip dashed paths before retaining the output.
+- Story caption audio (a6928d3ca) serializes cancellation with sample reads.
+  Use the output provider on iOS 26 and cover duration limits and disposal.
+
 - Single-file extraction (0f5f61a63) reports failure for missing entries, directories,
   links and existing destinations. Never overwrite a file, and delete a new partial
   file after read, write, close or CRC failure. Test with the bundled minizip sources.
