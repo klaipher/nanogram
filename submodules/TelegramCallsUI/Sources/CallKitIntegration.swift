@@ -19,14 +19,14 @@ public final class CallKitIntegration {
         #if targetEnvironment(simulator)
         return false
         #else
-        if #available(iOSApplicationExtension 10.0, iOS 10.0, *) {
-            return Locale.current.region?.identifier?.lowercased() != "cn"
-        } else {
-            return false
-        }
+        return self.permitsRegion(Locale.current.region)
         #endif
     }
-    
+
+    static func permitsRegion(_ region: Locale.Region?) -> Bool {
+        return region?.identifier.lowercased() != "cn"
+    }
+
     private let audioSessionActivePromise = ValuePromise<Bool>(false, ignoreRepeated: true)
     var audioSessionActive: Signal<Bool, NoError> {
         return self.audioSessionActivePromise.get()
