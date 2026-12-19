@@ -58,15 +58,4 @@ fi
 # Remove existing Swift files from output directory
 rm -f "$OUTPUT_DIR"/*.swift
 
-# Get all .fbs files in Models directory
-models=$(ls "$INPUT_DIR"/*.fbs)
-
-# Initialize empty flatc_input
-flatc_input=""
-
-# Build space-separated list of model paths
-for model in $models; do
-    flatc_input="$flatc_input $model"
-done
-
-$BINARY_PATH --require-explicit-ids --swift -o "$OUTPUT_DIR" ${flatc_input}
+exec python3 "$(dirname "$0")/../generate_swift.py" "$BINARY_PATH" "$OUTPUT_DIR" "$INPUT_DIR"/*.fbs

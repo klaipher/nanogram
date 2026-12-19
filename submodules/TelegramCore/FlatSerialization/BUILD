@@ -13,7 +13,7 @@ flatc_input = " ".join([ "$(location Models/{}.fbs)".format(name) for name in mo
 
 genrule(
     name = "GenerateModels",
-    srcs = models,
+    srcs = models + ["generate_swift.py"],
     tools = [
         "//third-party/flatc:flatc_bin"
     ],
@@ -26,7 +26,7 @@ genrule(
     rm -rf "$$BUILD_DIR"
     mkdir -p "$$BUILD_DIR"
 
-    "$$FLATC" --require-explicit-ids --swift -o "$$BUILD_DIR" {flatc_input}
+    python3 "$(location generate_swift.py)" "$$FLATC" "$$BUILD_DIR" {flatc_input}
     """.format(
         flatc_input=flatc_input
     ) + "\n" + "\n".join([
