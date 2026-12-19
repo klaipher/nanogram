@@ -152,30 +152,41 @@
         
         strongSelf->_finishedWriting = true;
         
-        TGDispatchOnMainThread(^
-        {
-            if (strongSelf->_assetWriter.status == AVAssetWriterStatusCompleted)
-            {
-                if (strongSelf.finishedWithMovieAtURL != nil)
-                {
-                    AVURLAsset *asset = [[AVURLAsset alloc] initWithURL:strongSelf->_assetWriter.outputURL options:nil];
-                    AVAssetTrack *track = [[asset tracksWithMediaType:AVMediaTypeVideo] firstObject];
-                    CGSize dimensions = TGTransformDimensionsWithTransform(track.naturalSize, strongSelf->_videoTransform);
-                    strongSelf.finishedWithMovieAtURL(strongSelf->_assetWriter.outputURL, strongSelf->_videoTransform, dimensions, strongSelf.currentDuration, true);
+        AVAssetWriter *writer = strongSelf->_assetWriter;
+        // Keep the source asset alive through the asynchronous natural-size read.
+        AVURLAsset *asset = writer.status == AVAssetWriterStatusCompleted ? [AVURLAsset URLAssetWithURL:writer.outputURL options:nil] : nil;
+        void (^finish)(CGSize) = ^(CGSize naturalSize) {
+            TGDispatchOnMainThread(^{
+                BOOL completed = writer.status == AVAssetWriterStatusCompleted;
+                if (strongSelf.finishedWithMovieAtURL != nil) {
+                    CGAffineTransform transform = completed ? strongSelf->_videoTransform : CGAffineTransformIdentity;
+                    CGSize dimensions = TGTransformDimensionsWithTransform(naturalSize, transform);
+                    strongSelf.finishedWithMovieAtURL(asset.URL ?: writer.outputURL, transform, dimensions, completed ? strongSelf.currentDuration : 0.0, completed);
                 }
+                if (!completed) {
+                    TGLegacyLog(@"ERROR: camera movie writer failed to write movie: %@", writer.error);
+                }
+                strongSelf->_assetWriter = nil;
+                if (strongSelf->_finishCompletion != nil) {
+                    strongSelf->_finishCompletion();
+                }
+            });
+        };
+        if (asset == nil) {
+            finish(CGSizeZero);
+            return;
+        }
+        // Read the encoded track, including any clean aperture, before notifying the owner.
+        [asset loadTracksWithMediaType:AVMediaTypeVideo completionHandler:^(NSArray<AVAssetTrack *> *tracks, __unused NSError *error) {
+            AVAssetTrack *track = tracks.firstObject;
+            if (!track) {
+                finish(CGSizeZero);
+                return;
             }
-            else
-            {
-                if (strongSelf.finishedWithMovieAtURL != nil)
-                    strongSelf.finishedWithMovieAtURL(strongSelf->_assetWriter.outputURL, CGAffineTransformIdentity, CGSizeZero, 0.0, false);
-                TGLegacyLog(@"ERROR: camera movie writer failed to write movie: %@", strongSelf->_assetWriter.error);
-            }
-            
-            strongSelf->_assetWriter = nil;
-            
-            if (_finishCompletion != nil)
-                _finishCompletion();
-        });
+            [track loadValuesAsynchronouslyForKeys:@[@"naturalSize"] completionHandler:^{
+                finish([track statusOfValueForKey:@"naturalSize" error:NULL] == AVKeyValueStatusLoaded ? track.naturalSize : CGSizeZero);
+            }];
+        }];
     }];
 
 }

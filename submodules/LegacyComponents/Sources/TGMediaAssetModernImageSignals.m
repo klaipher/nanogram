@@ -456,7 +456,15 @@
             {
                 return [[SSignal alloc] initWithGenerator:^id<SDisposable>(SSubscriber *subscriber)
                 {
-                    AVAssetTrack *track = [avAsset tracksWithMediaType:AVMediaTypeVideo].firstObject;
+                    AVComposition *composition = (AVComposition *)avAsset;
+                    NSArray<AVCompositionTrack *> *tracks = composition.tracks;
+                    AVCompositionTrack *track = nil;
+                    for (AVCompositionTrack *candidate in tracks) {
+                        if ([candidate.mediaType isEqualToString:AVMediaTypeVideo]) {
+                            track = candidate;
+                            break;
+                        }
+                    }
                     if (track == nil)
                     {
                         [subscriber putError:nil];
@@ -481,7 +489,6 @@
                     [assetUrl getResourceValue:&uti forKey:NSURLTypeIdentifierKey error:nil];
                     
                     int32_t estimatedSize = 0;
-                    NSArray *tracks = avAsset.tracks;
                     for (AVAssetTrack * track in tracks)
                     {
                         CGFloat rate = [track estimatedDataRate] / 8.0f;

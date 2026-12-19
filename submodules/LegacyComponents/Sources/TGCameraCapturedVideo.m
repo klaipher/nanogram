@@ -1,4 +1,5 @@
 #import <LegacyComponents/TGCameraCapturedVideo.h>
+#import "TGVideoTrackDimensions.h"
 #import <AVFoundation/AVFoundation.h>
 #import <LegacyComponents/TGMediaAssetImageSignals.h>
 #import <LegacyComponents/TGPhotoEditorUtils.h>
@@ -177,8 +178,7 @@
         return [_originalAsset originalSize];
     }
     
-    AVAssetTrack *track = [_cachedAVAsset tracksWithMediaType:AVMediaTypeVideo].firstObject;
-    _cachedSize = CGRectApplyAffineTransform((CGRect){ CGPointZero, track.naturalSize }, track.preferredTransform).size;
+    _cachedSize = TGVideoOriginalSize(_cachedAVAsset);
     return _cachedSize;
 }
 
@@ -209,10 +209,7 @@
     if (_originalAsset != nil) {
         return [_originalAsset thumbnailImageSignal];
     } else {
-        CGFloat thumbnailImageSide = TGPhotoEditorScreenImageMaxSize().width;
-        CGSize size = TGScaleToSize(self.originalSize, CGSizeMake(thumbnailImageSide, thumbnailImageSide));
-    
-        return [TGMediaAssetImageSignals videoThumbnailForAVAsset:_cachedAVAsset size:size timestamp:kCMTimeZero];
+        return TGVideoThumbnailForAsset(_cachedAVAsset, TGPhotoEditorScreenImageMaxSize().width);
     }
 }
 
@@ -221,10 +218,7 @@
     if (_originalAsset != nil) {
         return [_originalAsset screenImageSignal:position];
     } else {
-        CGFloat imageSide = 1280.0f;
-        CGSize size = TGScaleToSize(self.originalSize, CGSizeMake(imageSide, imageSide));
-
-        return [TGMediaAssetImageSignals videoThumbnailForAVAsset:_cachedAVAsset size:size timestamp:kCMTimeZero];
+        return TGVideoThumbnailForAsset(_cachedAVAsset, 1280.0f);
     }
 }
 

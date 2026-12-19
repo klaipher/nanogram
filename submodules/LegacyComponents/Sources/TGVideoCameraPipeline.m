@@ -13,6 +13,36 @@
 #import <LegacyComponents/TGVideoCameraMovieRecorder.h>
 #import <LegacyComponents/TGMediaVideoConverter.h>
 
+static AVCaptureDevice *TGVideoCameraForPosition(AVCaptureDevicePosition position) {
+    return [AVCaptureDevice defaultDeviceWithDeviceType:AVCaptureDeviceTypeBuiltInWideAngleCamera
+                                             mediaType:AVMediaTypeVideo
+                                              position:position];
+}
+
+// Only the thumbnail transform needs this value. Leave the data connection's
+// default rotation alone: changing it physically rotates every encoded frame.
+static AVCaptureVideoOrientation TGVideoCameraBufferOrientation(AVCaptureConnection *connection, AVCaptureDevice *device) {
+    if (@available(iOS 27.0, *)) {
+        if (device && connection && device.position != AVCaptureDevicePositionUnspecified) {
+            AVCaptureDeviceRotationCoordinator *coordinator = [[AVCaptureDeviceRotationCoordinator alloc] initWithDevice:device previewLayer:nil];
+            CGFloat angle = connection.videoRotationAngle;
+            const AVCaptureVideoOrientation orientations[] = {
+                AVCaptureVideoOrientationLandscapeRight, AVCaptureVideoOrientationLandscapeLeft,
+                AVCaptureVideoOrientationPortrait, AVCaptureVideoOrientationPortraitUpsideDown
+            };
+            for (NSUInteger i = 0; i < sizeof(orientations) / sizeof(orientations[0]); i++) {
+                if ([coordinator videoRotationAngleRelativeToDeviceOrientation:orientations[i]] == angle) {
+                    return orientations[i];
+                }
+            }
+        }
+    }
+    // iOS 26 has no device-relative angle query. This pipeline uses the built-in
+    // wide-angle input's default landscape buffers. AVFoundation already applies
+    // the front-sensor mounting correction on iPads that need it.
+    return device.position == AVCaptureDevicePositionFront ? AVCaptureVideoOrientationLandscapeLeft : AVCaptureVideoOrientationLandscapeRight;
+}
+
 typedef enum {
 	TGVideoCameraRecordingStatusIdle = 0,
 	TGVideoCameraRecordingStatusStartingRecording,
@@ -183,20 +213,8 @@ const NSInteger TGVideoCameraRetainedBufferCount = 16;
 
 	_audioConnection = [_audioOutput connectionWithMediaType:AVMediaTypeAudio];
 
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-    NSArray *devices = [AVCaptureDevice devicesWithMediaType:AVMediaTypeVideo];
-#pragma clang diagnostic pop
-    AVCaptureDevice *videoDevice = [AVCaptureDevice defaultDeviceWithMediaType:AVMediaTypeVideo];
-    for (AVCaptureDevice *device in devices)
-    {
-        if (device.position == _preferredPosition)
-        {
-            videoDevice = device;
-            break;
-        }
-    }
-    
+    AVCaptureDevice *videoDevice = TGVideoCameraForPosition(_preferredPosition) ?: [AVCaptureDevice defaultDeviceWithMediaType:AVMediaTypeVideo];
+
     _renderer.mirror = (videoDevice.position == AVCaptureDevicePositionFront);
     _renderer.orientation = _orientation;
     
@@ -233,7 +251,7 @@ const NSInteger TGVideoCameraRetainedBufferCount = 16;
     [self _enableLowLightBoost];
     [self _enableVideoStabilization];
     
-	_videoBufferOrientation = _videoConnection.videoOrientation;
+	_videoBufferOrientation = TGVideoCameraBufferOrientation(_videoConnection, _videoDevice);
 }
 
 - (void)destroyCaptureSession
@@ -935,23 +953,14 @@ static CGFloat angleOffsetFromPortraitOrientationToOrientation(AVCaptureVideoOri
     {
         NSError *error;
         
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-        NSArray *devices = [AVCaptureDevice devicesWithMediaType:AVMediaTypeVideo];
-#pragma clang diagnostic pop
-        AVCaptureDevice *deviceForTargetPosition = nil;
-        for (AVCaptureDevice *device in devices)
-        {
-            if (device.position == position)
-            {
-                deviceForTargetPosition = device;
-                break;
+        AVCaptureDevice *deviceForTargetPosition = TGVideoCameraForPosition(position);
+        if (!deviceForTargetPosition) {
+            @synchronized (self) {
+                _recorder.paused = false;
             }
+            return;
         }
-        
-        _renderer.mirror = deviceForTargetPosition.position == AVCaptureDevicePositionFront;
-        _renderer.orientation = _orientation;
-        
+
         AVCaptureDeviceInput *newVideoInput = [[AVCaptureDeviceInput alloc] initWithDevice:deviceForTargetPosition error:&error];
         if (newVideoInput != nil)
         {
@@ -971,7 +980,10 @@ static CGFloat angleOffsetFromPortraitOrientationToOrientation(AVCaptureVideoOri
             [_captureSession commitConfiguration];
         }
         
-        _videoDevice = deviceForTargetPosition;
+        // A rejected input switch keeps the original camera and its orientation.
+        _videoDevice = _videoInput.device;
+        _renderer.mirror = _videoDevice.position == AVCaptureDevicePositionFront;
+        _renderer.orientation = _orientation;
         
         _videoConnection = [_videoOutput connectionWithMediaType:AVMediaTypeVideo];
 
@@ -980,7 +992,7 @@ static CGFloat angleOffsetFromPortraitOrientationToOrientation(AVCaptureVideoOri
         [self _enableLowLightBoost];
         [self _enableVideoStabilization];
         
-        _videoBufferOrientation = _videoConnection.videoOrientation;
+        _videoBufferOrientation = TGVideoCameraBufferOrientation(_videoConnection, _videoDevice);
     }];
 }
 
@@ -1072,10 +1084,8 @@ static CGFloat angleOffsetFromPortraitOrientationToOrientation(AVCaptureVideoOri
 
 + (bool)cameraPositionChangeAvailable
 {
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-    return [AVCaptureDevice devicesWithMediaType:AVMediaTypeVideo].count > 1;
-#pragma clang diagnostic pop
+    return TGVideoCameraForPosition(AVCaptureDevicePositionFront) != nil
+        && TGVideoCameraForPosition(AVCaptureDevicePositionBack) != nil;
 }
 
 + (SQueue *)cameraQueue

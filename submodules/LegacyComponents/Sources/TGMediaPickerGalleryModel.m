@@ -659,7 +659,7 @@
 - (bool)_shouldAutorotate
 {
     TGPhotoEditorController *editorController = self.editorController;
-    return (!editorController || [editorController shouldAutorotate]);
+    return !editorController.prefersInterfaceOrientationLocked;
 }
 
 @end

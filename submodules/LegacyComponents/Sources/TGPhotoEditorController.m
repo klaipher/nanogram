@@ -1025,9 +1025,10 @@ static UIView<TGPhotoToolbarViewProtocol> *TGPhotoEditorCreatePhotoToolbarView(i
     return _currentTabController;
 }
 
-- (BOOL)shouldAutorotate
+- (BOOL)prefersInterfaceOrientationLocked
 {
-    return (_currentTabController == nil || (!_currentTabController.prefersInterfaceOrientationLocked && [_currentTabController shouldAutorotate])) && [super shouldAutorotate];
+    return _currentTabController.prefersInterfaceOrientationLocked || ![TGViewController autorotationAllowed] ||
+        self.presentedViewController.prefersInterfaceOrientationLocked || [super prefersInterfaceOrientationLocked];
 }
 
 #pragma mark - 

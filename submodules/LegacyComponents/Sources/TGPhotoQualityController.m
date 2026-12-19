@@ -120,7 +120,7 @@ const NSTimeInterval TGPhotoQualityPreviewDuration = 15.0f;
         if (strongSelf == nil)
             return;
         
-        if ([strongSelf shouldAutorotate])
+        if (!strongSelf.prefersInterfaceOrientationLocked)
             [TGViewController attemptAutorotation];
         
         [strongSelf generateVideoPreview];
@@ -203,10 +203,11 @@ const NSTimeInterval TGPhotoQualityPreviewDuration = 15.0f;
     [self generateVideoPreview];
 }
 
-- (BOOL)shouldAutorotate
+- (BOOL)prefersInterfaceOrientationLocked
 {
     TGPhotoEditorPreviewView *previewView = self.previewView;
-    return (!previewView.isTracking && !_portraitToolControlView.isTracking && !_landscapeToolControlView.isTracking && [super shouldAutorotate]);
+    return previewView.isTracking || _portraitToolControlView.isTracking || _landscapeToolControlView.isTracking || ![TGViewController autorotationAllowed] ||
+        self.presentedViewController.prefersInterfaceOrientationLocked || [super prefersInterfaceOrientationLocked];
 }
 
 - (bool)isDismissAllowed
@@ -657,16 +658,29 @@ const NSTimeInterval TGPhotoQualityPreviewDuration = 15.0f;
     
     __block NSTimeInterval delay = 0.0;
     __weak TGPhotoQualityController *weakSelf = self;
-    SSignal *convertSignal = [[assetSignal onNext:^(AVAsset *next) {
-        __strong TGPhotoQualityController *strongSelf = weakSelf;
-        if (strongSelf != nil)
-        {
-            TGDispatchOnMainThread(^{
-                bool hasAudio = [next tracksWithMediaType:AVMediaTypeAudio].count > 0;
-                [strongSelf _updateVideoDuration:CMTimeGetSeconds(next.duration) hasAudio:hasAudio];
-            });
+    // The asset signal can include numeric progress. Load metadata only for the
+    // actual asset, and let disposal drop the pending UI update and conversion.
+    SSignal *prepared = [assetSignal mapToSignal:^SSignal *(id value) {
+        if (![value isKindOfClass:[AVAsset class]]) {
+            return [SSignal complete];
         }
-    }] mapToSignal:^SSignal *(AVAsset *avAsset)
+        AVAsset *asset = value;
+        SSignal *metadata = [[SSignal alloc] initWithGenerator:^id<SDisposable>(SSubscriber *subscriber) {
+            [asset loadTracksWithMediaType:AVMediaTypeAudio completionHandler:^(NSArray<AVAssetTrack *> *tracks, __unused NSError *error) {
+                [asset loadValuesAsynchronouslyForKeys:@[@"duration"] completionHandler:^{
+                    CMTime duration = [asset statusOfValueForKey:@"duration" error:NULL] == AVKeyValueStatusLoaded ? asset.duration : kCMTimeZero;
+                    [subscriber putNext:@[@(CMTIME_IS_NUMERIC(duration) ? CMTimeGetSeconds(duration) : 0.0), @(tracks.count > 0)]];
+                    [subscriber putCompletion];
+                }];
+            }];
+            return nil;
+        }];
+        return [[metadata deliverOn:[SQueue mainQueue]] map:^id(NSArray<NSNumber *> *info) {
+            [weakSelf _updateVideoDuration:info[0].doubleValue hasAudio:info[1].boolValue];
+            return asset;
+        }];
+    }];
+    SSignal *convertSignal = [prepared mapToSignal:^SSignal *(AVAsset *avAsset)
     {
         return [[[[[SSignal single:avAsset] delay:delay onQueue:[SQueue concurrentDefaultQueue]] mapToSignal:^SSignal *(AVAsset *avAsset)
         {

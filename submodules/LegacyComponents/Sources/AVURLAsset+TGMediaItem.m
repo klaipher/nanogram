@@ -2,6 +2,7 @@
 #import <LegacyComponents/TGMediaAssetImageSignals.h>
 
 #import <LegacyComponents/TGPhotoEditorUtils.h>
+#import "TGVideoTrackDimensions.h"
 
 @implementation AVURLAsset (TGMediaItem)
 
@@ -17,16 +18,12 @@
 
 - (CGSize)originalSize
 {
-    AVAssetTrack *track = [self tracksWithMediaType:AVMediaTypeVideo].firstObject;
-    return CGRectApplyAffineTransform((CGRect){ CGPointZero, track.naturalSize }, track.preferredTransform).size;
+    return TGVideoOriginalSize(self);
 }
 
 - (SSignal *)thumbnailImageSignal
 {
-    CGFloat thumbnailImageSide = TGPhotoThumbnailSizeForCurrentScreen().width;
-    CGSize size = TGScaleToSize(self.originalSize, CGSizeMake(thumbnailImageSide, thumbnailImageSide));
-    
-    return [TGMediaAssetImageSignals videoThumbnailForAVAsset:self size:size timestamp:kCMTimeZero];
+    return TGVideoThumbnailForAsset(self, TGPhotoThumbnailSizeForCurrentScreen().width);
 }
 
 - (SSignal *)screenImageSignal:(NSTimeInterval)__unused position

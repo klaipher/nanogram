@@ -94,7 +94,7 @@ NSString * const TGPhotoCropOriginalAspectRatio = @"original";
         if (strongSelf == nil)
             return;
         
-        if ([strongSelf shouldAutorotate])
+        if (!strongSelf.prefersInterfaceOrientationLocked)
             [TGViewController attemptAutorotation];
     };
     
@@ -183,9 +183,10 @@ NSString * const TGPhotoCropOriginalAspectRatio = @"original";
     [self transitionIn];
 }
 
-- (BOOL)shouldAutorotate
+- (BOOL)prefersInterfaceOrientationLocked
 {
-    return (!_cropView.isTracking && [super shouldAutorotate]);
+    return _cropView.isTracking || ![TGViewController autorotationAllowed] ||
+        self.presentedViewController.prefersInterfaceOrientationLocked || [super prefersInterfaceOrientationLocked];
 }
 
 - (bool)isDismissAllowed

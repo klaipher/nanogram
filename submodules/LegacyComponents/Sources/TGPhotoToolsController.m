@@ -178,7 +178,7 @@ const CGFloat TGPhotoEditorToolsLandscapePanelSize = TGPhotoEditorToolsPanelSize
         if (strongSelf == nil)
             return;
         
-        if ([strongSelf shouldAutorotate])
+        if (!strongSelf.prefersInterfaceOrientationLocked)
             [TGViewController attemptAutorotation];
         
         [strongSelf setPanelHidden:false animated:true];
@@ -298,12 +298,13 @@ const CGFloat TGPhotoEditorToolsLandscapePanelSize = TGPhotoEditorToolsPanelSize
     [self transitionIn];
 }
 
-- (BOOL)shouldAutorotate
+- (BOOL)prefersInterfaceOrientationLocked
 {
     bool toolTracking = _toolAreaView.isTracking || _portraitToolControlView.isTracking || _landscapeToolControlView.isTracking;
     
     TGPhotoEditorPreviewView *previewView = self.previewView;
-    return (!previewView.isTracking && !_portraitCollectionView.hasAnyTracking && !_landscapeCollectionView.hasAnyTracking && !toolTracking && [super shouldAutorotate]);
+    return previewView.isTracking || _portraitCollectionView.hasAnyTracking || _landscapeCollectionView.hasAnyTracking || toolTracking || ![TGViewController autorotationAllowed] ||
+        self.presentedViewController.prefersInterfaceOrientationLocked || [super prefersInterfaceOrientationLocked];
 }
 
 - (bool)isDismissAllowed
