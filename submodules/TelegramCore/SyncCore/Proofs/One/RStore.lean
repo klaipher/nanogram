@@ -47,15 +47,15 @@ theorem putDate_lookup (c : RChat) (id : Nat) (m : StoredMessage) (j : Nat) :
   by_cases h : j = id
   · subst h; simp [List.lookup]
   · have : (j == id) = false := by simpa using h
-    simp only [List.lookup, this, if_neg h]
+    simp only [List.lookup, this, ite_eq_right h]
     exact datesLookup_filter_ne _ _ _ h
 
 theorem eraseDate_lookup (c : RChat) (id j : Nat) :
     (c.eraseDate id).dates.lookup j = if j = id then none else c.dates.lookup j := by
   unfold RChat.eraseDate
   by_cases h : j = id
-  · subst h; rw [if_pos rfl]; exact lookup_filter_eq _ _
-  · rw [if_neg h]; exact datesLookup_filter_ne _ _ _ h
+  · subst h; rw [ite_eq_left rfl]; exact lookup_filter_eq _ _
+  · rw [ite_eq_right h]; exact datesLookup_filter_ne _ _ _ h
 
 theorem delete_dates (c : RChat) (id : Nat) : (c.delete id).dates = (c.eraseDate id).dates := rfl
 
@@ -68,7 +68,7 @@ theorem chat_setChat (r : RStore) (p q : PeerId) (c : RChat) : (r.setChat p c).c
   by_cases h : q = p
   · subst h; simp [List.lookup]
   · have : (q == p) = false := by simpa using h
-    simp only [List.lookup, this, if_neg h]
+    simp only [List.lookup, this, ite_eq_right h]
     congr 1
     clear this
     induction r.chats with
@@ -107,7 +107,7 @@ theorem channel_setChannel (r : RStore) (ch q : Nat) (c : RChat) :
   by_cases h : q = ch
   · subst h; simp [List.lookup]
   · have : (q == ch) = false := by simpa using h
-    simp only [List.lookup, this, if_neg h]
+    simp only [List.lookup, this, ite_eq_right h]
     congr 1
     exact datesLookup_filter_ne _ _ _ h
 
@@ -136,14 +136,14 @@ theorem acct_putAccount {r : RStore} {s s' : Store} (a : AcctRef r s) (id : Nat)
   rw [chat_setChat, hs]
   by_cases hp : p = m.peer
   · subst hp
-    rw [if_pos rfl, putDate_lookup, chat_eraseAccount, eraseDate_lookup]
+    rw [ite_eq_left rfl, putDate_lookup, chat_eraseAccount, eraseDate_lookup]
     by_cases hj : j = id
-    · subst hj; rw [if_pos rfl, if_pos rfl, filter_peer_eq]
-    · rw [if_neg hj, if_neg hj, if_neg (Ne.symm hj)]; exact a m.peer j
-  · rw [if_neg hp, chat_eraseAccount, eraseDate_lookup]
+    · subst hj; rw [ite_eq_left rfl, ite_eq_left rfl, filter_peer_eq]
+    · rw [ite_eq_right hj, ite_eq_right hj, ite_eq_right (Ne.symm hj)]; exact a m.peer j
+  · rw [ite_eq_right hp, chat_eraseAccount, eraseDate_lookup]
     by_cases hj : j = id
-    · subst hj; rw [if_pos rfl, if_pos rfl, filter_peer_ne hp]
-    · rw [if_neg hj, if_neg (Ne.symm hj)]; exact a p j
+    · subst hj; rw [ite_eq_left rfl, ite_eq_left rfl, filter_peer_ne hp]
+    · rw [ite_eq_right hj, ite_eq_right (Ne.symm hj)]; exact a p j
 
 theorem acct_eraseAccount {r : RStore} {s s' : Store} (a : AcctRef r s) (id : Nat)
     (hs : ∀ j, s'.message j = if id = j then none else s.message j) : AcctRef (r.eraseAccount id) s' := by
@@ -151,7 +151,7 @@ theorem acct_eraseAccount {r : RStore} {s s' : Store} (a : AcctRef r s) (id : Na
   rw [chat_eraseAccount, eraseDate_lookup, hs]
   by_cases hj : j = id
   · subst hj; simp
-  · rw [if_neg hj, if_neg (Ne.symm hj)]; exact a p j
+  · rw [ite_eq_right hj, ite_eq_right (Ne.symm hj)]; exact a p j
 
 theorem chat_deleteAll (r : RStore) (id : Nat) (q : PeerId) :
     ({ r with chats := r.chats.map fun x => (x.1, x.2.delete id) } : RStore).chat q = (r.chat q).delete id :=
@@ -321,8 +321,8 @@ theorem chan_put {r : RStore} {cs cs' : ChannelStore} (c : ChanRef r cs) (k : Ke
     rw [hs, unkeep_channel, channel_setChannel]
     by_cases he : (ch, id) = (c', x)
     · obtain ⟨rfl, rfl⟩ := Prod.mk.inj he
-      rw [if_pos rfl, if_neg (by rw [mem_unkeep]; exact fun h => h.2 rfl), if_pos rfl, putDate_lookup, if_pos rfl]
-    · rw [if_neg he]
+      rw [ite_eq_left rfl, ite_eq_right (by rw [mem_unkeep]; exact fun h => h.2 rfl), ite_eq_left rfl, putDate_lookup, ite_eq_left rfl]
+    · rw [ite_eq_right he]
       have hk : ((c', x) ∈ ((r.setChannel ch ((r.channel ch).putDate id m)).unkeep ch id).kept) ↔ (c', x) ∈ r.kept := by
         rw [mem_unkeep]; exact ⟨fun h => h.1, fun h => ⟨h, fun e => he e.symm⟩⟩
       rw [c c' x]
@@ -330,7 +330,7 @@ theorem chan_put {r : RStore} {cs cs' : ChannelStore} (c : ChanRef r cs) (k : Ke
       split
       · rfl
       · split
-        · rename_i h2; subst h2; rw [putDate_lookup, if_neg (fun e => he (by rw [e]))]
+        · rename_i h2; subst h2; rw [putDate_lookup, ite_eq_right (fun e => he (by rw [e]))]
         · rfl
   · intro x hx
     rw [mem_unkeep] at hx
@@ -353,9 +353,9 @@ theorem chan_erase {r : RStore} {cs cs' : ChannelStore} (c : ChanRef r cs) (k : 
     rw [hs, unkeep_channel, channel_setChannel]
     by_cases he : (ch, id) = (c', x)
     · obtain ⟨rfl, rfl⟩ := Prod.mk.inj he
-      rw [if_pos rfl, if_neg (by rw [mem_unkeep]; exact fun h => h.2 rfl), if_pos rfl, delete_dates, eraseDate_lookup,
-        if_pos rfl]
-    · rw [if_neg he]
+      rw [ite_eq_left rfl, ite_eq_right (by rw [mem_unkeep]; exact fun h => h.2 rfl), ite_eq_left rfl, delete_dates, eraseDate_lookup,
+        ite_eq_left rfl]
+    · rw [ite_eq_right he]
       have hk : ((c', x) ∈ ((r.setChannel ch ((r.channel ch).delete id)).unkeep ch id).kept) ↔ (c', x) ∈ r.kept := by
         rw [mem_unkeep]; exact ⟨fun h => h.1, fun h => ⟨h, fun e => he e.symm⟩⟩
       rw [c c' x]
@@ -363,7 +363,7 @@ theorem chan_erase {r : RStore} {cs cs' : ChannelStore} (c : ChanRef r cs) (k : 
       split
       · rfl
       · split
-        · rename_i h2; subst h2; rw [delete_dates, eraseDate_lookup, if_neg (fun e => he (by rw [e]))]
+        · rename_i h2; subst h2; rw [delete_dates, eraseDate_lookup, ite_eq_right (fun e => he (by rw [e]))]
         · rfl
   · intro x hx
     rw [mem_unkeep] at hx
@@ -382,10 +382,10 @@ theorem chan_edit {r : RStore} {cs : ChannelStore} (c : ChanRef r cs) (k : KeptR
       KeptRef (r.setChannel ch ((r.channel ch).edit m.key.id (StoredMessage.ofRecord m))) := by
   unfold RChat.edit ChannelStore.edit
   by_cases hd : ((r.channel ch).dates.lookup m.key.id).isSome
-  · rw [if_pos hd]
+  · rw [ite_eq_left hd]
     by_cases hkp : (ch, m.key.id) ∈ r.kept
     · -- Kept: M3 does not store it.
-      have hn : cs.message ch m.key.id = none := by rw [c ch m.key.id, if_pos hkp]
+      have hn : cs.message ch m.key.id = none := by rw [c ch m.key.id, ite_eq_left hkp]
       rw [hn]; simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
       constructor
       · intro c' x
@@ -395,7 +395,7 @@ theorem chan_edit {r : RStore} {cs : ChannelStore} (c : ChanRef r cs) (k : KeptR
         · rfl
         · rename_i hx
           split
-          · rename_i h2; subst h2; rw [putDate_lookup, if_neg (fun e => hx (by rw [e]; exact hkp))]
+          · rename_i h2; subst h2; rw [putDate_lookup, ite_eq_right (fun e => hx (by rw [e]; exact hkp))]
           · rfl
       · intro x hx
         rw [channel_setChannel]
@@ -404,23 +404,23 @@ theorem chan_edit {r : RStore} {cs : ChannelStore} (c : ChanRef r cs) (k : KeptR
           · rfl
           · have := k x hx; rwa [h2] at this
         · exact k x hx
-    · have hs : (cs.message ch m.key.id).isSome := by rw [c ch m.key.id, if_neg hkp]; exact hd
-      rw [if_pos hs]
+    · have hs : (cs.message ch m.key.id).isSome := by rw [c ch m.key.id, ite_eq_right hkp]; exact hd
+      rw [ite_eq_left hs]
       have := chan_put c k ch m.key.id (StoredMessage.ofRecord m) (fun c' x => cs_message_put cs ch c' x m)
       have hu : ((r.setChannel ch ((r.channel ch).putDate m.key.id (StoredMessage.ofRecord m))).unkeep ch m.key.id) =
           r.setChannel ch ((r.channel ch).putDate m.key.id (StoredMessage.ofRecord m)) := by
         unfold RStore.unkeep
         congr 1
         exact List.filter_eq_self.mpr fun x hx => by
-          simp only [bne_iff_ne, ne_eq, decide_eq_true_eq]; rintro rfl; exact hkp hx
+          simp only [bne_iff_ne, ne_eq]; rintro rfl; exact hkp hx
       rw [hu] at this
       exact this
-  · rw [if_neg hd]
+  · rw [ite_eq_right hd]
     have hs : ¬ (cs.message ch m.key.id).isSome := by
       rw [c ch m.key.id]; split
       · simp
       · exact hd
-    rw [if_neg hs]
+    rw [ite_eq_right hs]
     have hd : SameDK r (r.setChannel ch (r.channel ch)) :=
       ⟨fun q => by rw [channel_setChannel]; split <;> simp_all, rfl⟩
     exact ⟨chanRef_congr hd c, keptRef_congr hd k⟩
@@ -442,7 +442,7 @@ theorem seqPut_channel (ch : Nat) (q : Nat) : ∀ (ms : List (Nat × StoredMessa
   | [], r => by simp only [seqPut, List.foldl_nil]; split <;> simp_all
   | x :: xs, r => by
     simp only [seqPut, List.foldl_cons]
-    rw [seqPut_channel ch q xs, unkeep_channel, unkeep_channel, channel_setChannel, channel_setChannel, if_pos rfl]
+    rw [seqPut_channel ch q xs, unkeep_channel, unkeep_channel, channel_setChannel, channel_setChannel, ite_eq_left rfl]
     split <;> simp_all
 
 theorem seqPut_kept (ch : Nat) : ∀ (ms : List (Nat × StoredMessage)) (r : RStore),
@@ -546,10 +546,10 @@ theorem ck_keepIds {r : RStore} {cs cs' : ChannelStore} (c : CK r cs) (ch : Nat)
   refine ⟨fun c' x => ?_, fun k hk => ?_⟩
   · rw [keepAll_channel, hs]
     by_cases h : c' = ch ∧ P x
-    · rw [if_pos h]
+    · rw [ite_eq_left h]
       by_cases hk : (c', x) ∈ (ids.foldl (fun (r : RStore) id => r.keep ch id) r).kept
-      · rw [if_pos hk]
-      · rw [if_neg hk]
+      · rw [ite_eq_left hk]
+      · rw [ite_eq_right hk]
         rw [mem_keepAll] at hk
         have hk1 : (c', x) ∉ r.kept := fun h' => hk (.inl h')
         have hn : cs.message c' x = none := by
@@ -559,9 +559,9 @@ theorem ck_keepIds {r : RStore} {cs cs' : ChannelStore} (c : CK r cs) (ch : Nat)
             exfalso; obtain ⟨rfl, hp⟩ := h
             exact hk (.inr ⟨rfl, hcover x hp (by rw [hm]; rfl)⟩)
         have h1 := c.1 c' x
-        rw [hn, if_neg hk1] at h1
+        rw [hn, ite_eq_right hk1] at h1
         exact h1
-    · rw [if_neg h]
+    · rw [ite_eq_right h]
       have hk' : (c', x) ∈ (ids.foldl (fun (r : RStore) id => r.keep ch id) r).kept ↔ (c', x) ∈ r.kept := by
         rw [mem_keepAll]
         constructor
@@ -669,7 +669,7 @@ theorem lookup_filter_key {β : Type} (l : List (Nat × β)) (q : Nat → Bool) 
         simp only [List.lookup, this, ih]
     · simp only [List.filter_cons, hx, Bool.false_eq_true, ↓reduceIte, ih]
       by_cases hj : j = x.1
-      · subst hj; simp [hx, List.lookup]
+      · subst hj; simp [hx]
       · have : (j == x.1) = false := by simpa using hj
         simp only [List.lookup, this]
 
@@ -712,11 +712,11 @@ theorem acct_ghostTail {r : RStore} {s : Store} (a : AcctRef r s) (hn : KeysNodu
     · rename_i hq
       rw [aq]
       by_cases hc' : (m.peer == t.peer && t.top.all (· < id)) = true
-      · rw [if_pos hc']
+      · rw [ite_eq_left hc']
         have h1 : m.peer = t.peer := by simp at hc'; exact hc'.1
         have : (m.peer == q) = false := by rw [h1]; simpa using Ne.symm hq
         simp [Option.filter, this]
-      · rw [if_neg hc']
+      · rw [ite_eq_right hc']
 
 theorem acct_putTop {r : RStore} {s : Store} (a : AcctRef r s) (t : ResetTop) :
     AcctRef (match t.top, t.message with
@@ -796,9 +796,9 @@ theorem cs_message_putTopIn (cs : ChannelStore) (ch : Nat) (top : Option Nat) (m
       by_cases h : (ch, id) = (c, x)
       · simp [h]
       · have : ((ch, id) == (c, x)) = false := by simpa using h
-        simp only [this, if_neg h]
+        simp only [this, ite_eq_right h]
         have := cs_message_erase cs ch id c x
-        rw [if_neg h] at this
+        rw [ite_eq_right h] at this
         exact this
 
 theorem ck_putTopDate {r : RStore} {cs : ChannelStore} (c : CK r cs) (ch : Nat) (top : Option Nat)
@@ -1118,8 +1118,8 @@ theorem csFrame_applyUpdate (cs : ChannelStore) (ch : Nat) (u : UpdateRecord Uni
     show CsFrame cs (cs.edit ch m)
     unfold ChannelStore.edit
     by_cases he : (cs.message ch m.key.id).isSome = true
-    · rw [if_pos he]; exact ⟨rfl, rfl⟩
-    · rw [if_neg he]; exact ⟨rfl, rfl⟩
+    · rw [ite_eq_left he]; exact ⟨rfl, rfl⟩
+    · rw [ite_eq_right he]; exact ⟨rfl, rfl⟩
   | delete ids =>
     simp only; rw [← Array.foldl_toList]
     exact csFrame_fold (fun cs id => cs.erase ch id) (fun _ _ => ⟨rfl, rfl⟩) _ _
@@ -1185,7 +1185,7 @@ theorem lookup_cons_filter {β : Type} (l : List (Nat × β)) (k : Nat) (v : β)
   by_cases hq : q = k
   · subst hq; simp [List.lookup]
   · have : (q == k) = false := by simpa using hq
-    simp only [List.lookup, this, if_neg hq]
+    simp only [List.lookup, this, ite_eq_right hq]
     exact datesLookup_filter_ne _ _ _ hq
 
 /-- A channel plan's commit. -/
@@ -1306,13 +1306,13 @@ theorem refines_firstLaunch {r : RStore} {v : World} (h : RStore.Refines r v.sto
 theorem refines_same {r : RStore} {v v' : World} {c : Choice} (hs : v'.store = v.store) (h : RStore.Refines r v.store) :
     RStore.Refines (r.afterMain v c v') v'.store := by
   unfold RStore.afterMain
-  rw [if_pos (by rw [hs]; exact beq_self_eq_true _), hs]; exact h
+  rw [ite_eq_left (by rw [hs]; exact beq_self_eq_true _), hs]; exact h
 
 theorem performEffect_commit_rejected (w : World) (t : Token) (p : Account.WritePlan Unit)
     (hg : ¬ p.guard.holds w.store.state = true) : (w.performEffect (.commit t p)).store = w.store := by
   rw [performEffect_commit_def]
   have hc : w.store.commit p = { store := w.store, result := .rejected w.store.state } := by
-    unfold Store.commit; rw [if_neg hg]
+    unfold Store.commit; rw [ite_eq_right hg]
   unfold World.commitMoved
   rw [hc]
   unfold World.askAfterCommit World.withChannelsOf
@@ -1378,7 +1378,7 @@ theorem refines_next {v v' : World} (inv : Inv v) {r : RStore} (h : RStore.Refin
         by_cases hg : p.guard.holds v.store.state = true
         · obtain ⟨o, cw, hw⟩ := performEffect_commit { v with effects := v.effects.eraseIdx i } t p
           rw [hw]
-          have hc : (v.store.commit p).store = v.store.apply p := by unfold Store.commit; rw [if_pos hg]
+          have hc : (v.store.commit p).store = v.store.apply p := by unfold Store.commit; rw [ite_eq_left hg]
           show RStore.Refines { r.commitAccount p with owed := _ }
             { (v.store.commit p).store with channels := { (v.store.commit p).store.channels with owed := o } }
           rw [hc]
@@ -1478,11 +1478,11 @@ theorem refines_next {v v' : World} (inv : Inv v) {r : RStore} (h : RStore.Refin
       | commit t p =>
         by_cases hg : p.guard.holds v.store.state = true
         · show RStore.Refines (r.commitAccount p) (v.store.commit p).store
-          have hc : (v.store.commit p).store = v.store.apply p := by unfold Store.commit; rw [if_pos hg]
+          have hc : (v.store.commit p).store = v.store.apply p := by unfold Store.commit; rw [ite_eq_left hg]
           rw [hc]; exact refines_commitAccount h p
         · exfalso; apply store_of_beq hne
           show (v.store.commit p).store = v.store
-          unfold Store.commit; rw [if_neg hg]
+          unfold Store.commit; rw [ite_eq_right hg]
       | _ => exact absurd rfl (store_of_beq hne)
   | extAnswer i =>
     simp only [World.next] at hn
@@ -1520,12 +1520,12 @@ theorem refines_next {v v' : World} (inv : Inv v) {r : RStore} (h : RStore.Refin
       | commit t plan =>
         by_cases hg : (v.store.channels.state plan.channel.id == plan.guard) = true
         · have hc : (v.store.channels.commit plan).1 = v.store.channels.apply plan := by
-            unfold ChannelStore.commit; rw [if_pos hg]
+            unfold ChannelStore.commit; rw [ite_eq_left hg]
           simp only [World.chPerformEffect, hc]
           exact refines_selfOwed (refines_commitChannel h plan)
         · exfalso; apply store_of_beq hne
           show ({ v.store with channels := (v.store.channels.commit plan).1 } : Store) = v.store
-          unfold ChannelStore.commit; rw [if_neg hg]
+          unfold ChannelStore.commit; rw [ite_eq_right hg]
       | resetsSettled => exact absurd (by show (World.feed _ _).store = _; rw [feed_store]) (store_of_beq hne)
       | _ => exact absurd rfl (store_of_beq hne)
   | chAnswer i =>
@@ -1561,8 +1561,8 @@ theorem adopt_rstore (v : SyncWorld) (st : One.Stepped Unit) : (v.adopt st).rsto
 theorem refines_ofStore {s : Store} (hm : s.messages = []) (hc : s.channels.messages = []) :
     RStore.Refines (RStore.ofStore s) s := by
   refine ⟨rfl, fun _ => rfl, fun _ => Iff.rfl, fun p id => ?_, fun ch id => ?_, fun k hk => ?_⟩
-  · simp [RStore.ofStore, RStore.chat, Store.message, hm, List.lookup]
-  · simp [RStore.ofStore, RStore.channel, ChannelStore.message, hc, List.lookup]
+  · simp [RStore.ofStore, RStore.chat, Store.message, hm]
+  · simp [RStore.ofStore, RStore.channel, ChannelStore.message, hc]
   · cases hk
 
 /-- A move of the one world, as its finer store sees it: an M3 move `c`, the finer store written as `c` wrote M3's;

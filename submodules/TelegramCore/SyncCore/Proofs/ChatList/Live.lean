@@ -170,7 +170,7 @@ theorem nextHole_drop {s : ChatList.State} (hn : s.nextHole = none) (h : ChatLis
     obtain ⟨y, hy, rfl, ht⟩ := this
     simp only [Bool.not_eq_eq_eq_not, Bool.not_true, Bool.not_eq_false]
     simp only [List.any_eq_true, List.mem_filter, bne_iff_ne, ne_eq, Bool.and_eq_true, beq_iff_eq,
-      Option.isSome_iff_exists, Bool.or_eq_true, decide_eq_true_eq]
+      Option.isSome_iff_exists, Bool.or_eq_true]
     exact ⟨y, ⟨hy, Or.inl hne⟩, rfl, ht⟩
 
 /-- Every input's row, as `FeedOk` reads it. -/

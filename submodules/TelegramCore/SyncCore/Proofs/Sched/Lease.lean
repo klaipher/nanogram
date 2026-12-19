@@ -59,6 +59,7 @@ where
 
 /-! ### What an expiry changes: one job's slot -/
 
+omit [DecidableEq K] in
 theorem expireAt_key (t : Token) (x : Running K W) :
     (if x.token == t then { x with expired := true } else x).key = x.key ∧
     (if x.token == t then { x with expired := true } else x).want = x.want ∧
@@ -73,6 +74,7 @@ theorem expire_busy (s : State K W) (t : Token) (k : K) :
   obtain ⟨h1, _, h3⟩ := expireAt_key t x
   rw [h1, h3]
 
+omit [DecidableEq K] in
 theorem expire_foreground (s : State K W) (t : Token) (g : Nat) :
     (expireState s t).foreground spec g = s.foreground spec g := by
   simp only [expireState, State.foreground, expireAt, List.any_map]
@@ -81,6 +83,7 @@ theorem expire_foreground (s : State K W) (t : Token) (g : Nat) :
   obtain ⟨h1, h2, h3⟩ := expireAt_key t x
   rw [h1, h2, h3]
 
+omit [DecidableEq K] in
 theorem expire_inFlight_lt {s : State K W} {r : Running K W} (hr : r ∈ s.running) (hre : r.expired = false) :
     (expireState s r.token).inFlight spec (runningPolicy spec r).group <
       s.inFlight spec (runningPolicy spec r).group := by
@@ -91,6 +94,7 @@ theorem expire_inFlight_lt {s : State K W} {r : Running K W} (hr : r ∈ s.runni
   · simp at hx
   · exact hx
 
+omit [DecidableEq K] in
 theorem expire_inFlight_other {s : State K W} (htok : s.TokensOk) {r : Running K W} (hr : r ∈ s.running) {g : Nat}
     (hg : g ≠ (runningPolicy spec r).group) :
     (expireState s r.token).inFlight spec g = s.inFlight spec g := by

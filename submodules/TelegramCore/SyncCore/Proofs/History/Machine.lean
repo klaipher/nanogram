@@ -616,7 +616,7 @@ theorem nodup_mid {A P W A' P' W' : List Nat} {N : Nat} (hA : A'.Sublist A) (hP 
   have hc := nodup_fresh_cons hn hf hs
   have h1 : (A' ++ (N :: P') ++ W').Perm (N :: (A' ++ P' ++ W')) := by
     have := (List.perm_middle (a := N) (l₁ := A') (l₂ := P')).append_right W'
-    simp at this; simp [this]
+    simp at this; simp
   have h2 : (A' ++ P' ++ (N :: W')).Perm (N :: (A' ++ P' ++ W')) := List.perm_middle
   have hfr : ∀ n ∈ N :: (A' ++ P' ++ W'), n < N + 1 := fun n hn' => by
     rcases List.mem_cons.mp hn' with rfl | hn'
@@ -733,7 +733,7 @@ theorem mfacts_sub {s s' : HState} (hm : MFacts s) (hs : (owners s').Sublist (ow
 /-- A row that leaves the machine as it was. -/
 theorem rowOk_same {s : HState} {x : History.Input Token} (hm : MFacts s) (hc : ∀ g ∈ s.running, consumes g x = false)
     (hx : ∀ t, x ≠ .timerFired t) : RowOk s x (Stepped.none s) :=
-  rowOk_none hm rfl (fun g hg => ⟨hg, hc g hg⟩) (fun p hp => ⟨hp, hx _⟩) (fun y hy _ _ => ⟨hy, hx _⟩)
+  rowOk_none hm rfl (fun g hg => ⟨hg, hc g hg⟩) (fun _p hp => ⟨hp, hx _⟩) (fun _y hy _ _ => ⟨hy, hx _⟩)
 
 theorem consumes_none_of {s : HState} (hm : MFacts s) {x : History.Input Token} {t : Token} (hx : xTok x = some t)
     (h : ∀ f, s.fill? t = some f → consumes f x = false) : ∀ g ∈ s.running, consumes g x = false := by
@@ -823,7 +823,7 @@ theorem rowOk_timer (s : HState) (t : Token) (hm : MFacts s) : RowOk s (.timerFi
         split at ht'
         · simp at ht'
         · rename_i hne
-          rw [if_neg hne]
+          rw [ite_eq_right hne]
           refine Or.inl ⟨hw', fun h => ?_⟩
           cases h
           exact hne (by simp [ht'])
@@ -945,7 +945,7 @@ theorem rowOk_unwanted (s : HState) (src : Source) (e : Entry) (hm : MFacts s) :
       have hfm := List.mem_of_find?_eq_some hf
       split
       · exact rowOk_none hm2 rfl (fun g hg => ⟨hg, consumes_unwanted g src e⟩) (fun p hp => ⟨hp, hx _⟩)
-          (fun y hy _ _ => ⟨by simp only [unwantedState, List.mem_filter] at hy; exact hy.1, hx _⟩)
+          (fun y hy _ _ => ⟨by simp only [List.mem_filter] at hy; exact hy.1, hx _⟩)
       · have hdsub : (owners (State.drop (unwantedState s src e) f.token)).Sublist (owners s) :=
           owners_sub (filter_map_sub _ _ _) (List.Sublist.refl _) hwsub
         apply rowOk_start (s := s) (hm.nodup.sublist hdsub) (fun n hn => hm.fresh n (hdsub.subset hn))
@@ -965,7 +965,7 @@ theorem rowOk_unwanted (s : HState) (src : Source) (e : Entry) (hm : MFacts s) :
           simp only [State.drop, unwantedState, List.mem_filter] at hy
           exact Or.inl ⟨hy.1, hx _⟩
     · exact rowOk_none hm2 rfl (fun g hg => ⟨hg, consumes_unwanted g src e⟩) (fun p hp => ⟨hp, hx _⟩)
-        (fun y hy _ _ => ⟨by simp only [unwantedState, List.mem_filter] at hy; exact hy.1, hx _⟩)
+        (fun y hy _ _ => ⟨by simp only [List.mem_filter] at hy; exact hy.1, hx _⟩)
 
 theorem rowOk_resetPeer (s : HState) (peer : Nat) (hm : MFacts s) :
     RowOk s (.resetPeer peer) (s.onResetPeer peer) := by

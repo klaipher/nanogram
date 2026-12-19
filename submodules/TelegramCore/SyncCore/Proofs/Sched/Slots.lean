@@ -26,23 +26,28 @@ structure RunSub (spec : Spec K W) (s s' : State K W) : Prop where
   from_old : ∀ r' ∈ s'.running, r'.expired = false →
     ∃ r ∈ s.running, r.expired = false ∧ runningPolicy spec r = runningPolicy spec r'
 
+omit [DecidableEq K] in
 theorem RunSub.slots {s s' : State K W} (hs : RunSub spec s s') (h : s.SlotsOk spec) : s'.SlotsOk spec := by
   intro r' hr' he
   obtain ⟨r, hr, hre, hp⟩ := hs.from_old r' hr' he
   rw [← hp]
   exact Nat.le_trans (hs.fewer _) (h r hr hre)
 
+omit [DecidableEq K] in
 theorem RunSub.refl (s : State K W) : RunSub spec s s := ⟨fun _ => Nat.le_refl _, fun r hr he => ⟨r, hr, he, rfl⟩⟩
 
+omit [DecidableEq K] in
 theorem RunSub.trans {s₁ s₂ s₃ : State K W} (h₁ : RunSub spec s₁ s₂) (h₂ : RunSub spec s₂ s₃) : RunSub spec s₁ s₃ :=
   ⟨fun g => Nat.le_trans (h₂.fewer g) (h₁.fewer g), fun r hr he => by
     obtain ⟨r₂, hr₂, he₂, hp₂⟩ := h₂.from_old r hr he
     obtain ⟨r₁, hr₁, he₁, hp₁⟩ := h₁.from_old r₂ hr₂ he₂
     exact ⟨r₁, hr₁, he₁, hp₁.trans hp₂⟩⟩
 
+omit [DecidableEq K] in
 theorem runSub_of_running {s s' : State K W} (h : s'.running = s.running) : RunSub spec s s' :=
   ⟨fun g => by simp [State.inFlight, h], fun r hr he => ⟨r, h ▸ hr, he, rfl⟩⟩
 
+omit [DecidableEq K] in
 theorem runSub_filter {s s' : State K W} (p : Running K W → Bool) (h : s'.running = s.running.filter p) :
     RunSub spec s s' := by
   refine ⟨fun g => ?_, fun r hr he => ⟨r, (List.mem_filter.mp (h ▸ hr)).1, he, rfl⟩⟩
@@ -50,6 +55,7 @@ theorem runSub_filter {s s' : State K W} (p : Running K W → Bool) (h : s'.runn
   exact List.countP_mono_left fun x _ hx => by
     simp only [Bool.and_eq_true] at hx ⊢; exact hx.1
 
+omit [DecidableEq K] in
 /-- A map that keeps each job's policy and never brings one back into its lease. -/
 theorem runSub_map {s s' : State K W} (f : Running K W → Running K W) (h : s'.running = s.running.map f)
     (hp : ∀ r, runningPolicy spec (f r) = runningPolicy spec r) (he : ∀ r, (f r).expired = false → r.expired = false) :
@@ -63,6 +69,7 @@ theorem runSub_map {s s' : State K W} (f : Running K W → Running K W) (h : s'.
     obtain ⟨r, hr, rfl⟩ := List.mem_map.mp hr'
     exact ⟨r, hr, he r hre, (hp r).symm⟩
 
+omit [DecidableEq K] in
 theorem drop_runSub (s : State K W) (t : Token) : RunSub spec s (s.drop t) := runSub_filter _ rfl
 
 theorem enqueue_runSub (s : State K W) (k : K) (w : W) : RunSub spec s (s.enqueue spec k w).state := by
@@ -83,6 +90,7 @@ theorem again_runSub (s : State K W) (r : Running K W) (want : Option W) (keep :
   simp only [Stepped.none]
   split <;> split <;> exact runSub_filter (fun x => x.token != r.token) (by simp [requeue_running, State.drop])
 
+omit [DecidableEq K] in
 theorem advance_runSub (s : State K W) (r : Running K W) (stage : Stage) : RunSub spec s (s.advance r stage).state :=
   runSub_map _ rfl (fun g => by split <;> rfl) (fun g h => by split at h <;> exact h)
 

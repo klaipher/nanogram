@@ -286,7 +286,7 @@ theorem launched_shape (w : World) : ∃ cw, w.launched =
   · exact ⟨_, rfl⟩
 
 /-- The launch's account side: a fresh core polls, which covers every entry. -/
-theorem linv_launchFed {w : World} (L : LInv w) (B : LInbox w) (hcore : w.core = none)
+theorem linv_launchFed {w : World} (L : LInv w) (_B : LInbox w) (hcore : w.core = none)
     (inv' : Inv (fedWorld w w.inbox w.pushes w.owedResets w.nextLegacyId ((Account.initial w.policy : State Unit).step .launched))) :
     LInv (fedWorld w w.inbox w.pushes w.owedResets w.nextLegacyId ((Account.initial w.policy : State Unit).step .launched)) ∧
       LInbox (fedWorld w w.inbox w.pushes w.owedResets w.nextLegacyId ((Account.initial w.policy : State Unit).step .launched)) := by
@@ -592,7 +592,7 @@ theorem linv_step {w w' : World} (L : LInv w) (B : LInbox w) (hsl : 0 < w.limits
     simp only [World.next, Option.map_eq_some_iff] at h
     obtain ⟨x, hx, rfl⟩ := h
     by_cases hst : w.store.state.isSome = true
-    · rw [if_pos hst] at inv' ⊢
+    · rw [ite_eq_left hst] at inv' ⊢
       let S : Store := { w.store.accountResetWrite x.2.2 x.2.1 with
         channels := w.store.channels.resetDialogs w.server (((w.chan.resetDialogs.find? (·.1 == x.1)).map (·.2)).getD []) }
       have key : ∀ v, (∃ cw, v = commitResetW w i x S cw) → Inv v → LInv v ∧ LInbox v := by
@@ -600,13 +600,13 @@ theorem linv_step {w w' : World} (L : LInv w) (B : LInbox w) (hsl : 0 < w.limits
         exact ⟨linv_commitReset (S := S) L hx rfl hst cw inv'', linbox_commitReset (S := S) L B hx rfl cw⟩
       exact key _ (fold_ite_keeps (fun v => ∃ cw, v = commitResetW w i x S cw)
         (fun v cw ⟨cw', h⟩ => ⟨cw, by rw [h]; rfl⟩) _ _ _ ⟨_, rfl⟩) inv'
-    · rw [if_neg hst] at inv' ⊢
+    · rw [ite_eq_right hst] at inv' ⊢
       exact ⟨linv_commitResetSkip L hx _ inv', linbox_commitResetSkip L B hx _⟩
   | commitFirstLaunch i =>
     simp only [World.next, Option.map_eq_some_iff] at h
     obtain ⟨x, hx, rfl⟩ := h
     by_cases hc : w.store.state.isNone = true
-    · rw [if_pos hc] at inv' ⊢
+    · rw [ite_eq_left hc] at inv' ⊢
       have hn : w.store.state = none := Option.isNone_iff_eq_none.mp hc
       let S : Store := { w.store.firstLaunchTo x.2.2 x.2.1 with
         channels := w.store.channels.resetDialogs w.server (((w.chan.resetDialogs.find? (·.1 == x.1)).map (·.2)).getD []) }
@@ -620,7 +620,7 @@ theorem linv_step {w w' : World} (L : LInv w) (B : LInbox w) (hsl : 0 < w.limits
       · exact ⟨_, rfl⟩
       · exact channelsStarted_keeps (fun v => ∃ cw, v = commitFirstW w i x S cw)
           (fun v cw ⟨cw', h⟩ => ⟨cw, by rw [h]; rfl⟩) ⟨_, rfl⟩
-    · rw [if_neg hc] at inv' ⊢
+    · rw [ite_eq_right hc] at inv' ⊢
       exact ⟨linv_commitFirstLaunchSkip L hx _ inv', linbox_commitFirstW L B hx L.ptsPos _⟩
   | extLaunch =>
     simp only [World.next] at h
@@ -974,7 +974,7 @@ theorem absorb_fetch (gs : Array (UpdateGroup Unit)) (src : Unit) {ev : Array Un
   | [e], x, hx, hop => by
     rw [absorb_single] at hx
     obtain ⟨op, r⟩ := e
-    cases op <;> simp only [List.mem_singleton, List.mem_cons, List.not_mem_nil, or_false] at hx <;>
+    cases op <;> simp only [List.mem_cons, List.not_mem_nil, or_false] at hx <;>
       first
       | (subst hx; exact List.mem_singleton_self _)
       | (subst hx; cases hop)

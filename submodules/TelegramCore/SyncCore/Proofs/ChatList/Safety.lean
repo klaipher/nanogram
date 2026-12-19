@@ -94,7 +94,7 @@ theorem lists_writePinned_top (s : ChatListStore) (h : HoleIndex) (page : Page) 
     (htop : h = ChatList.topIndex) (hp : pinned.contains peer = true) :
     (s.writePinned h page pinned).lists peer = true := by
   unfold ChatListStore.writePinned
-  rw [if_pos (by simp [htop])]
+  rw [ite_eq_left (by simp [htop])]
   unfold ChatListStore.lists
   simp only [Bool.or_eq_true, List.contains_append]
   by_cases hin : (s.write h page).included.contains peer = true
@@ -140,7 +140,7 @@ theorem covered_writePinned {dialogs : List ClDialog} {pinned : List Nat} {s : C
         · exact absurd hpn hpd
         · rcases hdp with rfl | habove
           · left; apply lists_writePinned
-            simp [ChatListStore.write, ChatListStore.lists, List.contains_append]
+            simp [ChatListStore.write, ChatListStore.lists]
           · right
             refine ⟨p.key, by rw [writePinned_holes]; simp [ChatListStore.write], ?_⟩
             simp [HoleIndex.covers, habove]
@@ -208,7 +208,7 @@ theorem ClInv.moved {w : ChatListWorld} (hi : ClInv w) (peer : Nat) : ClInv (w.m
   have hlisted : (w.moved peer).store.listed = w.store.listed ++ [peer] := rfl
   have hlist : ∀ q, w.store.listed.contains q = true → (w.moved peer).store.listed.contains q = true := by
     intro q hq; rw [hlisted]; simp only [List.contains_append, Bool.or_eq_true]; exact Or.inl hq
-  have hself : (w.moved peer).store.listed.contains peer = true := by rw [hlisted]; simp [List.contains_append]
+  have hself : (w.moved peer).store.listed.contains peer = true := by rw [hlisted]; simp
   -- A moved-to dialog is the old one when its peer is not `peer`.
   have hsame : ∀ d ∈ (w.moved peer).dialogs, d.peer ≠ peer → d ∈ w.dialogs := fun d hd hne =>
     (hmap d hd).resolve_left hne

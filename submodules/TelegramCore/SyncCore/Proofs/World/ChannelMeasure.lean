@@ -524,11 +524,11 @@ theorem all_foldIte {α : Type} (l : List α) (p : α → Bool) (f : α → Chan
     intro W L M hok
     simp only [List.foldl_cons]
     by_cases hp : p d = true
-    · rw [if_pos hp]
+    · rw [ite_eq_left hp]
       obtain ⟨L', M', hok'⟩ := all_plain L M hok (.storeChanged (f d) (g d)) rfl (fun _ h => by cases h)
         (fun _ h => by cases h) (fun _ _ h => by cases h)
       exact ih _ L' M' hok'
-    · rw [if_neg hp]; exact ih _ L M hok
+    · rw [ite_eq_right hp]; exact ih _ L M hok
 
 /-- The channel machine started over a world whose channel part is idle (M8a: at the launch over a stored state, or at
 a first launch's write). -/
@@ -792,7 +792,7 @@ theorem cm_step {w w' : World} (L : CL w) (M : CM w) (cinv : ChInv w) (inv : Inv
       refine cm_build M rfl ?_ rfl (fun e h => mem_eraseIdx h) M.tooLong M.asked M.owed M.owedNodup M.inboxItems
       refine ((List.Perm.map _ (List.perm_iff_count.mpr fun a => ?_)).nodup_iff).mpr M.tok
       have h1 := (filterMap_erase_perm he Channels.Effect.item?).count_eq a
-      simp only [World.chItems, World.chPerformEffect, List.filterMap_append, List.map_append, List.map_cons,
+      simp only [World.chItems, World.chPerformEffect, List.map_append, List.map_cons,
         List.map_nil, List.count_append, Channels.Effect.item?, Option.toList_some, List.count_cons, List.count_nil] at h1 ⊢
       omega
     | commit t p =>
@@ -814,7 +814,7 @@ theorem cm_step {w w' : World} (L : CL w) (M : CM w) (cinv : ChInv w) (inv : Inv
       refine cm_build M rfl ?_ rfl (fun e h => mem_eraseIdx h) M.tooLong M.asked M.owed M.owedNodup M.inboxItems
       refine ((List.Perm.map _ (List.perm_iff_count.mpr fun a => ?_)).nodup_iff).mpr M.tok
       have h1 := (filterMap_erase_perm he Channels.Effect.item?).count_eq a
-      simp only [World.chItems, World.chPerformEffect, List.filterMap_append, List.map_append, List.map_cons,
+      simp only [World.chItems, World.chPerformEffect, List.map_append, List.map_cons,
         List.map_nil, List.count_append, Channels.Effect.item?, Option.toList_some, List.count_cons, List.count_nil] at h1 ⊢
       omega
     | resetsSettled =>

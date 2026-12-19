@@ -22,7 +22,7 @@ theorem started_keeps_want {s : State K W} {q : Queued K W} (hok : s.QueueOk) (h
     · exact Or.inl (List.mem_filter.mpr ⟨hx, hkeep⟩)
     · right
       simp only [Running.members, startedJob, List.mem_cons]
-      simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, Bool.not_eq_true', not_and, Decidable.not_not] at hkeep
+      simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, Bool.not_eq_true', not_and] at hkeep
       by_cases hk : x.key = q.key
       · left; rw [eq_of_key hok hx hq hk]
       · have hany := hkeep hk
@@ -78,6 +78,7 @@ def PerKeyByKey (spec : Spec K W) : Prop := ∀ k w w', (spec.policy k w).perKey
 def State.PerKeyOk (spec : Spec K W) (s : State K W) : Prop :=
   ∀ a ∈ s.running, ∀ b ∈ s.running, a.key = b.key → (runningPolicy spec a).perKey = true → a = b
 
+omit [DecidableEq K] in
 theorem perKey_sub {s s' : State K W} (h : s.PerKeyOk spec) (f : Running K W → Running K W)
     (hf : ∀ r, (f r).key = r.key ∧ (f r).want = r.want) (hs : ∀ r' ∈ s'.running, ∃ r ∈ s.running, r' = f r)
     (hinj : ∀ a ∈ s.running, ∀ b ∈ s.running, a = b → f a = f b) : s'.PerKeyOk spec := by
@@ -89,13 +90,16 @@ theorem perKey_sub {s s' : State K W} (h : s.PerKeyOk spec) (f : Running K W →
     simp only [runningPolicy] at hp ⊢; rw [← (hf a0).1, ← (hf a0).2]; exact hp
   exact hinj a0 ha0 b0 hb0 (h a0 ha0 b0 hb0 hk0 hp0)
 
+omit [DecidableEq K] in
 theorem perKey_same {s s' : State K W} (h : s.PerKeyOk spec) (hs : s'.running = s.running) : s'.PerKeyOk spec :=
   perKey_sub h id (fun _ => ⟨rfl, rfl⟩) (fun r hr => ⟨r, hs ▸ hr, rfl⟩) (fun _ _ _ _ he => he)
 
+omit [DecidableEq K] in
 theorem perKey_filter {s s' : State K W} (h : s.PerKeyOk spec) (p : Running K W → Bool)
     (hs : s'.running = s.running.filter p) : s'.PerKeyOk spec :=
   perKey_sub h id (fun _ => ⟨rfl, rfl⟩) (fun r hr => ⟨r, (List.mem_filter.mp (hs ▸ hr)).1, rfl⟩) (fun _ _ _ _ he => he)
 
+omit [DecidableEq K] in
 theorem perKey_map {s s' : State K W} (h : s.PerKeyOk spec) (f : Running K W → Running K W)
     (hf : ∀ r, (f r).key = r.key ∧ (f r).want = r.want) (hs : s'.running = s.running.map f) : s'.PerKeyOk spec :=
   perKey_sub h f hf (fun r hr => by rw [hs] at hr; obtain ⟨r0, hr0, rfl⟩ := List.mem_map.mp hr; exact ⟨r0, hr0, rfl⟩)

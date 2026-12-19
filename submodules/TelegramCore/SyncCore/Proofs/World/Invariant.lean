@@ -1550,7 +1550,7 @@ theorem pts_le_of_extends {shape shape' : Shape} {s s' : Server}     (h : Server
   rw [(log_chain h).end_unique h1]
   exact h2.bounds.1
 
-theorem extends_mutate {shape : Shape} {s : Server} (h : ServerReachable shape s)
+theorem extends_mutate {shape : Shape} {s : Server} (_h : ServerReachable shape s)
     (m : Mutation) : Extends s (s.mutate m).1 :=
   ⟨_, mutate_log m⟩
 
@@ -1641,7 +1641,7 @@ theorem difference_limit_free {s : Server} {limits : Limits} {p : Nat} {limit : 
   · rw [ite_false_of hge] at hans ⊢
     by_cases htl : isTooLong (s.pts - p) limit = true
     · rw [ite_true_of htl] at hans
-      simp only [WireAnswer.toAnswer, accountUpdates_difference, Option.some.injEq] at hans
+      simp only [WireAnswer.toAnswer, Option.some.injEq] at hans
       subst hans
       simp [differencePlan] at hplan
     · rw [ite_false_of htl] at hans
@@ -1952,12 +1952,12 @@ theorem resetFold_deletes (L : List ResetTop) (id : Nat) (p : PeerId)
           simp only
           by_cases hk : k = id
           · exact absurd (.inr ⟨by rw [htop, hk], hmsg⟩) hw
-          · rw [if_neg hk]; exact ⟨m, hD, hmp⟩
+          · rw [ite_eq_right hk]; exact ⟨m, hD, hmp⟩
         | some v =>
           simp only
           by_cases hk : k = id
-          · rw [if_pos hk]; exact ⟨v, rfl, hpeer t (List.mem_cons_self ..) v (by rw [htop, hk]) hmsg⟩
-          · rw [if_neg hk]; exact ⟨m, hD, hmp⟩
+          · rw [ite_eq_left hk]; exact ⟨v, rfl, hpeer t (List.mem_cons_self ..) v (by rw [htop, hk]) hmsg⟩
+          · rw [ite_eq_right hk]; exact ⟨m, hD, hmp⟩
     obtain ⟨m', h1, h2⟩ := hX1
     obtain ⟨t', ht', hw'⟩ := ih (fun t' h => hpeer t' (List.mem_cons_of_mem t h)) _ hn1 m' h1 h2
       (by simpa only [List.foldl_cons] using hfin)
@@ -2491,8 +2491,8 @@ theorem proc_perform_input {s : Server} {l : Limits} {core : Option (State Unit)
 theorem proc_perform_drop {s : Server} {l : Limits} {core : Option (State Unit)} {E R I T}
     (pr : Proc s l core E R I T) {i : Nat} {e : Effect Unit} (he : E[i]? = some e) :
     Proc s l core (E.eraseIdx i) R I T :=
-  proc_perform pr he R I T (fun r h => .inl h) (fun y h => .inl h) (fun t h => .inl h) (Nat.le_add_right _ _)
-    (fun t r h => .inl h)
+  proc_perform pr he R I T (fun _r h => .inl h) (fun _y h => .inl h) (fun _t h => .inl h) (Nat.le_add_right _ _)
+    (fun _t _r h => .inl h)
 
 theorem proc_perform_send {s : Server} {l : Limits} {core : Option (State Unit)} {E R I T}
     (pr : Proc s l core E R I T) {i : Nat} {t : Token} {r : Request} (he : E[i]? = some (.send t r)) :
@@ -3151,9 +3151,9 @@ theorem inv_commitResetWrite {w : World} (inv : Inv w) {i : Nat} {x : Token × N
     Inv { w with store := w.store.accountResetWrite x.2.2 x.2.1, accountResetAnswers := w.accountResetAnswers.eraseIdx i,
                  inbox := w.inbox ++ [.resetDone x.1 (w.store.accountResetWrite x.2.2 x.2.1).state] } := by
   by_cases hpast : x.2.1 < w.store.pts
-  · have he : w.store.accountResetWrite x.2.2 x.2.1 = w.store.resetPastTo x.2.2 := if_pos hpast
+  · have he : w.store.accountResetWrite x.2.2 x.2.1 = w.store.resetPastTo x.2.2 := ite_eq_left hpast
     rw [he]; exact inv_commitResetPast inv hx hst
-  · have he : w.store.accountResetWrite x.2.2 x.2.1 = w.store.resetTo x.2.2 x.2.1 := if_neg hpast
+  · have he : w.store.accountResetWrite x.2.2 x.2.1 = w.store.resetTo x.2.2 x.2.1 := ite_eq_right hpast
     rw [he]; exact inv_commitReset inv hx hst
 
 /-- An account reset over a store without a state writes nothing (M8a): the core hears what is stored. -/
@@ -3678,7 +3678,7 @@ theorem next_limits {w w' : World} {c : Choice} (h : w.next c = some w') : w'.li
       | (simp only [Option.some.injEq] at h)
       | (split at h)
   all_goals first
-    | (subst h; simp [feed_limits, extFeed_limits, chFeed_limits, chFeed_fold_limits, chFeed_fold_ite_limits,
+    | (subst h; simp [feed_limits, extFeed_limits, chFeed_limits, chFeed_fold_ite_limits,
         performEffect_limits, extPerformEffect_limits, chPerformEffect_limits, mutated_limits, launched_limits,
         channelsStarted_limits, World.killed, World.extKilled])
     | cases h

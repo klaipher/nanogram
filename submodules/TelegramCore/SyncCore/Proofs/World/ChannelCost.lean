@@ -96,7 +96,7 @@ theorem pot_pollOrWait_poll (E : Env) (F : Token → Facts) (s : State Unit) (id
     (hp : c.wantPoll = true) (hreach : c.reachable = true) (hx : c.excluded = false) (hrs : (F s.token).rs = false) :
     pot E F id (s.pollOrWait id c) + 3 ≤ flagC E c + s.accountAsked.length := by
   unfold State.pollOrWait
-  rw [if_pos (by simp [hp, hreach, hx])]
+  rw [ite_eq_left (by simp [hp, hreach, hx])]
   exact pot_poll E F s id c hp hrs
 
 theorem locC_congr (E : Env) (F : Token → Facts) {c c' : Channel Unit} (h1 : c'.running = c.running)
@@ -108,7 +108,7 @@ theorem pot_pollOrWait_wait (E : Env) (F : Token → Facts) (s : State Unit) (id
     (hw : c.watchers = 0) (hc : (c.wantPoll && c.reachable && !c.excluded) = false) :
     pot E F id (s.pollOrWait id c) = locC E F { c with wantPoll := false } + s.accountAsked.length := by
   unfold State.pollOrWait
-  rw [if_neg (by rw [hw]; simpa using hc)]
+  rw [ite_eq_right (by rw [hw]; simpa using hc)]
   rw [pot_viewTimer E F s id { c with wantPoll := false, viewWant := false } hw (c.timeout * 1000)]
   rw [locC_congr E F (c := { c with wantPoll := false }) (c' := { c with wantPoll := false, viewWant := false })
     rfl rfl rfl rfl]
@@ -421,7 +421,7 @@ theorem pot_onAnswer (E : Env) (F : Token → Facts) (s : State Unit) (id : Chan
       simp only [State.onAnswer] at hcs ⊢
       split
       · rename_i hlt
-        rw [if_pos hlt] at hcs
+        rw [ite_eq_left hlt] at hcs
         rw [pot_commit E F s id _ _ _ hca (hcs _ (by simp [State.commit, State.run]))]
         simp only [flagC, differencePlan, chAnsExtra, reserve, finalAfter]
         cases final <;> by_cases hps : pts < E.S <;> simp [hps] <;> omega
@@ -714,7 +714,7 @@ theorem local_none (s : State Unit) (id : ChannelId) : Local s id (Stepped.none 
 
 theorem filter_set' (l : List (ChannelId × Channel Unit)) (id : ChannelId) (c : Channel Unit) :
     ((id, c) :: l.filter (·.1 != id)).filter (·.1 != id) = l.filter (·.1 != id) := by
-  simp [List.filter_cons, List.filter_filter]
+  simp [List.filter_filter]
 
 theorem local_set (s : State Unit) (id : ChannelId) (c : Channel Unit) (n : Nat) :
     Local s id (Stepped.none (({ s with nextToken := n } : State Unit).set id c)) :=

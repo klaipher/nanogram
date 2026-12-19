@@ -22,16 +22,16 @@ theorem find?_filter_unique {α : Type} (l : List α) (p q : α → Bool)
     have hu' : ∀ a ∈ rest, ∀ b ∈ rest, p a = true → p b = true → a = b :=
       fun a ha b hb => hu a (List.mem_cons_of_mem x ha) b (List.mem_cons_of_mem x hb)
     cases hpx : p x <;> cases hqx : q x
-    · simp [List.filter_cons, List.find?_cons, hpx, hqx, ih hu']
-    · simp [List.filter_cons, List.find?_cons, hpx, hqx, ih hu']
+    · simp [hpx, hqx, ih hu']
+    · simp [hpx, hqx, ih hu']
     · have hnone : (rest.filter q).find? p = none := by
         apply List.find?_eq_none.mpr
         intro y hy hpy
         have hyq := (List.mem_filter.mp hy).2
         have := hu x (List.mem_cons_self ..) y (List.mem_cons_of_mem x (List.mem_filter.mp hy).1) hpx hpy
         subst this; rw [hqx] at hyq; cases hyq
-      simp [List.filter_cons, List.find?_cons, hpx, hqx, hnone, Option.filter]
-    · simp [List.filter_cons, List.find?_cons, hpx, hqx, Option.filter]
+      simp [hpx, hqx, hnone, Option.filter]
+    · simp [hpx, hqx, Option.filter]
 
 theorem eq_of_map_nodup {α β : Type} (f : α → β) : ∀ (l : List α), (l.map f).Nodup →
     ∀ a ∈ l, ∀ b ∈ l, f a = f b → a = b
@@ -184,26 +184,26 @@ theorem resetFold (L : List ResetTop) (tq : ResetTop) (id k : Nat) (hk : tq.top 
       by_cases hp : t.peer = tq.peer
       · have ht := hq t (List.mem_cons_self ..) hp
         subst ht
-        rw [if_pos rfl, hk]
+        rw [ite_eq_left rfl, hk]
         by_cases hki : k = id
         · subst hki
           cases hm : t.message with
           | some m => simp
           | none => simp
         · have hlt : k < id := Nat.lt_of_le_of_ne hle hki
-          rw [if_neg hki]
+          rw [ite_eq_right hki]
           cases hm : t.message with
           | some m =>
             simp only [hki, ↓reduceIte]
             cases hx : X.message id with
             | none => rfl
-            | some x => simp [hX x hx, hk, hlt]
+            | some x => simp [hX x hx, hlt]
           | none =>
             simp only [hki, ↓reduceIte]
             cases hx : X.message id with
             | none => rfl
-            | some x => simp [hX x hx, hk, hlt]
-      · rw [if_neg hp]
+            | some x => simp [hX x hx, hlt]
+      · rw [ite_eq_right hp]
         have hdrop : (match X.message id with
             | some m => if m.peer == t.peer && t.top.all (· < id) then none else some m
             | none => none) = X.message id := by
@@ -234,10 +234,10 @@ theorem resetFold (L : List ResetTop) (tq : ResetTop) (id k : Nat) (hk : tq.top 
       subst ht
       simp
     · have hne : t ≠ tq := fun h => hp (h ▸ rfl)
-      rw [if_neg hp]
+      rw [ite_eq_right hp]
       by_cases hmem : tq ∈ rest
-      · rw [if_pos hmem, if_pos (List.mem_cons_of_mem t hmem)]
-      · rw [if_neg hmem, if_neg (by simp [List.mem_cons, Ne.symm hne, hmem])]
+      · rw [ite_eq_left hmem, ite_eq_left (List.mem_cons_of_mem t hmem)]
+      · rw [ite_eq_right hmem, ite_eq_right (by simp [List.mem_cons, Ne.symm hne, hmem])]
 
 theorem keysNodup_fold (L : List ResetTop) : ∀ X : Store, KeysNodup X →
     KeysNodup (L.foldl (fun st t => (st.dropGhostTail t).putTop t) X) := by
@@ -684,7 +684,7 @@ theorem resetCore {shape : Shape} (hnd : shape.chats.Nodup) {sa s : Server}
               obtain ⟨c', hc', hpeer⟩ := hp id m hm
               rw [hcc] at hc'; cases hc'
               rw [← hpeer]; rfl)
-          rw [if_pos htq] at hfold
+          rw [ite_eq_left htq] at hfold
           rw [hfold]
           have hT : ∃ T, sa.top? ch = some T ∧ T.id = k := by
             unfold Server.resetTop at htop; simp only [Option.map_eq_some_iff] at htop; exact htop
@@ -695,7 +695,7 @@ theorem resetCore {shape : Shape} (hnd : shape.chats.Nodup) {sa s : Server}
               show (sa.resetTop ch).message = _
               unfold Server.resetTop; simp [hT, hTmsg, ofRecord_wire]
             by_cases hki : k = id
-            · rw [if_pos hki, htqmsg]
+            · rw [ite_eq_left hki, htqmsg]
               refine ⟨fun hun => ?_, fun _ _ => rfl⟩
               have hunMore : ∀ x ∈ more, x.touches id = false := fun x hx =>
                 hun x (by rw [hmore]; simp [hx]) (by have := more_above ha h hmore x hx; omega)
@@ -711,7 +711,7 @@ theorem resetCore {shape : Shape} (hnd : shape.chats.Nodup) {sa s : Server}
               have hmEq : m' = mm := id_unique_in_chat (hsorta st' hst') hm'mem hmm hm'id
               subst hmEq
               unfold Server.record; rw [← hki, ← hTk, hTid, hm']; rfl
-            · rw [if_neg hki]
+            · rw [ite_eq_right hki]
               exact above (fun m' hm' => by have := hmax m' hm'; omega)
           · have htqmsg : tq.message = none := by
               show (sa.resetTop ch).message = _
@@ -846,7 +846,7 @@ of the page holed up to the higher of its top and its newest stored id, the stor
 with the current server wherever the store did: an id the write changes is a listed chat's top, under that chat's new
 hole; any other keeps its message, and the pts and the holes only grow. -/
 theorem resetPastH {shape : Shape} (hnd : shape.chats.Nodup) {sa s : Server}
-    (ha : ServerReachable shape sa) (h : ServerReachable shape s) {more : List LogEntry}
+    (ha : ServerReachable shape sa) (_h : ServerReachable shape s) {more : List LogEntry}
     (hmore : s.accountLog = sa.accountLog ++ more) {store : Store} (hst : store.state.isSome)
     (hag : AgreesH store s) (hp : PeersTrue store s) (hn : KeysNodup store) (listed : Peer → Bool) :
     AgreesH (store.resetPastTo (pageTops sa listed)) s ∧

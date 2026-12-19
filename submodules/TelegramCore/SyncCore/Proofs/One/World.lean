@@ -96,11 +96,11 @@ theorem sw_pts_monotone {w w' : SyncWorld} (h : SReachable w) (s : SStep w w') :
       rw [hpts]; exact .inl (commit_ok hreach inv.store hp).2.2.2.2.1
     · by_cases hpast : x.2.1 < w.main.store.pts
       · -- Past its answer the write keeps the stored pts (the core path, phase C2).
-        have he' : w.main.store.accountResetWrite x.2.2 x.2.1 = w.main.store.resetPastTo x.2.2 := if_pos hpast
+        have he' : w.main.store.accountResetWrite x.2.2 x.2.1 = w.main.store.resetPastTo x.2.2 := ite_eq_left hpast
         have hpts : w'.main.store.pts = (w.main.store.accountResetWrite x.2.2 x.2.1).pts := by
           have := congrArg Store.pts he; exact this
         rw [hpts, he', resetPastTo_pts]; exact .inl (Nat.le_refl _)
-      · have he' : w.main.store.accountResetWrite x.2.2 x.2.1 = w.main.store.resetTo x.2.2 x.2.1 := if_neg hpast
+      · have he' : w.main.store.accountResetWrite x.2.2 x.2.1 = w.main.store.resetTo x.2.2 x.2.1 := ite_eq_right hpast
         rw [he'] at he
         have hpts : w'.main.store.pts = (w.main.store.resetTo x.2.2 x.2.1).pts := by
           have := congrArg Store.pts he; exact this
@@ -127,13 +127,13 @@ theorem sw_deletes_only_known {w w' : SyncWorld} (h : SReachable w) (s : SStep w
       rw [hm] at after; rw [hs]
       exact .inl ((commit_ok hreach inv.store hp).2.2.2.2.2 id (by rw [before]; rfl) after)
     · by_cases hpast : x.2.1 < w.main.store.pts
-      · have he' : w.main.store.accountResetWrite x.2.2 x.2.1 = w.main.store.resetPastTo x.2.2 := if_pos hpast
+      · have he' : w.main.store.accountResetWrite x.2.2 x.2.1 = w.main.store.resetPastTo x.2.2 := ite_eq_left hpast
         have hm : w'.main.store.message id = (w.main.store.resetPastTo x.2.2).message id := by
           rw [← he']; have := congrArg (Store.message · id) he; exact this
         obtain ⟨shape', sa, hnd', ha, hs', ⟨more, hmore⟩, _, listed, htops⟩ := inv.resets.answersOk x hx
         rw [hm, htops] at after
         exact .inl (by rw [hs]; exact resetPast_deletes hnd' ha hs' hmore before listed after)
-      have he' : w.main.store.accountResetWrite x.2.2 x.2.1 = w.main.store.resetTo x.2.2 x.2.1 := if_neg hpast
+      have he' : w.main.store.accountResetWrite x.2.2 x.2.1 = w.main.store.resetTo x.2.2 x.2.1 := ite_eq_right hpast
       rw [he'] at he
       have hm : w'.main.store.message id = (w.main.store.resetTo x.2.2 x.2.1).message id := by
         have := congrArg (Store.message · id) he; exact this
@@ -665,11 +665,11 @@ theorem refreshPending_flip (s : State H) (force : Bool)
   split at hp
   · exact absurd hp h0
   · rename_i hc
-    rw [if_neg hc]
+    rw [ite_eq_right hc]
     dsimp only at hp ⊢
     split at hp
     · rename_i hq
-      rw [if_pos hq]
+      rw [ite_eq_left hq]
       exact stepPriority_flip _ _ hp h0
     · rename_i hq
       exact absurd hp h0
@@ -893,7 +893,7 @@ theorem mainGlue_sound (w : SyncWorld) (c : Choice) (m : World) (h0 : w.prio.pha
     · exact launchGlue_noFlip _
     · exact NoFlip.ofSync rfl
   split at hp
-  · rw [if_pos ‹_›]
+  · rw [ite_eq_left ‹_›]
     simp only [One.Stepped.then] at hp ⊢
     apply afterChannels_sound _ _ hp
     intro hc
@@ -1137,14 +1137,14 @@ theorem afterMain_ext (w : SyncWorld) (c : Choice) (m : World) (hc : c.isExt = t
   unfold SyncWorld.afterMain
   split
   · cases hc
-  · rw [if_pos hc]
+  · rw [ite_eq_left hc]
 
 theorem afterMain_glue (w : SyncWorld) (c : Choice) (m : World) (hk : c ≠ .kill) (hc : c.isExt = false) :
     w.afterMain c m = (w.domainsAfterMain c { w with main := m }).settle (startOthers m (w.mainGlue c m)) := by
   unfold SyncWorld.afterMain
   split
   · exact absurd rfl hk
-  · rw [if_neg (by simp [hc])]
+  · rw [ite_eq_right (by simp [hc])]
 
 /-- A move after which the priority machine says `chatListCurrent`, which it did not before, leaves the chain
 committed, the first page read with no hole above it, and none of the page's channels with work in the app's channel

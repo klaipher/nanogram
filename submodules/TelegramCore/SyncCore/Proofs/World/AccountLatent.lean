@@ -71,7 +71,7 @@ theorem measure_fedC {W : World} {c : State Unit} (hcore : W.core = some c) (s :
       apply List.find?_eq_none.mpr; intro e he; obtain ⟨st, rfl⟩ := hE e he; simp [Effect.token?]
     cases W.effects.find? (·.token?.isSome) <;> simp [this]
   have hap : (fedC W s).appCost = W.appCost := by
-    simp only [World.appCost, World.gapF, hfl, hit, hcore, hq]
+    simp only [World.appCost, World.gapF, hfl, hit, hcore]
     simp only [fedC, hq]
   simp only [World.measure, World.extCost, World.gapS, World.extItem, World.gapF, hfl, hap]
   simp only [fedC, quiet_append]
@@ -189,7 +189,7 @@ theorem rowc_chainEnded1 {c : State Unit} (hwf : WF c) {ev0 evs : Array Unit} {t
       rw [hqe] at this
       omega
 
-theorem measure_core_step1 {w : World} {c : State Unit} (hcore : w.core = some c) (i : Input Unit)
+theorem measure_core_step1 {w : World} {c : State Unit} (_hcore : w.core = some c) (i : Input Unit)
     (I' : List (Input Unit)) (P' : List (Array (UpdateGroup Unit))) (o n : Nat) (it : Item)
     (hitem : (fedWorld w I' P' o n (c.step i)).appItem = it)
     (hfloor : w.floor ≤ (fedWorld w I' P' o n (c.step i)).floor)

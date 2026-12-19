@@ -152,7 +152,7 @@ theorem commit_source {w : World} (L : LInv w) (hn : w.store.state = none) {c : 
       by_cases hfp : ∃ st, a = .firstPage st
       · obtain ⟨st, rfl⟩ := hfp
         rw [(hbc.1 st).1] at he
-        simp only [List.mem_toArray, List.mem_singleton, Array.mem_toArray, Effect.firstLaunchCommit.injEq] at he
+        simp only [List.mem_singleton, List.mem_toArray, Effect.firstLaunchCommit.injEq] at he
         simp_all
       · rw [hbc.2 a (fun st h => hfp ⟨st, h⟩)] at he
         simp [State.retryForHead, State.effectForHead] at he
@@ -384,7 +384,7 @@ theorem batchHeld_of_reachable {w : World} (h : Reachable w) : w.store.state = n
       obtain ⟨x, _, rfl⟩ := hstep
       by_cases hc : w.store.state.isNone = true
       · exfalso
-        rw [if_pos hc] at hn'
+        rw [ite_eq_left hc] at hn'
         revert hn'
         refine fold_ite_keeps (fun v : World => v.store.state ≠ none) (fun _ _ h => h) _ _ _ ?_
         split

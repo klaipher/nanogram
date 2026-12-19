@@ -556,10 +556,10 @@ theorem stageEvid_item {f : Fill Token} {E : List (History.Effect Token)} (h : S
     ∃ e ∈ E, effItem e = some (f.token.n, stageKind f.stage) := by
   unfold StageEvid at h
   cases hs : f.stage <;> simp only [hs] at h
-  · obtain ⟨b, hb⟩ := h; exact ⟨_, hb, by simp [effItem, stageKind, hs]⟩
-  · obtain ⟨a, b, c, d, hb⟩ := h; exact ⟨_, hb, by simp [effItem, stageKind, hs]⟩
-  · obtain ⟨a, b, c, hb⟩ := h; exact ⟨_, hb, by simp [effItem, stageKind, hs]⟩
-  · obtain ⟨b, hb⟩ := h; exact ⟨_, hb, by simp [effItem, stageKind, hs]⟩
+  · obtain ⟨b, hb⟩ := h; exact ⟨_, hb, by simp [effItem, stageKind]⟩
+  · obtain ⟨a, b, c, d, hb⟩ := h; exact ⟨_, hb, by simp [effItem, stageKind]⟩
+  · obtain ⟨a, b, c, hb⟩ := h; exact ⟨_, hb, by simp [effItem, stageKind]⟩
+  · obtain ⟨b, hb⟩ := h; exact ⟨_, hb, by simp [effItem, stageKind]⟩
 
 theorem effItem_tok {e : History.Effect Token} {it : Nat × Nat} (h : effItem e = some it) : it.1 = hEffTok e := by
   cases e <;> simp_all [effItem, hEffTok] <;> (subst h; rfl)
@@ -712,12 +712,12 @@ theorem HMInv.next {w w' : HistoryWorld} (mi : HMInv w) {c : HChoice} (h : w.nex
     dsimp only
     cases hr : content.bind w.record? with
     | none =>
-      simp only [hr]
+      simp only
       refine { off := fun hc => absurd hc hoff, on := fun s hc => ?_ }
       refine (mi.on s hc).confirmMove hq w.answered (fun q hq => ⟨q, hq, rfl⟩) _ ?_
       simp [inItem]
     | some r =>
-      simp only [hr, Option.map_some, Option.getD_some]
+      simp only [Option.map_some, Option.getD_some]
       obtain ⟨hrm, _⟩ := record?_mem (Option.bind_eq_some_iff.mp hr |>.choose_spec.2)
       refine { off := fun hc => absurd hc hoff, on := fun s hc => ?_ }
       refine (mi.on s hc).confirmMove hq _ ?_ _ ?_

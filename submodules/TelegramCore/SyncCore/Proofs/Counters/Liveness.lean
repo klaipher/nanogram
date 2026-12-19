@@ -456,12 +456,12 @@ theorem drain_deliver {w : CounterWorld} {s : State} (hc : w.core = some s) (ho 
       · rw [he, hx0]; simp [isComEff, isAnsIn]
     rcases hk with hk | hk
     · have : isComIn x = false := by cases x <;> simp_all [isAnsIn, isComIn]
-      rw [hk, if_pos rfl] at e1 hcm
-      rw [this, if_neg Bool.false_ne_true] at e2
+      rw [hk, ite_eq_left rfl] at e1 hcm
+      rw [this, ite_eq_right Bool.false_ne_true] at e2
       omega
     · have : isAnsIn x = false := by cases x <;> simp_all [isAnsIn, isComIn]
-      rw [hk, if_pos rfl] at e2
-      rw [this, if_neg Bool.false_ne_true] at e1 hcm
+      rw [hk, ite_eq_left rfl] at e2
+      rw [this, ite_eq_right Bool.false_ne_true] at e1 hcm
       omega
 
 theorem ct_drain_perform {w : CounterWorld} {i : Nat} {t : Token} {p : Plan Token}
@@ -620,7 +620,7 @@ theorem mac_deliver {w : CounterWorld} {s : State} (hc : w.core = some s) {i : N
     (hx : w.inbox[i]? = some x) :
     w.move (.deliver i) = some { w with inbox := w.inbox.eraseIdx i, core := some (s.step x).state, effects := w.effects ++ (s.step x).effects.toList } := by
   have hsome : w.core.isSome = true := by rw [hc]; rfl
-  simp only [CounterWorld.move, CounterWorld.next, hsome, if_true, hx, Option.map_some]
+  simp only [CounterWorld.move, CounterWorld.next, hsome, ite_true, hx, Option.map_some]
   rw [ct_feed_some (w := ({ w with inbox := w.inbox.eraseIdx i } : CounterWorld)) hc x]
   exact congrArg some (noteStats_id rfl)
 
@@ -630,13 +630,13 @@ theorem mac_stats {w : CounterWorld} {s : State} (hc : w.core = some s) {k : Key
     w.move (.stats k) = some { w with told := (k, i.confirmed) :: w.told.filter (·.1 != k), core := some (s.step (H := Token) (.stats k i.confirmed)).state, effects := w.effects ++ (s.step (.stats k i.confirmed)).effects.toList } := by
   have hcond : (w.visible.contains k && w.told.find? (·.1 == k) != some (k, i.confirmed)) = true := by
     simp [hv, ht]
-  simp only [CounterWorld.move, CounterWorld.next, hc, hco, hi, hcond, if_true, Option.map_some, CounterWorld.feed]
+  simp only [CounterWorld.move, CounterWorld.next, hc, hco, hi, hcond, ite_true, Option.map_some, CounterWorld.feed]
   exact congrArg some (noteStats_id rfl)
 
 theorem mac_wantReadAll {w : CounterWorld} {s : State} (hc : w.core = some s) {k : Key} {c : CtChat} {v : Nat}
     (hco : w.chatOf k = some c) (hra : c.readAll = some v) (hh : CounterWorld.holdsReadAll s k v = false) :
     w.move (.wantReadAll k) = some { w with core := some (s.step (H := Token) (.readAll k v)).state, effects := w.effects ++ (s.step (.readAll k v)).effects.toList } := by
-  simp only [CounterWorld.move, CounterWorld.next, hc, hco, hra, hh, Bool.false_eq_true, if_false, Option.map_some,
+  simp only [CounterWorld.move, CounterWorld.next, hc, hco, hra, hh, Bool.false_eq_true, ite_false, Option.map_some,
     CounterWorld.feed]
   exact congrArg some (noteStats_id rfl)
 
@@ -706,7 +706,7 @@ theorem ct_step_committed (s : State) (o : Op) (ho : o ∈ s.running) (hnd : (s.
         rw [he] at this; exact Nat.lt_irrefl _ this
       simp [Function.comp, hgo, hgs]
     rw [hn]
-    simp [List.find?_cons, Function.comp]
+    simp [Function.comp]
   unfold State.step
   dsimp only
   rw [hfind]
@@ -1142,12 +1142,12 @@ theorem fill_commit_facts (W V : CounterWorld) (hV : ∀ k, V.chatOf k = W.chatO
   simp only [hver, bne_self_eq_false, Bool.false_eq_true, ite_false] at hag ⊢
   split
   · rename_i hra
-    rw [if_pos hra] at hag
+    rw [ite_eq_left hra] at hag
     refine ⟨committed_ag rfl hag, fun k' _ => ?_, ?_⟩
     · rw [committed_chatOf, hV]
     · unfold CounterWorld.readAllOf; rw [committed_chatOf, hV]
   · rename_i hra
-    rw [if_neg hra] at hag
+    rw [ite_eq_right hra] at hag
     refine ⟨committed_ag (keeps_changeChat _ _ _).inbox hag, fun k' hk' => ?_, ?_⟩
     · rw [committed_chatOf, changeChat_chatOf_other _ ?_ hk', hV]
       intro c; rfl
@@ -1169,7 +1169,7 @@ theorem read_commit_facts (W V : CounterWorld) (t : Token) (k : Key) (v : Nat) (
   unfold CounterWorld.commitRead at hag ⊢
   split
   · rename_i hn
-    rw [if_pos hn] at hag
+    rw [ite_eq_left hn] at hag
     have hnr : ∃ v', W.readAllOf k = some v' ∧ v' ≠ v := by
       unfold CounterWorld.newerReadAll at hn
       rw [hra] at hn
@@ -1185,7 +1185,7 @@ theorem read_commit_facts (W V : CounterWorld) (t : Token) (k : Key) (v : Nat) (
     · rw [hv'] at h; cases h; exact absurd rfl hne
     · rw [← hra]; rfl
   · rename_i hn
-    rw [if_neg hn] at hag
+    rw [ite_eq_right hn] at hag
     have hnr : W.readAllOf k = none ∨ W.readAllOf k = some v := by
       unfold CounterWorld.newerReadAll at hn
       rw [hra] at hn
@@ -1283,7 +1283,7 @@ theorem keys_event (w : CounterWorld) (k : Key) (id : Nat) (kind : PushKind) (d 
   · exact keys_update w k (fun _ => rfl)
 
 theorem keys_resetKey (w : CounterWorld) (k : Key) : (w.resetKey k).chats.map (·.key) = w.chats.map (·.key) :=
-  keys_changeChat w k (fun c => writeAnswer_key ..)
+  keys_changeChat w k (fun _c => writeAnswer_key ..)
 
 theorem keys_unconfirmKey (w : CounterWorld) (k : Key) : (w.unconfirmKey k).chats.map (·.key) = w.chats.map (·.key) :=
   keys_changeChat w k (fun _ => rfl)
@@ -2356,7 +2356,7 @@ theorem gen_cycle {W : UWorld} {s : State} (h : GenOk W s) {o : Op} (ho : o ∈ 
   · intro x hx; rw [hinb] at hx; exact h.settled.inbox x hx
   · have e1 := countP_eraseIdx hi0 isST
     simp only [isST, Bool.false_eq_true, ite_false, Nat.add_zero] at e1
-    simp only [phi, CounterWorld.timerPot, hcore, heff, hinb, htim, List.countP_append, e1]
+    simp only [phi, CounterWorld.timerPot, heff, hinb, htim, List.countP_append, e1]
     simp only [Stepped.cost] at hcost
     cases hfl : reqIsFill o.request <;> simp only [hfl, Bool.toNat_false, Bool.toNat_true] at hcost hscreen <;> omega
 

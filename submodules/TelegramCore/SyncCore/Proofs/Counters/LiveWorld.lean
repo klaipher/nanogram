@@ -468,7 +468,7 @@ theorem flight_commit {w W : CounterWorld} {s : State} (h : CtFlight w s) {l1 l2
   have hop : W.opToks.Perm w.opToks := by
     apply perm_of_count
     intro a
-    simp [CounterWorld.opToks, he, hWe, hWr, hWi, List.filterMap_cons, List.count_append, List.count_cons]
+    simp [CounterWorld.opToks, he, hWe, hWr, hWi, List.count_append, List.count_cons]
     omega
   have hcw := contents_parts he
   have hco : W.contents = l1.filterMap effContent ++ l2.filterMap effContent := by
@@ -779,8 +779,8 @@ theorem filterMap_opTok_sublist : ∀ (l : List (Effect Token)), (l.filterMap ef
   | [] => .slnil
   | e :: l => by
     cases e with
-    | send t r => exact (filterMap_opTok_sublist l).cons₂ _
-    | commit t p => exact (filterMap_opTok_sublist l).cons₂ _
+    | send t r => exact (filterMap_opTok_sublist l).cons_cons _
+    | commit t p => exact (filterMap_opTok_sublist l).cons_cons _
     | startTimer t ms => exact (filterMap_opTok_sublist l).cons _
     | cancel t => exact (filterMap_opTok_sublist l).cons _
 
@@ -2106,9 +2106,9 @@ theorem ctLInv_next {w w1 : CounterWorld} (hL : CtLInv w) {c : CtChoice} (hn : w
   | deliver i =>
     simp only [CounterWorld.next] at hn
     rcases Option.eq_none_or_eq_some w.core with hcore | ⟨s, hcore⟩
-    · rw [if_neg (by rw [hcore]; simp)] at hn; cases hn
+    · rw [ite_eq_right (by rw [hcore]; simp)] at hn; cases hn
     · obtain ⟨hf, hs⟩ := run s hcore
-      rw [if_pos (by rw [hcore]; rfl)] at hn
+      rw [ite_eq_left (by rw [hcore]; rfl)] at hn
       simp only [Option.map_eq_some_iff] at hn
       obtain ⟨x, hi, rfl⟩ := hn
       have hxw : x ∈ w.inbox := List.mem_of_getElem? hi

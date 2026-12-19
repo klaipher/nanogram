@@ -346,7 +346,7 @@ theorem KeptFrom.ofSub {chs : Channels.State Unit} {added : List (Channels.Effec
 
 theorem KeptFrom.ofEq {chs : Channels.State Unit} {added : List (Channels.Effect Unit)} {s t : One.State Unit}
     (h : t.glue.kept.channelEffects = s.glue.kept.channelEffects) : KeptFrom chs added s t :=
-  KeptFrom.ofSub (fun e he => h ▸ he)
+  KeptFrom.ofSub (fun _e he => h ▸ he)
 
 theorem KeptFrom.widen {chs : Channels.State Unit} {a b : List (Channels.Effect Unit)} {s t : One.State Unit}
     (h : KeptFrom chs a s t) (hab : ∀ x ∈ a, x ∈ b) : KeptFrom chs b s t := by
@@ -814,7 +814,7 @@ theorem newChannelEffects_sub (c : Choice) (before after : World) :
   split at hx
   · simp at hx
   · simp at hx
-  · simp only [List.toList_toArray] at hx; exact List.mem_of_mem_drop hx
+  · simp only at hx; exact List.mem_of_mem_drop hx
 
 theorem keptOk_step {w w' : SyncWorld} (I : SInv w) (hk : w.KeptOk) (s : SStep w w') : w'.KeptOk := by
   have I' := sInv_step I s
@@ -956,7 +956,7 @@ theorem handBack_off_page (G : One.State Unit) :
   · simp only [Bool.and_eq_true, Bool.not_eq_true'] at hh
     refine ⟨_, _, rfl, fun hc => ?_⟩
     have := hh.1.2
-    simp [List.contains_iff_mem, hc] at this
+    simp [hc] at this
   · cases hh
 
 theorem stepNow_firstPage_off_page (t : One.State Unit) (cs : List ChannelId) (hole : Bool) (q : List ChannelId) :

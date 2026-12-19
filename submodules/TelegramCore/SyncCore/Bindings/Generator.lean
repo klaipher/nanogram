@@ -406,7 +406,7 @@ def renderLean (m : Model) : String × Array (String × Export) := Id.run do
       for i in [0:c.fields.size] do
         let f := c.fields[i]!
         let s := s!"get_{shortName n}_{shortName c.name}_{f.name}"
-        let pattern := " ".intercalate ((List.range c.fields.size).map fun j => s!"f{j}")
+        let pattern := " ".intercalate ((List.range c.fields.size).map fun j => if i == j then s!"f{j}" else "_")
         out := out ++ s!"@[export {leanExportName m s}]\ndef {s} (x : {m.appliedName n}) : {abiLeanType f.ty} :=\n  match x with\n"
         out := out ++ s!"  | {c.name} {pattern} => {if f.list then s!"f{i}.toArray" else toAbi f.ty s!"f{i}"}\n"
         if ctors.size > 1 then out := out ++ "  | _ => default\n"

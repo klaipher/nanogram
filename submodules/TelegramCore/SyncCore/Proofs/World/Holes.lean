@@ -214,9 +214,9 @@ theorem shadow_strict {store : Store} {s : Server} (ha : AgreesH store s) (hst :
   unfold ClausesAt
   rw [shadow_message]
   by_cases hh : hiddenB store s id = true
-  · rw [if_pos hh]
+  · rw [ite_eq_left hh]
     exact ⟨fun _ => rfl, fun hr _ => hr⟩
-  · rw [if_neg hh]
+  · rw [ite_eq_right hh]
     rcases hids id with h | h
     · exact absurd h hh
     · exact h
@@ -232,7 +232,7 @@ theorem apply_pts_eq (a b : Store) (p : WritePlan Unit) (h : a.state = b.state) 
   unfold Store.pts; rw [apply_state, apply_state, h]
 
 /-- What the shadow agrees with after a plan, the store agrees with outside the holes. -/
-theorem agreesH_apply {store : Store} {s : Server} (ha : AgreesH store s) (p : WritePlan Unit)
+theorem agreesH_apply {store : Store} {s : Server} (_ha : AgreesH store s) (p : WritePlan Unit)
     (ht : AgreesStrict ((shadow store s).apply p) s) : AgreesH (store.apply p) s := by
   refine ⟨?_, fun id => ?_⟩
   · intro hnone
@@ -381,8 +381,8 @@ theorem rollback_strict {shape₀ shape : Shape} {s₀ s : Server}     (h₀ : S
   rw [rollback, patch_message]
   have hcl := clauses_of_agreesAt hS.2 id
   by_cases hq : (touchedBy more id && !createdAfter s₀.accountLog S.pts id) = true
-  · rw [if_pos hq]; exact ⟨fun _ => rfl, fun hr _ => hr⟩
-  · rw [if_neg hq]
+  · rw [ite_eq_left hq]; exact ⟨fun _ => rfl, fun hr _ => hr⟩
+  · rw [ite_eq_right hq]
     simp only [Bool.and_eq_true, Bool.not_eq_true', not_and, Bool.not_eq_false] at hq
     constructor
     · intro hun
@@ -432,7 +432,7 @@ theorem difference_plan_pts {shape : Shape} {s : Server} (h : ServerReachable sh
   unfold Server.difference at hans
   by_cases hge : basis.pts ≥ s.pts
   · rw [ite_true_of hge] at hans
-    simp only [WireAnswer.toAnswer, accountUpdates_difference, Option.some.injEq] at hans
+    simp only [WireAnswer.toAnswer, Option.some.injEq] at hans
     subst hans
     simp only [differencePlan, Option.some.injEq] at hplan
     subst hplan
@@ -524,7 +524,7 @@ theorem differenceH {shape₀ shape : Shape} {s₀ s : Server}     (h₀ : Serve
           have := record_none_extend h₀ h hmore h0 ⟨c, hc0, hccr⟩
           rw [this] at hr; cases hr
     · have hRid : (rollback (shadow store s) s₀ more st.pts).message id = store.message id := by
-        rw [rollback, patch_message, if_neg hq]; exact hvis
+        rw [rollback, patch_message, ite_eq_right hq]; exact hvis
       have heq := apply_congr plan hRid
       have hcl := clauses_of_agreesAt hRs.2 id
       unfold ClausesAt at hcl ⊢

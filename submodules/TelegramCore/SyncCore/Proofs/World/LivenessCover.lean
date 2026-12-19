@@ -149,8 +149,8 @@ theorem slice_advances {s₀ : Server} {limits : Limits} (hn : 0 < limits.differ
   · rw [ite_true_of hge] at h; simp [WireAnswer.toAnswer] at h
   · rw [ite_false_of hge] at h
     by_cases htl : isTooLong (s₀.pts - b) l = true
-    · rw [if_pos htl] at h; simp [WireAnswer.toAnswer] at h
-    · rw [if_neg htl] at h
+    · rw [ite_eq_left htl] at h; simp [WireAnswer.toAnswer] at h
+    · rw [ite_eq_right htl] at h
       dsimp only at h
       generalize hE : s₀.accountLog.filter (fun x => decide (x.pts > b)) = E at h
       generalize hTk : E.take limits.differenceSlice = T at h
@@ -180,8 +180,8 @@ theorem difference_above {s₀ : Server} {limits : Limits} {b : Nat} {l : Option
   · rw [ite_true_of hge] at h; simp [WireAnswer.toAnswer] at h
   · rw [ite_false_of hge] at h
     by_cases htl : isTooLong (s₀.pts - b) l = true
-    · rw [if_pos htl] at h; simp [WireAnswer.toAnswer] at h
-    · rw [if_neg htl] at h
+    · rw [ite_eq_left htl] at h; simp [WireAnswer.toAnswer] at h
+    · rw [ite_eq_right htl] at h
       dsimp only at h
       split at h
       · simp [WireAnswer.toAnswer] at h
@@ -501,23 +501,23 @@ theorem items_perform {w : World} {i : Nat} {e : Effect Unit} (he : w.effects[i]
     obtain ⟨b, cs, cw, heq⟩ := endChain_shape { w with effects := w.effects.eraseIdx i } t ev
     rw [heq]; unfold endChainAs
     simp only [List.filterMap_append, List.filterMap_cons, List.filterMap_nil,
-      List.map_append, List.map_cons, List.map_nil, List.mem_append, List.mem_cons, List.not_mem_nil, or_false,
-      Effect.item?, Input.item?, Option.some.injEq, reduceCtorEq]
+      List.mem_append, List.mem_cons, List.not_mem_nil, or_false,
+      Effect.item?, Input.item?, Option.some.injEq]
     constructor <;> intro h <;> simp only [or_comm, or_left_comm, or_assoc, eq_comm] at h ⊢ <;> exact h
   case commit t p =>
     obtain ⟨o, cw, heq⟩ := performEffect_commit { w with effects := w.effects.eraseIdx i } t p
     rw [heq]; unfold World.commitMoved
     simp only [List.filterMap_append, List.filterMap_cons, List.filterMap_nil,
-      List.map_append, List.map_cons, List.map_nil, List.mem_append, List.mem_cons, List.not_mem_nil, or_false,
-      Effect.item?, Input.item?, Option.some.injEq, reduceCtorEq]
+      List.mem_append, List.mem_cons, List.not_mem_nil, or_false,
+      Effect.item?, Input.item?, Option.some.injEq]
     constructor <;> intro h <;> simp only [or_comm, or_left_comm, or_assoc, eq_comm] at h ⊢ <;> exact h
   case firstLaunchCommit t b st =>
     -- The commit's item moves from its effect to the commit's answers (M8b), whichever pages it takes.
     simp only [World.performEffect]
     split <;>
-    · simp only [List.filterMap_append, List.filterMap_cons, List.filterMap_nil,
+    · simp only [
         List.map_append, List.map_cons, List.map_nil, List.mem_append, List.mem_cons, List.not_mem_nil, or_false,
-        Effect.item?, Input.item?, Option.some.injEq, reduceCtorEq]
+        Effect.item?, Option.some.injEq]
       constructor <;> intro h <;> simp only [or_comm, or_left_comm, or_assoc, eq_comm] at h ⊢ <;> exact h
   all_goals simp only [World.performEffect, List.filterMap_append, List.filterMap_cons, List.filterMap_nil,
     List.map_append, List.map_cons, List.map_nil, List.mem_append, List.mem_cons, List.not_mem_nil, or_false,
@@ -614,8 +614,8 @@ theorem firstSrc_sub {w w' : World} {P : Nat} (h : FirstSrc w' P) (hc : w'.core 
     (hi : ∀ x ∈ w'.inbox, x ∈ w.inbox ∨ ∀ t a, x ≠ .answered t a) (he : ∀ e ∈ w'.effects, e ∈ w.effects)
     (hl : w'.firstLaunches = w.firstLaunches) (ha : w'.firstLaunchAnswers = w.firstLaunchAnswers) :
     FirstSrc w P ∨ 1 ≤ P :=
-  firstSrc_lists h hc (fun t st hm => (hi _ hm).elim .inl (fun hn => absurd rfl (hn t _))) (fun t b st hm => he _ hm)
-    (fun t st hm => .inl (hl ▸ hm)) (fun t st tops hm => .inl (ha ▸ hm))
+  firstSrc_lists h hc (fun t _st hm => (hi _ hm).elim .inl (fun hn => absurd rfl (hn t _))) (fun _t _b _st hm => he _ hm)
+    (fun _t _st hm => .inl (hl ▸ hm)) (fun _t _st _tops hm => .inl (ha ▸ hm))
 
 /-- A list move, with what the stored pts is after it. -/
 theorem linv_lists' {w w' : World} (L : LInv w) (inv' : Inv w') (hc : w'.core = w.core)
@@ -887,7 +887,7 @@ theorem answer_covers_upTo {s : Server} {limits : Limits} {b : AccountState} {l 
   split at hans
   · omega
   · split at hans
-    · simp only [WireAnswer.toAnswer, accountUpdates_difference, Option.some.injEq] at hans; subst hans; trivial
+    · simp only [WireAnswer.toAnswer, Option.some.injEq] at hans; subst hans; trivial
     · dsimp only at hans
       split at hans
       · simp only [WireAnswer.toAnswer, accountUpdates_difference, Option.some.injEq] at hans; subst hans; trivial

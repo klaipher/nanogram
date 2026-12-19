@@ -501,8 +501,8 @@ theorem vStep {w w' : HistoryWorld} (hr : HReachable w) {c : HChoice} (hq : c.qu
     obtain ⟨⟨token, content, peer, batch⟩, _, rfl⟩ := hn
     dsimp only
     cases hrr : content.bind w.record? with
-    | none => simp only [hrr]; exact Or.inr (vV_congr rfl rfl)
-    | some r => simp only [hrr]; exact Or.inr (vV_congr rfl rfl)
+    | none => simp only; exact Or.inr (vV_congr rfl rfl)
+    | some r => simp only; exact Or.inr (vV_congr rfl rfl)
   | deliver i =>
     simp only [HistoryWorld.next] at hn
     split at hn
@@ -647,7 +647,7 @@ theorem phase_validate {w0 w : HistoryWorld} {s : HState} {e : Entry} {p : Nat} 
   let S1 : HState := { s with wanted := (.validation, e) :: s.wanted }
   have hstep : s.step (.wanted .validation e) = S1.start := by
     simp only [State.step, State.onWanted]
-    rw [if_neg (by simpa using hns), if_neg (by decide)]
+    rw [ite_eq_right (by simpa using hns), ite_eq_right (by decide)]
     -- Nothing runs, so nothing gives way to the want.
     have hpre : S1.preempt .validation e = Stepped.none S1 := by
       simp [State.preempt, S1, P.running]

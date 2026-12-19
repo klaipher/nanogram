@@ -58,7 +58,7 @@ theorem sum_filter_le {α : Type} (f : α → Nat) (p : α → Bool) : ∀ (l : 
   | [] => by simp
   | b :: l => by
     have := sum_filter_le f p l
-    by_cases hb : p b = true <;> simp [List.filter_cons, hb] <;> omega
+    by_cases hb : p b = true <;> simp [hb] <;> omega
 
 theorem sum_filter_add {α : Type} (f : α → Nat) (p : α → Bool) {a : α} : ∀ {l : List α}, a ∈ l → p a = false →
     ((l.filter p).map f).sum + f a ≤ (l.map f).sum
@@ -66,9 +66,9 @@ theorem sum_filter_add {α : Type} (f : α → Nat) (p : α → Bool) {a : α} :
   | b :: l, h, hp => by
     rcases List.mem_cons.mp h with rfl | h
     · have := sum_filter_le f p l
-      simp [List.filter_cons, hp]; omega
+      simp [hp]; omega
     · have := sum_filter_add f p h hp
-      by_cases hb : p b = true <;> simp [List.filter_cons, hb] <;> omega
+      by_cases hb : p b = true <;> simp [hb] <;> omega
 
 theorem sum_map_le {α : Type} {f g : α → Nat} : ∀ {l : List α}, (∀ x ∈ l, g x ≤ f x) → (l.map g).sum ≤ (l.map f).sum
   | [], _ => by simp
@@ -165,9 +165,11 @@ theorem started_pending (hwp : spec.wantsPersist = false) {s : State K W} {q : Q
       ⟨q, hq, by simp [ready_not_taken hk hr], by simp [started_taken]⟩
     omega
 
+omit [DecidableEq K] in
 theorem jobWeight_le (S : Nat) (r : Running K W) : jobWeight spec S r ≤ stageLeft S r.stage + 3 := by
   unfold jobWeight leaseBit; split <;> omega
 
+omit [DecidableEq K] in
 theorem jobWeight_ge (S : Nat) (r : Running K W) : stageLeft S r.stage + 2 ≤ jobWeight spec S r := by
   unfold jobWeight; omega
 
@@ -289,6 +291,7 @@ theorem drop_pendingCount_le {s : State K W} (hok : s.QueueOk) (hnd : (s.running
   · exact drop_pending_le hnd hr hok
   · show s.queue.length ≤ s.queue.length + _; omega
 
+omit [DecidableEq K] in
 theorem drop_sum (S : Nat) (s : State K W) {r : Running K W} (hr : r ∈ s.running) :
     ((s.drop r.token).running.map (jobWeight spec S)).sum + jobWeight spec S r ≤ (s.running.map (jobWeight spec S)).sum :=
   sum_filter_add (jobWeight spec S) (fun x => x.token != r.token) hr (by simp)
@@ -344,6 +347,7 @@ theorem requeue_pendingCount_le (s : State K W) (r : Running K W) :
 theorem countP_filter_le {α : Type} (p q : α → Bool) (l : List α) : (l.filter q).countP p ≤ l.countP p :=
   List.filter_sublist.countP_le
 
+omit [DecidableEq K] in
 /-- `r`'s wants, each with a timer, over the other records. -/
 theorem members_timers_le (r : Running K W) (t : Token) (n : Nat) :
     (r.members.map (fun m => ({ key := m.key, timer := some t, failures := n } : Waiting K))).countP (·.timer.isSome) ≤
@@ -520,6 +524,7 @@ theorem finish_phi (hwp : spec.wantsPersist = false) (S : Nat) {s : State K W} (
     refine ended_phi hwp S hnd hr _ rfl rfl rfl ?_
     exact Nat.le_trans (countP_filter_le _ _ _) (Nat.le_succ _)
 
+omit [DecidableEq K] in
 theorem jobWeight_restage (S : Nat) (r : Running K W) (t : Token) (st : Stage) :
     jobWeight spec S { r with token := t, stage := st } + stageLeft S r.stage = jobWeight spec S r + stageLeft S st := by
   have h : leaseBit spec { r with token := t, stage := st } = leaseBit spec r := rfl
@@ -569,6 +574,7 @@ theorem phi_lt_of_timers (S : Nat) {s s' : State K W} (hq : s'.queue = s.queue) 
     (ht : s'.timerUnits < s.timerUnits) : s'.phi spec S + 1 ≤ s.phi spec S := by
   unfold State.phi; rw [pendingCount_eq hq hr, hr]; omega
 
+omit [DecidableEq K] in
 theorem timer_waiting_lt {s : State K W} {t : Token} (hw : s.waiting.any (·.timer == some t) = true) (keep : Bool)
     (q : Waiting K → Bool) :
     (if keep then ((s.waiting.map fun w => if w.timer == some t then { w with timer := none } else w).filter
@@ -694,6 +700,7 @@ theorem answered_eq {s : State K W} {t : Token} {r : Running K W} (hf : s.runnin
     (o : Outcome W) : s.apply spec (.answered t r.stage o) = s.onOutcome spec r o := by
   simp only [State.apply, State.onAnswered, hf, beq_self_eq_true, ite_true]
 
+omit [DecidableEq K] in
 theorem members_le {S M : Nat} {s : State K W} (hj : s.JobsOk S M) {r : Running K W} (hr : r ∈ s.running) :
     (2 * S + 9) * r.members.length ≤ budget S M := by
   unfold budget
@@ -780,6 +787,7 @@ theorem onDefinite_running (s : State K W) (r : Running K W) :
   · exact backOff_running _ _
   · rfl
 
+omit [DecidableEq K] in
 theorem advance_jobsOk {S M : Nat} {s : State K W} (h : s.JobsOk S M) (r : Running K W) (st : Stage)
     (hst : ∀ m, st = .at m → m ≤ S) : (s.advance r st).state.JobsOk S M := by
   intro x hx
@@ -905,6 +913,7 @@ theorem sched_bounded_quiet {S : Nat} {s : State K W} (h : Reaches spec s) (hhel
 
 /-! ### Every step keeps the jobs within their stages and batch -/
 
+omit [DecidableEq K] in
 theorem jobsOk_sub {S M : Nat} {s s' : State K W} (h : s.JobsOk S M) (hsub : ∀ x ∈ s'.running, x ∈ s.running) :
     s'.JobsOk S M := fun x hx => h x (hsub x hx)
 
@@ -1008,6 +1017,7 @@ theorem stepAll_jobsOk {M : Nat} (hM : ∀ k w l, (spec.batch k w l).length ≤ 
   simp only [State.stepAll, Stepped.andThen, State.start]
   exact startAll_jobsOk hM _ (applyAll_ok inputs _ hok) (applyAll_jobsOk inputs _ hi h)
 
+omit [DecidableEq K] in
 theorem jobsOk_initial (S M : Nat) : (initial : State K W).JobsOk S M := by
   intro r hr; simp [initial] at hr
 

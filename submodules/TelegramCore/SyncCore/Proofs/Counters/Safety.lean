@@ -280,7 +280,7 @@ theorem applyPush_ok {c : CtChat} (h : c.Ok) (p : CtPush) : (applyPush c p).Ok :
 theorem resetKey_core (w : CounterWorld) (k : Key) : (w.resetKey k).core = w.core := changeChat_core _ _ _
 
 theorem resetKey_ok {w : CounterWorld} (h : CtChatsOk w.chats) (k : Key) : CtChatsOk (w.resetKey k).chats :=
-  changeChat_ok h _ (fun d hd => CtChat.writeAnswer_ok hd _ _ _ _ _)
+  changeChat_ok h _ (fun _d hd => CtChat.writeAnswer_ok hd _ _ _ _ _)
 
 theorem unconfirmKey_core (w : CounterWorld) (k : Key) : (w.unconfirmKey k).core = w.core := changeChat_core _ _ _
 
@@ -321,7 +321,7 @@ theorem launched_chats (w : CounterWorld) : w.launched.chats = w.chats := by
 theorem lose_ok {w : CounterWorld} (h : CtChatsOk w.chats) (i : Nat) (p : CtPush) :
     CtChatsOk (({ w with pushes := w.pushes.eraseIdx i } : CounterWorld).update p.key fun c =>
       { c with excused := excuseAll c.excused [p.id] }).chats :=
-  update_ok h _ (fun c hc => CtChat.ok_of_index rfl hc)
+  update_ok h _ (fun _c hc => CtChat.ok_of_index rfl hc)
 
 /-- A counters move keeps the machine running or stopped. -/
 theorem next_core_isSome {w w' : CounterWorld} {c : CtChoice} (h : w.next c = some w') :

@@ -225,7 +225,7 @@ theorem not_mem_of_prior {i : CounterIndex} {id : Nat} (hp : i.prior id ≠ .mem
   intro hm
   apply hp
   have : i.members.contains id = true := List.contains_iff_mem.mpr hm
-  unfold prior; rw [if_pos this]
+  unfold prior; rw [ite_eq_left this]
 
 theorem not_mem_setMemberWith {answerIds resetIds : List Nat} {rp : Bool} {i : CounterIndex} {id : Nat} {b : Bool}
     (hb : b = false) (hs : i.members.Pairwise (· < ·)) : id ∉ (setMemberWith answerIds resetIds rp i id b).members := by
@@ -518,8 +518,8 @@ theorem applyPush_eq (c : CtChat) (p : CtPush) : CounterWorld.applyPush c p =
     | .deleted => (applyPushPre c p).withIndex (·.delete p.id) := by
   unfold CounterWorld.applyPush applyPushPre keptStep
   by_cases hk : CounterWorld.keptOut c p
-  · simp only [hk, if_true]
-  · simp only [hk, Bool.false_eq_true, if_false]
+  · simp only [hk, ite_true]
+  · simp only [hk, Bool.false_eq_true, ite_false]
     rfl
 
 theorem applyPushPre_parts (c : CtChat) (p : CtPush) :

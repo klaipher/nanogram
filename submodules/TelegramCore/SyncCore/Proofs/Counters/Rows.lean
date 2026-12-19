@@ -600,13 +600,13 @@ def pushIdx (p : CtPush) (i : CounterIndex) : CounterIndex :=
 theorem applyPush_pushIdx (c : CtChat) (p : CtPush) (hk : CounterWorld.keptOut c p = false) :
     CounterWorld.applyPush c p = (CtChat.applyPushPre c p).withIndex (pushIdx p) := by
   obtain ⟨k, x, kind, seq⟩ := p
-  rw [CtChat.applyPush_eq, if_neg (by simp [hk])]
+  rw [CtChat.applyPush_eq, ite_eq_right (by simp [hk])]
   cases kind <;> rfl
 
 /-- A kept-out push (`CounterWorld.keptOut`: a `member` push of an id read here, not yet acknowledged). -/
 theorem applyPush_kept (c : CtChat) (p : CtPush) (hk : CounterWorld.keptOut c p = true) :
     CounterWorld.applyPush c p = (CtChat.applyPushPre c p).withIndex (CtChat.keptStep p) := by
-  rw [CtChat.applyPush_eq, if_pos hk]
+  rw [CtChat.applyPush_eq, ite_eq_left hk]
 
 /-- A kept-out push's step moves the version. -/
 theorem keptStep_version (p : CtPush) (i : CounterIndex) : i.version < (CtChat.keptStep p i).version := by
@@ -657,7 +657,7 @@ theorem chatStep_applyPush {w w' : CounterWorld} {a : Nat} {S : List Nat} {p : C
     cases hci : c.index with
     | none =>
       have hx : p.id ∈ (CtChat.applyPushPre c p).excused := by
-        unfold CtChat.applyPushPre; rw [if_pos (by simp [hci])]; exact mem_excuseAll_ids (List.mem_singleton_self _)
+        unfold CtChat.applyPushPre; rw [ite_eq_left (by simp [hci])]; exact mem_excuseAll_ids (List.mem_singleton_self _)
       refine chatStep_keep htop (Or.inr ?_) hra1 hk1 hs1 he1 hr1 (fun _ i' hi' => ?_) hx1 ?_
       · simp [CtChat.version, CtChat.withIndex, hi1, hci]
       · simp [CtChat.withIndex, hi1, hci] at hi'
@@ -678,7 +678,7 @@ theorem chatStep_applyPush {w w' : CounterWorld} {a : Nat} {S : List Nat} {p : C
   cases hci : c.index with
   | none =>
     have hx : p.id ∈ (CtChat.applyPushPre c p).excused := by
-      unfold CtChat.applyPushPre; rw [if_pos (by simp [hci])]; exact mem_excuseAll_ids (List.mem_singleton_self _)
+      unfold CtChat.applyPushPre; rw [ite_eq_left (by simp [hci])]; exact mem_excuseAll_ids (List.mem_singleton_self _)
     refine chatStep_keep htop (Or.inr ?_) hra1 hk1 hs1 he1 hr1 (fun _ i' hi' => ?_) hx1 ?_
     · simp [CtChat.version, CtChat.withIndex, hi1, hci]
     · simp [CtChat.withIndex, hi1, hci] at hi'
@@ -707,7 +707,7 @@ theorem chatStep_applyPush {w w' : CounterWorld} {a : Nat} {S : List Nat} {p : C
           cases hst : CounterWorld.staleFor c p
           · rfl
           · exfalso; apply hpre
-            unfold CtChat.applyPushPre; rw [if_pos (by simp [hst])]
+            unfold CtChat.applyPushPre; rw [ite_eq_left (by simp [hst])]
             exact mem_excuseAll_ids (List.mem_singleton_self _)
         refine ⟨htop, Or.inr (Or.inr ⟨hver, hra1, fun hl => hl.pushTrue htruth hev hns hk1 hs1 he1 hr1 hx1
           (fun i' hi' => ?_) (by simp [CtChat.withIndex, hi1, hci]) hpush⟩)⟩
@@ -996,7 +996,7 @@ theorem RowsInv.resetListed {w : CounterWorld} (h : RowsInv w)
 
 theorem RowsInv.committed {w : CounterWorld} (h : RowsInv w) (t : Token) (r : CommitResult) :
     RowsInv (w.committed t r) :=
-  h.of_chats rfl (fun p hp => hp) (fun a ha => ha) (fun q hq => Or.inl hq)
+  h.of_chats rfl (fun _p hp => hp) (fun _a ha => ha) (fun _q hq => Or.inl hq)
 
 theorem RowsInv.commitConfirm {w : CounterWorld} (h : RowsInv w)
     (hfresh : ∀ a ∈ w.answered, ∀ x ∈ a.2.snaps, x.2.2.1 ≤ w.seq) (t : Token) (rows : List CtRow) :
@@ -1053,7 +1053,7 @@ theorem RowsInv.commitFill {w : CounterWorld} (h : RowsInv w)
             (fun p hp _ => Or.inl hp)
           · simp [CtChat.version, CtChat.withIndex, hci]
           · simp [CtChat.withIndex, hci] at hi'
-          · intro x hx; simp [hci, hx]
+          · intro x hx; simp [hx]
         | some i =>
           rcases CounterIndex.fill_cases i lo hi (page.filter (!c.pendingReads.contains ·))
             (if c.pending then none else some count) with ⟨hlt, he⟩ | hlt
@@ -1063,7 +1063,7 @@ theorem RowsInv.commitFill {w : CounterWorld} (h : RowsInv w)
             · simp only [CtChat.withIndex, hci, Option.map_some, Option.some.injEq, he] at hi'
               subst hi'; exact ⟨_, hci, rfl, fun _ h => h⟩
             · intro x hx
-              simp only [hci, Option.isNone_some, Bool.false_eq_true, ite_false]
+              simp only [Option.isNone_some, Bool.false_eq_true, ite_false]
               refine List.mem_filter.mpr ⟨hx, ?_⟩
               simp [CounterIndex.inRange]; omega
           · refine ⟨Nat.le_refl _, Or.inl ⟨?fillVer, ?fillSome, ?fillGt⟩⟩
@@ -1091,7 +1091,7 @@ theorem RowsInv.commitRead {w : CounterWorld} (h : RowsInv w) (hra : CtRA w)
             unfold CounterWorld.idxVer at hi; rw [hck] at hi; simp [hci] at hi
         have hv : (c.version == some version) = false := by simp [CtChat.version, hci]
         dsimp only
-        rw [if_neg (by simp [hv])]
+        rw [ite_eq_right (by simp [hv])]
         refine chatStep_keep (Nat.le_refl _) (Or.inr ?_) (by rw [hr0]) rfl rfl rfl rfl (fun _ i' hi' => ?_)
           (fun _ h => h) (fun p hp _ => Or.inl hp)
         · simp [CtChat.version, CtChat.withIndex, hci]
@@ -1362,7 +1362,7 @@ theorem RowsInv.next {w w' : CounterWorld} (h : RowsInv w) (hb : CtBase w) (hra 
       | none => exact Or.inl (by simp [CtChat.version, hci])
       | some i =>
         refine Or.inr ⟨i.version, _, by simp [CtChat.version, hci], rfl, ?_⟩
-        simp only [hci]
+        simp only
         exact CounterIndex.ver_zeroed i
   | «show» keys =>
     simp only [CounterWorld.next] at hn

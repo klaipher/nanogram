@@ -22,10 +22,12 @@ def State.QueueOk (s : State K W) : Prop := (keysOf s.queue).Nodup
 
 variable {spec}
 
+omit [DecidableEq K] in
 theorem nodup_filter {l : List (Queued K W)} (p : Queued K W → Bool) (h : (keysOf l).Nodup) :
     (keysOf (l.filter p)).Nodup :=
   h.sublist ((List.filter_sublist).map _)
 
+omit [DecidableEq K] in
 theorem keys_map_same (l : List (Queued K W)) (f : Queued K W → Queued K W) (hf : ∀ x, (f x).key = x.key) :
     keysOf (l.map f) = keysOf l := by
   simp only [keysOf, List.map_map]

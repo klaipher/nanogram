@@ -237,7 +237,7 @@ theorem cl_init {v : World} (hcore : v.core.isSome = true) (hst : v.store.state.
 
 /-- The channel machine started over a world whose channel part is idle, the app's core up and a state stored. -/
 theorem cl_started {v : World} (hcore : v.core.isSome = true) (hst : v.store.state.isSome = true)
-    (hch : v.chan.core = none) (he : v.chan.effects = []) (hr : v.chan.requests = []) (hi : v.chan.inbox = [])
+    (_hch : v.chan.core = none) (he : v.chan.effects = []) (hr : v.chan.requests = []) (hi : v.chan.inbox = [])
     (ht : v.chan.timers = []) : CL v.channelsStarted := by
   have L1 := cl_init hcore hst he hr hi ht
   unfold World.channelsStarted

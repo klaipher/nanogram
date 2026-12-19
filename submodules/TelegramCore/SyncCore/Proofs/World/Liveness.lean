@@ -73,7 +73,7 @@ theorem pts_quiescent {w w' : World} {c : Choice} (hq : c.quiescent = true) (hn 
     | (cases hn)
     | exact same rfl
     | (apply same; simp [feed_server, extFeed_server, chFeed_server, extPerformEffect_server,
-        chPerformEffect_server, launched_server, chFeed_fold_server]; done)
+        chPerformEffect_server, launched_server]; done)
     | exact pts_answerOf ‹_›
     | exact pts_setDelivered_foldIte _ _
     | exact pts_chAnswerOf ‹_›

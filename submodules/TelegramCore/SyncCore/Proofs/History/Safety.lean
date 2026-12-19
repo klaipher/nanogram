@@ -347,7 +347,7 @@ theorem foldl_mainEq {α : Type} (f : HStore → α → HStore) :
 
 theorem withHolesIn_mainEq (s : HStore) {sp : Space} (h : sp ≠ Space.main) (l : List (Nat × Nat)) :
     MainEq (s.withHolesIn sp l) s := by
-  unfold HStore.withHolesIn; rw [if_neg h]; exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+  unfold HStore.withHolesIn; rw [ite_eq_right h]; exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 theorem addIn_mainEq (s : HStore) {sp : Space} (h : sp ≠ Space.main) (lo hi : Nat) : MainEq (s.addIn sp lo hi) s :=
   withHolesIn_mainEq s h _
@@ -542,7 +542,7 @@ theorem fillOthers_main_mainEq (s : HStore) (m : Nat → List Space) (fresh : Li
 
 theorem storePageIn_main (s : HStore) (m : Nat → List Space) (page : List Nat) (closed : Nat × Nat) :
     MainEq (s.storePageIn m Space.main page closed) (s.storePage page closed) := by
-  unfold HStore.storePageIn; rw [if_pos rfl]; exact fillOthers_main_mainEq _ _ _ _ _
+  unfold HStore.storePageIn; rw [ite_eq_left rfl]; exact fillOthers_main_mainEq _ _ _ _ _
 
 theorem MainEq.closeFill {s t : HStore} (a : MainEq s t) (answer : List Nat) (closed : Nat × Nat) (n₀ : Nat) :
     MainEq (s.closeFill answer closed n₀) (t.closeFill answer closed n₀) := by
@@ -552,7 +552,7 @@ theorem MainEq.closeFill {s t : HStore} (a : MainEq s t) (answer : List Nat) (cl
 
 theorem closeFillIn_main (s : HStore) (m : Nat → List Space) (answer : List Nat) (closed : Nat × Nat) (n₀ : Nat) :
     MainEq (s.closeFillIn m Space.main answer closed n₀) (s.closeFill answer closed n₀) := by
-  unfold HStore.closeFillIn; rw [if_pos rfl]
+  unfold HStore.closeFillIn; rw [ite_eq_left rfl]
   exact foldl_mainEq _ _ (fun t p _ => removeTags_mainEq t p.1 p.2) _
 
 theorem commitStoreIn_main (m : Nat → List Space) (ch : Bool) (s : HStore) (page gone answer : List Nat)
@@ -621,7 +621,7 @@ theorem fillOthers_hole (s : HStore) (m : Nat → List Space) (sp : Space) (fres
   · exact Or.inl h
   · refine Or.inr ⟨M, List.mem_filter.mpr ⟨hM, decide_eq_true (by omega)⟩, fun t => addAllIn_hole t _ _ _ i (Or.inr ⟨?_, h1, ?_⟩)⟩
     · exact List.mem_filter.mpr ⟨hmM, by simpa using Ne.symm hsp⟩
-    · rw [if_neg hsp]; exact h2
+    · rw [ite_eq_right hsp]; exact h2
 
 theorem storePageIn_other (s : HStore) (m : Nat → List Space) {sp : Space} (hsp : sp ≠ Space.main) (page : List Nat)
     (closed : Nat × Nat) :
@@ -631,7 +631,7 @@ theorem storePageIn_other (s : HStore) (m : Nat → List Space) {sp : Space} (hs
       ∀ i, (s.hole i ∨ ∃ M ∈ page.filter (fun i => !s.stored.contains i), Space.main ∈ m M ∧
         s.anchor + 1 ≤ i ∧ i ≤ M - 1) → X.hole i := by
   intro X
-  simp only [X, HStore.storePageIn, if_neg hsp]
+  simp only [X, HStore.storePageIn, ite_eq_right hsp]
   refine ⟨?_, ?_, ?_, fun i hi => ?_⟩
   · rw [raised_stored, withHolesIn_stored, fillOthers_stored]
   · rw [raised_unverified, withHolesIn_unverified, fillOthers_unverified]
@@ -2115,7 +2115,7 @@ theorem fillToTop_other (w : HistoryWorld) {r : PageRec} (h : r.entry.sp ≠ Spa
 
 theorem closeFillIn_other (s : HStore) (m : Nat → List Space) {sp : Space} (hsp : sp ≠ Space.main) (answer : List Nat)
     (closed : Nat × Nat) (n₀ : Nat) : MainEq (s.closeFillIn m sp answer closed n₀) s := by
-  unfold HStore.closeFillIn; rw [if_neg hsp]; exact withHolesIn_mainEq _ hsp _
+  unfold HStore.closeFillIn; rw [ite_eq_right hsp]; exact withHolesIn_mainEq _ hsp _
 
 theorem commitStoreIn_main' (m : Nat → List Space) {sp : Space} (hsp : sp = Space.main) (ch : Bool) (s : HStore)
     (page gone answer : List Nat) (closed : Nat × Nat) (n₀ : Nat) :
@@ -2185,7 +2185,7 @@ theorem HInv.perform {w : HistoryWorld} (hi : HInv w) (e : History.Effect Token)
         dsimp only at his hsp hns hin ⊢
         simp only [PageRec.justified] at hin ⊢
         have hnot : i ∉ r.ids := fun hm => (ok.ids i hm).elim hns (fun h => (hi.deletedOff _ _ h).2.1 his)
-        simp [List.mem_filter, his, hsp, hin, hnot])
+        simp [List.mem_filter, his, hsp, hnot])
       exact h1.congr rfl rfl rfl rfl rfl rfl
     · exact hi.congr rfl rfl rfl rfl rfl rfl
   | confirm t entry batch content =>
@@ -2355,14 +2355,14 @@ theorem HInv.newMessage {w w' : HistoryWorld} (hi : HInv w) {peer : Nat} {c : HC
   have hmem' : ∀ c' ∈ w'.chats, ∃ d ∈ w.chats, c'.peer = d.peer ∧ c'.reconciles = d.reconciles := by
     intro c' h; rw [hchats] at h
     obtain ⟨d, hd, rfl⟩ := List.mem_map.mp h
-    exact ⟨d, hd, hg d, by simp only [g, newMsgChat]; split <;> rfl⟩
+    exact ⟨d, hd, hg d, by simp only [newMsgChat]; split <;> rfl⟩
   have hfresh := fun p i (h : i ∈ w.serverIds p) => ((hi.serverIds p).2 i h).2
   refine { nodup := hnd, nextPos := by omega, sorted := ?_, pos := ?_, fresh := ?_, storedFresh := ?_,
            deletedOff := ?_, agrees := ?_, ghosts := ?_, records := ?_, stale := ?_ }
   · intro c' h
     rw [hchats] at h
     obtain ⟨d, hd, rfl⟩ := List.mem_map.mp h
-    simp only [g, newMsgChat]
+    simp only [newMsgChat]
     split
     · rename_i hdp
       have := chat_unique hi.nodup hc hd (by simpa using hdp); subst this
@@ -2372,7 +2372,7 @@ theorem HInv.newMessage {w w' : HistoryWorld} (hi : HInv w) {peer : Nat} {c : HC
   · intro c' h i hi'
     rw [hchats] at h
     obtain ⟨d, hd, rfl⟩ := List.mem_map.mp h
-    simp only [g, newMsgChat] at hi'
+    simp only [newMsgChat] at hi'
     split at hi'
     · rename_i hdp
       have := chat_unique hi.nodup hc hd (by simpa using hdp); subst this
@@ -2383,7 +2383,7 @@ theorem HInv.newMessage {w w' : HistoryWorld} (hi : HInv w) {peer : Nat} {c : HC
   · intro c' h i hi'
     rw [hchats] at h
     obtain ⟨d, hd, rfl⟩ := List.mem_map.mp h
-    simp only [g, newMsgChat] at hi'
+    simp only [newMsgChat] at hi'
     rw [hnext]
     split at hi'
     · rename_i hdp
@@ -2529,7 +2529,7 @@ theorem HInv.delete {w w' : HistoryWorld} (hi : HInv w) {peer id : Nat} (hid : i
   have hmem' : ∀ c' ∈ w'.chats, ∃ d ∈ w.chats, c'.peer = d.peer ∧ c'.reconciles = d.reconciles := by
     intro c' h; rw [hchats] at h
     obtain ⟨d, hd, rfl⟩ := List.mem_map.mp h
-    exact ⟨d, hd, hg d, by simp only [g, delChat]; split <;> rfl⟩
+    exact ⟨d, hd, hg d, by simp only [delChat]; split <;> rfl⟩
   have hsub : ∀ c' ∈ w'.chats, ∀ i ∈ c'.server, ∃ d ∈ w.chats, i ∈ d.server := by
     intro c' h i hi'
     rw [hchats] at h
@@ -2696,7 +2696,7 @@ theorem HInv.gap {w w' : HistoryWorld} (hi : HInv w) (hgo : GapsOk w) {peer lo h
   have hmem' : ∀ c' ∈ w'.chats, ∃ d ∈ w.chats, c'.peer = d.peer ∧ c'.reconciles = d.reconciles := by
     intro c' h; rw [hchats] at h
     obtain ⟨d, hd, rfl⟩ := List.mem_map.mp h
-    exact ⟨d, hd, hg d, by simp only [g, gapChat]; split <;> rfl⟩
+    exact ⟨d, hd, hg d, by simp only [gapChat]; split <;> rfl⟩
   have hsub : ∀ c' ∈ w'.chats, ∀ i ∈ c'.server, ∃ d ∈ w.chats, i ∈ d.server := by
     intro c' h i hi''
     rw [hchats] at h
@@ -2923,13 +2923,13 @@ theorem HInv.missed {w w' : HistoryWorld} (hi : HInv w) {peer : Nat} {c : HChat}
   have hmem' : ∀ c' ∈ w'.chats, ∃ d ∈ w.chats, c'.peer = d.peer ∧ c'.reconciles = d.reconciles := by
     intro c' h; rw [hchats] at h
     obtain ⟨d, hd, rfl⟩ := List.mem_map.mp h
-    exact ⟨d, hd, hg d, by simp only [g, newMsgChat]; split <;> rfl⟩
+    exact ⟨d, hd, hg d, by simp only [newMsgChat]; split <;> rfl⟩
   refine { nodup := hnd, nextPos := by omega, sorted := ?_, pos := ?_, fresh := ?_, storedFresh := ?_,
            deletedOff := ?_, agrees := ?_, ghosts := ?_, records := ?_, stale := ?_ }
   · intro c' h
     rw [hchats] at h
     obtain ⟨d, hd, rfl⟩ := List.mem_map.mp h
-    simp only [g, newMsgChat]
+    simp only [newMsgChat]
     split
     · rename_i hdp
       have := chat_unique hi.nodup hc hd (by simpa using hdp); subst this
@@ -2939,7 +2939,7 @@ theorem HInv.missed {w w' : HistoryWorld} (hi : HInv w) {peer : Nat} {c : HChat}
   · intro c' h i hi'
     rw [hchats] at h
     obtain ⟨d, hd, rfl⟩ := List.mem_map.mp h
-    simp only [g, newMsgChat] at hi'
+    simp only [newMsgChat] at hi'
     split at hi'
     · rename_i hdp
       have := chat_unique hi.nodup hc hd (by simpa using hdp); subst this
@@ -2950,7 +2950,7 @@ theorem HInv.missed {w w' : HistoryWorld} (hi : HInv w) {peer : Nat} {c : HChat}
   · intro c' h i hi'
     rw [hchats] at h
     obtain ⟨d, hd, rfl⟩ := List.mem_map.mp h
-    simp only [g, newMsgChat] at hi'
+    simp only [newMsgChat] at hi'
     rw [hnext]
     split at hi'
     · rename_i hdp
@@ -3929,19 +3929,19 @@ theorem clearAboveIf_hole_mono {s t : HStore} (hm : ∀ i, s.hole i → t.hole i
     (x i : Nat) (h : (s.clearAboveIf c x).hole i) : (t.clearAboveIf c x).hole i := by
   unfold HStore.clearAboveIf at h ⊢
   cases c with
-  | false => rw [if_neg Bool.false_ne_true] at h ⊢; exact hm i h
+  | false => rw [ite_eq_right Bool.false_ne_true] at h ⊢; exact hm i h
   | true =>
-    rw [if_pos rfl] at h ⊢
+    rw [ite_eq_left rfl] at h ⊢
     unfold HStore.clearAbove at h ⊢
     rw [hst] at h
     split at h
     · rename_i hall
-      rw [if_pos hall]
+      rw [ite_eq_left hall]
       simp only [HStore.hole] at h ⊢
       obtain ⟨h1, h2⟩ := (inHole_subtract _ _ _ i).mp h
       exact (inHole_subtract _ _ _ i).mpr ⟨hm i h1, h2⟩
     · rename_i hall
-      rw [if_neg hall]; exact hm i h
+      rw [ite_eq_right hall]; exact hm i h
 
 /-- The too-long store's holes: its base's, but for those its top's clear took (phase C2's H1). -/
 theorem tooLongStore_hole_sub {s : HStore} {server : List Nat} {i : Nat} (h : (tooLongStore s server).hole i) :
@@ -4009,22 +4009,22 @@ theorem HInv.clearAboveAt {w W' : HistoryWorld} {p : Nat} {s0 : HStore}
       if q = p then s else w.store q := fun s q => store_setStore w p q s
   refine hi.reshape rfl rfl rfl rfl rfl (fun q i h => ?_) (fun q i h => Or.inl ?_) (fun q => ?_) (fun q i h => Or.inl ?_) ?_
   · rw [hst] at h ⊢; by_cases hq : q = p
-    · rw [if_pos hq] at h ⊢; rw [clearAboveIf_stored]; exact h
-    · rw [if_neg hq] at h ⊢; exact h
+    · rw [ite_eq_left hq] at h ⊢; rw [clearAboveIf_stored]; exact h
+    · rw [ite_eq_right hq] at h ⊢; exact h
   · rw [hst] at h ⊢; by_cases hq : q = p
-    · rw [if_pos hq] at h ⊢; rw [clearAboveIf_stored] at h; exact h
-    · rw [if_neg hq] at h ⊢; exact h
+    · rw [ite_eq_left hq] at h ⊢; rw [clearAboveIf_stored] at h; exact h
+    · rw [ite_eq_right hq] at h ⊢; exact h
   · rw [hst, hst]; by_cases hq : q = p
-    · rw [if_pos hq, if_pos hq, clearAboveIf_unverified]
-    · rw [if_neg hq, if_neg hq]
+    · rw [ite_eq_left hq, ite_eq_left hq, clearAboveIf_unverified]
+    · rw [ite_eq_right hq, ite_eq_right hq]
   · rw [hst] at h ⊢; by_cases hq : q = p
-    · rw [if_pos hq] at h ⊢; rw [clearAboveIf_behind]; exact h
-    · rw [if_neg hq] at h ⊢; exact h
+    · rw [ite_eq_left hq] at h ⊢; rw [clearAboveIf_behind]; exact h
+    · rw [ite_eq_right hq] at h ⊢; exact h
   · intro d hd i hh hu hb
     have hag := hi.agrees d hd i
     rw [hst] at hh hu hb hag ⊢
     by_cases hdp : d.peer = p
-    · rw [if_pos hdp] at hh hu hb hag ⊢
+    · rw [ite_eq_left hdp] at hh hu hb hag ⊢
       rw [clearAboveIf_unverified] at hu; rw [clearAboveIf_behind] at hb; rw [clearAboveIf_stored]
       by_cases hs0 : s0.hole i
       · have hk : ¬ (i < x ∨ ∃ j ∈ s0.stored, x < j) := fun hk => hh (clearAboveIf_hole_keep hs0 hk)
@@ -4037,7 +4037,7 @@ theorem HInv.clearAboveAt {w W' : HistoryWorld} {p : Nat} {s0 : HStore}
         · have hix : i = x := Nat.le_antisymm hle (Nat.not_lt.mp fun hlt => hk (Or.inl hlt))
           subst hix; rw [← hds]; exact hx.symm
       · exact hag hs0 hu hb
-    · rw [if_neg hdp] at hh hu hb hag ⊢; exact hag hh hu hb
+    · rw [ite_eq_right hdp] at hh hu hb hag ⊢; exact hag hh hu hb
 
 /-- A channel's too-long answer (F-1) keeps the invariant: `HInv.tooLong0`'s store, then its top's clear (H1), which
 takes no hole from an id the server has: the server's newest is the answer's top, stored by it. -/
@@ -4098,7 +4098,7 @@ theorem dialogTopMain_facts (s : HStore) (cf : Bool) (top : Nat) :
     · exact h
     · simp only [HStore.hole, HStore.storeOut] at h ⊢; exact (inHole_append_uncovered _ _ _ i).mpr (Or.inl h)
   have f1r : top ∉ s.stored → ∀ i, s.anchor + 1 ≤ i → i ≤ top - 1 → B1.hole i := fun hn i h1 h2 => by
-    rw [← hB1, if_neg (by simpa using hn)]
+    rw [← hB1, ite_eq_right (by simpa using hn)]
     simp only [HStore.hole, HStore.storeOut]
     exact (inHole_append_uncovered _ _ _ i).mpr (Or.inr ⟨h1, h2⟩)
   generalize hB2 : B1.clearAboveIf (s.clearsAbove top) top = B2
@@ -5345,10 +5345,10 @@ theorem HInv.next {w w' : HistoryWorld} (hi : HInv w) (hgo : GapsOk w) (hao : An
     obtain ⟨⟨token, content, peer, batch⟩, _, rfl⟩ := h
     cases hr : content.bind w.record? with
     | none =>
-      simp only [hr]
+      simp only
       exact hi.congr rfl rfl rfl rfl rfl rfl
     | some r =>
-      simp only [hr, Option.map_some, Option.getD_some]
+      simp only [Option.map_some, Option.getD_some]
       obtain ⟨hrm, _⟩ := record?_mem (Option.bind_eq_some_iff.mp hr |>.choose_spec.2)
       have h1 := hi.setRecord { r with batch, gone := some (batch.filter fun id => !(w.serverIds r.entry.key.peer).contains id && (w.store r.entry.key.peer).stored.contains id), found := some (batch.filter fun id => (w.serverIds r.entry.key.peer).contains id) } ((hi.stale r hrm).same rfl rfl rfl rfl rfl) (by
         intro hg
@@ -5625,9 +5625,9 @@ theorem GapsOk.next {w w' : HistoryWorld} (h : GapsOk w) {c : HChoice} (hn : w.n
     simp only [HistoryWorld.next, Option.map_eq_some_iff] at hn
     obtain ⟨⟨token, content, peer, batch⟩, _, rfl⟩ := hn
     cases hr : content.bind w.record? with
-    | none => simp only [hr]; exact h.of (Nat.le_refl _) same fun q hq => Or.inl hq
+    | none => simp only; exact h.of (Nat.le_refl _) same fun q hq => Or.inl hq
     | some r =>
-      simp only [hr]
+      simp only
       obtain ⟨hrm, _⟩ := record?_mem (Option.bind_eq_some_iff.mp hr |>.choose_spec.2)
       exact h.of (Nat.le_refl _) (setRecord_gaps hrm rfl) fun q hq => Or.inl hq
   | confirmFail i =>
@@ -5786,7 +5786,7 @@ theorem setRecord_facts {w : HistoryWorld} {r r' : PageRec} (hr : r ∈ w.answer
   · exact ⟨q, hq, rfl, rfl, rfl, rfl⟩
 
 /-- The server ids after a new id in `peer`'s chat (`newMsgChat`). -/
-theorem serverIds_newMsg {w w' : HistoryWorld} (hi : HInv w) {peer : Nat} {c : HChat} (hc : w.chat? peer = some c)
+theorem serverIds_newMsg {w w' : HistoryWorld} (_hi : HInv w) {peer : Nat} {c : HChat} (hc : w.chat? peer = some c)
     (hchats : w'.chats = w.chats.map (newMsgChat c peer w.nextId)) (q i : Nat) :
     i ∈ w'.serverIds q ↔ i ∈ w.serverIds q ∨ (q = peer ∧ i = w.nextId) := by
   obtain ⟨_, hcp⟩ := chat?_mem hc
@@ -6719,10 +6719,10 @@ theorem ChatOk.inOrderOwing {c c' : HChat} {s : HStore} {xs R : List Nat} {lo hi
     rcases hi' with hi' | hi'
     · rcases Option.eq_none_or_eq_some s.synced with hsy | ⟨a, hsy⟩
       · rcases hghost0 hsy i hi' hns with h' | h'
-        · exact Or.inl (by simp [deliverInOrder_unverified, t]; exact h')
+        · exact Or.inl (by simp [deliverInOrder_unverified]; exact h')
         · exact Or.inr (by omega)
       · rcases hok.ghosts a hsy i hi' (fun h' => hns (hS i h')) with h' | h'
-        · exact Or.inl (by simp [deliverInOrder_unverified, t]; exact h')
+        · exact Or.inl (by simp [deliverInOrder_unverified]; exact h')
         · exact Or.inr (by simp [HStore.anchor, hsy]; omega)
     · exact absurd (hxs i hi') hns
 
@@ -6983,7 +6983,7 @@ theorem AnchorOk.inOrderNew {w w' : HistoryWorld} (hi : HInv w) (hm : HMatch w')
       · simp only [hp, ite_true, raised_stored, raised_behind]
         rcases h.after r hr hgr i hi'' hle with h' | h'
         · exact Or.inl ((hXs i).mpr (Or.inl (by rw [hp] at h'; exact h')))
-        · rw [hp] at h'; simp [s, hbe] at h'
+        · rw [hp] at h'; simp [hbe] at h'
       · simp only [hp, ite_false]; exact h.after r hr hgr i hi'' hle
     · simp only [hp, ite_true, raised_stored]
       exact Or.inl ((hXs _).mpr (Or.inr rfl))
@@ -7374,7 +7374,7 @@ theorem keptBelowNewer_mem {S : HStore} {ids : List Nat} {closed : Nat × Nat} {
   generalize (listMax ids).getD (closed.1 - 1) = t at h2 ⊢
   generalize S.proven = n at h5 ⊢
   simp only
-  rw [if_pos (by simp only [Bool.and_eq_true, decide_eq_true_eq]; omega)]
+  rw [ite_eq_left (by simp only [Bool.and_eq_true, decide_eq_true_eq]; omega)]
   exact ⟨_, _, rfl, by omega, by omega⟩
 
 /-- On a confirming chat, a fresh main commit's closed range holds no stored id the server lacks that is not unverified
@@ -7754,8 +7754,8 @@ theorem fillToTop_main (w : HistoryWorld) {r : PageRec} (hsp : r.entry.sp = Spac
 /-- A page sent before a gap, written under `staleCloseOk` (a channel's, closing below the next id at its answer): its
 page stored and unverified, the close (over ids that existed at the answer, all in the page or stored), the fill-to-top
 raise to its page, the derived anchor. -/
-theorem AnchorOk.commitStale {w w' : HistoryWorld} (hi : HInv w) (hgo : GapsOk w) (h : AnchorOk w) {r : PageRec}
-    (hrm : r ∈ w.answered) (hgap : r.gaps ≠ w.gaps) {closed : Nat × Nat} (hok : w.staleCloseOk r closed = true) (hsp : r.entry.sp = Space.main)
+theorem AnchorOk.commitStale {w w' : HistoryWorld} (hi : HInv w) (_hgo : GapsOk w) (h : AnchorOk w) {r : PageRec}
+    (hrm : r ∈ w.answered) (_hgap : r.gaps ≠ w.gaps) {closed : Nat × Nat} (hok : w.staleCloseOk r closed = true) (hsp : r.entry.sp = Space.main)
     (hm : HMatch w')
     (hchats : w'.chats = w.chats) (hnext : w'.nextId = w.nextId) (hsent : w'.sentNewest = w.sentNewest)
     (hgaps : w'.gaps = w.gaps) (hans : w'.answered = w.answered.filter (·.token != r.token))
@@ -8323,7 +8323,7 @@ theorem storePageIn_other_eq (s : HStore) (m : Nat → List Space) {sp : Space} 
     (closed : Nat × Nat) : ∃ L, s.storePageIn m sp page closed =
       ((({ s with stored := s.stored ++ page.filter fun i => !s.stored.contains i } : HStore).fillOthers m sp
         (page.filter fun i => !s.stored.contains i) s.anchor closed).withHolesIn sp L).raised :=
-  ⟨_, by unfold HStore.storePageIn; rw [if_neg hsp]⟩
+  ⟨_, by unfold HStore.storePageIn; rw [ite_eq_right hsp]⟩
 
 theorem ChatOk.storePageOther {c : HChat} {s : HStore} {m : Nat → List Space} {sp : Space} (hsp : sp ≠ Space.main)
     {page : List Nat} {closed : Nat × Nat} {U : List Nat} (hok : ChatOk c s)
@@ -8398,7 +8398,7 @@ theorem storePageIn_other_anchor_lt (s : HStore) (m : Nat → List Space) {sp : 
 
 /-- A store written off the main history's close (a thread's or a tag's fill): the anchor facts from its chat's
 `ChatOk` before the final derived anchor, the records untouched but dropped. -/
-theorem AnchorOk.writeOther {w W' : HistoryWorld} (hi : HInv w) (h : AnchorOk w) {peer : Nat} {X : HStore}
+theorem AnchorOk.writeOther {w W' : HistoryWorld} (_hi : HInv w) (h : AnchorOk w) {peer : Nat} {X : HStore}
     (hm : HMatch W') (hchats : W'.chats = w.chats) (hnext : W'.nextId = w.nextId)
     (hsentW : W'.sentNewest = w.sentNewest) (hgaps : W'.gaps = w.gaps) (hans : ∀ q ∈ W'.answered, q ∈ w.answered)
     (hstores : W'.stores = (w.setStore peer X.raised).stores)
@@ -9828,9 +9828,9 @@ theorem AnchorOk.next {w w' : HistoryWorld} (hi : HInv w) (hgo : GapsOk w) (h : 
     simp only [HistoryWorld.next, Option.map_eq_some_iff] at hn
     obtain ⟨⟨token, content, peer, batch⟩, _, rfl⟩ := hn
     cases hr : content.bind w.record? with
-    | none => simp only [hr]; exact same rfl rfl rfl rfl rfl rfl
+    | none => simp only; exact same rfl rfl rfl rfl rfl rfl
     | some r =>
-      simp only [hr]
+      simp only
       obtain ⟨hrm, _⟩ := record?_mem (Option.bind_eq_some_iff.mp hr |>.choose_spec.2)
       exact h.keep rfl rfl rfl h.sent (setRecord_facts hrm rfl rfl rfl rfl) rfl
   | confirmFail i =>
@@ -10113,10 +10113,10 @@ theorem missedWorld_succ {w : HistoryWorld} {peer : Nat} {c : HChat} (hc : w.cha
   simp only [HistoryWorld.next, missedWorld_chat hc, Option.bind_some, hn, htop, decide_true, ite_true,
     missedWorld_store]
   cases w
-  simp only [missedWorld, HistoryWorld.setStore, HistoryWorld.store, List.find?_cons, beq_self_eq_true, Option.map_some,
-    Option.getD_some, List.map_map, List.filter_cons, bne_self_eq_false, Bool.false_eq_true, ite_false,
+  simp only [missedWorld, HistoryWorld.setStore, HistoryWorld.store,
+    List.map_map, List.filter_cons, bne_self_eq_false, Bool.false_eq_true, ite_false,
     List.filter_filter, Bool.and_self, List.range'_concat, Nat.one_mul, List.append_assoc, Nat.add_assoc,
-    Option.some.injEq, HistoryWorld.mk.injEq, true_and, and_true]
+    Option.some.injEq, HistoryWorld.mk.injEq, and_true]
   apply List.map_congr_left
   intro d _
   simp only [Function.comp]

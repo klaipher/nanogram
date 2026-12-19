@@ -281,7 +281,7 @@ theorem liveR_next {s : State H} (hs : Live s) {id : ChannelId} {c : Channel H} 
 
 theorem filter_set (l : List (ChannelId × Channel H)) (id : ChannelId) (a : Channel H) :
     ((id, a) :: l.filter (·.1 != id)).filter (·.1 != id) = l.filter (·.1 != id) := by
-  simp [List.filter_cons, List.filter_filter]
+  simp [List.filter_filter]
 
 theorem set_set (s : State H) (id : ChannelId) (a b : Channel H) : (s.set id a).set id b = s.set id b := by
   simp only [State.set]; rw [filter_set]
@@ -292,7 +292,7 @@ theorem set_with_set (s : State H) (id : ChannelId) (a b : Channel H) (n : Nat) 
 
 theorem run_set (s : State H) (id : ChannelId) (a c : Channel H) (r : Token → Running) (e : Token → Effect H) :
     (s.set id a).run id c r e = s.run id c r e := by
-  simp [State.run, State.set, State.token, List.filter_cons, List.filter_filter]
+  simp [State.run, State.set, State.token, List.filter_filter]
 
 theorem settle_set (s : State H) (id : ChannelId) (a : Channel H) :
     (s.set id a).settle id = { (s.settle id) with state := (s.settle id).state.set id a } := by
@@ -304,10 +304,10 @@ theorem viewTimer_set (s : State H) (id : ChannelId) (a c : Channel H) (m : Nat)
   unfold State.viewTimer
   split
   · rename_i h
-    rw [if_pos (by simpa [State.set] using h)]
-    simp [State.set, State.token, List.filter_cons, List.filter_filter]
+    rw [ite_eq_left (by simpa [State.set] using h)]
+    simp [State.set, State.token, List.filter_filter]
   · rename_i h
-    rw [if_neg (by simpa [State.set] using h), set_set]
+    rw [ite_eq_right (by simpa [State.set] using h), set_set]
 
 theorem pollOrWait_set (s : State H) (id : ChannelId) (a c : Channel H) :
     (s.set id a).pollOrWait id c = s.pollOrWait id c := by
@@ -349,7 +349,7 @@ theorem liveR_exclude {s : State H} (hs : Live s) {id : ChannelId} {c : Channel 
     LiveR s (s.exclude id c) :=
   liveR_next hs (fun t ht => by simp [Channel.awaits] at ht) (fun r h => by simp at h) hr
 
-theorem liveR_idle {s : State H} (hs : Live s) {id : ChannelId} {c : Channel H}
+theorem liveR_idle {s : State H} (_hs : Live s) {id : ChannelId} {c : Channel H}
     (hv : ∀ t, c.viewTimer = some t → (s.get id).awaits t = true) (hidle : c.running = none) : Inh s id c := by
   intro t ht
   simp only [Channel.awaits, hidle, Option.map_none, Option.getD_none, Bool.false_or, beq_iff_eq] at ht
@@ -489,7 +489,7 @@ theorem liveR_onResetAsked {s : State H} (hs : Live s) (ids : List ChannelId) (f
   by_cases hb : (fromAccount && (s.accountAsked ++ (if fromAccount then ids.eraseDups.filter (fun id => !(s.get id).excluded)
       else [])).eraseDups.isEmpty) = true
   · simp only [hb, ↓reduceIte]; exact hpush _ _ (hfold _ _ (h0 _))
-  · simp only [hb, ↓reduceIte]; exact hfold _ _ (h0 _)
+  · simp only [hb]; exact hfold _ _ (h0 _)
 
 theorem liveR_step {s : State H} (hs : Live s) (i : Input H)
     (hreach : ∀ group source, i = .pushed group source → group.reach = true) : LiveR s (s.step i) := by

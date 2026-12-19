@@ -1163,7 +1163,7 @@ theorem difference_not_too_long (limits : Limits) (p x : Nat) : s.difference lim
   · simp only [Bool.false_eq_true, ↓reduceIte]
     split <;> simp
 
-theorem mutate_extends (h : ServerReachable shape s) (m : Mutation) :
+theorem mutate_extends (_h : ServerReachable shape s) (m : Mutation) :
     ∃ more, (s.mutate m).1.accountLog = s.accountLog ++ more :=
   ⟨_, mutate_log m⟩
 

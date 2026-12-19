@@ -20,7 +20,7 @@ theorem lookup_filter_ne' {l : List (ChannelId × Channel H)} {id x : ChannelId}
     by_cases hk : k = id
     · subst hk
       have hne : (x == k) = false := by simpa using h
-      simp [List.filter_cons, List.lookup, hne, ih]
+      simp [List.lookup, hne, ih]
     · have hkx : (k != id) = true := by simpa using hk
       simp only [List.filter_cons, hkx, ↓reduceIte, List.lookup]
       split <;> simp_all
@@ -159,7 +159,7 @@ theorem watch_onResetAsked (s : State H) (ids : List ChannelId) (fromAccount : B
       (if fromAccount then ids.eraseDups.filter (fun id => !(s.get id).excluded) else [])).eraseDups } : State H))
       ⟨rfl, fun _ => rfl⟩
     exact ⟨this.1, this.2⟩
-  · simp only [hb, ↓reduceIte]
+  · simp only [hb]
     exact hfold _ _ ⟨rfl, fun _ => rfl⟩
 
 /-- Only a view's watch or unwatch changes what a channel counts. -/
@@ -230,7 +230,7 @@ theorem watch_watched (s : State H) (hp : s.policy.kind = .mainApp) (id : Channe
         (s.get x).watchers + if x = id then 1 else 0 := by
     intro c' n hc' x; rw [get_set]; split
     · rename_i h; subst h; simp [hc']
-    · rename_i h; simp only [h, ↓reduceIte, Nat.add_zero]; rfl
+    · rename_i h; simp only [Nat.add_zero]; rfl
   split
   · unfold State.viewTimer; split
     · exact ⟨rfl, key _ _ rfl⟩
@@ -246,6 +246,6 @@ theorem watch_unwatched (s : State H) (hp : s.policy.kind = .mainApp) (id : Chan
   refine ⟨rfl, fun x => ?_⟩
   rw [get_set]; split
   · rename_i h; subst h; simp
-  · rename_i h; simp [h]
+  · rename_i h; simp
 
 end SyncCore.Channels

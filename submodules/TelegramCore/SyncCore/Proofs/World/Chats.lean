@@ -69,7 +69,7 @@ theorem chatPreserving_filter (l : List ChatState) (c : Peer) (ids : List Nat) :
   · exact ⟨x, hx, rfl, rfl⟩
 
 theorem chatPreserving_replace {s : Server} (h : ChatsTrue s) {c : Peer} {st0 : ChatState} {message : Message} {id : Nat}
-    (hchat : s.chat? c = some st0) (hc : c.isChannel = false) (hm0 : message ∈ st0.messages) (hid : message.id = id) (r : Message)
+    (hchat : s.chat? c = some st0) (hc : c.isChannel = false) (hm0 : message ∈ st0.messages) (_hid : message.id = id) (r : Message)
     (hr : r.id = id) (hrc : r.chat = message.chat) :
     ChatPreserving s.chats (s.chats.map fun st => if st.peer == c then replaceIn id r st else st) := by
   obtain ⟨hst0, hpeer0⟩ := chat?_spec hchat hc
@@ -83,7 +83,7 @@ theorem chatPreserving_replace {s : Server} (h : ChatsTrue s) {c : Peer} {st0 : 
     refine ⟨m, hm, ?_⟩
     by_cases hmid : m.id = id
     · simp only [hmid, beq_self_eq_true, ↓reduceIte]
-      refine ⟨by simp [hr, hmid], ?_⟩
+      refine ⟨by simp [hr], ?_⟩
       rw [hrc, (h st0 hst0 message hm0).1, (h st hst m hm).1, hp, hpeer0]
     · simp [hmid]
   · have : (st.peer == c) = false := by simpa using hp
@@ -244,7 +244,7 @@ theorem logChats_addMessage {shape : Shape} {s : Server} (g : Good shape s) (hct
   simp only [LogEntry.message?, Option.some.injEq] at hmsg; subst hmsg
   exact creationChat_held hnext (held_addMessage hchat hc a o)
 
-theorem delete_entry_no_message {shape : Shape} {s : Server} (g : Good shape s) (c : Peer) (hc : c.isChannel = false)
+theorem delete_entry_no_message {shape : Shape} {s : Server} (_g : Good shape s) (c : Peer) (hc : c.isChannel = false)
     (ids : Array Nat) :
     ∀ e ∈ (s.delete c ids).2.toList, ∀ m, LogEntry.message? e = some m → False := by
   intro e he m hm
@@ -393,7 +393,7 @@ theorem mutate_entries_held {shape : Shape} {s : Server} (g : Good shape s) (m :
     split at he
     · simp at he
     · rename_i hn
-      rw [if_neg hn]
+      rw [ite_eq_right hn]
       cases hchat : s.chat? c with
       | none => simp [hchat] at hn
       | some st0 => exact addCase hchat hc _ _ he
@@ -405,18 +405,18 @@ theorem mutate_entries_held {shape : Shape} {s : Server} (g : Good shape s) (m :
     split at he
     · simp at he
     · rename_i hn
-      rw [if_neg hn]
+      rw [ite_eq_right hn]
       cases hchat : s.chat? c with
       | none => simp [hchat] at hn
       | some st0 =>
         split at he
         · rename_i hb
-          rw [if_pos hb]
+          rw [ite_eq_left hb]
           unfold Server.receive at he ⊢
           simp only [hchat, Option.isNone_some, Bool.false_eq_true, ↓reduceIte] at he ⊢
           exact addCase hchat hc _ _ he
         · rename_i hb
-          rw [if_neg hb]
+          rw [ite_eq_right hb]
           exact addCase hchat hc _ _ he
   | edit c id =>
     have hc : c.isChannel = false := hcm c rfl
@@ -598,7 +598,7 @@ def ClearedTrue (s : Server) : Prop :=
 theorem clearedTrue_acctSame {s s' : Server} (h : ClearedTrue s) (hs : AcctSame s s') : ClearedTrue s' := by
   unfold ClearedTrue at *; rw [hs.chats, hs.log]; exact h
 
-theorem clearedTrue_mutate {shape : Shape} {s : Server} (g : Good shape s) (hct : ChatsTrue s) (h : ClearedTrue s)
+theorem clearedTrue_mutate {shape : Shape} {s : Server} (_g : Good shape s) (hct : ChatsTrue s) (h : ClearedTrue s)
     (m : Mutation) : ClearedTrue (s.mutate m).1 := by
   have hlog := mutate_log (s := s) m
   -- every chat keeps its cleared top, or loses it, or (a clear) takes its last message's id

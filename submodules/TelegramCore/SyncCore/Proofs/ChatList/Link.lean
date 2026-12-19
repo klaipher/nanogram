@@ -72,7 +72,7 @@ theorem next_core_isSome {w w' : World} {c : Choice} (h : w.next c = some w') (h
     (try simp only [Option.map_eq_some_iff, Option.some.injEq] at h) <;> (try obtain ⟨_, _, h⟩ := h) <;>
     (try subst h) <;> (try contradiction))
   all_goals simp [mutated_core, feed_core_isSome, chFeed_core, chPerform_isSome, extFeed_core, extPerform_core,
-    World.extKilled, Proofs.chFeed_fold_core, Proofs.perform_core]
+    World.extKilled, Proofs.perform_core]
 
 /-- Every M3 step but a first launch's write leaves whether the store has a state (M8a): a commit writes a state only
 over one (`commit_isSome`), the account reset's write keeps it (`accountResetWrite_isSome`), nothing else writes it. -/
@@ -571,7 +571,7 @@ theorem unpinned_included_length {ds : List ClDialog} (hwf : ClDialog.wellFormed
   omega
 
 /-- An unpinned chat left out: fewer unpinned inclusions than unpinned chats. -/
-theorem unpinned_included_lt {ds : List ClDialog} (hwf : ClDialog.wellFormed ds) {P : List Nat}
+theorem unpinned_included_lt {ds : List ClDialog} (_hwf : ClDialog.wellFormed ds) {P : List Nat}
     {s : ChatListStore} (hn : s.included.Nodup) (hsub : ∀ p ∈ s.included, p ∈ ds.map (·.peer)) {r : ClDialog}
     (hrm : r ∈ ds) (hrp : P.contains r.peer = false) (hrn : r.peer ∉ s.included) :
     (unpinnedIn P s.included).length < (unpinnedOf P ds).length := by
@@ -609,7 +609,7 @@ theorem mem_writePinned_of (s : ChatListStore) (h : ChatList.HoleIndex) (page : 
 theorem mem_writePinned_top (s : ChatListStore) (h : ChatList.HoleIndex) (page : Page) (P : List Nat)
     (htop : h = ChatList.topIndex) {q : Nat} (hq : q ∈ P) : q ∈ (s.writePinned h page P).included := by
   unfold ChatListStore.writePinned
-  rw [if_pos (by simp [htop])]
+  rw [ite_eq_left (by simp [htop])]
   by_cases hin : (s.write h page).included.contains q = true
   · exact List.mem_append_right _ (List.contains_iff_mem.mp hin)
   · exact List.mem_append_left _ (List.mem_filter.mpr ⟨hq, by simpa using hin⟩)

@@ -258,13 +258,13 @@ theorem accountResetWrite_state {store : Store} (hst : store.state.isSome) (tops
     (store.accountResetWrite tops P).pts = (if P < store.pts then store.pts else P) := by
   obtain ⟨s0, hs0⟩ := Option.isSome_iff_exists.mp hst
   by_cases hpast : P < store.pts
-  · have he : store.accountResetWrite tops P = store.resetPastTo tops := if_pos hpast
-    rw [he, if_pos hpast]
+  · have he : store.accountResetWrite tops P = store.resetPastTo tops := ite_eq_left hpast
+    rw [he, ite_eq_left hpast]
     refine ⟨?_, resetPastTo_pts store tops⟩
     show ((tops.foldl (fun st t => if t.listed then st.putTop t else st) store).state).isSome = true
     rw [topsFold_listed, topsFold_state, hs0]; rfl
-  · have he : store.accountResetWrite tops P = store.resetTo tops P := if_neg hpast
-    rw [he, if_neg hpast]
+  · have he : store.accountResetWrite tops P = store.resetTo tops P := ite_eq_right hpast
+    rw [he, ite_eq_right hpast]
     refine ⟨?_, resetTo_pts hst tops P⟩
     show (store.state.map fun s => { s with pts := P }).isSome = true
     rw [hs0]; rfl
@@ -286,10 +286,10 @@ theorem pts_monotone {w w' : World} (h : Reachable w) (s : Step w w') :
     rw [hpts]; exact .inl (commit_ok hreach inv.store hp).2.2.2.2.1
   · by_cases hpast : x.2.1 < w.store.pts
     · -- Past its answer the write keeps the stored pts (the core path, phase C2).
-      have he' : w.store.accountResetWrite x.2.2 x.2.1 = w.store.resetPastTo x.2.2 := if_pos hpast
+      have he' : w.store.accountResetWrite x.2.2 x.2.1 = w.store.resetPastTo x.2.2 := ite_eq_left hpast
       have hpts : w'.store.pts = (w.store.accountResetWrite x.2.2 x.2.1).pts := by have := congrArg Store.pts he; exact this
       rw [hpts, he', resetPastTo_pts]; exact .inl (Nat.le_refl _)
-    · have he' : w.store.accountResetWrite x.2.2 x.2.1 = w.store.resetTo x.2.2 x.2.1 := if_neg hpast
+    · have he' : w.store.accountResetWrite x.2.2 x.2.1 = w.store.resetTo x.2.2 x.2.1 := ite_eq_right hpast
       rw [he'] at he
       have hpts : w'.store.pts = (w.store.resetTo x.2.2 x.2.1).pts := by have := congrArg Store.pts he; exact this
       exact .inr ⟨x, hx, he, by rw [hpts]; exact resetTo_pts hst _ _⟩
@@ -311,13 +311,13 @@ theorem deletes_only_known {w w' : World} (h : Reachable w) (s : Step w w') (id 
     rw [hm] at after; rw [hs]
     exact .inl ((commit_ok hreach inv.store hp).2.2.2.2.2 id (by rw [before]; rfl) after)
   · by_cases hpast : x.2.1 < w.store.pts
-    · have he' : w.store.accountResetWrite x.2.2 x.2.1 = w.store.resetPastTo x.2.2 := if_pos hpast
+    · have he' : w.store.accountResetWrite x.2.2 x.2.1 = w.store.resetPastTo x.2.2 := ite_eq_left hpast
       have hm : w'.store.message id = (w.store.resetPastTo x.2.2).message id := by
         rw [← he']; have := congrArg (Store.message · id) he; exact this
       obtain ⟨shape', sa, hnd', ha, hs', ⟨more, hmore⟩, _, listed, htops⟩ := inv.resets.answersOk x hx
       rw [hm, htops] at after
       exact .inl (by rw [hs]; exact resetPast_deletes hnd' ha hs' hmore before listed after)
-    have he' : w.store.accountResetWrite x.2.2 x.2.1 = w.store.resetTo x.2.2 x.2.1 := if_neg hpast
+    have he' : w.store.accountResetWrite x.2.2 x.2.1 = w.store.resetTo x.2.2 x.2.1 := ite_eq_right hpast
     rw [he'] at he
     have hm : w'.store.message id = (w.store.resetTo x.2.2 x.2.1).message id := by have := congrArg (Store.message · id) he; exact this
     obtain ⟨shape', sa, hnd', ha, hs', ⟨more, hmore⟩, _, listed, htops⟩ := inv.resets.answersOk x hx

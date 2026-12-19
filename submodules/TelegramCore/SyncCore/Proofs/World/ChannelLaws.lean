@@ -596,7 +596,7 @@ theorem addMessage_channel_entry (s : Server) (id : Nat) (a : Option Nat) (o : B
     | none => rfl
     | some v =>
       have hv : v.id = id := by simpa using List.find?_some hf
-      simp [hv, Function.comp_def]
+      simp [hv]
 
 theorem edit_channel_entry (s : Server) (id m : Nat) (message : Message) (hm : s.message? (.channel id) m = some message) :
     (s.edit (.channel id) m).2 = some ⟨chanPts s id + 1, 1, .edit (editedOf s message)⟩ := by
@@ -610,7 +610,7 @@ theorem edit_channel_entry (s : Server) (id m : Nat) (message : Message) (hm : s
   | none => rfl
   | some v =>
     have hv : v.id = id := by simpa using List.find?_some hf
-    simp [hv, Function.comp_def]
+    simp [hv]
 
 theorem delete_channel_entry (s : Server) (id : Nat) (ids : Array Nat) (hr : deleteRefused s (.channel id) ids = false) :
     (s.delete (.channel id) ids).2 = some ⟨chanPts s id + ids.size, ids.size, .delete (.channel id) ids⟩ := by
@@ -624,7 +624,7 @@ theorem delete_channel_entry (s : Server) (id : Nat) (ids : Array Nat) (hr : del
   | none => rfl
   | some v =>
     have hv : v.id = id := by simpa using List.find?_some hf
-    simp [hv, Function.comp_def]
+    simp [hv]
 
 theorem mem_onChannel {l : List ChannelState} {ch : ChannelState} (hch : ch ∈ l) {cid : Nat} (hid : ch.id = cid)
     (F : ChannelState → ChannelState) : F ch ∈ onChannel cid F l :=
@@ -659,7 +659,7 @@ theorem mutate_channel_entry {s : Server} {m : Mutation} {cid : Nat} (hc : m.cha
       split at he
       · cases he
       · rename_i hn
-        rw [if_neg hn]
+        rw [ite_eq_right hn]
         exact addCase _ _ (Option.isSome_iff_ne_none.mpr (by simpa using hn)) he
     | _ => simp [Mutation.channel?, Mutation.chat?] at hc
   | sendFromOtherDevice c =>
@@ -672,15 +672,15 @@ theorem mutate_channel_entry {s : Server} {m : Mutation} {cid : Nat} (hc : m.cha
       split at he
       · cases he
       · rename_i hn
-        rw [if_neg hn]
+        rw [ite_eq_right hn]
         split at he
         · rename_i hb
-          rw [if_pos hb]
+          rw [ite_eq_left hb]
           unfold Server.receive at he ⊢
-          rw [if_neg hn] at he ⊢
+          rw [ite_eq_right hn] at he ⊢
           exact addCase _ _ (Option.isSome_iff_ne_none.mpr (by simpa using hn)) he
         · rename_i hb
-          rw [if_neg hb]
+          rw [ite_eq_right hb]
           exact addCase _ _ (Option.isSome_iff_ne_none.mpr (by simpa using hn)) he
     | _ => simp [Mutation.channel?, Mutation.chat?] at hc
   | edit c mid =>

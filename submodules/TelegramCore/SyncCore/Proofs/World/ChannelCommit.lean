@@ -113,7 +113,7 @@ theorem cs_message_erase (cs : ChannelStore) (c id c' x : Nat) :
     (cs.erase c id).message c' x = if (c, id) = (c', x) then none else cs.message c' x := by
   unfold ChannelStore.erase ChannelStore.message
   by_cases h : (c, id) = (c', x)
-  · rw [if_pos h]
+  · rw [ite_eq_left h]
     rw [List.find?_eq_none.mpr]; · rfl
     intro p hp
     have := (List.mem_filter.mp hp).2
@@ -121,7 +121,7 @@ theorem cs_message_erase (cs : ChannelStore) (c id c' x : Nat) :
     intro heq
     have : p.1 = (c', x) := by simpa using heq
     exact absurd (h.trans this.symm) (by intro e; exact (by simpa [e] using ‹¬p.1 = (c, id)›))
-  · rw [if_neg h, List.find?_filter]
+  · rw [ite_eq_right h, List.find?_filter]
     congr 2
     funext p
     by_cases hp : p.1 = (c', x)
@@ -139,9 +139,9 @@ theorem cs_message_put (cs : ChannelStore) (c c' x : Nat) (r : MessageRecord Uni
   by_cases h : (c, r.key.id) = (c', x)
   · simp [h]
   · have : ((c, r.key.id) == (c', x)) = false := by simpa using h
-    simp only [this, if_neg h]
+    simp only [this, ite_eq_right h]
     have := cs_message_erase cs c r.key.id c' x
-    rw [if_neg h] at this
+    rw [ite_eq_right h] at this
     exact this
 
 theorem cs_message_eraseAll (ids : List Nat) (c c' x : Nat) :
@@ -303,7 +303,7 @@ theorem push_clause {c : ChannelState} (gc : GoodChan c) {P : Nat} (hPc : P ≤ 
   obtain ⟨hle, hles, hagree, hkept⟩ := done
   refine ⟨hle, hles, ?_, hkept⟩
   have hc := clause_of_agrees hagree id
-  rw [← Array.foldl_toList, update_fold, vstore_message, if_pos rfl] at hc
+  rw [← Array.foldl_toList, update_fold, vstore_message, ite_eq_left rfl] at hc
   exact hc
 
 /-! ### A write with a hole: a too-long answer, a reset, the account reset's channel write -/
@@ -429,7 +429,7 @@ theorem holeWrite_clause {c₀ : ChannelState} (gc : GoodChan c₀) (cs : Channe
         (fun p hp hpx => putVal p hp lm hlmem hpx) _ (.inl ⟨p0, hp0, hp0t⟩)]
       rfl
     · have hgt : t < id := by omega
-      rw [cs_writeHole_message, if_pos (by simpa using hgt)]
+      rw [cs_writeHole_message, ite_eq_left (by simpa using hgt)]
       rw [fold_put_none puts id (fun p hp hpx => by
         obtain ⟨m, hm, rfl⟩ := hput p hp
         have := hmax m hm; simp at hpx; omega)]
@@ -474,14 +474,14 @@ theorem channelGathered (cur : Nat → Option Message) (cid : Nat) (T : List Log
     intro g₁ g₂ h1 h2 h3
     simp only [List.foldl_cons]
     apply ih <;> unfold addD Gathered.add <;> cases hev : e.event with
-      | newMessage m => all_goals (simp only [hev]; cases cur m.id <;> simp [h1, h2, h3])
+      | newMessage m => all_goals (simp only; cases cur m.id <;> simp [h1, h2, h3])
       | edit m =>
-        all_goals (simp only [hev, h1]; split)
+        all_goals (simp only [h1]; split)
         all_goals first
           | (simp [h1, h2, h3]; done)
           | (cases cur m.id <;> simp [h1, h2, h3, Array.map_push, WireUpdate.channelRecord, WireUpdate.record])
       | delete c ids =>
-        all_goals (simp only [hev]; simp [h1, h2, h3, Array.map_push, WireUpdate.channelRecord, WireUpdate.record])
+        all_goals (simp only; simp [h1, h2, h3, Array.map_push, WireUpdate.channelRecord, WireUpdate.record])
 
 theorem find_extend_untouched {c c' : ChannelState} (gc : GoodChan c) (gc' : GoodChan c') {more : List LogEntry}
     (hmore : c'.log = c.log ++ more) {id : Nat} (hun : ∀ x ∈ more, x.touches id = false) : c'.find id = c.find id := by
@@ -581,7 +581,7 @@ theorem difference_clause {c₀ c : ChannelState} (gc₀ : GoodChan c₀) (gc : 
     intro w hw
     have ha := gathered_agreesAtL (lawful_asServer gc₀) (vstore_agrees hw) hT1 hT2
     have hc := clause_of_agrees ha id
-    rw [← Array.foldl_toList, update_fold, ← Array.foldl_toList, put_fold, vstore_message, if_pos rfl] at hc
+    rw [← Array.foldl_toList, update_fold, ← Array.foldl_toList, put_fold, vstore_message, ite_eq_left rfl] at hc
     exact hc
   by_cases hun : ∀ x ∈ more, x.touches id = false
   · have hfind := find_extend_untouched gc₀ gc hmore hun

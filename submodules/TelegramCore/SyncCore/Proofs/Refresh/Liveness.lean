@@ -74,7 +74,7 @@ theorem rx_main_phase {w : RXWorld} (h : RXReachable w) :
   rw [(rxSafe_always h1).link, hm1]; simp [hcore, hst]
 
 /-- The release: the world's word and the machine's hold off. -/
-theorem rx_release {W : RXWorld} (h : RXReachable W) (hc : W.rx.core.isSome = true) :
+theorem rx_release {W : RXWorld} (_h : RXReachable W) (hc : W.rx.core.isSome = true) :
     ∃ W', RXQuiescentRun W W' ∧ W'.main = W.main ∧ W'.rx.core.isSome = true ∧ W'.rx.held = false := by
   have hn : W.rx.next .release = some (({ W.rx with held := false } : RefreshWorld).feed (.held false)) := rfl
   exact ⟨_, rx_qrun1 rfl hn, rfl, by simp only; rw [rx_feed_core_isSome]; exact hc,
@@ -602,10 +602,10 @@ theorem rx_cycle {W : RXWorld} (h : RXReachable W) {s : State} (hc : W.rx.core =
   have h5push : rx5.pushes = [] := by rw [hrx5, (rx_feed_fields _ _).2.2.2.2.2]; exact h2push
   have h5core : rx5.core.isSome = true := by rw [hrx5, rx_feed_core hBc]; rfl
   have h5owed : (rx5.entry e).owed = none := by
-    rw [h5entry, if_pos rfl, h2entry, if_pos rfl]
+    rw [h5entry, ite_eq_left rfl, h2entry, ite_eq_left rfl]
     simp [RxEntryWorld.storeAt, RxEntryWorld.trigger, hsv]
   have h5other : ∀ e', e' ≠ e → (rx5.entry e').owed = (W.rx.entry e').owed := by
-    intro e' hne; rw [h5entry, if_neg hne, h2entry, if_neg hne]
+    intro e' hne; rw [h5entry, ite_eq_right hne, h2entry, ite_eq_right hne]
   -- the run so far
   have r5 : RXQuiescentRun W { W with rx := rx5 } :=
     .step (rx_qstep (W := W) rfl hn1) <| .step (rx_qstep (W := { W with rx := rx1 }) rfl hn2) <|
@@ -743,7 +743,7 @@ theorem RxCovered.move {x y : RxEntryWorld} {v : Nat} (hc : RxCovered x v) (hm :
     rcases hc with ⟨o, h1, h2⟩ | h
     · by_cases hov : o ≤ v'
       · exact .inr (by simp only; omega)
-      · exact .inl ⟨o, by simp only; rw [if_neg (by simp [h1, hov])]; exact h1, h2⟩
+      · exact .inl ⟨o, by simp only; rw [ite_eq_right (by simp [h1, hov])]; exact h1, h2⟩
     · exact .inr (by simp only; omega)
   · exact hc
   · exact .inl ⟨_, rfl, by simp only; omega⟩

@@ -323,7 +323,7 @@ theorem agree_applyPush {w W w' : CounterWorld} {c : CtChat} {p : CtPush} (hm : 
       cases hst : CounterWorld.staleFor c p
       · rfl
       · exfalso; apply hpre
-        unfold CtChat.applyPushPre; rw [if_pos (by simp [hst])]
+        unfold CtChat.applyPushPre; rw [ite_eq_left (by simp [hst])]
         exact mem_excuseAll_ids (List.mem_singleton_self _)
     rw [pushIdx_self (hinv i hi).2.2.1, push_truth_now htruth hev hns]
 
@@ -359,7 +359,7 @@ theorem agree_ack {w w' : CounterWorld} {c : CtChat} {id seq : Nat} (hm : c.MemO
 
 /-- A local read (`changeChat`'s write, its `uncovered` ids excused): the id leaves the members and is pending. -/
 theorem agree_readLocal {w W w' : CounterWorld} {c : CtChat} {id : Nat} {i : CounterIndex} (hm : c.MemOk w)
-    (hi : c.index = some i) (hinv : i.Inv) (hpush : ∀ q ∈ w.pushes, q.key = c.key → q ∈ w'.pushes)
+    (hi : c.index = some i) (_hinv : i.Inv) (hpush : ∀ q ∈ w.pushes, q.key = c.key → q ∈ w'.pushes)
     (hW : ∀ q ∈ W.pushes, q.key = c.key → q ∈ w'.pushes) :
     let c1 : CtChat := { c.withIndex (·.setMember id false) with pendingReads := c.pendingReads ++ [id] }
     let c' : CtChat := { c1 with excused := excuseAll c1.excused (W.uncovered c c1) }
@@ -1188,7 +1188,7 @@ theorem Snap.carry {w w' : CounterWorld} {c c2 : CtChat} {a : Nat} {S : List Nat
       exact Classical.byContradiction fun hn => hx ⟨h, hn⟩
 
 theorem AgreeInv.committed {w : CounterWorld} (h : AgreeInv w) (t : Token) (r : CommitResult) :
-    AgreeInv (w.committed t r) := h.of_chats rfl (fun q hq => hq) (fun a ha => ha)
+    AgreeInv (w.committed t r) := h.of_chats rfl (fun _q hq => hq) (fun _a ha => ha)
 
 /-- A fill's commit from its record's snapshot `S` (its page `S`'s ids in the range): agreement kept. -/
 theorem AgreeInv.commitFill {w : CounterWorld} (h : AgreeInv w) (hk : (w.chats.map (·.key)).Nodup)
@@ -1258,10 +1258,10 @@ theorem AgreeInv.commitRead {w : CounterWorld} (h : AgreeInv w) (hk : (w.chats.m
           dsimp only
           split
           · rename_i hv
-            rcases hci : c.index with _ | i0 <;> simp [CtChat.withIndex, hci, hv]
+            rcases hci : c.index with _ | i0 <;> simp [CtChat.withIndex, hci]
           · rename_i hv
             have hv' : (c.version == some v) = false := by simpa using hv
-            rcases hci : c.index with _ | i0 <;> simp [CtChat.withIndex, hci, hv'])
+            rcases hci : c.index with _ | i0 <;> simp [CtChat.withIndex, hci])
         (fun x hx => by dsimp only; split <;> exact hx) (fun q hq _ => hq) (fun q hq _ => hq)
       exact ⟨hkeep.1, fun _ => hkeep.2 hsv⟩
     · refine ReadRec.update' rfl hr ?_ ?_ ?_ ?_
@@ -1621,7 +1621,7 @@ theorem AgreeInv.next {w w' : CounterWorld} (h : AgreeInv w) (hrows : RowsInv w)
       · rename_i hz
         left
         refine ⟨rfl, ?_⟩
-        simp [hj]
+        simp
       · right
         exact CounterIndex.resetFrom_ver_gt _ _ _ _ _
   | «show» keys =>

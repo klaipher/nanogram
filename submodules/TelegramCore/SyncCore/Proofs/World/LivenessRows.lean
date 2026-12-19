@@ -61,7 +61,7 @@ theorem itemsLen_perform {w : World} {i : Nat} {e : Effect Unit} (he : w.effects
       List.filterMap_nil, Input.item?]
     rw [h2, h1]
     simp only [Effect.item?, Option.isSome_some, ite_true] at hl
-    simp only [List.length_append, List.length_cons, List.length_nil]
+    simp only [List.length_cons, List.length_nil]
     omega
   case firstLaunchCommit t b st =>
     obtain ⟨tops, ps, s', cw, _, heq⟩ :=
@@ -70,12 +70,12 @@ theorem itemsLen_perform {w : World} {i : Nat} {e : Effect Unit} (he : w.effects
     simp only [World.items, List.length_append, List.length_map]
     rw [h2, h1]
     simp only [Effect.item?, Option.isSome_some, ite_true] at hl
-    simp only [List.length_append, List.length_cons, List.length_nil]
+    simp only [List.length_cons, List.length_nil]
     omega
   all_goals simp only [World.performEffect, World.withChannelsOf, World.items, List.length_append, List.length_map, List.filterMap_append,
     List.filterMap_cons, List.filterMap_nil, Input.item?] <;> rw [h2, h1] <;>
     simp only [Effect.item?, Option.isSome_some, Option.isSome_none, ite_true, Bool.false_eq_true, ite_false] at hl <;>
-    (try simp only [List.length_append, List.length_cons, List.length_nil, List.length_map]) <;> omega
+    (try simp only [List.length_cons, List.length_nil]) <;> omega
 
 theorem itemsLen_reply {w : World} {i : Nat} {t : Token} {r : Request} (hr : w.requests[i]? = some (t, r))
     (s' : Server) (a : Answer Unit) :
@@ -236,7 +236,7 @@ theorem linbox_answerBatch {w : World} (B : LInbox w) {i : Nat} {t : Token} {r :
     (hr : w.requests[i]? = some (t, r)) (s' : Server) (st : AccountState) :
     LInbox ({ w with server := s', requests := w.requests.eraseIdx i,
                      firstLaunches := w.firstLaunches ++ [(t, st)] } : World) :=
-  linbox_congr B (Nat.le_of_eq (itemsLen_answerBatch hr _ _)) (fun x hx => hx) (Nat.le_refl _)
+  linbox_congr B (Nat.le_of_eq (itemsLen_answerBatch hr _ _)) (fun _x hx => hx) (Nat.le_refl _)
 
 theorem linbox_fire {w : World} (B : LInbox w) {i : Nat} {t : Token} (ht : w.timers[i]? = some t) :
     LInbox ({ w with timers := w.timers.eraseIdx i, inbox := w.inbox ++ [Input.timerFired t] } : World) :=
@@ -244,7 +244,7 @@ theorem linbox_fire {w : World} (B : LInbox w) {i : Nat} {t : Token} (ht : w.tim
 
 theorem linbox_answerReset {w : World} (B : LInbox w) {i : Nat} {x : Token × Nat} (hx : w.accountResets[i]? = some x)
     (tops : List ResetTop) (s' : Server) (cw : ChannelWorld) : LInbox (answerResetW w i x tops s' cw) :=
-  linbox_congr B (Nat.le_of_eq (itemsLen_answerReset hx _)) (fun x hx => hx) (Nat.le_refl _)
+  linbox_congr B (Nat.le_of_eq (itemsLen_answerReset hx _)) (fun _x hx => hx) (Nat.le_refl _)
 
 /-- The reset's write: its answer is the one item, so no other input waits in the inbox, and the reset's own result is
 the store's state. -/
@@ -272,12 +272,12 @@ theorem linbox_commitReset {w : World} (L : LInv w) (B : LInbox w) {i : Nat} {x 
     -- The write's pts is the reply's, or past its answer the stored one, above it (phase C2).
     have hge : x.2.1 ≤ p.pts := by
       by_cases hpast : x.2.1 < w.store.pts
-      · have he : w.store.accountResetWrite x.2.2 x.2.1 = w.store.resetPastTo x.2.2 := if_pos hpast
+      · have he : w.store.accountResetWrite x.2.2 x.2.1 = w.store.resetPastTo x.2.2 := ite_eq_left hpast
         rw [he] at hp'
         have hpp : (w.store.resetPastTo x.2.2).pts = w.store.pts := resetPastTo_pts _ _
         have := pts_of_state hp'
         omega
-      · have he : w.store.accountResetWrite x.2.2 x.2.1 = w.store.resetTo x.2.2 x.2.1 := if_neg hpast
+      · have he : w.store.accountResetWrite x.2.2 x.2.1 = w.store.resetTo x.2.2 x.2.1 := ite_eq_right hpast
         have hr : (w.store.resetTo x.2.2 x.2.1).state = w.store.state.map fun s => { s with pts := x.2.1 } := rfl
         rw [he, hr] at hp'
         cases hs0 : w.store.state with
@@ -484,7 +484,7 @@ theorem barrierCount_cons (x : Entry Unit) (q : List (Entry Unit)) (hx : x.isBar
 
 theorem barrierCount_append (q : List (Entry Unit)) (x : Entry Unit) (hx : x.isBarrier = false) :
     ((q ++ [x]).filter Entry.isBarrier).length = (q.filter Entry.isBarrier).length := by
-  simp [List.filter_append, List.filter_cons, hx]
+  simp [List.filter_append, hx]
 
 theorem barrierCount_tail (q : List (Entry Unit)) :
     ((q.drop 1).filter Entry.isBarrier).length ≤ (q.filter Entry.isBarrier).length := by
@@ -504,7 +504,7 @@ theorem mem_insertBefore_of {entry x : Entry Unit} : ∀ {q : List (Entry Unit)}
 
 theorem barrierCount_insertBefore (entry : Entry Unit) (he : entry.isBarrier = false) :
     ∀ q : List (Entry Unit), ((insertBefore entry q).filter Entry.isBarrier).length = (q.filter Entry.isBarrier).length
-  | [] => by simp [insertBefore, List.filter_cons, he]
+  | [] => by simp [insertBefore, he]
   | y :: rest => by
     unfold insertBefore
     split
@@ -549,7 +549,7 @@ theorem barrierCount_replaceWith (s : State Unit) (ev : Array Unit) (h : Idle s.
     unfold mergedBarrier; dsimp only; split <;> simp [List.filter_cons, Entry.isBarrier]
   simp only [h1, List.nil_append, List.filter_append, List.length_append, none_of _ hk, none_of _ hp, none_of _ hd,
     none_of _ hc]
-  simp [List.filter_cons, Entry.isBarrier]
+  simp [Entry.isBarrier]
   omega
 
 theorem idle_replaceWith (s : State Unit) (op : Op Unit) (h : Idle s.queue) : Idle (s.replaceWith op).queue := by
@@ -681,7 +681,7 @@ theorem row_customDone {w w' W : World} {c : State Unit} (lc : LCore w c) (hwf :
 
 /-- A row that pops the running head `x0` and starts an idle state `s` holding the rest (or a poll): what `x0`
 covered, `hx0` says `s` covers. -/
-theorem pop_start_row {w w' W : World} {c s : State Unit} (lc : LCore w c) (hwf : WF c) (hst : w'.store = w.store)
+theorem pop_start_row {w w' W : World} {c s : State Unit} (_lc : LCore w c) (hwf : WF c) (hst : w'.store = w.store)
     (hnoItems : w'.items = []) {x0 : Entry Unit} {rest : List (Entry Unit)} (hq : c.queue = x0 :: rest)
     (hidle : Idle s.queue) (hbar : (s.queue.filter Entry.isBarrier).length ≤ 1)
     (hproj : ∀ p, s.stored = some p → p.pts ≤ w.store.pts) (hpoll : s.stored = none → False)
@@ -890,9 +890,9 @@ theorem effectForHead_row {w w' W : World} {c c' : State Unit} (lc : LCore w c) 
     A.resets A.answers A.firsts A.firstAnswers A.store (by simp [State.effectForHead, hitem]) ?_ ?_
     (fun p hp hn => hst ▸ hproj p (hstored ▸ hp) hn) (fun t b l f h => hst ▸ hbasis t b l f h)
     (fun hn => hpoll (hstored ▸ hn)) (fun h => by rw [hstored]; exact hnone (hst ▸ h)), ?_⟩
-  · intro t p hm; simp only [State.effectForHead, List.mem_singleton, Array.toList] at hm
+  · intro t p hm; simp only [State.effectForHead, List.mem_singleton] at hm
     exact hplan t p (by simpa using hm.symm)
-  · intro t f hm; simp only [State.effectForHead, List.mem_singleton, Array.toList] at hm
+  · intro t f hm; simp only [State.effectForHead, List.mem_singleton] at hm
     exact hpre t f (by simpa using hm.symm)
   · intro e hlt ⟨x, hx, hcov⟩
     rw [hq] at hx
@@ -1452,7 +1452,7 @@ theorem absorb_new : ∀ (q : List (Entry Unit)) (e : LogEntry), (e.group ∈ gs
 
 theorem absorb_count : ∀ q : List (Entry Unit),
     ((absorb q gs src).filter Entry.isBarrier).length = (q.filter Entry.isBarrier).length
-  | [] => by simp [absorb, List.filter_cons, Entry.isBarrier]
+  | [] => by simp [absorb, Entry.isBarrier]
   | [x] => by
     rw [absorb_single]
     obtain ⟨op, r⟩ := x
@@ -1478,7 +1478,7 @@ theorem absorb_valid : ∀ q : List (Entry Unit), (∀ x ∈ q, x.valid) → ∀
       | some ρ => cases ρ <;> simp_all [Entry.valid]
     | gapWait => simp only [List.mem_singleton] at hy; subst hy; exact hx
     | _ =>
-      simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at hy
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hy
       rcases hy with rfl | rfl
       · exact hx
       · trivial
@@ -1576,7 +1576,7 @@ theorem row_pushed {w W : World} {c : State Unit} (lc : LCore w c) (gs : Array (
     have hcq' : c'.queue = [⟨.batchUpdates gs #[src], none⟩] := by rw [hcq, hq]; rfl
     have P : StartPre w c' :=
       ⟨(by rw [hcq']; intro x hx; simp at hx), fun x rest h => (by rw [hcq'] at h; cases h; rfl),
-        (by rw [hcq']; simp [List.filter_cons, Entry.isBarrier]), hnoItems,
+        (by rw [hcq']; simp [Entry.isBarrier]), hnoItems,
         fun p hp => lc.projLe p (hcs ▸ hp) (fun t P => by rw [hrun]; simp),
         fun hn => (by rw [hcs, hb] at hn; cases hn), fun hn => (by rw [hcs, hb] at hn; cases hn),
         fun h => by rw [hcs]; exact lc.projNone h⟩
@@ -1930,7 +1930,7 @@ theorem row_launched {w W : World} (hnoItems : w.items = []) (policy : Policy)
       [⟨.fetchDifference #[], none⟩] := by simp [State.replaceWith, Account.initial, mergedBarrier]
   have P : StartPre w ((Account.initial policy : State Unit).replaceWith (.fetchDifference #[])) :=
     ⟨(by rw [hq]; intro x hx; simp at hx), fun x rest h => (by rw [hq] at h; cases h; rfl),
-      (by rw [hq]; simp [List.filter_cons, Entry.isBarrier]), hnoItems,
+      (by rw [hq]; simp [Entry.isBarrier]), hnoItems,
       fun p hp => (by simp [State.replaceWith, Account.initial] at hp),
       fun _ x rest h => (by rw [hq] at h; cases h; exact ⟨_, rfl⟩), fun _ => (by rw [hq]; simp), fun _ => rfl⟩
   obtain ⟨lc, cm⟩ := start_ok P inert_nil (by simpa using A)

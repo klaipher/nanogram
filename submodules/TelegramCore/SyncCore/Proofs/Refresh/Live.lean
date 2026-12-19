@@ -258,11 +258,11 @@ theorem StartInv.startOne {s : State} {acc : Stepped} (I : StartInv s acc) (e' :
           I.next⟩
         · rw [← h, hx0']; exact hx0d
         · rw [← h, hx0']; exact hx0f
-        · rw [hof, if_pos rfl, h]
+        · rw [hof, ite_eq_left rfl, h]
       · exfalso
         have : (acc.state.of e).due = false := by rw [h3]
         rw [hx0', hx0d] at this; cases this
-    · have hsame : (acc.state.startOne e').state.of e = acc.state.of e := by rw [hof, if_neg he]
+    · have hsame : (acc.state.startOne e').state.of e = acc.state.of e := by rw [hof, ite_eq_right he]
       exact ((I.sent e).mono (fun x hx => List.mem_append_left _ hx)).congr hsame
   · obtain ⟨L, hL⟩ := I.shape
     exact ⟨L ++ [(⟨acc.state.nextToken⟩, e', e'.rule.sendsHash)], by rw [hef, hL, List.flatMap_append]; simp⟩
@@ -273,14 +273,14 @@ theorem StartInv.startOne {s : State} {acc : Stepped} (I : StartInv s acc) (e' :
       have hne : e ≠ e' := hnot t e b heff
       refine ⟨h1, ?_, ?_, ?_⟩
       · rw [hc]; exact Nat.lt_succ_of_lt h2
-      · rw [hof, if_neg hne]; exact h3
-      · rw [hof, if_neg hne]; exact h4
+      · rw [hof, ite_eq_right hne]; exact h3
+      · rw [hof, ite_eq_right hne]; exact h4
     · rcases hmemNew _ heff with heq | heq
       · cases heq
         refine ⟨I.next, ?_, ?_, ?_⟩
         · rw [hc]; exact Nat.lt_succ_self _
-        · rw [hof, if_pos rfl]
-        · rw [hof, if_pos rfl]
+        · rw [hof, ite_eq_left rfl]
+        · rw [hof, ite_eq_left rfl]
       · cases heq
   · rw [hef, List.filterMap_append]
     have hnew : (leasePair (⟨acc.state.nextToken⟩, e', e'.rule.sendsHash)).filterMap Effect.sendToken =
@@ -538,7 +538,7 @@ theorem Pre.ofClear {s : State} (hs : s.Ok) (e0 : Entry) (g : EntryState → Ent
     split at h
     · rw [hfl] at h; cases h
     · rename_i hne
-      rw [if_neg hne] at h'
+      rw [ite_eq_right hne] at h'
       exact ⟨h, h', id⟩
   · intro e T h
     rw [hof] at h
@@ -583,8 +583,8 @@ theorem Pre.startTimer {s s1 : State} {T0 : List Effect} {clr fire : Token → P
   · intro e t h h'
     rw [hof] at h h'
     by_cases hc : e = e0
-    · rw [if_pos hc] at h h'; exact P.lease e t h h'
-    · rw [if_neg hc] at h h'; exact P.lease e t h h'
+    · rw [ite_eq_left hc] at h h'; exact P.lease e t h h'
+    · rw [ite_eq_right hc] at h h'; exact P.lease e t h h'
   · intro e T h
     rw [hof] at h
     split at h
@@ -702,8 +702,8 @@ theorem step_trans {s : State} (hs : s.Ok) (x : Input) :
         · intro e t h h'
           rw [hof] at h h'
           by_cases he : e = e0
-          · rw [if_pos he] at h'; cases h'
-          · rw [if_neg he] at h h'
+          · rw [ite_eq_left he] at h'; cases h'
+          · rw [ite_eq_right he] at h h'
             refine ⟨h, h', fun hc => ?_⟩
             simp only [Input.fires] at hc; subst hc
             exact he (hs.inFlight_inj h hT.1)
@@ -1269,8 +1269,8 @@ theorem rx_oweTimed_entry {rx : RefreshWorld} (hE : rx.entries.map (·.entry) = 
   · rename_i e0 he0
     rw [rx_owe_entry hE e0 e]
     by_cases he : e = e0
-    · subst he; rw [if_pos rfl]; exact .inr ⟨rfl, he0⟩
-    · rw [if_neg he]; exact .inl rfl
+    · subst he; rw [ite_eq_left rfl]; exact .inr ⟨rfl, he0⟩
+    · rw [ite_eq_right he]; exact .inl rfl
   · exact .inl rfl
 
 theorem rx_oweTimed_entries {rx : RefreshWorld} (hE : rx.entries.map (·.entry) = Entry.all) (T : Token) :
@@ -1430,7 +1430,7 @@ theorem RxInv.rxNext {main : World} {rx rx' : RefreshWorld} (I : RxInv { main, r
     · have O := I.on s hs
       refine O.move ?_ (fun t' e' b h => O.sends t' e' b h) (fun t' e' h => O.requests t' e' h) ?_ ?_ ?_
       · refine rx_perm_count fun a => ?_
-        simp [rx_flight_count, List.filterMap_append, List.count_append, List.filterMap_cons, RxMsg.flightToken]
+        simp [rx_flight_count, List.filterMap_append, List.filterMap_cons, RxMsg.flightToken]
       · intro t' e' v h'
         simp only [List.mem_append, List.mem_singleton] at h'
         rcases h' with h' | h'

@@ -108,7 +108,7 @@ theorem extItems_perform {w : World} (X : LExt w) {i : Nat} {e : Effect Unit} (h
       simp only [World.extPerformEffect, World.extItems, List.length_append, List.length_map, List.filterMap_append,
         List.filterMap_cons, List.filterMap_nil, Input.item?] <;> rw [h2, h1] <;>
       simp only [Effect.item?, Option.isSome_some, Option.isSome_none, ite_true, Bool.false_eq_true, ite_false] at hl <;>
-      (try simp only [List.length_append, List.length_cons, List.length_nil, List.length_map]) <;> omega
+      (try simp only [List.length_cons, List.length_nil]) <;> omega
   · intro x
     have hE := mem_filterMap_erase he Effect.item? x
     rw [mem_extItems, mem_extItems, hE]
@@ -266,7 +266,7 @@ theorem lext_end {w' : World} {c : State Unit} {x : Entry Unit} (hq : c.queue = 
   · intro t p hm; rw [h2] at hm; simp at hm
   · intro e he; rw [h2] at he; simp at he; subst he; trivial
 
-theorem lext_launch {w : World} (inv : Inv w) (X : LExt w) (hext : w.ext = none) :
+theorem lext_launch {w : World} (inv : Inv w) (_X : LExt w) (hext : w.ext = none) :
     LExt ({ w with ext := some (Account.initial { kind := .notificationExtension }) }.extFeed .launched) := by
   have pr := inv.ext; rw [hext] at pr
   obtain ⟨he, hr, hi, ht⟩ := pr.idle rfl
@@ -623,10 +623,10 @@ theorem lext_step {w w' : World} (inv : Inv w) (X : LExt w) (hsl : 0 < w.limits.
       | (simp only [Option.some.injEq] at h)
       | (split at h)
     all_goals first
-      | (subst h; apply same'; simp only [feed_extPart, chFeed_extPart, chFeed_fold_extPart, performEffect_extPart,
+      | (subst h; apply same'; simp only [feed_extPart, chFeed_extPart, performEffect_extPart,
           chPerformEffect_extPart, mutated_extPart, launched_extPart]; done)
-      | (subst h; apply same'; simp only [feed_extPart, chFeed_extPart, chFeed_fold_extPart, performEffect_extPart,
-          chPerformEffect_extPart, mutated_extPart, launched_extPart]; rfl)
+      | (subst h; apply same'; simp only [feed_extPart, chFeed_extPart, performEffect_extPart,
+          chPerformEffect_extPart]; rfl)
       | (subst h; exact same' _ rfl)
       | cases h
 

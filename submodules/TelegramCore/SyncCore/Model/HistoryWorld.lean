@@ -876,7 +876,7 @@ def HistoryWorld.performEffect (w : HistoryWorld) : History.Effect Token → His
   | .send token entry b =>
     { w with requests := w.requests ++ [(token, entry, b, w.gaps)],
              sentNewest := (token, (w.store entry.key.peer).provenIn w.spacesOf entry.sp) :: w.sentNewest }
-  | .readCandidates token entry closed _ content =>
+  | .readCandidates token _entry closed _ content =>
     match content.bind w.record? with
     | some r =>
       -- The host reads over what the page justifies, and keeps them with the page.

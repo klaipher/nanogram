@@ -493,7 +493,7 @@ theorem gappedAll_anchor_lt {t : HStore} {lo hi next i : Nat} {sp : Space} (hpos
   unfold HStore.gapped at hh hsp' ⊢
   cases hsy : t.synced with
   | none =>
-    simp only [hsy] at ha ⊢
+    simp only at ha ⊢
     simpa [HStore.anchor, hsy] using ha
   | some a =>
     have ha' : a < i := by simpa [HStore.anchor, hsy] using ha
@@ -882,7 +882,7 @@ theorem clearAbove_noHole {t : HStore} {x i : Nat} (hall : ∀ j ∈ t.stored, j
     ¬ (t.clearAbove x).hole i := by
   unfold HStore.clearAbove
   have hc : t.stored.all (· ≤ x) = true := List.all_eq_true.mpr fun j hj => decide_eq_true (hall j hj)
-  rw [if_pos hc]
+  rw [ite_eq_left hc]
   simp only [HStore.hole]
   rw [inHole_subtract]
   exact fun ⟨_, h⟩ => h ⟨h1, h2⟩
@@ -893,7 +893,7 @@ theorem deliverInOrder_noHole_above {s : HStore} {xs : List Nat} {lo hi i : Nat}
     (h1 : hi ≤ i) (h2 : i ≤ topId) : ¬ (s.deliverInOrder xs).hole i := by
   rw [deliverInOrder_of hlo hhi] at hall ⊢
   rw [clearAboveIf_stored] at hall
-  unfold HStore.clearAboveIf; rw [if_pos hc]
+  unfold HStore.clearAboveIf; rw [ite_eq_left hc]
   exact clearAbove_noHole hall h1 h2
 
 /-- R3 outside the main history with an anchor `a` keeps every space's holes at or below `a`. -/
@@ -1035,7 +1035,7 @@ theorem inHole_clipTo (holes : List (Nat × Nat)) (lo hi i : Nat) :
     · cases hx
   · rintro ⟨⟨h, hh, h1, h2⟩, h3, h4⟩
     refine ⟨(max h.1 lo, min h.2 hi), ⟨h, hh, ?_⟩, by dsimp only; omega, by dsimp only; omega⟩
-    rw [if_pos (by omega)]
+    rw [ite_eq_left (by omega)]
 
 theorem holeIn_foldl_removeTags (l : List (Nat × Nat)) (s : HStore) (sp : Space) (i : Nat) :
     (l.foldl (fun t p => t.removeTags p.1 p.2) s).holeIn sp i ↔
@@ -1084,7 +1084,7 @@ theorem holeIn_copyMainHoles_cover (s : HStore) {lo hi : Nat} {sp : Space} {i : 
   unfold HStore.copyMainHoles
   obtain ⟨x, hx, hx1, hx2⟩ := hh
   have hmem : (max x.1 lo, min x.2 hi) ∈ clipTo s.holes (some (lo, hi)) := by
-    simp only [clipTo, List.mem_filterMap]; exact ⟨x, hx, by rw [if_pos (by omega)]⟩
+    simp only [clipTo, List.mem_filterMap]; exact ⟨x, hx, by rw [ite_eq_left (by omega)]⟩
   have hmk : ∀ t : HStore, t.marks = s.marks →
       (sp ∈ tagSpaces ∨ ∃ th, sp = (some th, 0) ∧ t.markOf th < i) := fun t ht => by
     rcases hsp with h | ⟨th, rfl, h⟩
@@ -1168,7 +1168,7 @@ theorem commitMain_shape (m : Nat → List Space) (ch : Bool) (s : HStore) (page
     rw [List.mem_filter, hme.stored]
     unfold HStore.storePage
     simp only [raised_stored, List.mem_append, List.mem_filter, Bool.not_eq_true', List.contains_eq_mem,
-      decide_eq_false_iff_not, Bool.not_eq_true]
+      decide_eq_false_iff_not]
     constructor
     · rintro ⟨h1 | ⟨h1, _⟩, h2⟩
       · exact ⟨Or.inl h1, by simpa using h2⟩
@@ -1465,7 +1465,7 @@ theorem keptBelowNewerIn_spec (s : HStore) (m : Nat → List Space) (sp : Space)
   refine Nat.le_of_not_lt fun hlt => hk ?_
   unfold keptBelowNewerIn
   simp only [Bool.and_eq_true, decide_eq_true_eq]
-  refine ⟨_, _, if_pos ⟨⟨by omega, by omega⟩, by omega⟩, by omega, by omega⟩
+  refine ⟨_, _, ite_eq_left ⟨⟨by omega, by omega⟩, by omega⟩, by omega, by omega⟩
 
 /-- A thread's or a tag's fill, its stages named: the page stored (its new ids holed below in their other spaces, the
 main history included, from just above the anchor; its own space below the page, from just above the floor), the
@@ -1503,7 +1503,7 @@ theorem commitOther_shape (m : Nat → List Space) {spf : Space} (hspf : spf ≠
   · show j ∈ W.raised.stored.filter _ ↔ _
     rw [List.mem_filter, raised_stored, hWst]
     simp only [List.mem_append, List.mem_filter, fresh, Bool.not_eq_true', List.contains_eq_mem,
-      decide_eq_false_iff_not, Bool.not_eq_true]
+      decide_eq_false_iff_not]
     constructor
     · rintro ⟨h1 | ⟨h1, _⟩, h2⟩
       · exact ⟨Or.inl h1, by simpa using h2⟩
@@ -1522,7 +1522,7 @@ theorem commitOther_shape (m : Nat → List Space) {spf : Space} (hspf : spf ≠
     rw [← hWa]; exact anchor_le_raised W
   · show W.raised.holeIn sp i ↔ _
     rw [holeIn_raised, holeIn_withHolesIn_other _ _ hne, holeIn_fillOthers]
-    simp only [if_neg hspf]
+    simp only [ite_eq_right hspf]
     rfl
   · show W.raised.holeIn spf i ↔ _
     rw [holeIn_raised, holeIn_withHolesIn_same]
@@ -1551,7 +1551,7 @@ theorem commitOther_shape (m : Nat → List Space) {spf : Space} (hspf : spf ≠
           simp only [below, hlm]
           exact hx
   · unfold commitStoreIn HStore.storePageIn HStore.closeFillIn
-    simp only [if_neg hspf]
+    simp only [ite_eq_right hspf]
     rfl
 
 
@@ -1583,7 +1583,7 @@ theorem POther.commitOther {m : Nat → List Space} {S : List Nat} {s X : HStore
         ∃ h, listMax page = some h ∧ s.fillFloor m spf + 1 ≤ i ∧ i ≤ provenFrom page closed h - 1) ∧
       X = (s2.withHolesIn spf (closeSkipping (s2.holesIn spf) closed
         (keptBelowNewerIn s2 m spf answer closed n₀))).markAfter s2 m spf ch answer closed n₀)
-    (hgone : ∀ i ∈ S, i ∉ gone) (hsub : ∀ j ∈ page, j ∈ answer)
+    (hgone : ∀ i ∈ S, i ∉ gone) (_hsub : ∀ j ∈ page, j ∈ answer)
     {J : Nat × Nat} (hJc : J.1 ≤ closed.1) (hpJ : ∀ j ∈ page, J.1 ≤ j)
     (hpage : ∀ i ∈ S, spf ∈ m i → i ∉ s.stored → ∀ j ∈ page, J.1 ≤ i → i < j → i ∈ page)
     (hclosed : ∀ i ∈ S, spf ∈ m i → i ∉ s.stored → closed.1 ≤ i → i ≤ closed.2 →
@@ -1860,7 +1860,7 @@ theorem staleOther_shape (m : Nat → List Space) {spf : Space} (hspf : spf ≠ 
     rw [← hWa]; exact anchor_le_raised W
   · show W.raised.holeIn sp i ↔ _
     rw [holeIn_raised, holeIn_withHolesIn_other _ _ hne, holeIn_fillOthers]
-    simp only [if_neg hspf]
+    simp only [ite_eq_right hspf]
     rfl
   · show W.raised.holeIn spf i ↔ _
     rw [holeIn_raised, holeIn_withHolesIn_same]
@@ -1889,7 +1889,7 @@ theorem staleOther_shape (m : Nat → List Space) {spf : Space} (hspf : spf ≠ 
           simp only [below, hlm]
           exact hx
   · unfold staleStoreIn HStore.storePageIn HStore.closeFillIn
-    simp only [if_neg hspf]
+    simp only [ite_eq_right hspf]
     rfl
 
 
@@ -1916,8 +1916,8 @@ theorem SpacesOk.write {w w' : HistoryWorld} (h : SpacesOk w) (hsp : w'.spaces =
   intro c' hc'
   rw [show w'.spacesOf = w.spacesOf from funext (spacesOf_congr hsp), hst]
   by_cases hp : c'.peer = peer
-  · rw [if_pos hp]; exact hpeer c' hc' hp
-  · rw [if_neg hp]; exact h c' (hchats c' hc' hp)
+  · rw [ite_eq_left hp]; exact hpeer c' hc' hp
+  · rw [ite_eq_right hp]; exact h c' (hchats c' hc' hp)
 
 theorem SpacesOk.congr {w w' : HistoryWorld} (h : SpacesOk w) (hc : w'.chats = w.chats) (hs : w'.stores = w.stores)
     (hsp : w'.spaces = w.spaces := by first | rfl | simp) : SpacesOk w' := by
@@ -2039,7 +2039,7 @@ theorem SpacesOk.missed {w w' : HistoryWorld} (hi : HInv w) (ha : AnchorOk w) (h
         exact absurd (List.mem_append_right _ (List.mem_singleton_self _)) hb
   · cases hn
 
-theorem SpacesOk.delete {w w' : HistoryWorld} (hi : HInv w) (ha' : AnchorOk w') (hi' : HInv w') (h : SpacesOk w)
+theorem SpacesOk.delete {w w' : HistoryWorld} (_hi : HInv w) (ha' : AnchorOk w') (hi' : HInv w') (h : SpacesOk w)
     {peer id : Nat} (hn : w.next (.delete peer id) = some w') : SpacesOk w' := by
   simp only [HistoryWorld.next] at hn
   split at hn
@@ -2054,7 +2054,7 @@ theorem SpacesOk.delete {w w' : HistoryWorld} (hi : HInv w) (ha' : AnchorOk w') 
     obtain ⟨d, hd, hdp, rfl⟩ := (mem_mapPeer (g := fun d => { d with server := d.server.filter (· != id) }) (fun d => rfl) hc').2 hp
     have hcs := h d hd
     rw [hdp] at hcs
-    have hFr1 := post_r1 ha' hc' hp ((hst peer).trans (if_pos rfl))
+    have hFr1 := post_r1 ha' hc' hp ((hst peer).trans (ite_eq_left rfl))
     have hXst : ∀ i, i ∈ X.stored ↔ i ∈ (w.store peer).stored ∧ i ≠ id := fun i => by simp [X]
     have hS : ∀ i ∈ d.server.filter (· != id), i ∈ d.server ∧ i ≠ id := fun i h' => by
       simpa using List.mem_filter.mp h'
@@ -2079,7 +2079,7 @@ theorem SpacesOk.foreignWrite {w w' : HistoryWorld} (ha' : AnchorOk w') (hi' : H
     refine SpacesOk.write h rfl hst (fun c' hc' _ => hc') (fun c' hc' hp => ?_)
     have hcs := h c' hc'
     rw [hp] at hcs
-    have hFr1 := post_r1 ha' hc' hp ((hst peer).trans (if_pos rfl))
+    have hFr1 := post_r1 ha' hc' hp ((hst peer).trans (ite_eq_left rfl))
     have hme := storeOutAll_mainEq (w.store peer) w.spacesOf id
     have hXst : ∀ j, j ∈ (((w.store peer).storeOutAll w.spacesOf id).raised).stored ↔
         j ∈ (w.store peer).stored ∨ j = id := fun j => by
@@ -2192,7 +2192,7 @@ theorem SpacesOk.tooLong {w w' : HistoryWorld} (hi : HInv w) (ha' : AnchorOk w')
     subst hdc
     have hcs := h d hd
     rw [hdp] at hcs
-    have hFr1 := post_r1 ha' hc' hp ((hst peer).trans (if_pos rfl))
+    have hFr1 := post_r1 ha' hc' hp ((hst peer).trans (ite_eq_left rfl))
     have hS : ∀ i ∈ d.server.filter (!drop.contains ·), i ∈ d.server := fun i h' => (List.mem_filter.mp h').1
     have hme := tooLongStoreAll_mainEq w.spacesOf (w.store peer) (d.server.filter (!drop.contains ·))
     refine ⟨POther.raisedOf (fun i h' => hi'.pos _ hc' i h') hFr1 (parts_of_cover (cover_tooLong (spacesShape w)
@@ -2216,7 +2216,7 @@ theorem SpacesOk.tooLong {w w' : HistoryWorld} (hi : HInv w) (ha' : AnchorOk w')
     subst hdc
     have hcs := h d hd
     rw [hdp] at hcs
-    have hFr1 := post_r1 ha' hc' hp ((hst peer).trans (if_pos rfl))
+    have hFr1 := post_r1 ha' hc' hp ((hst peer).trans (ite_eq_left rfl))
     have hS : ∀ i ∈ d.server.filter (!drop.contains ·), i ∈ d.server := fun i h' => (List.mem_filter.mp h').1
     have hcov := cover_accountReset (spacesShape w) hcs.p hS (fun i h' => hi'.pos _ hc' i h')
       (fun i h' => (ha'.chat _ hc').top i h')
@@ -2400,7 +2400,7 @@ theorem SpacesOk.deliverOwed {w w' : HistoryWorld} (hi : HInv w) (ha : AnchorOk 
         rw [hme.anchor]; simp only [HStore.anchor, deliverInOrder_synced hlo hhi, Option.getD_some]; rfl
       have hXmk : (t.deliverAll w.spacesOf xs).marks = (w.store peer).marks := by simp [t]
       refine ⟨POther.raisedOf (fun i h' => hi'.pos _ hc' i h') hFr1 (fun sp hsp i hiS hspi hs hh => ?_),
-        MarkOk.step hmk0 (by simp [t]) (fun i _ h'' => by rw [raised_stored]; exact (hXst i).mpr (Or.inl h''))
+        MarkOk.step hmk0 (by simp) (fun i _ h'' => by rw [raised_stored]; exact (hXst i).mpr (Or.inl h''))
           (fun i h' => Or.inl h'), fun _ hn => by
             have h1 := raised_synced_none hn
             rw [hme.synced, deliverInOrder_synced hlo hhi] at h1
@@ -2432,8 +2432,8 @@ theorem SpacesOk.deliverOwed {w w' : HistoryWorld} (hi : HInv w) (ha : AnchorOk 
             have hall' : ∀ j ∈ (t.deliverAll w.spacesOf xs).stored, j ≤ hi'' := fun j hj => by
               rw [hXd] at hj
               have := List.all_eq_true.mp hall j (by
-                unfold HStore.clearTagsAboveIf at hj; rw [if_pos hcl] at hj
-                unfold HStore.clearTagsAbove at hj; rw [if_pos hall] at hj
+                unfold HStore.clearTagsAboveIf at hj; rw [ite_eq_left hcl] at hj
+                unfold HStore.clearTagsAbove at hj; rw [ite_eq_left hall] at hj
                 rwa [(removeTags_mainEq _ _ _).stored] at hj)
               simpa using this
             have hanc : (w.store peer).anchor ≤ hi'' := by
@@ -2656,7 +2656,7 @@ theorem SpacesOk.writeFresh {w W' : HistoryWorld} (hi : HInv w) (ha : AnchorOk w
   have hpos : ∀ i ∈ c'.server, 0 < i := fun i h' => hi'.pos _ hc' i h'
   have htop : ∀ i ∈ c'.server, i ≤ topId := fun i h' => (ha'.chat _ hc').top i h'
   have hFr := main_facts hi' ha' hc'
-  rw [hp, hst, if_pos rfl] at hFr
+  rw [hp, hst, ite_eq_left rfl] at hFr
   -- a confirming chat without an anchor lacks no id of the fill's space in the closed range
   have hnoClosed : c'.reconciles = true → (w.store r.entry.key.peer).synced = none → ∀ i ∈ c'.server,
       r.entry.sp ∈ w.spacesOf i → i ∉ (w.store r.entry.key.peer).stored → i ∉ (w.store r.entry.key.peer).behind →
@@ -2759,7 +2759,7 @@ theorem SpacesOk.writeStale {w W' : HistoryWorld} (hi : HInv w) (ha : AnchorOk w
   have hpos : ∀ i ∈ c'.server, 0 < i := fun i h' => hi'.pos _ hc' i h'
   have htop : ∀ i ∈ c'.server, i ≤ topId := fun i h' => (ha'.chat _ hc').top i h'
   have hFr := main_facts hi' ha' hc'
-  rw [hp, hst, if_pos rfl] at hFr
+  rw [hp, hst, ite_eq_left rfl] at hFr
   have hconf : ∀ X : HStore, ConfOk w.spacesOf c' X := fun X hr => by
     rw [hrec] at hrec0; rw [hrec0] at hr; cases hr
   by_cases hspm : r.entry.sp = Space.main
@@ -2811,7 +2811,7 @@ theorem SpacesOk.writeValidate {w W' : HistoryWorld} (hi : HInv w) (h : SpacesOk
     cases hgo : r.gone with
     | none => simp [hgo] at hg
     | some g => rw [hgo] at hg; exact (okR.gone g hgo i hg).1 (by rw [hsrv]; exact hi1)
-  have hFr1 := post_r1 ha' hc' hp ((hst _).trans (if_pos rfl))
+  have hFr1 := post_r1 ha' hc' hp ((hst _).trans (ite_eq_left rfl))
   have hme := validateStoreAll_mainEq w.spacesOf (w.store r.entry.key.peer) page (r.gone.getD []) found
   have hXst : ∀ j, j ∈ (validateStoreAll w.spacesOf (w.store r.entry.key.peer) page (r.gone.getD []) found).raised.stored ↔
       (j ∈ (w.store r.entry.key.peer).stored ∧ j ∉ r.gone.getD []) ∨
@@ -2884,7 +2884,7 @@ theorem dialogTopAll_other (s : HStore) (m : Nat → List Space) (cf : Bool) (to
       exact (holeIn_addAllIn _ _ _ _ _ _).mpr (Or.inl ((holeIn_of_spaceHoles (s := s) hsp (by rfl) i).mpr h))
   have a1r : top ∉ s.stored → sp ∈ m top → ∀ i, s.anchor + 1 ≤ i → i ≤ top - 1 → A1.holeIn sp i :=
     fun hn hm i h1 h2 => by
-      rw [← hA1, if_neg (by simpa using hn)]
+      rw [← hA1, ite_eq_right (by simpa using hn)]
       unfold HStore.storeOutAll
       exact (holeIn_addAllIn _ _ _ _ _ _).mpr (Or.inr ⟨List.mem_filter.mpr ⟨hm, by simpa using hsp⟩, h1, h2⟩)
   have a1y : A1.synced = s.synced := by
@@ -2978,7 +2978,7 @@ theorem SpacesOk.dialogTop {w w' : HistoryWorld} (hi : HInv w) (ha' : AnchorOk w
   subst hdc
   have hcs := h c' hc'
   rw [hp] at hcs
-  have hFr1 := post_r1 ha' hc' hp ((hst peer).trans (if_pos rfl))
+  have hFr1 := post_r1 ha' hc' hp ((hst peer).trans (ite_eq_left rfl))
   have hme := dialogTopAll_mainEq (w.store peer) w.spacesOf c'.reconciles top
   obtain ⟨hXs, hXu, hXb, _, _⟩ := dialogTopMain_facts (w.store peer) c'.reconciles top
   obtain ⟨hXy1, hXy2⟩ := dialogTopMain_synced (w.store peer) c'.reconciles top
@@ -3060,7 +3060,7 @@ theorem SpacesOk.resetPast {w w' : HistoryWorld} (hi : HInv w) (ha' : AnchorOk w
     subst hdc
     have hcs := h c' hc'
     rw [hp] at hcs
-    have hFr1 := post_r1 ha' hc' hp ((hst peer).trans (if_pos rfl))
+    have hFr1 := post_r1 ha' hc' hp ((hst peer).trans (ite_eq_left rfl))
     obtain ⟨xs, _, _, xy, _⟩ := accountResetPast_facts w.spacesOf (w.store peer) top
     have hpos : ∀ i ∈ c'.server, 0 < i := fun i h' => hi'.pos _ hc' i h'
     have htopI : ∀ i ∈ c'.server, i ≤ topId := fun i h' => (ha'.chat _ hc').top i h'
@@ -3111,7 +3111,7 @@ theorem SpacesOk.resetPastNoTop {w w' : HistoryWorld} (hi : HInv w) (ha' : Ancho
     subst hdc
     have hcs := h c' hc'
     rw [hp] at hcs
-    have hFr1 := post_r1 ha' hc' hp ((hst peer).trans (if_pos rfl))
+    have hFr1 := post_r1 ha' hc' hp ((hst peer).trans (ite_eq_left rfl))
     obtain ⟨xs, _, _, _, _⟩ := accountResetPastNoTop_facts (w.store peer)
     have hpos : ∀ i ∈ c'.server, 0 < i := fun i h' => hi'.pos _ hc' i h'
     have htopI : ∀ i ∈ c'.server, i ≤ topId := fun i h' => (ha'.chat _ hc').top i h'
@@ -3169,7 +3169,7 @@ theorem SpacesOk.channelReset {w w' : HistoryWorld} (hi : HInv w) (ha' : AnchorO
     subst hdc
     have hcs := h c' hc'
     rw [hp] at hcs
-    have hFr1 := post_r1 ha' hc' hp ((hst peer).trans (if_pos rfl))
+    have hFr1 := post_r1 ha' hc' hp ((hst peer).trans (ite_eq_left rfl))
     have hpos : ∀ i ∈ c'.server, 0 < i := fun i h' => hi'.pos _ hc' i h'
     have htopI : ∀ i ∈ c'.server, i ≤ topId := fun i h' => (ha'.chat _ hc').top i h'
     obtain ⟨xk, _, _, _⟩ := channelResetStoreAll_keeps w.spacesOf (w.store peer) how c'.server

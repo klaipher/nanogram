@@ -21,6 +21,7 @@ structure State.TokensOk (s : State K W) : Prop where
   waitFresh : ∀ w ∈ s.waiting, ∀ t, w.timer = some t → t.n < s.nextToken
   timerFresh : ∀ e ∈ s.timers, e.1.n < s.nextToken
 
+omit [DecidableEq K] in
 /-- `s'` keeps the invariant when each token it holds is one `s` held in the same place, or the one fresh token
 `⟨s.nextToken⟩` (which `s'` counts past), held in one place only (several backoff records may share it). -/
 theorem tokensOk_of {s s' : State K W} (h : s.TokensOk) (fresh : Bool)
@@ -69,15 +70,19 @@ theorem tokensOk_of {s s' : State K W} (h : s.TokensOk) (fresh : Bool)
 
 /-! ### Old tokens are not the fresh one -/
 
+omit [DecidableEq K] in
 theorem State.TokensOk.run_ne {s : State K W} (h : s.TokensOk) : ∀ r ∈ s.running, r.token ≠ s.token := fun r hr he => by
   have := h.runFresh r hr; rw [he] at this; simp [State.token] at this
 
+omit [DecidableEq K] in
 theorem State.TokensOk.wait_ne {s : State K W} (h : s.TokensOk) : ∀ w ∈ s.waiting, w.timer ≠ some s.token := fun w hw he => by
   have := h.waitFresh w hw _ he; simp [State.token] at this
 
+omit [DecidableEq K] in
 theorem State.TokensOk.timer_ne {s : State K W} (h : s.TokensOk) : ∀ e ∈ s.timers, e.1 ≠ s.token := fun e he hq => by
   have := h.timerFresh e he; rw [hq] at this; simp [State.token] at this
 
+omit [DecidableEq K] in
 /-- Nothing new: every token `s'` holds `s` held in the same place, and the counter stands. -/
 theorem tokensOk_shrink {s s' : State K W} (h : s.TokensOk) (hn : s'.nextToken = s.nextToken)
     (hrun : (s'.running.map (·.token)).Sublist (s.running.map (·.token)))
@@ -101,9 +106,11 @@ theorem sub_filter_map {α β : Type} (f : α → β) (p : α → Bool) (l : Lis
 
 /-! ### Each handler keeps the tokens apart -/
 
+omit [DecidableEq K] in
 theorem drop_ok {s : State K W} (h : s.TokensOk) (t : Token) : (s.drop t).TokensOk :=
-  tokensOk_shrink h rfl (sub_filter_map _ _ _) (fun w hw t ht => ⟨w, hw, ht⟩) (List.Sublist.refl _)
+  tokensOk_shrink h rfl (sub_filter_map _ _ _) (fun w hw _t ht => ⟨w, hw, ht⟩) (List.Sublist.refl _)
 
+omit [DecidableEq K] in
 /-- A fresh running job. -/
 theorem addRun_ok {s : State K W} (h : s.TokensOk) (s' : State K W) (j : Running K W)
     (hn : s'.nextToken = s.nextToken + 1) (hr : s'.running = s.running ++ [j]) (hj : j.token = s.token)
@@ -125,6 +132,7 @@ theorem addRun_ok {s : State K W} (h : s.TokensOk) (s' : State K W) (j : Running
   · intro _ _ _ e he; rw [ht] at he; exact h.timer_ne e he
   · intro w hw' hws; rw [hw] at hw'; exact absurd hws (h.wait_ne w hw')
 
+omit [DecidableEq K] in
 /-- Fresh waiting records (a backoff, a delay, a cooldown, a pause: a batch's records share one timer). -/
 theorem addWait_ok {s : State K W} (h : s.TokensOk) (s' : State K W) (fresh : List (Waiting K))
     (kept : List (Waiting K)) (hn : s'.nextToken = s.nextToken + 1) (hw : s'.waiting = fresh ++ kept)
@@ -144,6 +152,7 @@ theorem addWait_ok {s : State K W} (h : s.TokensOk) (s' : State K W) (fresh : Li
   · intro r hr' hrs; obtain ⟨r0, hr0, he⟩ := hrun' r hr'; exact absurd (he.trans hrs) (h.run_ne r0 hr0)
   · intro _ _ _ e he; rw [ht] at he; exact h.timer_ne e he
 
+omit [DecidableEq K] in
 /-- A fresh domain timer. -/
 theorem addTimer_ok {s : State K W} (h : s.TokensOk) (k : K) :
     ({ s with nextToken := s.nextToken + 1, timers := s.timers ++ [(s.token, k)] } : State K W).TokensOk := by
@@ -180,6 +189,7 @@ theorem map_replace_nodup {α : Type} [DecidableEq α] {a b : α} : ∀ {l : Lis
       · simp [hya, hxa] at hyeq; subst hyeq; exact hb.2 hy
       · simp [hya, hxa] at hyeq; subst hyeq; exact hx hy
 
+omit [DecidableEq K] in
 theorem advance_ok {s : State K W} (h : s.TokensOk) (r : Running K W) (stage : Stage) :
     (s.advance r stage).state.TokensOk := by
   simp only [State.advance]
@@ -201,11 +211,13 @@ theorem advance_ok {s : State K W} (h : s.TokensOk) (r : Running K W) (stage : S
   · intro _ _ _ e he; exact h.timer_ne e he
   · intro w hw hws; exact absurd hws (h.wait_ne w hw)
 
+omit [DecidableEq K] in
 theorem sameFields_ok {s s' : State K W} (h : s.TokensOk) (hn : s'.nextToken = s.nextToken)
     (hr : s'.running = s.running) (hw : s'.waiting = s.waiting) (ht : s'.timers = s.timers) : s'.TokensOk :=
   tokensOk_shrink h hn (by rw [hr]; exact List.Sublist.refl _) (fun w hw' t ht' => ⟨w, hw ▸ hw', ht'⟩)
     (by rw [ht]; exact List.Sublist.refl _)
 
+omit [DecidableEq K] in
 theorem waitSub_ok {s s' : State K W} (h : s.TokensOk) (hn : s'.nextToken = s.nextToken)
     (hr : (s'.running.map (·.token)).Sublist (s.running.map (·.token)))
     (hw : ∀ w ∈ s'.waiting, w ∈ s.waiting) (ht : s'.timers = s.timers) : s'.TokensOk :=
@@ -271,12 +283,12 @@ theorem again_tok {s : State K W} (h : s.TokensOk) (r : Running K W) (want : Opt
   unfold State.again
   simp only [Stepped.none]
   split <;> split <;>
-    simp only [requeue_running, requeue_waiting, requeue_timers, requeue_nextToken, State.drop, State.waitingButJob] <;>
+    simp only [requeue_running, requeue_timers, requeue_nextToken, State.drop, State.waitingButJob] <;>
     first
     | exact waitSub_ok h (by simp [requeue_nextToken]) (by rw [requeue_running]; exact sub_filter_map _ _ _)
         (fun x hx => by rw [requeue_waiting] at hx; exact hx) (by simp [requeue_timers])
-    | exact waitSub_ok h (by simp [requeue_nextToken]) (by simp only [requeue_running]; exact sub_filter_map _ _ _)
-        (fun x hx => (List.mem_filter.mp hx).1) (by simp [requeue_timers])
+    | exact waitSub_ok h (by simp) (by simp only; exact sub_filter_map _ _ _)
+        (fun x hx => (List.mem_filter.mp hx).1) (by simp)
 
 theorem onOutcome_tok {s : State K W} (h : s.TokensOk) (r : Running K W) (o : Outcome W) :
     (s.onOutcome spec r o).state.TokensOk := by

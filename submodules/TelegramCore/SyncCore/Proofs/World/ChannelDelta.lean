@@ -30,7 +30,7 @@ theorem fed_bound {W : World} (hg : GoodChannels W.server) {s : State Unit} {r :
 
 /-- A wanted reset or poll added to an entry costs at most its flag. -/
 theorem locC_flag (E : Env) (F : Token → Facts) (c c' : Channel Unit) (hr : c'.running = c.running)
-    (hp : c.wantPoll = true → c'.wantPoll = true) (hres : c.wantReset = true → c'.wantReset = true) (hh : c'.held = c.held)
+    (_hp : c.wantPoll = true → c'.wantPoll = true) (_hres : c.wantReset = true → c'.wantReset = true) (hh : c'.held = c.held)
     (hflag : c'.wantPoll = true ∨ c'.wantReset = true) :
     locC E F c' ≤ locC E F c + Qc + Rc + Kp * E.S := by
   have hb : behC E c' = 0 := behC_flag E c' (by simp [hasFlag]; rcases hflag with h | h <;> simp [h])
@@ -198,7 +198,7 @@ theorem chMeasure_settled (W : World) (r : Stepped Unit) :
     have h3 : (chFed W { r with effects := r.effects.push .resetsSettled }).env = (chFed W r).env := rfl
     rw [h1, h2, h3]
     simp only [chFed, Array.toList_push, List.map_append, List.sum_append, List.map_cons, List.map_nil, List.sum_cons,
-      List.sum_nil, List.append_assoc]
+      List.sum_nil]
     simp [effCost, effC]
     omega
   unfold World.chMeasure; rw [hs, hc, hi]; omega
@@ -284,7 +284,7 @@ theorem fedOk_storeFoldIte {α : Type} (l : List α) (p : α → Bool) (f : α �
     intro W s h
     simp only [List.foldl_cons]
     by_cases hp : p d = true
-    · rw [if_pos hp]
+    · rw [ite_eq_left hp]
       obtain ⟨h1, h2⟩ := fedOk_storeChanged h (f d) (g d)
       obtain ⟨s', h3, h4⟩ := ih h1
       have hS : ∀ x, (W.chFeed (.storeChanged (f d) (g d))).sPts x = W.sPts x := fun x => by
@@ -293,7 +293,7 @@ theorem fedOk_storeFoldIte {α : Type} (l : List α) (p : α → Bool) (f : α �
       refine ⟨s', h3, ?_⟩
       simp only [List.map_cons, List.sum_cons]
       omega
-    · rw [if_neg hp]
+    · rw [ite_eq_right hp]
       obtain ⟨s', h3, h4⟩ := ih h
       refine ⟨s', h3, ?_⟩
       simp only [List.map_cons, List.sum_cons]
@@ -627,8 +627,8 @@ theorem next_pages {w w' : World} {c : Choice} (h : w.next c = some w') :
     | skip
   all_goals first
     | exact .inl rfl
-    | (apply Or.inl; simp only [mutated_pages, chFeed_bp, launched_bp, chPerformEffect_bp, channelsStarted_bp,
-        (feed_parts _ _).2.2.2, (extFeed_parts _ _).2.2.2, hext, chFeed_fold_bp]; done)
+    | (apply Or.inl; simp only [mutated_pages, chFeed_bp, launched_bp, chPerformEffect_bp,
+        (feed_parts _ _).2.2.2, (extFeed_parts _ _).2.2.2, hext]; done)
     | (cases h)
 
 /-! ### The recorded pages' positions (phase C3, O1) -/
@@ -720,8 +720,8 @@ theorem next_pg {w w' : World} {c : Choice} (h : w.next c = some w') :
     | skip
   all_goals first
     | exact .inl rfl
-    | (apply Or.inl; simp only [mutated_pg, chFeed_pg, launched_pg, chPerformEffect_pg, channelsStarted_pg,
-        feed_pg, extFeed_pg, hext, hperf, chFeed_fold_pg]; done)
+    | (apply Or.inl; simp only [mutated_pg, chFeed_pg, launched_pg, chPerformEffect_pg,
+        feed_pg, extFeed_pg, hext, hperf]; done)
     | (cases h)
 
 /-- Every recorded position is reachable (the store has the peer): `positionOf` records it so. -/
@@ -750,11 +750,11 @@ theorem resetChannelDialogs_keys (w : World) :
     cases hl : w.chan.left.contains c
     · cases hp : w.server.channelPts? c with
       | none =>
-        simp only [Bool.false_eq_true, ↓reduceIte, hp, Option.map_none, Bool.not_false, Option.isSome_none,
+        simp only [Bool.false_eq_true, ↓reduceIte, Option.map_none, Bool.not_false, Option.isSome_none,
           Bool.and_false]
         exact ih
       | some p =>
-        simp only [Bool.false_eq_true, ↓reduceIte, hp, Option.map_some, Bool.not_false, Option.isSome_some,
+        simp only [Bool.false_eq_true, ↓reduceIte, Option.map_some, Bool.not_false, Option.isSome_some,
           Bool.and_self, List.map_cons]
         rw [ih]
     · simp only [↓reduceIte, Bool.not_true, Bool.false_and, Bool.false_eq_true]
@@ -1165,7 +1165,7 @@ theorem startedFold_delta {α : Type} {V : World} (l : List α) (p : α → Bool
   omega
 
 /-- A launch: without a state stored the channel machine waits (M8a); with one it starts. -/
-theorem launch_delta {w : World} (h : Reachable w) (hwat : w.chan.watches = []) (hcn : w.core = none) :
+theorem launch_delta {w : World} (h : Reachable w) (_hwat : w.chan.watches = []) (hcn : w.core = none) :
     w.launched.chMeasure ≤ w.chMeasure + w.delta := by
   have L := cl_of_reachable h
   have M := cm_of_reachable h
@@ -1287,7 +1287,7 @@ theorem le_of_written {a a' A B C : Nat} (h : a ≤ a') (hC : A + 1 + B ≤ C) :
 
 /-- A first launch's write: the channel machine starts over the written channels (their gaps only drop: the store had
 none), then hears about the listed ones. -/
-theorem commitFirst_delta {w w' : World} (h : Reachable w) (hwat : w.chan.watches = []) {i : Nat}
+theorem commitFirst_delta {w w' : World} (h : Reachable w) (_hwat : w.chan.watches = []) {i : Nat}
     (hn : w.next (.commitFirstLaunch i) = some w') : w'.chMeasure ≤ w.chMeasure + w.delta := by
   have L := cl_of_reachable h
   have M := cm_of_reachable h

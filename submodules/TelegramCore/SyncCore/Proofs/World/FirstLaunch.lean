@@ -77,7 +77,7 @@ theorem commit_state_none {s : Server} {limits : Limits} {p : Account.WritePlan 
       dsimp only at hg ⊢
       split
       · rename_i hadv
-        rw [if_pos hadv] at hg
+        rw [ite_eq_left hadv] at hg
         simp [StateGuard.holds, hn] at hg
       · rfl
     · exfalso
@@ -111,11 +111,11 @@ theorem resetTo_isSome (store : Store) (tops : List ResetTop) (P : Nat) :
 theorem accountResetWrite_isSome (store : Store) (tops : List ResetTop) (P : Nat) :
     (store.accountResetWrite tops P).state.isSome = store.state.isSome := by
   by_cases hpast : P < store.pts
-  · have he : store.accountResetWrite tops P = store.resetPastTo tops := if_pos hpast
+  · have he : store.accountResetWrite tops P = store.resetPastTo tops := ite_eq_left hpast
     rw [he]
     show ((tops.foldl (fun st t => if t.listed then st.putTop t else st) store).state).isSome = _
     rw [topsFold_listed, topsFold_state]
-  · have he : store.accountResetWrite tops P = store.resetTo tops P := if_neg hpast
+  · have he : store.accountResetWrite tops P = store.resetTo tops P := ite_eq_right hpast
     rw [he]; exact resetTo_isSome store tops P
 
 /-! ### A store without a state -/
@@ -291,13 +291,13 @@ theorem silent_step {w w' : World} (hs : Silent w) (hn : w.store.state = none) (
     obtain ⟨x, _, rfl⟩ := h
     by_cases hc : w.store.state.isNone = true
     · exfalso
-      rw [if_pos hc] at hn'
+      rw [ite_eq_left hc] at hn'
       revert hn'
       refine fold_ite_keeps (fun v : World => v.store.state ≠ none) (fun _ _ h => h) _ _ _ ?_
       split
       · exact fun h => by cases h
       · exact channelsStarted_keeps (fun v : World => v.store.state ≠ none) (fun _ _ h => h) (fun h => by cases h)
-    · rw [if_neg hc]; exact hs
+    · rw [ite_eq_right hc]; exact hs
   | chDeliverPush _ | chDeliver _ | watch _ | openChannel _ =>
     simp only [World.next] at h
     split at h

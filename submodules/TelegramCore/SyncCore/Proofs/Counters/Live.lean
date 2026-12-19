@@ -577,7 +577,7 @@ theorem startAll_sat : ∀ (n : Nat) (s : State), s.wanted.length ≤ n → (s.s
       | some r =>
         exfalso
         unfold State.startOne at hno
-        rw [if_pos hl', hn] at hno
+        rw [ite_eq_left hl', hn] at hno
         cases hno
 
 theorem start_sat (s : State) : (s.start : Stepped H).state.sat := startAll_sat _ s (Nat.le_refl _)
@@ -747,7 +747,7 @@ theorem arrive_tr (s : State) (coming : List Key) : Tr s (s.arrive coming : Step
       · exact Or.inl (Or.inr (Or.inr (Or.inr (Or.inl ⟨e, he, het⟩))))
       · exact Or.inl (Or.inr (Or.inr (Or.inr (Or.inr ⟨e, he, het⟩))))
     · intro e he
-      simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false, Array.toList] at he
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at he
       rcases he with rfl | rfl
       · exact ⟨(fun _ h => by cases h), Nat.le_refl _, by simp only [Effect.tok, State.token]; omega⟩
       · exact ⟨(fun _ h => by cases h), by simp only [Effect.tok]; omega, by simp only [Effect.tok]; omega⟩
@@ -781,7 +781,7 @@ theorem arrive_tr (s : State) (coming : List Key) : Tr s (s.arrive coming : Step
       · exact Or.inl (Or.inr (Or.inr (Or.inr (Or.inl ⟨e, he, het⟩))))
       · exact Or.inl (Or.inr (Or.inr (Or.inr (Or.inr ⟨e, he, het⟩))))
     · intro e he
-      simp only [List.mem_singleton, Array.toList] at he; subst he
+      simp only [List.mem_singleton] at he; subst he
       exact ⟨(fun _ h => by cases h), Nat.le_refl _, Nat.lt_succ_self _⟩
     · intro k _ h
       exact h.mono (fun h => List.mem_append_left _ h) id (fun h => h) id id
@@ -797,7 +797,7 @@ theorem arrive_tr (s : State) (coming : List Key) : Tr s (s.arrive coming : Step
         rcases ht with rfl | ht
         · exact Or.inr (List.mem_singleton_self _)
         · left
-          simp only [List.mem_cons, List.not_mem_nil, or_false] at ht
+          simp only [List.not_mem_nil, or_false] at ht
           subst ht
           simp [State.arrivalToks, hcap]
 
@@ -1634,7 +1634,7 @@ theorem commit_trx (s : State) (o : Op) (p : Plan H) :
   backoff := id
 
 /-- A commit's end: its operation dropped, its slots' backoffs gone, the keys it leaves unsettled split off. -/
-theorem ended_trx (s : State) (o : Op) (u : List Key) (hu : ∀ k ∈ u, k ∈ s.unsettled) :
+theorem ended_trx (s : State) (o : Op) (u : List Key) (_hu : ∀ k ∈ u, k ∈ s.unsettled) :
     TrX s (Stepped.none { s.drop o.token with
       waiting := s.waiting.filter (fun w => !o.request.slots.contains w.slot), unsettled := u } : Stepped H) where
   mono := Nat.le_refl _
@@ -1755,12 +1755,12 @@ theorem onCommitted_trx (s : State) (o : Op) (r : CommitResult) (hr : ∀ again 
   | .fill k lo hi, .done again ended =>
     by_cases hc : again.contains k = true
     · dsimp only
-      rw [if_pos hc]
+      rw [ite_eq_left hc]
       have h := (base.trans (f := fun s1 => Stepped.none (s1.putBack (.fill k lo hi))) (putBack_tr _ _)).trans
         (f := State.start) (start_tr _)
       simpa [Stepped.andThen, Stepped.none, State.drop, hreq] using h
     · dsimp only
-      rw [if_neg hc]
+      rw [ite_eq_right hc]
       simpa [Stepped.andThen, Stepped.none, State.drop, hreq] using plain
   | .confirm keys, .done again ended =>
     have he := hr again ended rfl
@@ -1937,7 +1937,7 @@ theorem onAnswer_tr (s : State) (o : Op) (e : RequestError) (hnd : (s.running.ma
     (ho : o ∈ s.running) (he : e.isDefinite = false) : Tr s (s.onAnswer o (.failed e) : Stepped H) := by
     unfold State.onAnswer
     dsimp only
-    rw [if_neg (by simp [he])]
+    rw [ite_eq_right (by simp [he])]
     unfold State.backOff
     dsimp only
     have h := (backed_tr (H := H) s
@@ -2202,7 +2202,7 @@ theorem reqNew_start {s s1 : State} (h : ∀ o ∈ s1.running, o ∈ s.running) 
   · exact h1
 
 theorem reqNew_same {s : State} {st : Stepped H} (h : st.state.running = s.running) :
-    ∀ o ∈ st.state.running, o ∉ s.running → o.stage = .request := fun o ho hno => absurd (h ▸ ho) hno
+    ∀ o ∈ st.state.running, o ∉ s.running → o.stage = .request := fun _o ho hno => absurd (h ▸ ho) hno
 
 theorem sat_of {s s' : State} (h : s.sat) (hl : s'.running.length = s.running.length)
     (hw : ∀ w ∈ s'.wanted, w ∈ s.wanted ∧ (s.ready w = false → s'.ready w = false)) : s'.sat := by
@@ -2461,7 +2461,7 @@ theorem onAnswer_sat (s : State) (o : Op) (a : Answer H) (h : s.sat)
   | failed e =>
     unfold State.onAnswer
     dsimp only
-    rw [if_neg (by rw [hb e rfl]; simp)]
+    rw [ite_eq_right (by rw [hb e rfl]; simp)]
     unfold State.backOff
     exact start_sat _
 
@@ -2543,7 +2543,7 @@ theorem onAnswer_gone (s : State) (o : Op) (a : Answer H) (hf : ∀ g ∈ s.runn
   | failed e =>
     unfold State.onAnswer
     dsimp only
-    rw [if_neg (by rw [hb e rfl]; simp)]
+    rw [ite_eq_right (by rw [hb e rfl]; simp)]
     exact backOff_gone s o _ hf
 
 /-- Asking a shown key again while a confirmation holds it leaves it unsettled. -/
@@ -2944,7 +2944,7 @@ theorem ct_step_live (s : State) (x : Input H) (ho : s.Ok) (hb : x.benign) : Ste
           · have he : e.isDefinite = false := hb' e rfl
             unfold State.onAnswer
             dsimp only
-            rw [if_neg (by simp [he])]
+            rw [ite_eq_right (by simp [he])]
             exact backOff_reqNew s o _
       | committing =>
         dsimp only
@@ -3029,7 +3029,7 @@ theorem startAll_sends : ∀ (n : Nat) (s : State) (t : Token) (r : Request),
       dsimp only at h ⊢
       simp only [Stepped.andThen, Array.toList_append, List.mem_append] at h ⊢
       rcases h with h | h
-      · simp only [Array.toList, List.mem_singleton, Effect.send.injEq] at h
+      · simp only [List.mem_singleton, Effect.send.injEq] at h
         obtain ⟨rfl, rfl⟩ := h
         exact ⟨⟨s.token, r, s.failuresFor r, .request⟩, startAll_mono n _ _ (by simp [State.started]), rfl, rfl⟩
       · exact startAll_sends n _ t r h
@@ -3252,7 +3252,7 @@ theorem ct_step_keep (s : State) (x : Input H) (ho : s.Ok) (hb : x.benign) :
           have he : e.isDefinite = false := hb
           unfold State.onAnswer
           dsimp only
-          rw [if_neg (by simp [he])]
+          rw [ite_eq_right (by simp [he])]
           unfold State.backOff
           dsimp only
           apply start_mono

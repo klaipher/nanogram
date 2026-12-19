@@ -154,11 +154,11 @@ theorem onHost_sync (s : State H) (x : HostInput H) : (s.onHost x).state.sync = 
     unfold State.onHost; dsimp only
     rw [launchRefresh_sync, post_sync]
     cases hl : s.glue.launched
-    · simp only [hl, Bool.not_false, if_true, Bool.true_and]
+    · simp only [Bool.not_false, ite_true, Bool.true_and]
       split
       · rw [post_sync]
       · rfl
-    · simp only [hl, Bool.not_true, Bool.false_eq_true, if_false, Bool.false_and]
+    · simp only [Bool.not_true, Bool.false_eq_true, ite_false, Bool.false_and]
       rfl
   | storedStateRead b holes => exact onStoredStateRead_sync _ _ _
   | namedResets channels tops fromAccount =>
@@ -353,7 +353,7 @@ theorem stepNow_moves (s : State H) (x : Sync.Input H) :
   | true =>
     cases x with
     | priority y =>
-      simp only [runMachine, isPriority, if_true]
+      simp only [runMachine, isPriority, ite_true]
       refine Moves.trans (beforeRun_moves s (.priority y)) ?_
       exact Moves.step _ _
     | _ => simp [isPriority] at hp

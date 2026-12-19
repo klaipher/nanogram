@@ -128,7 +128,7 @@ theorem next_server {w w' : World} {c : Choice} (h : w.next c = some w') :
       | (simp only [Option.some.injEq] at h)
       | (split at h)
     all_goals first
-      | (subst h; simp only [feed_server, extFeed_server, chFeed_server, chFeed_fold_server,
+      | (subst h; simp only [feed_server, extFeed_server, chFeed_server,
           extPerformEffect_server, chPerformEffect_server, launched_server]; exact Marks.refl _)
       | (subst h; exact Marks.refl _)
       | cases h

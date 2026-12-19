@@ -192,7 +192,7 @@ theorem emit_run {s : State H} (hs : Live s) {k : Option (Token × Cls)} {id : C
     refine ⟨by rw [htok]; simp [State.token], (id, { c with running := some (running s.token) }), ?_, .inl ⟨_, rfl, rfl, rfl⟩⟩
     simp [State.run, State.set]
   · have he : effect s.token = .readState t ch := by
-      have h' := h; simp only [State.run, List.mem_singleton, Array.mem_toArray] at h'; exact h'.symm
+      have h' := h; simp only [State.run, List.mem_singleton, List.mem_toArray] at h'; exact h'.symm
     obtain ⟨rfl, hcls⟩ := hread t ch he
     have ht : t = s.token := by
       have := heff; rw [he] at this; simp only [Effect.item?, Option.some.injEq, Prod.mk.injEq] at this
@@ -201,7 +201,7 @@ theorem emit_run {s : State H} (hs : Live s) {k : Option (Token × Cls)} {id : C
     exact ⟨(ch, { c with running := some (running s.token) }), by simp [State.run, State.set], rfl,
       .inl ⟨_, rfl, htok, hcls⟩⟩
   · have he : effect s.token = .commit t p := by
-      have h' := h; simp only [State.run, List.mem_singleton, Array.mem_toArray] at h'; exact h'.symm
+      have h' := h; simp only [State.run, List.mem_singleton, List.mem_toArray] at h'; exact h'.symm
     obtain ⟨hch, after, hrun, hok⟩ := hcommit t p he
     exact ⟨(id, { c with running := some (running s.token) }), by simp [State.run, State.set], hch.symm, after,
       by simp [hrun], hok⟩
@@ -611,7 +611,7 @@ theorem emit_onTimerFired {s : State H} (hs : Live s) {t : Token} {id : ChannelI
     have hrt : ∀ ρ, c.running = some ρ → ρ.token ≠ t := by
       intro ρ h htok
       exact hs.own _ hm ρ h (by rw [hview, htok])
-    rw [if_pos (by simp [hview])]
+    rw [ite_eq_left (by simp [hview])]
     dsimp only
     split
     · rename_i hidle
@@ -662,7 +662,7 @@ theorem emit_onResetAsked {s : State H} (hs : Live s) (ids : List ChannelId) (fr
   by_cases hb : (fromAccount && (s.accountAsked ++ (if fromAccount then ids.eraseDups.filter (fun id => !(s.get id).excluded)
       else [])).eraseDups.isEmpty) = true
   · simp only [hb, ↓reduceIte]; exact hpush _ (hfold _ _ (h0 _).1 (h0 _).2).1
-  · simp only [hb, ↓reduceIte]; exact (hfold _ _ (h0 _).1 (h0 _).2).1
+  · simp only [hb]; exact (hfold _ _ (h0 _).1 (h0 _).2).1
 
 theorem emit_onPushed {s : State H} (hs : Live s) (group : ChannelGroup H) (source : H) :
     Emit s none (s.onPushed group source) := by

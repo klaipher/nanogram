@@ -184,10 +184,10 @@ theorem refreshPending_sound (s : State H) (force : Bool) (h : Reported (s.refre
   · simp [Reported, State.unchanged] at h
   · rename_i hc
     dsimp only at h ⊢
-    rw [if_neg hc]
+    rw [ite_eq_right hc]
     split at h
     · rename_i hp
-      rw [if_pos hp]
+      rw [ite_eq_left hp]
       have hk : s.glue.page.known = true := by
         simp only [Bool.or_eq_true, Bool.not_eq_true'] at hc
         cases hkn : s.glue.page.known
@@ -400,11 +400,11 @@ theorem onHost_ck (s : State H) (x : HostInput H) :
     unfold State.onHost; dsimp only
     rw [launchRefresh_ck, post_ck]
     cases hl' : s.glue.launched
-    · simp only [hl', Bool.not_false, if_true, Bool.true_and]
+    · simp only [Bool.not_false, ite_true, Bool.true_and]
       split
       · rw [post_ck]; rfl
       · rfl
-    · simp only [hl', Bool.not_true, Bool.false_eq_true, if_false, Bool.false_and]
+    · simp only [Bool.not_true, Bool.false_eq_true, ite_false, Bool.false_and]
       rfl
   | storedStateRead b holes =>
     apply same
@@ -747,7 +747,7 @@ theorem preRun_noReport (s : State H) (x : Sync.Input H) (effects : Array (Sync.
 
 theorem handBack_noReport (s : State H) : ¬ Reported s.handBack.effects := by
   intro h
-  simp only [Reported, reportEffect, State.handBack, Array.toList_map, List.mem_map] at h
+  simp only [Reported, reportEffect, State.handBack, List.mem_map] at h
   obtain ⟨_, _, h⟩ := h; cases h
 
 theorem glueOne_page (s : State H) (e : Sync.Effect H) : (s.glueOne e).state.glue.page = s.glue.page := by
@@ -793,15 +793,15 @@ theorem refreshPending_true (s : State H) (hm : s.isMainApp = true) (hk : s.glue
     (s.refreshPending true).state.glue.page.holeAbove = s.glue.page.holeAbove ∧
     (s.refreshPending true).state.glue.page.known = s.glue.page.known := by
   unfold State.refreshPending
-  rw [if_neg (by simp [hm, hk])]
+  rw [ite_eq_right (by simp [hm, hk])]
   dsimp only
-  rw [if_pos (by simp)]
+  rw [ite_eq_left (by simp)]
   refine ⟨stepPriority_sync _ _, ?_, ?_, ?_⟩ <;> rw [stepPriority_page] <;> rfl
 
 theorem refreshPending_skip (s : State H) (h : ¬ (s.isMainApp = true ∧ s.glue.page.known = true)) :
     s.refreshPending true = s.unchanged := by
   unfold State.refreshPending
-  rw [if_pos]
+  rw [ite_eq_left]
   cases hm : s.isMainApp <;> cases hk : s.glue.page.known <;> simp_all
 
 theorem foldGlue_report (l : List (Sync.Effect H)) (acc : Stepped H)

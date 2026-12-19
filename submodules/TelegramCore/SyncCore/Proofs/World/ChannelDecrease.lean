@@ -55,7 +55,7 @@ theorem behind_eq {w : World} {cs : State Unit} (hc : w.chan.core = some cs) (n 
     (if w.channelBehind n then Lc else 0) = behC (w.env ⟨n⟩) (cs.get ⟨n⟩) := by
   unfold World.channelBehind behC World.env Env.stPts World.sPts World.stState
   rw [hc]
-  cases hp : w.server.channelPts? n <;> simp [hp]
+  cases hp : w.server.channelPts? n <;> simp
 
 theorem channelPts?_none_of {w : World} {n : Nat} (h : ∀ p ∈ w.pairs, p.1 ≠ n) : w.server.channelPts? n = none := by
   unfold Server.channelPts? Server.channel?
@@ -301,7 +301,7 @@ theorem effOut_measure {w : World} {i : Nat} {e : Effect Unit} (h : w.chan.effec
   have hf : ∀ n t, (effOut w i).facts n t = w.facts n t := facts_congr hst rfl (by
     show (w.chan.effects.eraseIdx i).filter isCommitE = _
     obtain ⟨l1, l2, h1, h2⟩ := split_at h
-    rw [h2, h1]; simp [List.filter_append, List.filter_cons, hne])
+    rw [h2, h1]; simp [List.filter_append, hne])
   unfold World.chMeasure
   rw [serverCost_congr (w := w) (w' := effOut w i) rfl hst rfl rfl, coreCost_congr he hf rfl]
   unfold itemsCost
@@ -455,7 +455,7 @@ theorem effect_tok_unique {w : World} (M : CM w) {i : Nat} {e : Effect Unit} (h 
       ((l2.filterMap Effect.item?).map (·.1) ++ ((w.chan.requests.map (fun r => (r.1, Channels.Cls.req r.2))).map (·.1) ++
         ((w.chan.inbox.filterMap Input.item?).map (·.1) ++
           (w.chan.timers.map (fun t => (t, Channels.Cls.timer))).map (·.1)))) := by
-    simp [World.chItems, h1, List.filterMap_append, List.filterMap_cons, hk, List.map_append, List.append_assoc]
+    simp [World.chItems, h1, List.filterMap_append, hk, List.map_append, List.append_assoc]
   have hn := nodup_mid (hT ▸ M.tok)
   refine ⟨fun e' he' k' hk' => ?_, fun x hx k' hk' => ?_⟩
   · rw [h2] at he'
@@ -585,7 +585,7 @@ theorem commit_measure {w : World} (h : Reachable w) {i : Nat} {t : Token} {p : 
       simp [World.stState, hother _ this]
     have hτ' : (t == ρ.token) = false := by simpa using (Ne.symm hτ)
     simp only [World.facts, readStale, commitStale, commitApplied, hWin, hWef, hs, List.any_append, List.any_cons,
-      List.any_nil, Bool.or_false, hτ', Bool.false_and]
+      List.any_nil, Bool.or_false]
     rw [any_eraseIdx he _ (by simp [hτ'])]
     cases (w.store.channels.commit p).2 <;> simp [hτ']
   rw [hgap, hbeh, hent]
@@ -678,7 +678,7 @@ theorem commit_measure {w : World} (h : Reachable w) {i : Nat} {t : Token} {p : 
     have hstw : w.stState p.channel = p.guard := hgd
     have hEstW : (W'.env p.channel).stPts = p.state.pts := by simp [World.env, Env.stPts, hstW]
     simp only [hSW, hSw, hEstW, hstw, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, Bool.true_or,
-      Bool.false_or, Nat.add_zero, hE]
+      Bool.false_or, Nat.add_zero]
     rw [hspW, hspw]
     -- the plan's pts against the server's
     have hle : w.sPts p.channel ≠ 0 → p.state.pts ≤ w.sPts p.channel := by
@@ -704,11 +704,11 @@ theorem commit_measure {w : World} (h : Reachable w) {i : Nat} {t : Token} {p : 
         split <;> omega
     · by_cases ho : p.origin = .reset
       · have hb : (if p.origin = PlanOrigin.reset then 12 * w.sPts p.channel else 0) = 12 * w.sPts p.channel :=
-          if_pos ho
+          ite_eq_left ho
         have hsub := Nat.sub_le (w.sPts p.channel) p.state.pts
         simp [hd]; omega
       · have hpl := hplan ho
-        simp [hd, ho]; omega
+        simp [hd]; omega
   · -- rejected: nothing moves
     have hFW : W'.facts p.channel t = ⟨false, true, false⟩ := by
       rw [hW'facts _ (by rw [hWin, hr])]; rfl
@@ -721,7 +721,7 @@ theorem commit_measure {w : World} (h : Reachable w) {i : Nat} {t : Token} {p : 
     rw [hFW, hFw, hne, hsp]
     have hEst : (W'.env p.channel).stPts = (w.env p.channel).stPts := by simp [World.env, Env.stPts, hst]
     have hEz : (W'.env p.channel).z = (w.env p.channel).z := by simp [Env.z, hSW, hSw]
-    simp only [hSW, hSw, hEst, hEz, Bool.false_eq_true, ↓reduceIte, Bool.false_or, hE]
+    simp only [hSW, hSw, hEz, Bool.false_eq_true, ↓reduceIte, Bool.false_or]
     omega
 
 theorem chPerform_measure {w w' : World} (h : Reachable w) {i : Nat} (hs : w.next (.chPerform i) = some w') :
@@ -1009,7 +1009,7 @@ theorem inbox_tok_unique {w : World} (M : CM w) {i : Nat} {x : Input Unit} (h : 
   have hT : w.chItems.map (·.1) = ((w.chan.effects.filterMap Effect.item?).map (·.1) ++
       ((w.chan.requests.map (fun r => (r.1, Channels.Cls.req r.2))).map (·.1) ++ (l1.filterMap Input.item?).map (·.1))) ++
       t :: ((l2.filterMap Input.item?).map (·.1) ++ (w.chan.timers.map (fun t => (t, Channels.Cls.timer))).map (·.1)) := by
-    simp [World.chItems, h1, List.filterMap_append, List.filterMap_cons, hk, List.map_append, List.append_assoc]
+    simp [World.chItems, h1, List.filterMap_append, hk, List.map_append, List.append_assoc]
   have hn := nodup_mid (hT ▸ M.tok)
   refine ⟨fun x' hx' k' hk' => ?_, fun e he k' hk' => ?_⟩
   · rw [h2] at hx'
@@ -1075,7 +1075,7 @@ theorem itemsCost_inboxOut {w : World} {i : Nat} {x : Input Unit} (h : w.chan.in
   omega
 
 /-- The measure after the channel machine took the inbox's input for `id`. -/
-theorem deliver_split {w : World} (L : CL w) (M : CM w) (hg : GoodChannels w.server) {cs : State Unit}
+theorem deliver_split {w : World} (L : CL w) (_M : CM w) (hg : GoodChannels w.server) {cs : State Unit}
     (hcs : w.chan.core = some cs) {i : Nat} {x : Input Unit} (hx : w.chan.inbox[i]? = some x) {t : Token}
     {k : Channels.Cls} (hk : x.item? = some (t, k)) {id : ChannelId} (hloc : Local cs id (cs.step x))
     (live' : Live (cs.step x).state)

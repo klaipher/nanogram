@@ -40,7 +40,7 @@ theorem timerFired_releases (q : Priority.State) (u : Token) (ht : q.timer = som
     rw [e]
     simp only [Priority.State.stepMain, Priority.State.onTimerFired]
     have hh : q.held = true := by unfold Priority.State.timerOk at hok; rw [hok, ht]; rfl
-    rw [if_pos (by simp [hh, ht])]
+    rw [ite_eq_left (by simp [hh, ht])]
     simp [Priority.State.release, hh]
   · right
     cases hk : q.policy.kind
@@ -48,7 +48,7 @@ theorem timerFired_releases (q : Priority.State) (u : Token) (ht : q.timer = som
       exfalso
       simp only [Priority.State.stepMain, Priority.State.onTimerFired] at e
       have hh : q.held = true := by unfold Priority.State.timerOk at hok; rw [hok, ht]; rfl
-      rw [if_pos (by simp [hh, ht])] at e
+      rw [ite_eq_left (by simp [hh, ht])] at e
       have := congrArg (fun st => st.state.held) e
       simp [Priority.State.release, hh, Priority.Stepped.none] at this
     · rfl
@@ -62,7 +62,7 @@ def TT (s t : State H) (E : Array (Effect H)) : Prop :=
   ∀ u, t.sync.priority.timer = some u → s.sync.priority.timer = some u ∨ ∃ m, capEffect u m ∈ E.toList ∧ m = s.config.capMillis
 
 theorem TT.ofSync {s t : State H} (E : Array (Effect H)) (h : t.sync.priority = s.sync.priority) : TT s t E :=
-  fun u hu => .inl (h ▸ hu)
+  fun _u hu => .inl (h ▸ hu)
 
 theorem TT.trans {s t u : State H} {E F : Array (Effect H)} (h1 : TT s t E) (h2 : TT t u F) (hc : t.config = s.config) :
     TT s u (E ++ F) := by
@@ -326,7 +326,7 @@ theorem run_glued (s : State H) : Glued s s.run := by
   intro hc
   unfold State.run
   split
-  · exact Glued.same (by simp only [Stepped.then]; rw [fire_sync]) (by simp only [Stepped.then]; exact ck_config (fire_ck s)) hc
+  · exact Glued.same (by simp only; rw [fire_sync]) (by simp only; exact ck_config (fire_ck s)) hc
   · rename_i p _
     dsimp only
     have hs : (s.dropNext.fire.state.asRun p.input).1.sync = s.sync := by rw [asRun_sync, fire_sync, dropNext_sync]
@@ -806,7 +806,7 @@ theorem rearmByWall_cap (s : State H) (tm : Timer) (u : Token) (htm : tm ∈ s.g
   · split
     · simp only [Stepped.then]; exact fireOne_keeps _ _ _ hacc hne
     · simp only [State.withTimers, List.mem_map]
-      exact ⟨tm, hacc, by rw [if_neg (by simpa using hne)]⟩
+      exact ⟨tm, hacc, by rw [ite_eq_right (by simpa using hne)]⟩
   · exact hacc
 
 theorem flush_cap (s : State H) (slots : List Outbox.Slot) (tm : Timer) (u : Token) (htm : tm ∈ s.glue.timers)
@@ -864,11 +864,11 @@ theorem onHost_keeps (s : State H) (x : HostInput H) : Keeps s (s.onHost x).stat
     apply hl
     refine Keeps.trans ?_ (Keeps.post _ _ _)
     cases hl' : s.glue.launched
-    · simp only [hl', Bool.not_false, if_true, Bool.true_and]
+    · simp only [Bool.not_false, ite_true, Bool.true_and]
       split
       · exact Keeps.post_of _ _ _ _ rfl rfl
       · exact Keeps.same rfl rfl
-    · simp only [hl', Bool.not_true, Bool.false_eq_true, if_false, Bool.false_and]
+    · simp only [Bool.not_true, Bool.false_eq_true, ite_false, Bool.false_and]
       exact Keeps.refl _
   | storedStateRead b holes =>
     show Keeps s (s.onStoredStateRead b holes).state
@@ -1131,7 +1131,7 @@ theorem onHost_launchHold (s : State H) (x : HostInput H) :
     unfold State.onHost; dsimp only
     rw [launchRefresh_launchHold, hp, launchRefresh_pending]
     cases hl : s.glue.launched
-    · simp only [hl, Bool.not_false, if_true, Bool.true_and]
+    · simp only [Bool.not_false, ite_true, Bool.true_and]
       right
       split
       · rename_i hm
@@ -1148,7 +1148,7 @@ theorem onHost_launchHold (s : State H) (x : HostInput H) :
         exfalso
         simp only [State.unchanged] at h
         exact hm (by simpa [State.isMainApp] using h)
-    · simp only [hl, Bool.not_true, Bool.false_eq_true, if_false, Bool.false_and]
+    · simp only [Bool.not_true, Bool.false_eq_true, ite_false, Bool.false_and]
       left; rfl
   | storedStateRead b holes =>
     left; show (s.onStoredStateRead b holes).state.glue.launchHold = _
@@ -1642,7 +1642,7 @@ theorem preRun_CE (s : State H) (x : Sync.Input H) (effects : Array (Sync.Effect
 theorem afterRun_CE (s : State H) (x : Sync.Input H) (hc : CapOk s) : CE s (s.afterRun x).effects := by
   unfold State.afterRun; split
   · exact refreshPending_CE _ _ hc
-  · intro u m h; simp only [capEffect, State.handBack, Array.toList_map, List.mem_map] at h; obtain ⟨_, _, h⟩ := h; cases h
+  · intro u m h; simp only [capEffect, State.handBack, List.mem_map] at h; obtain ⟨_, _, h⟩ := h; cases h
   · exact CE.empty s
 
 theorem stepNow_CE (s : State H) (x : Sync.Input H) (hc : CapOk s) : CE s (s.stepNow x).effects := by
@@ -1751,7 +1751,7 @@ theorem rearmByWall_pri (s : State H) (hw : PriNoWall s) : PriFrom s s.rearmByWa
           have := hn _ hx hd
           rw [hwat] at this; cases this
         · rename_i hxt
-          rw [if_neg hxt]; exact hf x hx hd
+          rw [ite_eq_right hxt]; exact hf x hx hd
       · simp only [State.withTimers, List.mem_map] at h
         obtain ⟨x, hx, rfl⟩ := h
         split at hd
@@ -1762,7 +1762,7 @@ theorem rearmByWall_pri (s : State H) (hw : PriNoWall s) : PriFrom s s.rearmByWa
           have := hn _ hx hd
           rw [hwat] at this; cases this
         · rename_i hxt
-          rw [if_neg hxt]; exact hn x hx hd
+          rw [ite_eq_right hxt]; exact hn x hx hd
   · exact ⟨hf, hn⟩
 
 theorem flush_sub (s : State H) (slots : List Outbox.Slot) : ∀ tm ∈ (s.flush slots).state.glue.timers, tm ∈ s.glue.timers := by
@@ -1791,11 +1791,11 @@ theorem onHost_pri (s : State H) (x : HostInput H) (hw : PriNoWall s) :
     rw [hl]
     apply hpost
     cases hl' : s.glue.launched
-    · simp only [hl', Bool.not_false, if_true, Bool.true_and]
+    · simp only [Bool.not_false, ite_true, Bool.true_and]
       split
       · exact hpost _ _ _ rfl
       · rfl
-    · simp only [hl', Bool.not_true, Bool.false_eq_true, if_false, Bool.false_and]; rfl
+    · simp only [Bool.not_true, Bool.false_eq_true, ite_false, Bool.false_and]; rfl
   | storedStateRead b holes =>
     apply same
     show (s.onStoredStateRead b holes).state.glue.timers = _
@@ -1921,7 +1921,7 @@ theorem absorb_pri (st : Stepped H) (ran : Option (Sync.Input H)) :
           · exact .inl h'
           · exact .inr ⟨hw, hm', by simp only [State.addTimer]; rw [hclk]⟩
         · subst h
-          refine .inr ⟨rfl, ⟨ms, ?_, by simp only [State.now, State.addTimer]; rw [hclk]⟩, by simp only [State.addTimer]; rw [hclk]⟩
+          refine .inr ⟨rfl, ⟨ms, ?_, by simp only; rw [hclk]⟩, by simp only [State.addTimer]; rw [hclk]⟩
           rw [hmm] at he; exact he
       · split
         · refine ⟨by simp only [State.addTimer]; exact hclk, fun tm h hdom => ?_, by simp only [State.addTimer]; exact hhs⟩

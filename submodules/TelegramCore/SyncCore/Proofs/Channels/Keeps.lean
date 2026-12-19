@@ -39,7 +39,7 @@ theorem keepRun_free {s : State H} {k : Option (Token × Cls)} {id : ChannelId} 
   exact absurd ht (hne y hy)
 
 theorem keeps_none (s : State H) (k : Option (Token × Cls)) : Keeps s k (Stepped.none s) :=
-  fun e he ρ h _ => ⟨e, he, rfl, h⟩
+  fun e he _ρ h _ => ⟨e, he, rfl, h⟩
 
 theorem keeps_andThen {s : State H} {k : Option (Token × Cls)} {r : Stepped H} {next : State H → Stepped H}
     (h1 : Keeps s k r) (h2 : Keeps r.state none (next r.state)) : Keeps s k (r.andThen next) := by
@@ -174,7 +174,7 @@ theorem keeps_onResetAsked {s : State H} (hs : Live s) (ids : List ChannelId) (f
       else [])).eraseDups.isEmpty) = true
   · simp only [hb, ↓reduceIte]
     exact (hfold _ _ (h0 _).1 (h0 _).2).1
-  · simp only [hb, ↓reduceIte]
+  · simp only [hb]
     exact (hfold _ _ (h0 _).1 (h0 _).2).1
 
 /-- A step keeps every running stage its input does not answer. -/

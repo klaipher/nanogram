@@ -21,8 +21,10 @@ def Input.mayCancel : Input K W → Bool
   | .unwant .. | .dropSlot .. | .want .. => true
   | _ => false
 
+omit [DecidableEq K] in
 theorem keeps_of_mem {s : State K W} {r : Running K W} (h : r ∈ s.running) : s.keeps r := ⟨r, h, rfl, rfl⟩
 
+omit [DecidableEq K] in
 theorem keeps_drop {s : State K W} {r : Running K W} (h : s.keeps r) {t : Token} (ht : t ≠ r.token) :
     (s.drop t).keeps r := by
   obtain ⟨r', hr', htk, hst⟩ := h
@@ -42,6 +44,7 @@ theorem start_keeps {s : State K W} {r : Running K W} (h : s.keeps r) : (s.start
       exact ⟨r', by rw [started_running]; exact List.mem_append_left _ hr', htk, hst⟩
     · exact h
 
+omit [DecidableEq K] in
 /-- Two running jobs with one token are one job, where tokens are distinct. -/
 theorem eq_of_token : ∀ {l : List (Running K W)}, (l.map (·.token)).Nodup → ∀ {a b : Running K W}, a ∈ l → b ∈ l →
     a.token = b.token → a = b
@@ -54,11 +57,13 @@ theorem eq_of_token : ∀ {l : List (Running K W)}, (l.map (·.token)).Nodup →
     · subst hbx; exact absurd (List.mem_map.mpr ⟨a, ha', he⟩) hn.1
     · exact eq_of_token hn.2 ha' hb' he
 
+omit [DecidableEq K] in
 /-- A job of `s` at another stage than `r` has another token. -/
 theorem token_ne_of_stage {s : State K W} (htok : s.TokensOk) {r r₂ : Running K W} (hr : r ∈ s.running)
     (hr₂ : r₂ ∈ s.running) (hne : r₂.stage ≠ r.stage) : r₂.token ≠ r.token := fun he =>
   hne (by rw [eq_of_token htok.runNodup hr₂ hr he])
 
+omit [DecidableEq K] in
 theorem keeps_same {s s' : State K W} {r : Running K W} (h : s.keeps r) (hs : s'.running = s.running) : s'.keeps r := by
   rw [State.keeps, hs]; exact h
 
@@ -188,6 +193,7 @@ theorem sched_committing_untouched {s : State K W} (h : Reaches spec s) {r : Run
     (s.step spec i).state.keeps r :=
   sched_job_kept h hr i hown (Or.inl hcom)
 
+omit [DecidableEq K] in
 theorem find_token {l : List (Running K W)} (hn : (l.map (·.token)).Nodup) {r : Running K W} (hr : r ∈ l) :
     l.find? (·.token == r.token) = some r := by
   cases hf : l.find? (·.token == r.token) with

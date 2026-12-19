@@ -268,7 +268,7 @@ theorem refs_never_resurrect {w : FWorld} (h : FReachable w) :
 def RfKeeps (c c' : RfChat) : Prop :=
   c'.key = c.key ∧ ∀ t ∈ c.targets, ∀ v, t.stored = some v → ∃ t' ∈ c'.targets, t'.id = t.id ∧ t'.stored = some v
 
-theorem rfKeeps_refl (c : RfChat) : RfKeeps c c := ⟨rfl, fun t ht v hv => ⟨t, ht, rfl, hv⟩⟩
+theorem rfKeeps_refl (c : RfChat) : RfKeeps c c := ⟨rfl, fun t ht _v hv => ⟨t, ht, rfl, hv⟩⟩
 
 theorem rf_fill_keeps (t : RfTarget) (copy : Option Nat) (v : Nat) (h : t.stored = some v) :
     (t.fill copy).id = t.id ∧ (t.fill copy).stored = some v := by
@@ -284,7 +284,7 @@ theorem rf_write_keeps (c : RfChat) (g : Nat) (snap : RfSnapshot) : RfKeeps c (c
   · exact ⟨t, ⟨t, ht, by simp [hg]⟩, rfl, hv⟩
 
 theorem rf_settle_keeps (c : RfChat) (g : Nat) : RfKeeps c (c.settleTo g) :=
-  ⟨rfl, fun t ht v hv => ⟨t, ht, rfl, hv⟩⟩
+  ⟨rfl, fun t ht _v hv => ⟨t, ht, rfl, hv⟩⟩
 
 /-- Every key's stored copies are kept by the move's image of the key. -/
 def RfKeepsAll (w w' : RefsWorld) : Prop := ∀ c ∈ w.chats, ∃ c' ∈ w'.chats, RfKeeps c c'

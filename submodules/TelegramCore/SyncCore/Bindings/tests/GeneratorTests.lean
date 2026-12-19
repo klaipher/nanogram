@@ -75,7 +75,7 @@ def listedSpec : Bindings.BindingSpec := {
   unless (swift.splitOn "var items: [UInt64]").length > 1 do
     throwError "the rendered Swift does not cross the list as an array:\n{swift}"
   let (lean, _) := Bindings.renderLean m
-  for expected in ["GeneratorTests.Listed.ids items.toList", "=> f0.toArray"] do
+  for expected in ["GeneratorTests.Listed.ids items.toList", "GeneratorTests.Listed.ids f0 _ => f0.toArray", "GeneratorTests.Listed.ids _ f1 =>"] do
     unless (lean.splitOn expected).length > 1 do
       throwError "the rendered Lean lacks {expected}:\n{lean}"
 

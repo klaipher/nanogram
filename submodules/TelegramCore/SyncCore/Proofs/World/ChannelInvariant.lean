@@ -284,7 +284,7 @@ theorem cs_apply_other_state (cs : ChannelStore) (p : Channels.WritePlan Unit) {
     unfold ChannelStore.setState ChannelStore.state
     simp only [List.lookup_cons]
     have : (c == p.channel.id) = false := by simpa using hc
-    simp only [this, Bool.false_eq_true, ↓reduceIte]
+    simp only [this]
     induction y.states with
     | nil => rfl
     | cons q rest ih =>
@@ -813,7 +813,7 @@ theorem cs_setState_state (cs : ChannelStore) (ch c : Nat) (st : Channels.Channe
   by_cases hc : c = ch
   · simp [hc]
   · have : (c == ch) = false := by simpa using hc
-    simp only [this, Bool.false_eq_true, ↓reduceIte, if_neg hc]
+    simp only [this, ite_eq_right hc]
     induction cs.states with
     | nil => rfl
     | cons q rest ih =>
@@ -858,8 +858,8 @@ theorem cs_topped_message (cs : ChannelStore) (ch : Nat) (top : Option Nat) (mes
       obtain ⟨rfl, rfl⟩ := hcx
       simp [topPuts]
     · have : ((ch, id) == (c, x)) = false := by simpa using hcx
-      simp only [this, Bool.false_eq_true, ↓reduceIte]
-      rw [he, if_neg hcx]
+      simp only [this]
+      rw [he, ite_eq_right hcx]
       by_cases h1 : c = ch
       · subst h1
         have hx : id ≠ x := fun h => hcx (by rw [h])
@@ -960,9 +960,9 @@ theorem resetChannel_written {s : Server} (hg : GoodChannels s) {cs cs' : Channe
   have gc := hg.each c hc
   by_cases hcid : c.id = d.1
   · obtain ⟨c₀, ⟨gc₀, hid0, more, hmore⟩, hpts, htop, hmsg⟩ := hd c hc hcid
-    refine .inr ⟨_, by rw [hcid, hstate, if_pos rfl], by rw [hpts]; exact Earlier.pts_le ⟨gc₀, hid0, more, hmore⟩ gc,
+    refine .inr ⟨_, by rw [hcid, hstate, ite_eq_left rfl], by rw [hpts]; exact Earlier.pts_le ⟨gc₀, hid0, more, hmore⟩ gc,
       fun id => ?_⟩
-    rw [hcid, hholes, hmsgs, if_pos rfl]
+    rw [hcid, hholes, hmsgs, ite_eq_left rfl]
     cases hin : (cs.writeHole d.1 d.2.2.top).inHole d.1 id
     · right
       simp only [hpts]
@@ -998,10 +998,10 @@ theorem resetChannel_written {s : Server} (hg : GoodChannels s) {cs cs' : Channe
     · exact .inl rfl
   · -- another channel
     rcases hs c hc with ⟨hn, hm⟩ | ⟨st, hst, hle, hagree⟩
-    · refine .inl ⟨by rw [hstate, if_neg hcid]; exact hn, fun id => ?_⟩
-      rw [hmsgs, if_neg hcid, cs_writeHole_other_message cs hcid]; exact hm id
-    · refine .inr ⟨st, by rw [hstate, if_neg hcid]; exact hst, hle, fun id => ?_⟩
-      rw [hholes, hmsgs, if_neg hcid, cs_writeHole_other_inHole cs hcid, cs_writeHole_other_message cs hcid]
+    · refine .inl ⟨by rw [hstate, ite_eq_right hcid]; exact hn, fun id => ?_⟩
+      rw [hmsgs, ite_eq_right hcid, cs_writeHole_other_message cs hcid]; exact hm id
+    · refine .inr ⟨st, by rw [hstate, ite_eq_right hcid]; exact hst, hle, fun id => ?_⟩
+      rw [hholes, hmsgs, ite_eq_right hcid, cs_writeHole_other_inHole cs hcid, cs_writeHole_other_message cs hcid]
       exact hagree id
 
 theorem cs_putTopIn_message (cs : ChannelStore) (ch : Nat) (top : Option Nat) (message : Option StoredMessage) (c x : Nat) :
@@ -1059,18 +1059,18 @@ theorem resetChannel_past_storeOk {s : Server} (hg : GoodChannels s) {cs : Chann
     · rw [cs_putTopIn_message, hHmsg]
       by_cases hc : c = d.1
       · subst hc
-        rw [if_pos rfl]
+        rw [ite_eq_left rfl]
         cases htop : d.2.2.top with
-        | none => left; simp [topPuts, htop]
+        | none => left; simp [topPuts]
         | some T =>
           cases hmsg : d.2.2.message with
-          | none => left; simp [topPuts, htop, hmsg]
+          | none => left; simp [topPuts]
           | some m =>
             by_cases hTx : T = x
             · subst hTx
               right
               refine ⟨current, hst, fun cc hcc hcid => ?_⟩
-              simp only [topPuts, htop, hmsg, List.foldl_cons, List.foldl_nil, ↓reduceIte]
+              simp only [topPuts, List.foldl_cons, List.foldl_nil, ↓reduceIte]
               obtain ⟨c₀, ⟨gc₀, _, more, hmore⟩, hpts, htop0, hmsg0⟩ := hd cc hcc hcid
               have gc := hg.each cc hcc
               rw [htop] at htop0; rw [hmsg] at hmsg0
@@ -1116,8 +1116,8 @@ theorem resetChannel_past_storeOk {s : Server} (hg : GoodChannels s) {cs : Chann
                 · exact hun e hemem (by omega)
               rw [find_extend_untouched gc₀ gc hmore hmoreun, hfind0, hmlm]; rfl
             · left
-              simp [topPuts, htop, hmsg, hTx]
-      · left; rw [if_neg hc]
+              simp [topPuts, hTx]
+      · left; rw [ite_eq_right hc]
 
 /-- The account reset's write of a channel from a dialog the invariant vouches for keeps every channel agreeing. -/
 theorem resetChannel_storeOk {s : Server} (hg : GoodChannels s) {cs : ChannelStore} (hs : StoreOk s cs)
@@ -1697,7 +1697,7 @@ theorem chInv_step {w w' : World} (inv : Inv w) (cinv : ChInv w) (hlim : 0 < w.l
         intro g src hgs u hu
         simp only [Channels.Input.pushed.injEq] at hgs
         obtain ⟨rfl, -⟩ := hgs
-        simp only [Channels.ChannelGroup.records, List.mem_toArray, List.mem_singleton, Array.mem_singleton] at hu
+        simp only [Channels.ChannelGroup.records, List.mem_toArray, List.mem_singleton] at hu
         subst hu
         exact pushed_grow hgrow ⟨c, hc, hid, push.2, he, rfl⟩
       case ha => intro t r a h; cases h

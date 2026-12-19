@@ -16,6 +16,7 @@ def Effect.isSend : Effect K W → Bool
   | .send .. => true
   | _ => false
 
+omit [DecidableEq K] in
 theorem pick_mem (o : Order) : ∀ {l : List (Queued K W)} {q : Queued K W}, pick spec o l = some q → q ∈ l
   | [], _, h => by simp [pick] at h
   | x :: rest, q, h => by
@@ -86,8 +87,10 @@ theorem startAll_sends_unheld : ∀ (n : Nat) (s : State K W) (e : Effect K W), 
 
 def Stepped.noSend (st : Stepped K W) : Prop := ∀ e ∈ st.effects.toList, e.isSend = false
 
+omit [DecidableEq K] in
 theorem noSend_none (s : State K W) : (Stepped.none s).noSend := by intro e he; simp [Stepped.none] at he
 
+omit [DecidableEq K] in
 theorem noSend_andThen {x : Stepped K W} {f : State K W → Stepped K W} (hx : x.noSend) (hf : ∀ s, (f s).noSend) :
     (x.andThen f).noSend := by
   intro e he
@@ -96,6 +99,7 @@ theorem noSend_andThen {x : Stepped K W} {f : State K W → Stepped K W} (hx : x
   · exact hx e he
   · exact hf _ e he
 
+omit [DecidableEq K] in
 theorem noSend_of (s : State K W) (effects : Array (Effect K W)) (h : ∀ e ∈ effects.toList, e.isSend = false) :
     ({ state := s, effects } : Stepped K W).noSend := h
 
@@ -128,7 +132,7 @@ theorem onUnwant_noSend (s : State K W) (k : K) : (s.onUnwant spec k).noSend := 
 
 theorem finish_noSend (s : State K W) (r : Running K W) (o : Outcome W) : (s.finish spec r o).noSend := by
   dsimp only [State.finish]
-  cases hc : (runningPolicy spec r).cooldown <;> simp only [hc]
+  cases hc : (runningPolicy spec r).cooldown <;> simp only
   · apply noSend_of; intro e he; simp at he; subst he; rfl
   · no_send
 
@@ -138,8 +142,8 @@ theorem backOff_noSend (s : State K W) (r : Running K W) : (s.backOff spec r).no
 
 theorem onOutcome_noSend (s : State K W) (r : Running K W) (o : Outcome W) : (s.onOutcome spec r o).noSend := by
   cases o <;> simp only [State.onOutcome]
-  · apply noSend_of; intro e he; simp [State.advance] at he; subst he; rfl
-  · apply noSend_of; intro e he; simp [State.advance] at he; subst he; rfl
+  · apply noSend_of; intro e he; simp at he; subst he; rfl
+  · apply noSend_of; intro e he; simp at he; subst he; rfl
   · exact finish_noSend spec _ _ _
   · simp only [State.again]; exact noSend_none _
   · exact backOff_noSend spec _ _
@@ -185,7 +189,7 @@ theorem apply_noSend (s : State K W) (i : Input K W) : (s.apply spec i).noSend :
   · exact onAnswered_noSend spec _ _ _ _
   · exact onTimerFired_noSend spec _ _
   · unfold State.onHold; split <;> exact noSend_none _
-  · apply noSend_of; intro e he; simp [State.onTimer] at he; subst he; rfl
+  · apply noSend_of; intro e he; simp at he; subst he; rfl
   · exact noSend_none _
   · exact onDropSlot_noSend spec _ _
   · exact noSend_none _
@@ -193,7 +197,7 @@ theorem apply_noSend (s : State K W) (i : Input K W) : (s.apply spec i).noSend :
 theorem applyAll_noSend : ∀ (inputs : List (Input K W)) (x : Stepped K W), x.noSend →
     (inputs.foldl (fun acc i => acc.andThen (·.apply spec i)) x).noSend
   | [], _, h => h
-  | i :: rest, x, h => applyAll_noSend rest _ (noSend_andThen h fun s => apply_noSend spec s i)
+  | i :: rest, _x, h => applyAll_noSend rest _ (noSend_andThen h fun s => apply_noSend spec s i)
 
 /-! ### `sched_held_sends_nothing` -/
 

@@ -664,7 +664,7 @@ theorem CounterIndex.not_mem_nonMembers_of_prior {i : CounterIndex} {x : Nat} (h
   unfold CounterIndex.prior at h
   split at h
   · cases h
-  · rw [if_pos (List.contains_iff_mem.mpr hn)] at h; cases h
+  · rw [ite_eq_left (List.contains_iff_mem.mpr hn)] at h; cases h
 
 /-- A push's index step, at its key's chat (`StepFrame`, the push's id losing its exemption by this push): a witness
 after, given one before. A member push needs nothing of the server (its id becomes a known member); a push that
@@ -780,7 +780,7 @@ theorem wit_pushIdx {w w' : CounterWorld} {c c' : CtChat} {i : CounterIndex} (p 
     split
     · rename_i hmc
       have hxm := List.contains_iff_mem.mp hmc
-      rw [if_pos hmc] at hh
+      rw [ite_eq_left hmc] at hh
       obtain ⟨hm, _, hrest⟩ := CounterIndex.write_facts (i.removeMember x) (i.count - 1) i.confirmed true false
       rcases hrest with h0 | ⟨hh', hn', hcnt⟩
       · exact absurd h0 hh
@@ -801,17 +801,17 @@ theorem wit_pushIdx {w w' : CounterWorld} {c c' : CtChat} {i : CounterIndex} (p 
           have hxk : i.known x = true := by unfold CounterIndex.known; simp only [Bool.not_eq_true'] at hih; rw [hih]; rfl
           exact ⟨U, e, wit_keepKnown f (fun h => by rw [← hpend]; exact h) hxk hw⟩
         · rename_i hih
-          rw [if_neg hmc, if_neg hnc, if_neg hih] at hc' hh
+          rw [ite_eq_right hmc, ite_eq_right hnc, ite_eq_right hih] at hc' hh
           split at hc'
           · rw [(CounterIndex.write_facts ..).2.1] at hc'; cases hc'
           · rename_i hlt
-            rw [if_neg hlt] at hh
+            rw [ite_eq_right hlt] at hh
             have hz : i.count = i.members.length := by omega
             obtain ⟨hm, _, hrest⟩ := CounterIndex.write_facts i i.count i.confirmed true false
             rcases hrest with h0 | ⟨hh', hn', _⟩
             · exact absurd h0 hh
             · refine ⟨[], 0, ?_⟩
-              rw [if_neg hlt]
+              rw [ite_eq_right hlt]
               refine wit_zero f hm ?_ (fun y hk => by rw [CounterIndex.known_eq hm hn' hh' y] at hk; exact hk)
                 (fun hs _ => htr hs) hw hz
               rw [(CounterIndex.write_facts i i.count i.confirmed true false).2.2.resolve_left hh |>.2.2]; omega
@@ -853,7 +853,7 @@ end CounterIndex
 /-- A reset from snapshot `S` (`resetTo`): `U` is the snapshot without its top, every id of it unknown to the new index,
 and agreeing with the server wherever not exempt after: no error. -/
 theorem countOk_resetTo {w w' : CounterWorld} {c c' : CtChat} {a : Nat} {S : List Nat} (hS : Snap w c a S) {top : Nat}
-    (htopS : ∀ id ∈ S, id ≤ top) (hserver : c'.server = c.server) (hnd : c.server.Nodup)
+    (htopS : ∀ id ∈ S, id ≤ top) (hserver : c'.server = c.server) (_hnd : c.server.Nodup)
     (hidx : c'.index = some (CounterIndex.resetFrom ((c.index.map (·.version)).getD 0) top S.length true
       (if S.contains top then [top] else [])))
     (hz : top = 0 → S.length = 0)
@@ -958,7 +958,7 @@ differ is excused after (no local read pending), and pays for one error or one k
 theorem countOk_confirm {w w' : CounterWorld} {c c' : CtChat} {i : CounterIndex} {a : Nat} {S : List Nat}
     (hS : Snap w c a S) (hnd : c.server.Nodup) (hinv : i.Inv) (hcount : i.count = S.length)
     (hidx : c'.index = some (i.setConfirmed true)) (hserver : c'.server = c.server) (hpend : c'.pendingReads = [])
-    (hexn' : c'.excused.Nodup) (hok' : c'.Ok)
+    (_hexn' : c'.excused.Nodup) (hok' : c'.Ok)
     (hdis : i.holes ≠ [] → ∀ x, i.known x = true → (x ∈ i.members ↔ x ∈ S) ∨ x ∈ c'.excused)
     (hlost : ∀ id, ¬ w'.exempt c' id → c.seenBy id a = false → ¬ w.exempt c id) : c'.CountOk w' := by
   intro j hj _ _
@@ -1872,7 +1872,7 @@ theorem idxMap_setConfirmedFalse : IdxMap (·.setConfirmed false) := by
     · right; rw [hv]; omega
 
 theorem idxMap_touch : IdxMap CounterIndex.touch :=
-  ⟨fun _ h => h, fun _ => Or.inl rfl, fun i => Or.inr (Nat.lt_succ_self _)⟩
+  ⟨fun _ h => h, fun _ => Or.inl rfl, fun _i => Or.inr (Nat.lt_succ_self _)⟩
 
 theorem IdxMap.comp {f g : CounterIndex → CounterIndex} (hf : IdxMap f) (hg : IdxMap g) : IdxMap (fun i => g (f i)) := by
   refine ⟨fun i h => hf.conf i (hg.conf (f i) h), fun i => ?_, fun i => ?_⟩
@@ -1908,8 +1908,8 @@ theorem applyPush_pStep (c : CtChat) (p : CtPush) :
     CounterWorld.applyPush c p = (CtChat.applyPushPre c p).withIndex (pStep c p) := by
   unfold pStep
   cases hk : CounterWorld.keptOut c p
-  · simp only [Bool.false_eq_true, if_false]; exact applyPush_pushIdx c p hk
-  · simp only [if_true]; exact applyPush_kept c p hk
+  · simp only [Bool.false_eq_true, ite_false]; exact applyPush_pushIdx c p hk
+  · simp only [ite_true]; exact applyPush_kept c p hk
 
 theorem idxMap_pStep (c : CtChat) (p : CtPush) : IdxMap (pStep c p) := by
   unfold pStep; split
@@ -1952,7 +1952,7 @@ theorem pushIdx_inv {i : CounterIndex} (h : i.Inv) (p : CtPush) : (pushIdx p i).
 
 /-- A push applied at its key's chat (the push gone from flight, true of the chat): D5, the shape, a hole step. -/
 theorem pF_step {w w' W : CounterWorld} {i0 : Nat} {p : CtPush} (hp : w.pushes[i0]? = some p)
-    (hw' : w'.pushes = w.pushes.eraseIdx i0) {c : CtChat} (hck : c.key = p.key) (h : c.CountOk w) (hsh : c.Shape)
+    (hw' : w'.pushes = w.pushes.eraseIdx i0) {c : CtChat} (_hck : c.key = p.key) (h : c.CountOk w) (hsh : c.Shape)
     (hok : c.Ok) (hso : c.ServerOk) (htr : c.PushTruthAt p) (hev : (c.lastEvent.map (·.1)).Nodup)
     (hraV : ∀ v i, c.readAll = some v → c.index = some i → v ≤ i.version) :
     (pF W p c).CountOk w' ∧ (pF W p c).Shape ∧ HoleStep c (pF W p c) := by
@@ -1966,9 +1966,9 @@ theorem pF_step {w w' W : CounterWorld} {i0 : Nat} {p : CtPush} (hp : w.pushes[i
   cases hkept : CounterWorld.keptOut c p
   case true =>
     -- A kept-out push unconfirms: nothing to witness.
-    simp only [pStep, hkept, if_true, keptStep_confirmed] at hcj
+    simp only [pStep, hkept, ite_true, keptStep_confirmed] at hcj
     cases hcj
-  simp only [pStep, hkept, Bool.false_eq_true, if_false] at hcj ⊢
+  simp only [pStep, hkept, Bool.false_eq_true, ite_false] at hcj ⊢
   obtain ⟨U, e, hw⟩ := h i hi (pushIdx_confirmed hcj) (by rw [← hra]; exact hrj)
   have f : StepFrame w w' c (pF W p c) p.id := by
     refine ⟨hso.1, hs, fun y hy => Or.inl (by rw [hpr] at hy; exact hy), hex,
@@ -1988,7 +1988,7 @@ theorem pF_step {w w' W : CounterWorld} {i0 : Nat} {p : CtPush} (hp : w.pushes[i
     intro hsrv
     by_cases hpre' : (c.index.isNone || CounterWorld.staleFor c p) = true
     · right; apply hpre
-      unfold CtChat.applyPushPre; rw [if_pos hpre']
+      unfold CtChat.applyPushPre; rw [ite_eq_left hpre']
       exact mem_excuseAll_ids (List.mem_singleton_self _)
     · have hns : CounterWorld.staleFor c p = false := by
         cases hst : CounterWorld.staleFor c p
@@ -2124,7 +2124,7 @@ theorem event_exempt_x (w : CounterWorld) (k : Key) (x : Nat) (kind : PushKind) 
   · right; left
     show x ∈ (w.event k x kind true srv).inFlight c.key
     unfold CounterWorld.event CounterWorld.inFlight; dsimp only
-    rw [if_pos rfl]
+    rw [ite_eq_left rfl]
     exact List.mem_map.mpr ⟨_, List.mem_filter.mpr ⟨List.mem_append_right _ (List.mem_singleton_self _),
       by simp [hck]⟩, rfl⟩
 
@@ -2248,7 +2248,7 @@ theorem CountInv.readLocal {w : CounterWorld} {k : Key} {id : Nat} {c0 : CtChat}
   have hinv := hok c hc i0 hi0
   have hinv' : (i0.setMember id false).Inv := CounterIndex.setMember_inv hinv _ _
   have hp : i0.prior id = .member := by
-    unfold CounterIndex.prior; rw [if_pos (List.contains_iff_mem.mpr hm0)]
+    unfold CounterIndex.prior; rw [ite_eq_left (List.contains_iff_mem.mpr hm0)]
   have he : i0.setMember id false = (i0.removeMember id).write (i0.count - 1) i0.confirmed true false := by
     simp only [CounterIndex.setMember, CounterIndex.setMemberWith, hp, List.contains_nil, Bool.false_eq_true, ite_false]
   show ∃ U e, (rlF w id c).Wit (w.changeChat k (rlG id)) (pushIdx ⟨k, id, .seen, 0⟩ i0) U e
@@ -2489,7 +2489,7 @@ theorem rkG_cases (a : Nat) (c : CtChat) :
       simp only [hzf, hp', Bool.false_eq_true, ite_false]
 
 /-- A chat's own reset from the server now (`resetKey`): D5, the shape, a hole step. -/
-theorem rkF_step {w W : CounterWorld} {c : CtChat} (a : Nat) (h : c.CountOk w) (hsh : c.Shape) (hok : c.Ok)
+theorem rkF_step {w W : CounterWorld} {c : CtChat} (a : Nat) (h : c.CountOk w) (hsh : c.Shape) (_hok : c.Ok)
     (hso : c.ServerOk) (hraV : ∀ v i, c.readAll = some v → c.index = some i → v ≤ i.version)
     (hW : W.pushes = w.pushes) : (rkF w a c).CountOk W ∧ (rkF w a c).Shape ∧ HoleStep c (rkF w a c) := by
   have hk := keeps_writeAnswer c .reset c.server.length c.top (c.server.contains c.top) a
@@ -2626,7 +2626,7 @@ theorem CounterIndex.foldl_setMemberWith_holes (a r : List Nat) (rp b : Bool) :
 theorem CounterIndex.fill_whole {i : CounterIndex} {lo hi : Nat} (hh : i.holes = [(lo, hi)]) (hle : lo ≤ hi)
     (ids : List Nat) (sc : Option Nat) : (i.fill lo hi ids sc).holes = [] := by
   unfold CounterIndex.fill
-  rw [if_neg (by omega)]
+  rw [ite_eq_right (by omega)]
   dsimp only
   have hsub : ∀ hs : List (Nat × Nat), hs = [(lo, hi)] ∨ hs = [] → CounterIndex.subtractRange lo hi hs = [] := by
     intro hs h
@@ -2828,7 +2828,7 @@ theorem CountInv.commitRead {w : CounterWorld} (h : CountInv w) (hkeys : (w.chat
         have hidx : (crF w v c).index = some (i.setConfirmed true).touch := by
           show ((if c.version == some v then c.withIndex (·.setConfirmed true) else c).withIndex
             CounterIndex.touch).index = _
-          rw [if_pos hcv]; simp [CtChat.withIndex, hci]
+          rw [ite_eq_left hcv]; simp [CtChat.withIndex, hci]
         have hnh : i.holes = [] := hole_noHoles hci hinv (by
           rw [← holeAt_eq h0]; exact hclaim (by unfold CounterWorld.versionOf; rw [h0]; exact hv))
         have hsh' : (i.setConfirmed true).touch.holes = [] := by
@@ -2850,7 +2850,7 @@ theorem CountInv.commitRead {w : CounterWorld} (h : CountInv w) (hkeys : (w.chat
         have hidx : (crF w v c).index = c.index.map CounterIndex.touch := by
           show ((if c.version == some v then c.withIndex (·.setConfirmed true) else c).withIndex
             CounterIndex.touch).index = _
-          rw [if_neg (by simp [hcv])]; rfl
+          rw [ite_eq_right (by simp [hcv])]; rfl
         refine ⟨fun j hj hc' hr' => ?_, ⟨hnd', fun j _ hr' => absurd hra' hr', fun j _ hr' => (by simp [hra'] at hr'),
           fun j hj => by
             rw [hidx, hci] at hj; simp only [Option.map_some, Option.some.injEq] at hj; subst hj

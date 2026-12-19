@@ -1179,7 +1179,7 @@ theorem difference_agrees {shape : Shape} {s : Server} (h : ServerReachable shap
   unfold Server.difference at hans
   by_cases hge : st.pts ≥ s.pts
   · rw [ite_true_of hge] at hans
-    simp only [WireAnswer.toAnswer, accountUpdates_difference, Option.some.injEq] at hans
+    simp only [WireAnswer.toAnswer, Option.some.injEq] at hans
     subst hans
     simp only [differencePlan, Option.some.injEq] at hplan
     subst hplan
@@ -1340,7 +1340,7 @@ theorem agrees_extend {shape shape' : Shape} {s s' : Server}     (h : ServerReac
     (hle : store.pts ≤ s.pts) (hext : Extends s s') : AgreesStrict store s' :=
   agrees_extendL (lawful_of_reachable h) (lawful_of_reachable h') ha hle hext
 
-theorem difference_plan_shape {shape : Shape} {s : Server} (h : ServerReachable shape s)
+theorem difference_plan_shape {shape : Shape} {s : Server} (_h : ServerReachable shape s)
     {limits : Limits} {P : Nat} {st : AccountState} {a : Answer Unit} {plan : WritePlan Unit}
     (hans : (s.difference limits P none).toAnswer = some a) (hplan : differencePlan st a = some plan) :
     (plan.messages = #[] ∧ plan.updates = #[]) ∨
@@ -1350,7 +1350,7 @@ theorem difference_plan_shape {shape : Shape} {s : Server} (h : ServerReachable 
   unfold Server.difference at hans
   by_cases hge : P ≥ s.pts
   · rw [ite_true_of hge] at hans
-    simp only [WireAnswer.toAnswer, accountUpdates_difference, Option.some.injEq] at hans
+    simp only [WireAnswer.toAnswer, Option.some.injEq] at hans
     subst hans
     simp only [differencePlan, Option.some.injEq] at hplan
     subst hplan

@@ -974,9 +974,9 @@ theorem HolesOk.next {w w' : HistoryWorld} (h : HolesOk w) (hi : HInv w) (hao : 
     obtain ⟨⟨token, content, peer, batch⟩, _, rfl⟩ := hn
     dsimp only
     cases hr : content.bind w.record? with
-    | none => simp only [hr]; exact same rfl rfl
+    | none => simp only; exact same rfl rfl
     | some r =>
-      simp only [hr, Option.map_some, Option.getD_some]
+      simp only [Option.map_some, Option.getD_some]
       have hrm := (record?_mem (Option.bind_eq_some_iff.mp hr |>.choose_spec.2)).1
       exact ⟨h.holes, h.stored, setRecord_ids h.ids (h.ids r hrm), setRecord_idsTop h.idsTop (h.idsTop r hrm),
         h.spaces, setRecord_recSpaces h.recSpaces (h.recSpaces r hrm)⟩
@@ -1528,7 +1528,7 @@ theorem firstRec_of_record? {w : HistoryWorld} {t : Token} {r : PageRec} (h : w.
 
 theorem uncovered_empty (holes : List (Nat × Nat)) {lo hi : Nat} (h : hi < lo) : uncovered holes lo hi = [] := by
   unfold uncovered
-  rw [if_neg (by omega)]
+  rw [ite_eq_right (by omega)]
   suffices key : ∀ (hs : List (Nat × Nat)), hs.foldl (fun acc h => subtractRange acc h.1 h.2) [] = [] from key holes
   intro hs
   induction hs with
@@ -1720,7 +1720,7 @@ theorem copyMainHoles_empty (s : HStore) {lo hi : Nat} (h : hi < lo) : s.copyMai
   unfold HStore.copyMainHoles
   have : clipTo s.holes (some (lo, hi)) = [] := by
     simp only [clipTo]
-    exact List.filterMap_eq_nil_iff.mpr fun x _ => by rw [if_neg (by omega)]
+    exact List.filterMap_eq_nil_iff.mpr fun x _ => by rw [ite_eq_right (by omega)]
   rw [this]; rfl
 
 theorem commitMain_cover {m : Nat → List Space} {s X4 : HStore} {page gone answer : List Nat}
@@ -1765,7 +1765,7 @@ theorem commitOther_mainHole {m : Nat → List Space} {s : HStore} {spf : Space}
   intro h'
   simp only [HStore.dropGone, HStore.hole, raised_holes] at h'
   unfold HStore.withHolesIn at h'
-  rw [if_neg hspf] at h'
+  rw [ite_eq_right hspf] at h'
   simp [HStore.fillOthers] at h'
   obtain ⟨a, b, hab, h1, h2⟩ := h'
   exact ⟨(a, b), hab, h1, h2⟩
@@ -1957,7 +1957,7 @@ theorem fresh_mu {w W : HistoryWorld} (h : HolesOk w) (hi : HInv w) (hao : Ancho
     exact hcov sp i h'
 
 /-- A revalidation's commit: the measure does not rise; R2's hole below its new ids comes with a server id it stores. -/
-theorem validate_mu {w W : HistoryWorld} (h : HolesOk w) (hi : HInv w) {r : PageRec} (hrm : r ∈ w.answered)
+theorem validate_mu {w W : HistoryWorld} (_h : HolesOk w) (hi : HInv w) {r : PageRec} (hrm : r ∈ w.answered)
     (hnx : W.nextId = w.nextId)
     (hgap : r.gaps = w.gaps)
     (hchats : W.chats = w.chats) (hv : W.viewing = w.viewing) (hreq : W.requests = w.requests)
@@ -2170,9 +2170,9 @@ theorem quiescent_mu {w w' : HistoryWorld} (h : HolesOk w) (hi : HInv w) (hao : 
     obtain ⟨⟨token, content, peer, batch⟩, _, rfl⟩ := hn
     dsimp only
     cases hr : content.bind w.record? with
-    | none => simp only [hr]; exact ⟨Or.inr (mu_eq (by rfl) (by rfl) (by rfl) (by rfl) (by rfl) (by rfl)), trivial⟩
+    | none => simp only; exact ⟨Or.inr (mu_eq (by rfl) (by rfl) (by rfl) (by rfl) (by rfl) (by rfl)), trivial⟩
     | some r =>
-      simp only [hr]
+      simp only
       have hrec := Option.bind_eq_some_iff.mp hr |>.choose_spec.2
       have hf := firstRec_of_record? hrec
       refine ⟨Or.inr ?_, rfl⟩
@@ -2572,7 +2572,7 @@ theorem hDrain_step {w : HistoryWorld} (h : HReachable w) {s : HState} (hc : w.c
       obtain ⟨t, entry, b, g⟩ := q
       refine ⟨.answer 0, _, rfl, by simp [HistoryWorld.next, hr]; rfl, Or.inr ⟨?_, ?_⟩⟩
       · simp [tfCount, List.filter_append, isTimer]
-      · simp only [drainW, hc, hr, List.eraseIdx_cons_zero, List.length_cons, fbCount_append]
+      · simp only [drainW, hc, hr, List.length_cons, fbCount_append]
         simp only [fbCount, List.filter_cons, List.filter_nil, fedBack, ite_true, List.length_cons, List.length_nil]
         omega
     | nil =>
@@ -2606,7 +2606,7 @@ theorem hDrain_step {w : HistoryWorld} (h : HReachable w) {s : HState} (hc : w.c
         have hw := row_weight s x m.facts hfb
         right
         refine ⟨by simp [tfCount, hi, hx], ?_⟩
-        simp only [drainW, hc, hi, hEffSum, List.map_append, List.sum_append, List.eraseIdx_cons_zero] at hw ⊢
+        simp only [drainW, hc, hi, hEffSum, List.map_append, List.sum_append] at hw ⊢
         simp only [fbCount, List.filter_cons, hfb, ite_true, List.length_cons]
         omega
       · left
@@ -3050,7 +3050,7 @@ theorem phase_want {w0 w : HistoryWorld} {s : HState} {e : Entry} {p : Nat} {sp 
   let S1 : HState := { s with wanted := (.view, e) :: s.wanted }
   have hstep : s.step (.wanted .view e) = S1.start := by
     simp only [State.step, State.onWanted]
-    rw [if_neg (by simpa using hns), if_neg (by decide)]
+    rw [ite_eq_right (by simpa using hns), ite_eq_right (by decide)]
     -- Nothing runs, so nothing gives way to the want.
     have hpre : S1.preempt .view e = Stepped.none S1 := by
       simp [State.preempt, S1, P.running]
@@ -3146,7 +3146,7 @@ theorem justified_top {S : List Nat} {p h2 : Nat} {sp : Space} {rc : Bool} (h1 :
       · have : h2 = 1 := by omega
         subst this
         have := hids mx hmxm
-        refine ⟨1, by simp [hle]; omega, Nat.le_refl _, Nat.le_refl _, fun i hi => hids i hi⟩
+        refine ⟨1, by simp; omega, Nat.le_refl _, Nat.le_refl _, fun i hi => hids i hi⟩
       · have := hids mn hmnm
         refine ⟨mn, by simp [hle]; omega, this.1, this.2, fun i hi => ⟨listMin_le hmn i hi, (hids i hi).2⟩⟩
 
@@ -3182,7 +3182,7 @@ theorem head_orderByDistance (e : Nat) : ∀ l : List Nat, e ∈ l → ∃ rest,
       have hd : ¬ (dist y e < dist e e) := by rw [dist_self]; omega
       have hd2 : dist y e = dist e e → ¬ y < e := fun h1 h2 => by
         rw [dist_self] at h1; unfold dist at h1; split at h1 <;> omega
-      rw [if_neg (by
+      rw [ite_eq_right (by
         simp only [Bool.or_eq_true, decide_eq_true_eq, Bool.and_eq_true, beq_iff_eq]
         exact fun h => h.elim hd (fun h' => hd2 h'.1 h'.2))]
     · have hy : y = e := by
@@ -3198,7 +3198,7 @@ theorem head_orderByDistance (e : Nat) : ∀ l : List Nat, e ∈ l → ∃ rest,
       | cons z r' =>
         have hz : z ≠ y := fun hz => hr (hperm.subset (by rw [hz]; exact List.mem_cons_self))
         refine ⟨z :: r', ?_⟩
-        rw [insertByDistance.eq_2, if_pos]
+        rw [insertByDistance.eq_2, ite_eq_left]
         simp [dist_self, dist_pos hz]
 
 /-- The cut of a confirmation over candidates at or below the edge `h2`, each once: it keeps `h2`. -/
@@ -3230,7 +3230,7 @@ theorem cut_keeps_top {cands : List Nat} (hn : cands.Nodup) {x h2 : Nat} (hx : x
       intro r hL h2' h3 h4
       simp only [List.foldl_cons]
       have hid := hL id List.mem_cons_self
-      rw [if_pos hid]
+      rw [ite_eq_left hid]
       exact ih _ (fun j hj => hL j (List.mem_cons_of_mem _ hj)) h2' (by simp; omega) (by simp; omega)
   exact key L (x, h2) hbelow rfl (Nat.le_refl _) hx
 
@@ -3319,7 +3319,7 @@ theorem commitMain_close {m : Nat → List Space} {s X4 : HStore} {page gone ans
   have hk : keptBelowNewer s2 answer closed n₀ = none := by
     unfold keptBelowNewer
     simp only
-    rw [if_neg]
+    rw [ite_eq_right]
     simp only [Bool.and_eq_true, decide_eq_true_eq, not_and]
     intro h
     omega
@@ -3363,7 +3363,7 @@ theorem commitOther_close {m : Nat → List Space} {s X : HStore} {spf : Space} 
   have hk : keptBelowNewerIn s2 m spf answer closed n₀ = none := by
     unfold keptBelowNewerIn
     simp only
-    rw [if_neg]
+    rw [ite_eq_right]
     simp only [Bool.and_eq_true, decide_eq_true_eq, not_and]
     intro h
     unfold HStore.provenIn at h hn0
@@ -3530,7 +3530,7 @@ theorem phase2_prefix {w0 w : HistoryWorld} {e : Entry} (St : Started w0 w e) :
     simp only [HistoryWorld.next, p2World2, hc, Option.isSome_some, ite_true, List.getElem?_cons_zero,
       Option.map_some, List.eraseIdx_cons_zero]
     rw [feed_some _ _ rfl]
-    simp [p2World3, hc]
+    simp [p2World3]
   exact .step rfl h1 (.step rfl h2 (.single rfl h3))
 
 /-- The last step of Phase 2: the commit performed. -/

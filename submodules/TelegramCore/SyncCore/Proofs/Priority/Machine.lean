@@ -125,7 +125,7 @@ theorem settle_eq (s : State) : s.settle =
   unfold State.settle
   by_cases h : s.phase = .catchingUp ∧ s.current = true
   · simp [h]
-  · rw [if_neg h, if_neg (by simpa using h)]
+  · rw [ite_eq_right h, ite_eq_right (by simpa using h)]
 
 theorem settle_fields (s : State) :
     s.settle.state.firstPage = s.firstPage ∧ s.settle.state.pending = s.pending ∧
@@ -147,7 +147,7 @@ theorem onChainStarted_fields (s : State) :
     s.onChainStarted.state.policy = s.policy ∧ s.onChainStarted.state.phase = .catchingUp ∧
     s.onChainStarted.state.held = true := by
   unfold State.onChainStarted
-  cases hh : s.held <;> by_cases hp : s.phase = .catchingUp <;> simp [hh, hp]
+  cases hh : s.held <;> by_cases hp : s.phase = .catchingUp <;> simp [hp]
 
 theorem onIdle_fields (s : State) :
     s.onIdle.state.firstPage = s.firstPage ∧ s.onIdle.state.pending = s.pending ∧
@@ -245,7 +245,7 @@ theorem settle_reported (q : State) (hq : Effect.status .chatListCurrent ∈ q.s
   rw [settle_eq] at hq ⊢
   split at hq
   · rename_i hc
-    rw [if_pos hc]
+    rw [ite_eq_left hc]
     exact ⟨hc.2, (release_fields _ _).2.1⟩
   · simp [Stepped.none] at hq
 
@@ -276,7 +276,7 @@ theorem chainEnded_keeps (s : State) (hk : s.policy.kind = .mainApp) (hp : s.pha
   simp only [State.stepMain]
   have hc' : ({ s with committed := true } : State).current = true := by
     simp only [State.current] at hc ⊢; simp_all
-  rw [settle_eq, if_neg (by simp [hp])]
+  rw [settle_eq, ite_eq_right (by simp [hp])]
   exact ⟨hp, hc'⟩
 
 /-- A hold and its cap's timer go together. -/

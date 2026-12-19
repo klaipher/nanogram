@@ -311,11 +311,11 @@ theorem onHost_glue (s : State H) (x : HostInput H) : GlueOnly (s.onHost x).effe
     unfold State.onHost; dsimp only
     refine GlueOnly.append (GlueOnly.append ?_ (post_glue _ _ _)) (launchRefresh_glue _)
     cases hl : s.glue.launched
-    · simp only [hl, Bool.not_false, if_true, Bool.true_and]
+    · simp only [Bool.not_false, ite_true, Bool.true_and]
       split
       · exact post_glue _ _ _
       · exact GlueOnly.empty
-    · simp only [hl, Bool.not_true, Bool.false_eq_true, if_false, Bool.false_and]
+    · simp only [Bool.not_true, Bool.false_eq_true, ite_false, Bool.false_and]
       exact GlueOnly.empty
   | storedStateRead b holes => exact onStoredStateRead_glue _ _ _
   | namedResets channels tops fromAccount =>
@@ -632,7 +632,7 @@ theorem gate_early (s : State H) (x : Sync.Input H) (tag : Option H) (hs : s.glu
       (s.gate x tag).state.glue.started = s.glue.started := by
   unfold State.gate
   rw [hs]
-  simp only [Bool.false_eq_true, if_false]
+  simp only [Bool.false_eq_true, ite_false]
   split
   · rename_i h
     refine ⟨?_, rfl, hs⟩
@@ -740,7 +740,7 @@ theorem flush_early (s : State H) (slots : List Outbox.Slot) (h : Early s) : Ear
 theorem pace_early (s : State H) (p : Posted H) (h : Early s) : Early (s.pace p).state := by
   unfold State.pace
   rw [h.1]
-  simp only [Bool.false_eq_true, if_false]
+  simp only [Bool.false_eq_true, ite_false]
   split
   · exact Early.same h rfl
   · exact h
@@ -766,11 +766,11 @@ theorem onHost_early (s : State H) (x : HostInput H) (h : Early s) (hs : (s.onHo
     unfold State.onHost; dsimp only
     refine launchRefresh_early _ (Early.ofPost _ _ ?_)
     cases hl : s.glue.launched
-    · simp only [hl, Bool.not_false, if_true, Bool.true_and]
+    · simp only [Bool.not_false, ite_true, Bool.true_and]
       split
       · exact Early.ofPost _ _ (Early.same h rfl)
       · exact Early.same h rfl
-    · simp only [hl, Bool.not_true, Bool.false_eq_true, if_false, Bool.false_and]
+    · simp only [Bool.not_true, Bool.false_eq_true, ite_false, Bool.false_and]
       exact h
   | storedStateRead b holes => exact onStoredStateRead_early s b holes h hs
   | namedResets channels tops fromAccount =>
@@ -878,11 +878,11 @@ theorem onHost_started (s : State H) (x : HostInput H) (h : s.glue.started = tru
     rw [launchRefresh_started]
     apply hp
     cases hl : s.glue.launched
-    · simp only [hl, Bool.not_false, if_true, Bool.true_and]
+    · simp only [Bool.not_false, ite_true, Bool.true_and]
       split
       · exact hp _ _ _ h
       · exact h
-    · simp only [hl, Bool.not_true, Bool.false_eq_true, if_false, Bool.false_and]
+    · simp only [Bool.not_true, Bool.false_eq_true, ite_false, Bool.false_and]
       exact h
   | storedStateRead b holes =>
     show (s.onStoredStateRead b holes).state.glue.started = true
@@ -1105,7 +1105,7 @@ theorem step_early (s : State H) (c : Clock) (i : Input H) (h : Early s) (hk : N
 
 /-- Before the first stored state (the main app's core): nothing has run but the account and the priority machine, the
 inbox and the timers are theirs, and no reset read is kept. -/
-theorem silent_inv {cfg : Config} {s : State H} (h : Reaches cfg s) (hk : cfg.kind = .mainApp) (hn : s.glue.started = false) :
+theorem silent_inv {cfg : Config} {s : State H} (h : Reaches cfg s) (_hk : cfg.kind = .mainApp) (hn : s.glue.started = false) :
     Early s ∧ NoKeptReads s ∧ silent cfg s.sync := by
   induction h with
   | initial =>

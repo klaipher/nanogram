@@ -553,11 +553,11 @@ theorem onHost_kept (s : State H) (x : HostInput H) : (s.onHost x).state.glue.ke
     unfold State.onHost; dsimp only
     rw [launchRefresh_kept, post_pass_kept _ _ _ rfl]
     cases hl : s.glue.launched
-    · simp only [hl, Bool.not_false, if_true, Bool.true_and]
+    · simp only [Bool.not_false, ite_true, Bool.true_and]
       split
       · rw [post_pass_kept _ _ _ rfl]
       · rfl
-    · simp only [hl, Bool.not_true, Bool.false_eq_true, if_false, Bool.false_and]
+    · simp only [Bool.not_true, Bool.false_eq_true, ite_false, Bool.false_and]
       rfl
   | storedStateRead b holes => exact onStoredStateRead_kept _ _ _
   | namedResets channels tops fromAccount =>
@@ -661,7 +661,7 @@ theorem holdPost_keepsItem (s : State H) (x : Sync.Input H) (k : KeptItem H) (hx
       simp only [keepsItem] at hx
       split at hx
       · cases hx
-        refine ⟨_, by simp only [State.holdPost]; rw [if_pos (by assumption)], ?_⟩
+        refine ⟨_, by simp only [State.holdPost]; rw [ite_eq_left (by assumption)], ?_⟩
         simp only [State.withKept, Kept.has]
         split <;> simp_all
       · cases hx
@@ -672,7 +672,7 @@ theorem holdPost_keepsItem (s : State H) (x : Sync.Input H) (k : KeptItem H) (hx
       simp only [keepsItem] at hx
       split at hx
       · cases hx
-        refine ⟨_, by simp only [State.holdPost]; rw [if_pos (by assumption)], ?_⟩
+        refine ⟨_, by simp only [State.holdPost]; rw [ite_eq_left (by assumption)], ?_⟩
         simp only [State.withKept, Kept.has]
         split <;> simp_all
       · cases hx
@@ -683,11 +683,11 @@ theorem holdPost_keepsItem (s : State H) (x : Sync.Input H) (k : KeptItem H) (hx
       simp only [keepsItem] at hx
       split at hx
       · cases hx
-        refine ⟨_, by simp only [State.holdPost]; rw [if_pos (by assumption)], ?_⟩
+        refine ⟨_, by simp only [State.holdPost]; rw [ite_eq_left (by assumption)], ?_⟩
         simp [State.withKept, Kept.has]
       · split at hx
         · cases hx
-          refine ⟨_, by simp only [State.holdPost]; rw [if_neg (by assumption), if_pos (by assumption)], ?_⟩
+          refine ⟨_, by simp only [State.holdPost]; rw [ite_eq_right (by assumption), ite_eq_left (by assumption)], ?_⟩
           simp [State.withKept, Kept.has]
         · cases hx
     | _ => simp [keepsItem] at hx
@@ -737,12 +737,12 @@ theorem one_feeds_from_inbox (s : State H) (i : Input H) (x : Sync.Input H) (hx 
 
 theorem release_has_release (q : Priority.State) (c : Bool) (h : q.held = true) :
     Priority.Effect.release .background c ∈ (q.release c).2 := by
-  rw [Priority.release_snd, if_pos h]; simp
+  rw [Priority.release_snd, ite_eq_left h]; simp
 
-theorem release_keeps_held (q : Priority.State) (c : Bool) (h : q.held = false) : (q.release c).1.held = false :=
+theorem release_keeps_held (q : Priority.State) (c : Bool) (_h : q.held = false) : (q.release c).1.held = false :=
   (Priority.release_fields q c).1
 
-theorem release_held_of (q : Priority.State) (c : Bool) (h : q.held = true) : (q.release c).1.held = false :=
+theorem release_held_of (q : Priority.State) (c : Bool) (_h : q.held = true) : (q.release c).1.held = false :=
   (Priority.release_fields q c).1
 
 theorem settle_release (q : Priority.State) (h0 : q.held = true) (h1 : q.settle.state.held = false) :
@@ -750,10 +750,10 @@ theorem settle_release (q : Priority.State) (h0 : q.held = true) (h1 : q.settle.
   rw [Priority.settle_eq] at h1 ⊢
   split at h1
   · rename_i hc
-    rw [if_pos hc]
+    rw [ite_eq_left hc]
     exact ⟨.background, false, by simp only [Array.mem_append]; right; exact release_has_release _ _ h0⟩
   · rename_i hc
-    rw [if_neg hc]
+    rw [ite_eq_right hc]
     simp_all [Priority.Stepped.none]
 
 theorem priority_release_of_unheld (p : Priority.State) (y : Priority.Input) (h0 : p.held = true)
@@ -777,10 +777,10 @@ theorem priority_release_of_unheld (p : Priority.State) (y : Priority.Input) (h0
       simp only [Priority.State.stepMain, Priority.State.onTimerFired] at h1 ⊢
       split at h1
       · rename_i hc
-        rw [if_pos hc]
+        rw [ite_eq_left hc]
         exact ⟨.background, true, release_has_release _ _ h0⟩
       · rename_i hc
-        rw [if_neg hc]
+        rw [ite_eq_right hc]
         simp_all [Priority.Stepped.none]
   · simp_all [Priority.Stepped.none]
 
@@ -1210,6 +1210,6 @@ theorem visible_not_kept (s : State H) (c : Clock) (x : Sync.Input H) (tag : H) 
   apply fire_pending
   unfold State.post
   rw [hx]
-  simp only [State.gate, hs, if_true, State.enqueue, List.mem_append, List.mem_singleton, or_true]
+  simp only [State.gate, hs, ite_true, State.enqueue, List.mem_append, List.mem_singleton, or_true]
 
 end SyncCore.One

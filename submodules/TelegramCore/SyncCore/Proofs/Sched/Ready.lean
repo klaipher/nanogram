@@ -12,6 +12,7 @@ namespace SyncCore.Sched
 
 variable {K W : Type} [DecidableEq K] {spec : Spec K W}
 
+omit [DecidableEq K] in
 theorem pick_cons (o : Order) (q : Queued K W) (rest : List (Queued K W)) : (pick spec o (q :: rest)).isSome := by
   unfold pick
   split
@@ -75,6 +76,7 @@ theorem started_waiting (s : State K W) (q : Queued K W) : (s.started spec q).st
 
 theorem started_heldAll (s : State K W) (q : Queued K W) : (s.started spec q).state.held = s.held := rfl
 
+omit [DecidableEq K] in
 /-- Two queued wants of one key are one want, where each key is queued once. -/
 theorem eq_of_key : ∀ {l : List (Queued K W)}, (keysOf l).Nodup → ∀ {x y : Queued K W}, x ∈ l → y ∈ l →
     x.key = y.key → x = y
@@ -112,8 +114,8 @@ theorem foreground_mono {s : State K W} {q : Queued K W} (hok : s.QueueOk) (hq :
       · exact Or.inl ⟨x, List.mem_filter.mpr ⟨hx, hkeep⟩, hp⟩
       · -- `x` left the queue: it is the started want or one it carries, so a member of the new job
         refine Or.inr ⟨startedJob spec s q, List.mem_append_right _ (List.mem_singleton_self _), ?_⟩
-        simp only [Running.members, startedJob, List.any_cons, Bool.or_eq_true, List.any_eq_true]
-        simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, Bool.not_eq_true', not_and, Decidable.not_not] at hkeep
+        simp only [Running.members, startedJob]
+        simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, Bool.not_eq_true', not_and] at hkeep
         by_cases hk : x.key = q.key
         · have := eq_of_key hok hx hq hk
           subst this; exact ⟨_, List.mem_cons_self, hp⟩

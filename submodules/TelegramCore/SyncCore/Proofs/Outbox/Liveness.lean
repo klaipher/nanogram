@@ -37,7 +37,7 @@ theorem cycle_start (s : State) (e : Entry) (hr : s.running = []) (hw : s.wanted
     simp [State.startOne, hr, limit, hn]
   have h2 : (s.started e).startOne = (none : Option (Stepped H)) := by
     simp [State.startOne, State.nextWant, State.started, hw]
-  simp only [State.start, hw, List.length_cons, List.length_nil, State.startAll, h1, Stepped.andThen, h2,
+  simp only [State.start, hw, List.length_cons, List.length_nil, State.startAll, h1, Stepped.andThen,
     Stepped.none]
   simp
 

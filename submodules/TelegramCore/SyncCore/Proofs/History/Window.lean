@@ -367,7 +367,7 @@ theorem window_around {S : List Nat} (hs : S.Pairwise (· < ·)) {a : Nat} (e : 
       have hl := hsp.2
       rw [hh, List.length_append] at hl
       exact hall (hOeq (by omega)) (hNeq (by omega)) i hi
-    · rw [if_neg hsp] at hlo hhi
+    · rw [ite_eq_right hsp] at hlo hhi
       cases hinf : e.shape.aroundInfers
       · simp only [hinf, Bool.false_eq_true, ite_false, Option.getD_none] at hlo hhi
         exact hspan mn mx hmn hmx i hi hlo hhi
@@ -376,9 +376,9 @@ theorem window_around {S : List Nat} (hs : S.Pairwise (· < ·)) {a : Nat} (e : 
         · rw [List.length_append] at htot
           exact hall (hOeq (by omega)) (hNeq (by omega)) i hi
         · have htot' : ¬ (some S.length = some (O ++ N).length) := by simpa using htot
-          rw [if_neg htot'] at hlo hhi
+          rw [ite_eq_right htot'] at hlo hhi
           by_cases hoff : (1 ≤ Fn.length && (O ++ N).contains a && ((O ++ N).filter (· > a)).length + 1 == Fn.length) = true
-          · rw [if_pos hoff] at hlo hhi
+          · rw [ite_eq_left hoff] at hlo hhi
             simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq, List.contains_iff_mem] at hoff
             obtain ⟨⟨_, haN⟩, hcnt⟩ := hoff
             have haN' : a ∈ N := by
@@ -396,7 +396,7 @@ theorem window_around {S : List Nat} (hs : S.Pairwise (· < ·)) {a : Nat} (e : 
             by_cases hia : a ≤ i
             · rw [hNf]; exact List.mem_append_right _ (hmemFn i hi hia)
             · exact hbelow mn hmn i hi hlo (by omega)
-          · rw [if_neg hoff] at hlo hhi
+          · rw [ite_eq_right hoff] at hlo hhi
             exact hspan mn mx hmn hmx i hi hlo hhi
 
 end Model
