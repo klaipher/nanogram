@@ -326,6 +326,15 @@ RegExp_display(RegExp *re, FILE *o)
 	    RegExp_display(re->d.exp, o);
 	    fputc('+', o);
 	    break;
+	case CLOSEVOP:
+	    RegExp_display(re->d.CloseVOp.exp, o);
+	    if (re->d.CloseVOp.max < 0)
+		fprintf(o, "{%d,}", re->d.CloseVOp.min);
+	    else if (re->d.CloseVOp.min == re->d.CloseVOp.max)
+		fprintf(o, "{%d}", re->d.CloseVOp.min);
+	    else
+		fprintf(o, "{%d,%d}", re->d.CloseVOp.min, re->d.CloseVOp.max);
+	    break;
     }
 }
 

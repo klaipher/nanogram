@@ -1,14 +1,9 @@
-#!/bin/pyton3
-
 # Based on https://github.com/chrisballinger/python-localizable
 
 import argparse
-import sys
 import re
-import codecs
 import struct
-
-from typing import Dict, List
+import sys
 
 
 def _unescape_key(s):
@@ -27,16 +22,8 @@ def _get_content(filename: str):
 
 
 def _get_content_from_file(filename: str, encoding: str):
-    f = open(filename, 'rb')
-    try:
-        f = codecs.open(filename, 'r', encoding=encoding)
-        return f.read()
-    except IOError as e:
-        print("Error opening file %s with encoding %s: %s" % (filename, encoding, e.message))
-    except Exception as e:
-        print("Unhandled exception: %s" % e)
-    finally:
-        f.close()
+    with open(filename, encoding=encoding, newline="") as source:
+        return source.read()
 
 
 def parse_strings(filename: str):
@@ -108,7 +95,7 @@ def parse_positional_arguments(string: str) -> [PositionalArgument]:
 
 
 def parse_entries(strings: [dict]) -> [Entry]:
-    entries: List[Entry] = []
+    entries: list[Entry] = []
     pluralized = re.compile(r'^(.*?)_(0|1|2|3_10|many|any)$', re.U)
     processed_entries = set()
     for string in strings:
@@ -226,28 +213,25 @@ def generate(header_path: str, implementation_path: str, data_path: str, entries
             open(data_path, 'wb') as data_file:
 
         formatted_accessors = ''
-        max_format_argument_count = 0
-        for entry in entries:
-            num_arguments = len(entry.positional_arguments)
-            if num_arguments > max_format_argument_count:
-                max_format_argument_count = num_arguments
-        if max_format_argument_count != 0:
-            for num_arguments in range(1, max_format_argument_count + 1):
-                arguments_string = ''
-                arguments_array = ''
-                for i in range(0, num_arguments):
-                    arguments_string += ', id _Nonnull arg{}'.format(i)
-                    if i != 0:
-                        arguments_array += ', '
-                    arguments_array += '[[NSString alloc] initWithFormat:@"%@", arg{}]'.format(i)
-                formatted_accessors += '''
+        # Only nonplural accessors call getFormattedN. Counts may be sparse.
+        argument_counts = {
+            len(entry.positional_arguments)
+            for entry in entries
+            if not entry.is_pluralized and entry.positional_arguments
+        }
+        for num_arguments in sorted(argument_counts):
+            arguments_string = ''.join(f', id _Nonnull arg{i}' for i in range(num_arguments))
+            arguments_array = ', '.join(
+                f'[[NSString alloc] initWithFormat:@"%@", arg{i}]' for i in range(num_arguments)
+            )
+            formatted_accessors += f'''
 static _FormattedString * _Nonnull getFormatted{num_arguments}(_PresentationStrings * _Nonnull strings,
     uint32_t keyId{arguments_string}) {{
     NSString *formatString = getSingle(strings, strings->_idToKey[@(keyId)], nil);
     NSArray<_FormattedStringRange *> *argumentRanges = extractArgumentRanges(formatString);
     return formatWithArgumentRanges(formatString, argumentRanges, @[{arguments_array}]);
 }}
-'''.format(num_arguments=num_arguments, arguments_string=arguments_string, arguments_array=arguments_array)
+'''
 
         write_string(header_file, '''// Automatically-generated file, do not edit
 

@@ -26,6 +26,7 @@ BOOL _fileIsSymbolicLink(const unz_file_info *fileInfo);
 
 static bool filenameIsDirectory(const char *filename, uint16_t size)
 {
+    if (size == 0) return false;
     char lastChar = filename[size - 1];
     return lastChar == '/' || lastChar == '\\';
 }
@@ -325,7 +326,6 @@ static bool filenameIsDirectory(const char *filename, uint16_t size)
     int crc_ret = 0;
     
     NSInteger currentFileNumber = -1;
-    NSError *unzippingError;
     do {
         currentFileNumber++;
         if (ret == MZ_END_OF_LIST) {
@@ -335,7 +335,6 @@ static bool filenameIsDirectory(const char *filename, uint16_t size)
             ret = unzOpenCurrentFile(zip);
             
             if (ret != UNZ_OK) {
-                unzippingError = [NSError errorWithDomain:@"SSZipArchiveErrorDomain" code:SSZipArchiveErrorCodeFailedOpenFileInZip userInfo:@{NSLocalizedDescriptionKey: @"failed to open file in zip file"}];
                 success = NO;
                 break;
             }
@@ -346,7 +345,6 @@ static bool filenameIsDirectory(const char *filename, uint16_t size)
             
             ret = unzGetCurrentFileInfo(zip, &fileInfo, NULL, 0, NULL, 0, NULL, 0);
             if (ret != UNZ_OK) {
-                unzippingError = [NSError errorWithDomain:@"SSZipArchiveErrorDomain" code:SSZipArchiveErrorCodeFileInfoNotLoadable userInfo:@{NSLocalizedDescriptionKey: @"failed to retrieve info for file"}];
                 success = NO;
                 unzCloseCurrentFile(zip);
                 break;
@@ -375,11 +373,6 @@ static bool filenameIsDirectory(const char *filename, uint16_t size)
                 continue;
             }
             
-            // Check if it contains directory
-            BOOL isDirectory = NO;
-            if (filename[fileInfo.size_filename-1] == '/' || filename[fileInfo.size_filename-1] == '\\') {
-                isDirectory = YES;
-            }
             free(filename);
             
             // Sanitize paths in the file name.
@@ -429,11 +422,9 @@ static bool filenameIsDirectory(const char *filename, uint16_t size)
     }
     
     BOOL success = YES;
-    BOOL canceled = NO;
     int crc_ret = 0;
     unsigned char buffer[4096] = {0};
     NSFileManager *fileManager = [NSFileManager defaultManager];
-    NSMutableArray<NSDictionary *> *directoriesModificationDates = [[NSMutableArray alloc] init];
     
     NSInteger currentFileNumber = -1;
     NSError *unzippingError;
@@ -487,11 +478,7 @@ static bool filenameIsDirectory(const char *filename, uint16_t size)
                 continue;
             }
             
-            // Check if it contains directory
-            BOOL isDirectory = NO;
-            if (filename[fileInfo.size_filename-1] == '/' || filename[fileInfo.size_filename-1] == '\\') {
-                isDirectory = YES;
-            }
+            BOOL isDirectory = filenameIsDirectory(filename, fileInfo.size_filename);
             free(filename);
             
             // Sanitize paths in the file name.
@@ -507,9 +494,14 @@ static bool filenameIsDirectory(const char *filename, uint16_t size)
                 continue;
             }
             
+            // Single-file extraction must never materialize a link or directory as a regular file.
+            if (fileIsSymbolicLink || isDirectory) {
+                unzCloseCurrentFile(zip);
+                success = NO;
+                break;
+            }
+
             NSString *fullPath = toPath;
-            NSError *err = nil;
-            NSDictionary *directoryAttr;
             
             if ([fileManager fileExistsAtPath:fullPath]) {
                 //FIXME: couldBe CRC Check?
@@ -612,13 +604,6 @@ static bool filenameIsDirectory(const char *filename, uint16_t size)
     
     // Close
     unzClose(zip);
-    
-    NSError *retErr = nil;
-    if (crc_ret == MZ_CRC_ERROR)
-    {
-        NSDictionary *userInfo = @{NSLocalizedDescriptionKey: @"crc check failed for file"};
-        retErr = [NSError errorWithDomain:SSZipArchiveErrorDomain code:SSZipArchiveErrorCodeFileInfoNotLoadable userInfo:userInfo];
-    }
     
     return success;
 }

@@ -600,7 +600,7 @@ std::expected<size_t, Error> write_idr_black(
         bs_write_u1(&b, 0);
     }
 
-    size_t rbsp_size = (size_t)bs_pos(&b);
+    size_t rbsp_size = bs_position_bytes(&b);
     size_t ebsp_len = rbsp_to_ebsp(rbsp.data(), rbsp_size, buf + 5, output.size() - 5);
 
     if (ebsp_len == 0 && rbsp_size > 0) return std::unexpected(Error::OUT_OF_SPACE);

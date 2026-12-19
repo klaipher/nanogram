@@ -24,6 +24,8 @@
 #define _H264_BS_H        1
 
 #include <stdint.h>
+#include <stddef.h>
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -117,9 +119,29 @@ static inline int bs_eof(bs_t* b) { if (b->p >= b->end) { return 1; } else { ret
 
 static inline int bs_overrun(bs_t* b) { if (b->p > b->end) { return 1; } else { return 0; } }
 
-static inline int bs_pos(bs_t* b) { if (b->p > b->end) { return (b->end - b->start); } else { return (b->p - b->start); } }
+// Byte offsets into the caller's size_t-sized buffer must not narrow to int.
+static inline size_t bs_position_bytes(const bs_t* b)
+{
+    if (b->p <= b->start) { return 0; }
+    return (size_t)((b->p > b->end ? b->end : b->p) - b->start);
+}
 
-static inline int bs_bytes_left(bs_t* b) { return (b->end - b->p); }
+// Legacy H.264 entry points return int lengths and report errors as -1.
+static inline int bs_pos(bs_t* b)
+{
+    size_t position = bs_position_bytes(b);
+    return position > INT_MAX ? -1 : (int)position;
+}
+
+static inline ptrdiff_t bs_bytes_left(bs_t* b) { return b->end - b->p; }
+
+static inline int bs_available_bytes(bs_t* b, int requested)
+{
+    if (requested <= 0 || bs_eof(b)) { return 0; }
+    ptrdiff_t remaining = bs_bytes_left(b);
+    // Narrow only after establishing that the result fits in the requested int.
+    return remaining < requested ? (int)remaining : requested;
+}
 
 static inline uint32_t bs_read_u1(bs_t* b)
 {
@@ -330,10 +352,8 @@ static inline void bs_write_se(bs_t* b, int32_t v)
 
 static inline int bs_read_bytes(bs_t* b, uint8_t* buf, int len)
 {
-    int actual_len = len;
-    if (b->end - b->p < actual_len) { actual_len = b->end - b->p; }
-    if (actual_len < 0) { actual_len = 0; }
-    memcpy(buf, b->p, actual_len);
+    int actual_len = bs_available_bytes(b, len);
+    if (actual_len > 0) { memcpy(buf, b->p, (size_t)actual_len); }
     if (len < 0) { len = 0; }
     b->p += len;
     return actual_len;
@@ -341,10 +361,8 @@ static inline int bs_read_bytes(bs_t* b, uint8_t* buf, int len)
 
 static inline int bs_write_bytes(bs_t* b, uint8_t* buf, int len)
 {
-    int actual_len = len;
-    if (b->end - b->p < actual_len) { actual_len = b->end - b->p; }
-    if (actual_len < 0) { actual_len = 0; }
-    memcpy(b->p, buf, actual_len);
+    int actual_len = bs_available_bytes(b, len);
+    if (actual_len > 0) { memcpy(b->p, buf, (size_t)actual_len); }
     if (len < 0) { len = 0; }
     b->p += len;
     return actual_len;
@@ -352,9 +370,7 @@ static inline int bs_write_bytes(bs_t* b, uint8_t* buf, int len)
 
 static inline int bs_skip_bytes(bs_t* b, int len)
 {
-    int actual_len = len;
-    if (b->end - b->p < actual_len) { actual_len = b->end - b->p; }
-    if (actual_len < 0) { actual_len = 0; }
+    int actual_len = bs_available_bytes(b, len);
     if (len < 0) { len = 0; }
     b->p += len;
     return actual_len;

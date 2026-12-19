@@ -518,7 +518,7 @@ std::expected<size_t, Error> write_p_frame_ex(
     // RBSP trailing bits
     write_rbsp_trailing_bits(&b);
 
-    size_t rbsp_size = (size_t)bs_pos(&b);
+    size_t rbsp_size = bs_position_bytes(&b);
 
     // Copy RBSP to output with emulation prevention
     size_t out_pos = 5;
@@ -686,7 +686,7 @@ std::expected<size_t, Error> write_idr_frame_ex(
     // RBSP trailing bits
     write_rbsp_trailing_bits(&b);
 
-    size_t rbsp_size = (size_t)bs_pos(&b);
+    size_t rbsp_size = bs_position_bytes(&b);
 
     // Copy RBSP to output with emulation prevention
     size_t out_pos = 5;

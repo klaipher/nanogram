@@ -550,7 +550,25 @@ static void test_copy_blob_fast_path_direct() {
     }
 }
 
+static void test_bitstream_byte_bounds() {
+    uint8_t bytes[16] = {1, 2, 3, 4};
+    uint8_t output[8] = {};
+    bs_t stream;
+    bs_init(&stream, bytes, 4);
+    CHECK(bs_read_bytes(&stream, output, -1) == 0, "negative read length");
+    CHECK(bs_position_bytes(&stream) == 0, "negative length never advances the cursor");
+    CHECK(bs_read_bytes(&stream, output, 6) == 4, "read only available bytes");
+    CHECK(memcmp(bytes, output, 4) == 0 && output[4] == 0, "read leaves the tail alone");
+    CHECK(bs_overrun(&stream) && bs_bytes_left(&stream) == -2, "preserve overrun state");
+    CHECK(bs_position_bytes(&stream) == 4 && bs_pos(&stream) == 4, "position ends at logical bound");
+    bs_init(&stream, bytes, 4);
+    CHECK(bs_skip_bytes(&stream, 3) == 3, "partial skip");
+    CHECK(bs_write_bytes(&stream, output, 2) == 1, "write only available bytes");
+    CHECK(bytes[3] == 1 && bytes[4] == 0, "write leaves the tail alone");
+}
+
 int main() {
+    test_bitstream_byte_bounds();
     test_flush_byte();
     test_flush_byte_triple_zero();
     test_write_bits();
