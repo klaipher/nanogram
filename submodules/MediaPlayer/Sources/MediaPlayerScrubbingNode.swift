@@ -312,6 +312,11 @@ public final class MediaPlayerScrubbingNode: ASDisplayNode {
     private var displayLink: SharedDisplayLinkDriver.Link?
     private var isInHierarchyValue: Bool = false
     
+    func updateProgressHierarchy(_ isVisible: Bool) {
+        self.isInHierarchyValue = isVisible
+        self.updateProgressAnimations()
+    }
+
     /// Set while the scrubber is not visible (gallery controls hidden): the per-frame progress link stays paused,
     /// and the bar snaps to the current position when it is cleared.
     public var isProgressAnimationSuspended: Bool = false {
@@ -694,12 +699,10 @@ public final class MediaPlayerScrubbingNode: ASDisplayNode {
                 }
                 
                 node.foregroundNode.onEnterHierarchy = { [weak self] in
-                    self?.isInHierarchyValue = true
-                    self?.updateProgressAnimations()
+                    self?.updateProgressHierarchy(true)
                 }
                 node.foregroundNode.onExitHierarchy = { [weak self] in
-                    self?.isInHierarchyValue = false
-                    self?.updateProgressAnimations()
+                    self?.updateProgressHierarchy(false)
                 }
             case let .custom(node):
                 self.addSubnode(node.backgroundNode)
@@ -754,12 +757,10 @@ public final class MediaPlayerScrubbingNode: ASDisplayNode {
                 }
                 
                 node.foregroundNode.onEnterHierarchy = { [weak self] in
-                    self?.isInHierarchyValue = true
-                    self?.updateProgressAnimations()
+                    self?.updateProgressHierarchy(true)
                 }
                 node.foregroundNode.onExitHierarchy = { [weak self] in
-                    self?.isInHierarchyValue = false
-                    self?.updateProgressAnimations()
+                    self?.updateProgressHierarchy(false)
                 }
         }
     }

@@ -480,20 +480,11 @@ public final class ChunkMediaPlayerV2: ChunkMediaPlayer {
     }
 
     private func currentVideoLayerState() -> ChunkMediaPlayerVideoRecovery.LayerState {
-        if #available(iOS 17.0, *) {
-            let renderer = self.videoRenderer.sampleBufferRenderer
-            if renderer.status == .failed {
-                return .failed
-            }
-            return renderer.requiresFlushToResumeDecoding ? .needsFlush : .healthy
-        } else if #available(iOS 14.0, *) {
-            if self.videoRenderer.status == .failed {
-                return .failed
-            }
-            return self.videoRenderer.requiresFlushToResumeDecoding ? .needsFlush : .healthy
-        } else {
-            return self.videoRenderer.status == .failed ? .failed : .healthy
+        let renderer = self.videoRenderer.sampleBufferRenderer
+        if renderer.status == .failed {
+            return .failed
         }
+        return renderer.requiresFlushToResumeDecoding ? .needsFlush : .healthy
     }
 
     // A video that keeps its clock and sound in the background can come back without a picture: the display layer

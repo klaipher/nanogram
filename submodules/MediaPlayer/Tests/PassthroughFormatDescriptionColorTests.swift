@@ -57,23 +57,43 @@ private func writeClip(codec: AVVideoCodecType, profile: String, pixelFormat: OS
     return url
 }
 
-private func firstSample(url: URL) throws -> (CMFormatDescription, CMSampleBuffer) {
+private func firstSample(url: URL) async throws -> (CMFormatDescription, CMSampleBuffer) {
     let asset = AVURLAsset(url: url)
-    let track = try XCTUnwrap(asset.tracks(withMediaType: .video).first)
+    let track: AVAssetTrack
+    let description: CMFormatDescription
+    if #available(macOS 12.0, *) {
+        try Task.checkCancellation()
+        let tracks = try await asset.loadTracks(withMediaType: .video)
+        track = try XCTUnwrap(tracks.first)
+        let descriptions = try await track.load(.formatDescriptions)
+        try Task.checkCancellation()
+        description = try XCTUnwrap(descriptions.first)
+    } else {
+        // The standalone Mac package also imports these tests on systems without async asset loading.
+        track = try XCTUnwrap(asset.tracks(withMediaType: .video).first)
+        let descriptions = try XCTUnwrap(track.formatDescriptions as? [CMFormatDescription])
+        description = try XCTUnwrap(descriptions.first)
+    }
+
     let reader = try AVAssetReader(asset: asset)
     let output = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
+    guard reader.canAdd(output) else { throw CocoaError(.fileReadCorruptFile) }
     reader.add(output)
-    XCTAssertTrue(reader.startReading())
-    var sample: CMSampleBuffer?
-    while let next = output.copyNextSampleBuffer() {
-        if CMSampleBufferGetNumSamples(next) > 0, CMSampleBufferGetDataBuffer(next) != nil {
-            sample = next
-            break
+    if #available(macOS 26.0, *) {
+        try reader.start()
+    } else if !reader.startReading() {
+        throw reader.error ?? CocoaError(.fileReadCorruptFile)
+    }
+    defer { reader.cancelReading() }
+
+    // VideoToolbox consumes the original compressed CMSampleBuffer. Preserve
+    // its timing and attachments when comparing against the reconstructed format.
+    while let sample = output.copyNextSampleBuffer() {
+        if CMSampleBufferGetNumSamples(sample) > 0, CMSampleBufferGetDataBuffer(sample) != nil {
+            return (description, sample)
         }
     }
-    reader.cancelReading()
-    let description = try XCTUnwrap(track.formatDescriptions.first.map { $0 as! CMFormatDescription })
-    return (description, try XCTUnwrap(sample))
+    throw reader.error ?? CocoaError(.fileReadCorruptFile)
 }
 
 private func resample(_ sample: CMSampleBuffer, with description: CMFormatDescription) throws -> CMSampleBuffer {
@@ -141,11 +161,11 @@ private func atom(_ description: CMFormatDescription, _ name: String) throws -> 
 }
 
 final class PassthroughFormatDescriptionColorTests: XCTestCase {
-    private func compare(url: URL, atomName: String, pixelFormat: OSType? = nil, build: (UInt32, Int32, Int32, Data) -> CMFormatDescription?, file: StaticString = #filePath, line: UInt = #line) throws {
+    private func compare(url: URL, atomName: String, pixelFormat: OSType? = nil, build: (UInt32, Int32, Int32, Data) -> CMFormatDescription?, file: StaticString = #filePath, line: UInt = #line) async throws {
         defer {
             try? FileManager.default.removeItem(at: url)
         }
-        let (assetDescription, sample) = try firstSample(url: url)
+        let (assetDescription, sample) = try await firstSample(url: url)
         let dimensions = CMVideoFormatDescriptionGetDimensions(assetDescription)
         let ours = try XCTUnwrap(build(CMFormatDescriptionGetMediaSubType(assetDescription), dimensions.width, dimensions.height, try atom(assetDescription, atomName)))
         let expected = try decode(sample, description: assetDescription, pixelFormat: pixelFormat)
@@ -158,23 +178,23 @@ final class PassthroughFormatDescriptionColorTests: XCTestCase {
         XCTAssertEqual(actual.brightLuma, expected.brightLuma, accuracy: 2, "bright luma", file: file, line: line)
     }
 
-    func testHLGHEVCDecodesLikeTheContainerDescription() throws {
+    func testHLGHEVCDecodesLikeTheContainerDescription() async throws {
         let url = try writeClip(codec: .hevc, profile: kVTProfileLevel_HEVC_Main10_AutoLevel as String, pixelFormat: kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange, color: ClipColor(primaries: AVVideoColorPrimaries_ITU_R_2020, transfer: AVVideoTransferFunction_ITU_R_2100_HLG, matrix: AVVideoYCbCrMatrix_ITU_R_2020), renderSpace: CGColorSpace(name: CGColorSpace.itur_2100_HLG)!)
-        try self.compare(url: url, atomName: "hvcC", pixelFormat: kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange, build: FFMpegMediaFrameSourceContextHelpers.createFormatDescriptionFromHEVCCodecData)
+        try await self.compare(url: url, atomName: "hvcC", pixelFormat: kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange, build: FFMpegMediaFrameSourceContextHelpers.createFormatDescriptionFromHEVCCodecData)
     }
 
-    func testPQHEVCDecodesLikeTheContainerDescription() throws {
+    func testPQHEVCDecodesLikeTheContainerDescription() async throws {
         let url = try writeClip(codec: .hevc, profile: kVTProfileLevel_HEVC_Main10_AutoLevel as String, pixelFormat: kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange, color: ClipColor(primaries: AVVideoColorPrimaries_ITU_R_2020, transfer: AVVideoTransferFunction_SMPTE_ST_2084_PQ, matrix: AVVideoYCbCrMatrix_ITU_R_2020), renderSpace: CGColorSpace(name: CGColorSpace.itur_2100_PQ)!)
-        try self.compare(url: url, atomName: "hvcC", pixelFormat: kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange, build: FFMpegMediaFrameSourceContextHelpers.createFormatDescriptionFromHEVCCodecData)
+        try await self.compare(url: url, atomName: "hvcC", pixelFormat: kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange, build: FFMpegMediaFrameSourceContextHelpers.createFormatDescriptionFromHEVCCodecData)
     }
 
-    func testFullRangeH264DecodesLikeTheContainerDescription() throws {
+    func testFullRangeH264DecodesLikeTheContainerDescription() async throws {
         let url = try writeClip(codec: .h264, profile: AVVideoProfileLevelH264HighAutoLevel, pixelFormat: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, color: ClipColor(primaries: AVVideoColorPrimaries_ITU_R_709_2, transfer: AVVideoTransferFunction_ITU_R_709_2, matrix: AVVideoYCbCrMatrix_ITU_R_709_2), renderSpace: CGColorSpace(name: CGColorSpace.itur_709)!)
-        try self.compare(url: url, atomName: "avcC", build: FFMpegMediaFrameSourceContextHelpers.createFormatDescriptionFromAVCCodecData)
+        try await self.compare(url: url, atomName: "avcC", build: FFMpegMediaFrameSourceContextHelpers.createFormatDescriptionFromAVCCodecData)
     }
 
-    func testSDH264DecodesLikeTheContainerDescription() throws {
+    func testSDH264DecodesLikeTheContainerDescription() async throws {
         let url = try writeClip(codec: .h264, profile: AVVideoProfileLevelH264HighAutoLevel, pixelFormat: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, color: ClipColor(primaries: AVVideoColorPrimaries_SMPTE_C, transfer: AVVideoTransferFunction_ITU_R_709_2, matrix: AVVideoYCbCrMatrix_ITU_R_601_4), renderSpace: CGColorSpace(name: CGColorSpace.sRGB)!, width: 640, height: 480)
-        try self.compare(url: url, atomName: "avcC", build: FFMpegMediaFrameSourceContextHelpers.createFormatDescriptionFromAVCCodecData)
+        try await self.compare(url: url, atomName: "avcC", build: FFMpegMediaFrameSourceContextHelpers.createFormatDescriptionFromAVCCodecData)
     }
 }
