@@ -4,6 +4,13 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- Single-file extraction (0f5f61a63) reports failure for missing entries, directories,
+  links and existing destinations. Never overwrite a file, and delete a new partial
+  file after read, write, close or CRC failure. Test with the bundled minizip sources.
+- Playback (fdbeff547) uses the supported sample-buffer renderer and checks scrubber
+  visibility both with a host scene and in a hostless test. Read media test tracks
+  asynchronously. Include the existing 88 KB movie in MediaEditorTests (e258484ae).
+
 - Store builds (3139a6c80) do not compile the sales observer, payment queue or receipt
   handling behind NANOGRAM_PURCHASES_ENABLED. Authorization can still create the disabled
   manager. Owned Stars and existing entitlements are unaffected by the sales policy.

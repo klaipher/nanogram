@@ -39,6 +39,11 @@ marked (check) were not re-verified against the code; correct them on the next c
   Recheck outstanding transactions, sign-in and existing entitlements if the sales
   policy ever changes (3139a6c80).
 
+### Single-entry archive contract
+- Extract only a matching regular file into a new destination. A missing entry, existing
+  destination or failed checksum must not report success. Rerun test_zip_extraction.py
+  after updating SSZipArchive (0f5f61a63).
+
 ### Clocked video, camera and editor lifetimes
 - Photo and protected video loaders use EngineMediaResource.FileReader and readFile(atPath:complete:)
   at the module boundary (392664c84). Check MediaFileDataReadingTests, VideoReadRangeTests
