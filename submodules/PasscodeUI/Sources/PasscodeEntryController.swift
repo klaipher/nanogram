@@ -223,7 +223,9 @@ public final class PasscodeEntryController: ViewController {
         if remaining > 0 {
             var boot: Int32 = 0
             let uptime = getDeviceUptimeSeconds(&boot)
-            self.controllerNode.updateInvalidAttempts(AccessChallengeAttempts(count: 6, bootTimestamp: boot, uptime: uptime - 60 + Int32(remaining)))
+            let elapsed = 60 - min(60, remaining)
+            let attemptUptime = Int32(clamping: Int64(uptime) - Int64(elapsed))
+            self.controllerNode.updateInvalidAttempts(AccessChallengeAttempts(count: 6, bootTimestamp: boot, uptime: attemptUptime))
         } else {
             self.controllerNode.updateInvalidAttempts(nil)
         }

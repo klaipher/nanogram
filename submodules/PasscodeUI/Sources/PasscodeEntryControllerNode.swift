@@ -344,11 +344,11 @@ final class PasscodeEntryControllerNode: ASDisplayNode {
                 var bootTimestamp: Int32 = 0
                 let uptime = getDeviceUptimeSeconds(&bootTimestamp)
                 
-                if attempts.bootTimestamp != bootTimestamp {
+                if uptime < 0 || attempts.bootTimestamp != bootTimestamp {
                     return true
                 }
                 
-                if uptime - attempts.uptime < waitInterval {
+                if Int64(uptime) - Int64(attempts.uptime) < Int64(waitInterval) {
                     return true
                 } else {
                     return false

@@ -16,27 +16,11 @@ import PassKit
 import PasscodeCore
 
 private func isLocked(passcodeSettings: PresentationPasscodeSettings, state: LockState) -> Bool {
-    if state.isManuallyLocked {
-        return true
-    } else if let autolockTimeout = passcodeSettings.autolockTimeout {
-        var bootTimestamp: Int32 = 0
-        let uptime = getDeviceUptimeSeconds(&bootTimestamp)
-        let timestamp = MonotonicTimestamp(bootTimestamp: bootTimestamp, uptime: uptime)
-        
-        let applicationActivityTimestamp = state.applicationActivityTimestamp
-        
-        if let applicationActivityTimestamp = applicationActivityTimestamp {
-            if timestamp.bootTimestamp != applicationActivityTimestamp.bootTimestamp {
-                return true
-            }
-            if timestamp.uptime >= applicationActivityTimestamp.uptime + autolockTimeout {
-                return true
-            }
-        } else {
-            return true
-        }
-    }
-    return false
+    if state.isManuallyLocked { return true }
+    guard let timeout = passcodeSettings.autolockTimeout else { return false }
+    var effectiveState = state
+    effectiveState.autolockTimeout = timeout
+    return isAppLocked(state: effectiveState)
 }
 
 private func getCoveringViewSnaphot(window: Window1) -> UIImage? {

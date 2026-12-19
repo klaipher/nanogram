@@ -57,7 +57,10 @@ public func appLockSchedule(state: LockState?, now: MonotonicTimestamp) -> AppLo
     guard let autolockTimeout = state.autolockTimeout else {
         return .unlocked
     }
-    guard let applicationActivityTimestamp = state.applicationActivityTimestamp, applicationActivityTimestamp.bootTimestamp == now.bootTimestamp else {
+    // Two failed clock reads have the same boot identity and must not extend access.
+    guard let applicationActivityTimestamp = state.applicationActivityTimestamp,
+          applicationActivityTimestamp.uptime >= 0, now.uptime >= 0,
+          applicationActivityTimestamp.bootTimestamp == now.bootTimestamp else {
         return .locked
     }
     let deadline = Int64(applicationActivityTimestamp.uptime) + Int64(autolockTimeout)

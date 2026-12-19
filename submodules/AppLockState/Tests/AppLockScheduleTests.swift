@@ -27,4 +27,20 @@ final class AppLockScheduleTests: XCTestCase {
         XCTAssertEqual(appLockSchedule(state: LockState(autolockTimeout: 600, applicationActivityTimestamp: beforeReboot), now: self.now), .locked)
         XCTAssertEqual(appLockSchedule(state: LockState(autolockTimeout: 600), now: self.now), .locked)
     }
+
+    func testFailedClockReadsCannotExtendAutolock() {
+        let failed = MonotonicTimestamp(bootTimestamp: 0, uptime: -1)
+        let state = LockState(autolockTimeout: 60, applicationActivityTimestamp: failed)
+        XCTAssertEqual(appLockSchedule(state: state, now: failed), .locked)
+        XCTAssertEqual(appLockSchedule(state: LockState(), now: failed), .unlocked)
+    }
+
+    func testAutolockWithPost2038BootIdentityAndWideDeadline() {
+        let active = MonotonicTimestamp(bootTimestamp: .min, uptime: .max - 10)
+        let now = MonotonicTimestamp(bootTimestamp: .min, uptime: .max)
+        let state = LockState(autolockTimeout: 60, applicationActivityTimestamp: active)
+        XCTAssertEqual(appLockSchedule(state: state, now: now), .locksIn(50))
+        let reboot = MonotonicTimestamp(bootTimestamp: .min + 1, uptime: 0)
+        XCTAssertEqual(appLockSchedule(state: state, now: reboot), .locked)
+    }
 }
