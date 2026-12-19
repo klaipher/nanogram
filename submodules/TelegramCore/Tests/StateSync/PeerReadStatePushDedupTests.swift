@@ -162,7 +162,7 @@ final class PeerReadStatePushDedupTests: StateSyncTestCase {
         XCTAssertEqual(reads.last?.payload, expected)
     }
 
-    /// A push the server did not answer is not remembered: the same mark is sent again.
+    /// A rejected push is not remembered as accepted. A second local read sends the same mark.
     func testAPushTheServerRejectedIsSentAgain() {
         let peer = self.seedUserChat(2003)
         for id in 1 ... 5 as ClosedRange<Int32> {
@@ -170,27 +170,69 @@ final class PeerReadStatePushDedupTests: StateSyncTestCase {
         }
         self.fixture.seedReadState(peerId: peer, maxIncomingReadId: 5, maxOutgoingReadId: 0, maxKnownId: 5, count: 2)
         self.launchIdle()
-        self.server.on(self.readHistoryName, .error(code: 400, text: "MESSAGE_ID_INVALID"))
         self.server.always(self.readHistoryName, { _ in
             return .result(Api.messages.AffectedMessages.affectedMessages(.init(pts: 100, ptsCount: 0)))
         })
         self.server.always(self.getHistoryName, { _ in
             return .result(StateSyncApi.messages([StateSyncApi.privateMessage(id: 5, peerUserId: 2003, fromUserId: 2003, date: Int32(clamping: Int64(self.baseDate) + 5))]))
         })
+        let marker: Int32 = StateSyncFixture.useLeanSyncCore ? 0 : 1
         self.server.always(StateSyncRequestName.getPeerDialogs, { _ in
-            return .result(StateSyncApi.peerDialogs(dialogs: [StateSyncApi.dialog(peer: StateSyncApi.peerUser(2003), topMessage: 5, readInboxMaxId: 5, unreadCount: 0)], state: StateSyncApi.state(pts: 100, qts: 5, date: self.baseDate, seq: 10)))
+            return .result(StateSyncApi.peerDialogs(dialogs: [StateSyncApi.dialog(peer: StateSyncApi.peerUser(2003), topMessage: 5, readInboxMaxId: 5, readOutboxMaxId: marker, unreadCount: 0)], state: StateSyncApi.state(pts: 100, qts: 5, date: self.baseDate, seq: 10)))
         })
         self.syncDisposable = managedSynchronizePeerReadStates(network: self.network, postbox: self.fixture.postbox, stateManager: self.stateManager).start()
 
-        self.readInteractively(peer, upTo: 5)
-        self.waitUntilSynchronized(peer)
+        // An empty Postbox slot alone cannot identify which read was processed.
+        // Keep each request in flight until the scripted server has observed it.
+        func read(_ attempt: Int, answer: ScriptedAnswer) -> Bool {
+            self.server.on(self.readHistoryName, .hold)
+            self.readInteractively(peer, upTo: 5)
+            guard self.server.waitForRequest(self.readHistoryName, count: attempt) else {
+                XCTFail("missing readHistory #\(attempt): \(self.server.requestNames)")
+                return false
+            }
+            guard self.server.release(self.readHistoryName, with: answer) else {
+                XCTFail("readHistory #\(attempt) was not pending")
+                return false
+            }
+            if attempt == 1 && !StateSyncFixture.useLeanSyncCore {
+                // The old path removes the rejected push before the validation commits.
+                // Wait for its outgoing marker so the reply cannot overwrite the next seed.
+                let key = PostboxViewKey.combinedReadState(peerId: peer, handleThreads: false)
+                let applied = self.fixture.wait(self.fixture.postbox.combinedView(keys: [key])
+                |> filter { view in
+                    let state = (view.views[key] as? CombinedReadStateView)?.state
+                    guard case let .idBased(_, outgoing, _, _, _)? = state?.states.first(where: { $0.0 == Namespaces.Message.Cloud })?.1 else {
+                        return false
+                    }
+                    return outgoing == marker
+                }
+                |> map { _ in true })
+                guard applied == true else {
+                    XCTFail("validation did not commit its outgoing mark")
+                    return false
+                }
+            }
+            let synchronized = self.fixture.wait(self.fixture.postbox.synchronizePeerReadStatesView()
+            |> filter { $0.operations[peer] == nil }
+            |> map { _ in true })
+            guard synchronized == true else {
+                XCTFail("readHistory #\(attempt) did not settle")
+                return false
+            }
+            self.drainOperationQueue()
+            return true
+        }
+
+        guard read(1, answer: .error(code: 400, text: "MESSAGE_ID_INVALID")) else { return }
         XCTAssertEqual(self.readHistoryCount(), 1)
 
         self.fixture.seedReadState(peerId: peer, maxIncomingReadId: 5, maxOutgoingReadId: 0, maxKnownId: 6, count: 3)
-        self.readInteractively(peer, upTo: 5)
-        self.waitUntilSynchronized(peer)
+        guard read(2, answer: .result(Api.messages.AffectedMessages.affectedMessages(.init(pts: 100, ptsCount: 0)))) else { return }
 
         XCTAssertEqual(self.readHistoryCount(), 2, "requests: \(self.server.requestNames)")
+        let expected = Api.functions.messages.readHistory(peer: .inputPeerUser(.init(userId: peer.id._internalGetInt64Value(), accessHash: 1)), maxId: 5).1.makeData()
+        XCTAssertEqual(self.server.requests.filter { $0.name == self.readHistoryName }.map(\.payload), [expected, expected])
     }
 
     // MARK: - Ledger and upstream's keep-and-push (R-2)
