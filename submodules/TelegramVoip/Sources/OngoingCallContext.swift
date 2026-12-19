@@ -330,37 +330,15 @@ private extension UIImage {
         let width  = Int(self.size.width  * self.scale)
         let height = Int(self.size.height * self.scale)
         
-        // 1) Create an ARGB8888 vImage buffer from the UIImage (CGImage).
-        //    We will first allocate a buffer for ARGB pixels, then use
-        //    vImage to copy cgImage → argbBuffer.
-        
-        // Each ARGB pixel is 4 bytes
-        let argbBytesPerPixel = 4
-        let argbRowBytes      = width * argbBytesPerPixel
-        
-        // Allocate contiguous memory for ARGB data
-        let argbData = malloc(argbRowBytes * height)
-        defer {
-            free(argbData)
-        }
-        
-        // Create a vImage buffer for ARGB
-        var argbBuffer = vImage_Buffer(
-            data: argbData,
-            height: vImagePixelCount(height),
-            width:  vImagePixelCount(width),
-            rowBytes: argbRowBytes
-        )
-        
-        // Initialize the ARGB buffer from our CGImage
-        // This helper function can fail, so check the result:
-        var format = vImage_CGImageFormat(
+        // With kvImageNoFlags Accelerate allocates the buffer and chooses its stride.
+        var argbBuffer = vImage_Buffer()
+        guard var format = vImage_CGImageFormat(
             bitsPerComponent: 8,
             bitsPerPixel: 32,
             colorSpace: CGColorSpaceCreateDeviceRGB(),
             bitmapInfo: CGBitmapInfo(rawValue: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue),
             renderingIntent: CGColorRenderingIntent.defaultIntent
-        )!
+        ) else { return nil }
         
         if vImageBuffer_InitWithCGImage(
             &argbBuffer,
@@ -371,7 +349,8 @@ private extension UIImage {
         ) != kvImageNoError {
             return nil
         }
-        
+        defer { free(argbBuffer.data) }
+
         // 2) Create a CVPixelBuffer in YUV 420 (bi-planar) format.
         //    Typically, you’d choose either kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
         //    or kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange.
