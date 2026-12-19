@@ -38,7 +38,7 @@ lts-ref origin/mac/core-lts
 lag commits=20 days=7 block-from=2026-11-18
 
 pin tgcalls ios=submodules/TgVoipWebrtc/tgcalls mac=submodules/tgcalls android=TMessagesProj/jni/tgcalls warn-until=2026-12-31
-pin tlottie ios=submodules/tlottie/tlottie mac=submodules/tlottie external android=TMessagesProj/jni/tlottie
+pin tlottie ios=submodules/tlottie/tlottie mac=submodules/tlottie android=TMessagesProj/jni/tlottie
 pin webrtc ios=third-party/webrtc/webrtc mac=submodules/webrtc android=TMessagesProj/jni/voip/webrtc warn-until=2026-12-31
 
 # Libraries pinned by shared/shared-libraries.json (klaipher/nanogram-deps), one commit for iOS, Mac and Android.

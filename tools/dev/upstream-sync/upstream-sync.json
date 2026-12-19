@@ -94,7 +94,9 @@
   {
    "name": "tlottie",
    "path": "submodules/tlottie/tlottie",
-   "upstream_url": "https://github.com/dkaraush/tlottie.git"
+   "upstream_url": "https://github.com/dkaraush/tlottie.git",
+   "fork_url": "https://github.com/klaipher/tlottie.git",
+   "fork_branch": "nanogram"
   },
   {
    "name": "dav1d",

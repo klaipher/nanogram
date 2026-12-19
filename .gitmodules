@@ -30,7 +30,8 @@
 	branch = nanogram
 [submodule "submodules/tlottie/tlottie"]
 	path = submodules/tlottie/tlottie
-	url = https://github.com/dkaraush/tlottie.git
+	url = https://github.com/klaipher/tlottie.git
+	branch = nanogram
 	shallow = true
 [submodule "third-party/mtproto-engine"]
 	path = third-party/mtproto-engine
