@@ -24,6 +24,21 @@ marked (check) were not re-verified against the code; correct them on the next c
   a clip cancels pending work. Keep generator ownership per subscription and use the
   window display scale when sizing its frames (e72bf9f44, 7e8020bea).
 
+### Native and shared runtime checks
+- Keep the camera preview connection on its session queue. Check the modern rotation
+  coordinator and the older preview-layer observer, including reconnects. See 39763c360
+  and 7e68c1801. Do not infer a street or state by parsing localized address text.
+- Formula glyphs come from the bundled file directly (26ef29ba6). Verify the stored
+  data with InstantPage tests and the font cache guard. Test the single-file ZIP path
+  with a link, a directory and a regular file, and recheck byte-count limits (4bcf1668f).
+- The compiler and the app share the same original FlatBuffers field IDs and JSON names.
+  Only the temporary Swift generator input adapts historic field spelling. Preserve
+  strict checking for new fields (684084fc2). Keep queue identity and preference keys
+  independent across callers (cb497d0b5).
+- The disabled sales manager never enters StoreKit in the shipping store variant.
+  Recheck outstanding transactions, sign-in and existing entitlements if the sales
+  policy ever changes (3139a6c80).
+
 ### Clocked video, camera and editor lifetimes
 - Photo and protected video loaders use EngineMediaResource.FileReader and readFile(atPath:complete:)
   at the module boundary (392664c84). Check MediaFileDataReadingTests, VideoReadRangeTests

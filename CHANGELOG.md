@@ -4,6 +4,27 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- Store builds (3139a6c80) do not compile the sales observer, payment queue or receipt
+  handling behind NANOGRAM_PURCHASES_ENABLED. Authorization can still create the disabled
+  manager. Owned Stars and existing entitlements are unaffected by the sales policy.
+- Camera and editor (ee03804ec, 39763c360, 7e68c1801). Submit and flush the same sample
+  buffer renderer, use the host scene for media windows, respect tracking during rotation,
+  and coordinate the camera angle with the session. Prepare tracks and thumbnails
+  asynchronously, including collage metadata and recorded video compositions.
+- SwiftMath (26ef29ba6) uses the bundled CGFont without global registration and keeps
+  size cache reads synchronized. ZIP single-file selection rejects directories and links.
+  Keep full bitstream byte counts, bound copies and generate only used string accessors
+  (4bcf1668f). Pin FFmpeg 78563a9 for AudioToolbox output counts (99572eb85).
+- Sync (40be0f46a). Bind only required constructor fields and update proofs without
+  relaxing axiom checks. Value-only flags and IDs are checked for transfer across
+  isolation boundaries (c023c1656, 25bd21856, c63f378e6). Avoid retaining mutable
+  preference keys across reads. Give each queue an immutable identity (cb497d0b5).
+- Integration (b678a0f0e). Initialize Circle with a zero frame, preserve the noise sequence
+  and use MapKit for forward and reverse requests. Preserve structured address fields.
+  Align the native build deployment flags, profile and host linker settings (ff13045bc),
+  use platform MIN/MAX definitions (d42d21603), and preserve FlatBuffers JSON names while
+  generating strict, byte-identical Swift bindings (684084fc2, 1d4b42a0c).
+
 - SwiftTL (bcd22819a). Detect non-consuming parsers from unchanged collection bounds instead
   of comparing raw Swift storage. Retain schema encoding detection. The media test observes
   release through a weak capture so the assertion itself cannot retain the source.
