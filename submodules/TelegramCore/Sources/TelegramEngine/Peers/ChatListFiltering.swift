@@ -4,7 +4,7 @@ import SwiftSignalKit
 internal import TelegramApi
 
 
-public struct ChatListFilterPeerCategories: OptionSet, Hashable {
+public struct ChatListFilterPeerCategories: OptionSet, Hashable, Sendable {
     public var rawValue: Int32
     
     public init(rawValue: Int32) {
