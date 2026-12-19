@@ -8,6 +8,10 @@ History of builds: [CHANGELOG.md](CHANGELOG.md). Last checked against `git diff 
 This file is a first version assembled from docs/local-development.md, CHANGELOG.md and the former CLAUDE.md. Entries
 marked (check) were not re-verified against the code; correct them on the next change in that area.
 
+### CallKit region checks
+- Keep the region decision in the simulator test build so the device-only
+  branch cannot hide a Foundation API mismatch. Check both SDKs after changes.
+
 ### Sync test coverage
 - Give the OneMachine suite the same four class filters as the other sync modes.
   Compare the complete list of executed test names before and after sharding.

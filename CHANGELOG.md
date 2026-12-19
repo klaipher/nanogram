@@ -4,6 +4,10 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- CallKit (2786a3c51). Keep CallKit disabled on simulators, check the
+  optional region and use the nonoptional identifier on devices. Exercise
+  the same decision in tests for CN, lowercased cn, UA and an unknown region.
+
 - Read-state test (c3fd141c9). Observe both requests, wait for the first validation
   to reach the store before reseeding in legacy mode and compare both payloads.
 
