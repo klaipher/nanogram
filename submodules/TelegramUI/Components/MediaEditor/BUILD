@@ -228,6 +228,7 @@ ios_unit_test(
     name = "MediaEditorTests",
     minimum_os_version = "26.0",
     runner = ":MediaEditorTestRunner",
+    resources = ["Tests/Resources/video-square.mp4"],
     deps = [
         ":MediaEditorTestsLib",
     ],
