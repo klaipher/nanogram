@@ -127,7 +127,7 @@
   },
   {
     "path": "tools/dev/lint/tglint.py",
-    "line": 909,
+    "line": 913,
     "rule": "ruff:S603",
     "reason": "Calls this repository’s quality checker via the running interpreter, without a shell and with git commit hashes.",
     "sha256": "ee6cf9d9cbfa2f218ce05a30ec2a8161e8b9c5dd39232b9c7b35d490a2eeeb24"
@@ -135,9 +135,9 @@
   {
     "path": "tools/dev/source-guards/test_call_video_planes.py",
     "rule": "ruff:S603",
-    "line": 26,
+    "line": 40,
     "reason": "Fixed xcrun Metal invocation in a test. Repository shader and temporary output are separate arguments without a shell.",
-    "sha256": "c7c76982f2d5350deb365c87e003e5e721f8b2c7c0ee7146434817f0fe57730a"
+    "sha256": "8852efbcb64ce8ed26912c88114e6f08da7e358274e3e154720f87bcf0bfa0b1"
   },
   {
     "path": "tools/dev/source-guards/test_biometry_state.py",
