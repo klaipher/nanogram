@@ -8,8 +8,20 @@ History of builds: [CHANGELOG.md](CHANGELOG.md). Last checked against `git diff 
 This file is a first version assembled from docs/local-development.md, CHANGELOG.md and the former CLAUDE.md. Entries
 marked (check) were not re-verified against the code; correct them on the next change in that area.
 
+### Media access, clock failures and diagnostics
+- Preserve the existing lockState.json identity format and fail closed for invalid
+  elapsed times with autolock enabled. Keep app and widget schedules consistent.
+- Check Core Video access before touching frame bytes. Match lock flags and release
+  buffers before publishing or encoding. Check both chroma planes in camera and call
+  kernels. Preserve simulator vImage ownership across failures.
+- Keep low-bit PNGs at their bundle root without running the eight-bit optimizer.
+  In the iOS-only OpenSubdiv copy, the ring size remains checked in debug builds.
+- Keep the compiler gate on normal device, simulator and watch paths. Recheck
+  source-specific reviews on every dependency change. Run Metal guards for shader
+  edits and preserve the free-space checks between test groups.
+
 ### Animated stickers and Story caption audio
-- Track klaipher/tlottie at 4d929a3 on all platforms and check its published pin.
+- Track klaipher/tlottie at 58e8275 on all platforms and check its published pin.
   Compare raster output and peak allocations when updating the renderer.
 - The caption reader task owns AVAssetReader cancellation, including when the
   subscriber disposes of a read while the next sample is pending.

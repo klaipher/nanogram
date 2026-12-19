@@ -4,6 +4,24 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- AppLock (81412ae13). Treat failed clock reads as locked when autolock is enabled.
+  Keep the boot identity compatible and compare time intervals without 32-bit overflow.
+- Camera and media (1ddd80559, 527b79cd6, 8a7526f80). Bind both chroma planes on
+  the three-plane path. Require successful buffer access and release it on every
+  exit in the broadcast, camera, sticker, editor and cutout paths. Drop incomplete
+  screen frames. Free the simulator call converter's actual allocation (8e6a1d631).
+- Rendering (7061823fe, 5e2e03fb6, 0c911300d). Keep voiceover and HDR previews
+  on the current UI contracts, preserve the OpenSubdiv debug check, remove unused
+  painter state, copy packed PNGs directly and check repeated sticker cache bytes,
+  clock transitions and display contents after changing traits.
+- Shared native dependencies (870004bac). Use tlottie 58e8275 and widget-sandbox
+  3475987 via 44cf460. Check heap-only watchOS targets and preserve locale
+  preferences when overriding the hour cycle.
+- Build checks (30af3053e, 1e05bcec8, 198ee6229). Size test batches from available
+  space. Fail before installation or upload on new compiler warnings, retain raw
+  logs and report exact compatibility and host-tool diagnostics separately.
+  Limit profile cleanup to generated names and revalidate Metal invocation sites.
+
 - Animated stickers (f899bf20b) use the shared tlottie fork. Allocate CPU draw
   surfaces on first write and clip dashed paths before retaining the output.
 - Story caption audio (a6928d3ca) serializes cancellation with sample reads.
