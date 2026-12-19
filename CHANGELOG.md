@@ -4,6 +4,11 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- Tests (d54fd7ac5). Check two ranges of the partial backing file before and after
+  reopening with its own reader. Close the test context on its queue. Verify sync
+  completion and object lifetimes, use updated UIKit and Core Graphics declarations,
+  and read UTF-8 reports explicitly. Keep widget delegate tests type-correct.
+
 - Hosted UI tests (3c902bbe9). Require a real scene for accessibility and navigation
   lifecycle tests. Verify the immutable Photos stubs' inherited concurrency contract.
   Keep a failed compiler gate blocking the push while cleaning successful test bundles.
