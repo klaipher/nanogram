@@ -1169,14 +1169,14 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             }
         }
         self.registerDatabaseCleanup(baseAppBundleId: baseAppBundleId)
-        self.openSessionStorage(rootPath: rootPath) { parameters, manager in
-            self.finishSessionLaunch(application: application, appGroupUrl: appGroupUrl, rootPath: rootPath, baseAppBundleId: baseAppBundleId, buildConfig: buildConfig, isUITest: isUITest, launchStartTime: launchStartTime, clearNotificationsManager: clearNotificationsManager, applicationBindings: applicationBindings, networkArguments: networkArguments, encryptionParameters: parameters, accountManager: manager)
+        self.openSessionStorage(rootPath: rootPath) { [weak self] parameters, manager in
+            self?.finishSessionLaunch(application: application, appGroupUrl: appGroupUrl, rootPath: rootPath, baseAppBundleId: baseAppBundleId, buildConfig: buildConfig, isUITest: isUITest, launchStartTime: launchStartTime, clearNotificationsManager: clearNotificationsManager, applicationBindings: applicationBindings, networkArguments: networkArguments, encryptionParameters: parameters, accountManager: manager)
         }
         return true
     }
 
     private func openSessionStorage(rootPath: String, retryOnce: Bool = true, completion: @escaping (ValueBoxEncryptionParameters, AccountManager<TelegramAccountManagerTypes>) -> Void) {
-        Queue.concurrentDefaultQueue().async {
+        Queue.concurrentDefaultQueue().async { [weak self] in
             MediaBoxPlaintextLeaseStore.shared.removeAbandonedProcessDirectories()
             let result = Result {
                 try SessionStorage.open(rootPath: rootPath, accessGroup: BuildConfig.sessionAccessGroup, owner: true)
@@ -1187,7 +1187,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                     try resetWalletLocalSecrets()
                 })
             }
-            Queue.mainQueue().async {
+            Queue.mainQueue().async { [weak self] in
+                guard let self else { return }
                 guard let parameters, let manager else {
                     let retry: () -> Void = { [weak self] in
                         self?.openSessionStorage(rootPath: rootPath, completion: completion)

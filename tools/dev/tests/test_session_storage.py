@@ -6,6 +6,18 @@ ROOT = Path(__file__).resolve().parents[3]
 
 
 class SessionStorageTests(unittest.TestCase):
+    def test_unlock_retry_does_not_retain_its_owner_through_completion(self):
+        app = (ROOT / "submodules/TelegramUI/Sources/AppDelegate.swift").read_text()
+        start = app.index("self.openSessionStorage(rootPath: rootPath) {")
+        code = app[start:app.index("private func confirmSessionRecovery", start)]
+        self.assertIn("rootPath) { [weak self] parameters, manager in", code)
+        self.assertIn("self?.finishSessionLaunch(", code)
+        self.assertIn("Queue.concurrentDefaultQueue().async { [weak self] in", code)
+        self.assertIn("Queue.mainQueue().async { [weak self] in", code)
+        self.assertIn("let retry: () -> Void = { [weak self] in", code)
+        self.assertIn("self.pendingSessionUnlock = retry", code)
+        self.assertIn("completion(parameters, manager)", code)
+
     def test_every_process_uses_vault(self):
         for path in (
             "submodules/TelegramUI/Sources/AppDelegate.swift",
