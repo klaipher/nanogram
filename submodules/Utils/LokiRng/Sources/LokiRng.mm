@@ -48,7 +48,7 @@ static uint32_t tausStep(const uint32_t z, const int32_t s1, const int32_t s2, c
 }
 
 - (float)next {
-    uint32_t hashed_seed = _seed * 1099087573U;
+    uint32_t hashed_seed = static_cast<uint32_t>(_seed * static_cast<float>(1099087573U));
 
     uint32_t z1 = tausStep(hashed_seed,13,19,12,429496729U);
     uint32_t z2 = tausStep(hashed_seed,2,25,4,4294967288U);

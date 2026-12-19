@@ -74,7 +74,7 @@ public final class Circle: Component {
     }
     
     public func makeView() -> View {
-        return View()
+        return View(frame: .zero)
     }
     
     public func update(view: View, availableSize: CGSize, state: EmptyComponentState, environment: Environment<Empty>, transition: ComponentTransition) -> CGSize {

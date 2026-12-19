@@ -4,15 +4,25 @@ import CoreLocation
 import MapKit
 import SwiftSignalKit
 
+// MKAddressRepresentations does not expose separate street, state or ocean fields.
+// Preserve those fields for map search and the location picker until MapKit exposes them.
+private func structuredPlacemark(_ item: MKMapItem) -> CLPlacemark {
+    return item.placemark
+}
+
 public func geocodeLocation(address: String, locale: Locale? = nil) -> Signal<[CLPlacemark]?, NoError> {
     return Signal { subscriber in
-        let geocoder = CLGeocoder()
-        geocoder.geocodeAddressString(address, in: nil, preferredLocale: locale) { placemarks, _ in
-            subscriber.putNext(placemarks)
+        guard let request = coordinateRequest(address: address, locale: locale) else {
+            subscriber.putNext(nil)
+            subscriber.putCompletion()
+            return EmptyDisposable
+        }
+        request.getMapItems { items, _ in
+            subscriber.putNext(items?.map(structuredPlacemark))
             subscriber.putCompletion()
         }
         return ActionDisposable {
-            geocoder.cancelGeocode()
+            request.cancel()
         }
     }
 }
@@ -90,11 +100,24 @@ public struct ReverseGeocodedPlacemark {
     }
 }
 
+func reverseCoordinateRequest(latitude: Double, longitude: Double, locale: Locale?) -> MKReverseGeocodingRequest? {
+    let location = CLLocation(latitude: latitude, longitude: longitude)
+    guard CLLocationCoordinate2DIsValid(location.coordinate),
+          let request = MKReverseGeocodingRequest(location: location) else { return nil }
+    request.preferredLocale = locale
+    return request
+}
+
 public func reverseGeocodeLocation(latitude: Double, longitude: Double, locale: Locale? = nil) -> Signal<ReverseGeocodedPlacemark?, NoError> {
     return Signal { subscriber in
-        let geocoder = CLGeocoder()
-        geocoder.reverseGeocodeLocation(CLLocation(latitude: latitude, longitude: longitude), preferredLocale: locale, completionHandler: { placemarks, _ in
-            if let placemarks, let placemark = placemarks.first {
+        guard let request = reverseCoordinateRequest(latitude: latitude, longitude: longitude, locale: locale) else {
+            subscriber.putNext(nil)
+            subscriber.putCompletion()
+            return EmptyDisposable
+        }
+        request.getMapItems { items, _ in
+            if let item = items?.first {
+                let placemark = structuredPlacemark(item)
                 let countryName = placemark.country
                 let countryCode = placemark.isoCountryCode
                 let result: ReverseGeocodedPlacemark
@@ -113,9 +136,9 @@ public func reverseGeocodeLocation(latitude: Double, longitude: Double, locale: 
                 subscriber.putNext(nil)
                 subscriber.putCompletion()
             }
-        })
+        }
         return ActionDisposable {
-            geocoder.cancelGeocode()
+            request.cancel()
         }
     }
 }

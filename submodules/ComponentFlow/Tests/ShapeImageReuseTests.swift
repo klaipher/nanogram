@@ -3,6 +3,19 @@ import XCTest
 @testable import ComponentFlow
 
 final class ShapeImageReuseTests: XCTestCase {
+    @MainActor
+    func testCircleStartsEmptyAndReusesTheRenderedImage() throws {
+        let circle = Circle(fillColor: .blue, size: CGSize(width: 40, height: 40))
+        let view = circle.makeView()
+        XCTAssertEqual(view.frame, .zero)
+        let size = CGSize(width: 24, height: 24)
+        XCTAssertEqual(view.update(component: circle, availableSize: size, transition: .immediate), size)
+        let image = try XCTUnwrap(view.image)
+        XCTAssertEqual(image.size, size)
+        _ = view.update(component: circle, availableSize: size, transition: .immediate)
+        XCTAssertTrue(view.image === image)
+    }
+
     func testTintAndStrokeChangesReplaceThePlate() {
         let size = CGSize(width: 100, height: 30)
         let first = RoundedRectangle(color: .blue, cornerRadius: 6)
