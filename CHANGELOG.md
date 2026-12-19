@@ -4,6 +4,10 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- Session startup (110fe94d8). Capture the app delegate weakly across the storage
+  and UI queues and the completion retained by the retry. Keep the existing
+  unlock, retry and explicit recovery flow.
+
 - CallKit (2786a3c51). Keep CallKit disabled on simulators, check the
   optional region and use the nonoptional identifier on devices. Exercise
   the same decision in tests for CN, lowercased cn, UA and an unknown region.

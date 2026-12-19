@@ -8,6 +8,10 @@ History of builds: [CHANGELOG.md](CHANGELOG.md). Last checked against `git diff 
 This file is a first version assembled from docs/local-development.md, CHANGELOG.md and the former CLAUDE.md. Entries
 marked (check) were not re-verified against the code; correct them on the next change in that area.
 
+### Session retry ownership
+- The delegate stores the retry until protected data becomes available. Keep
+  the retry and the completion it carries independent of the delegate lifetime.
+
 ### CallKit region checks
 - Keep the region decision in the simulator test build so the device-only
   branch cannot hide a Foundation API mismatch. Check both SDKs after changes.
