@@ -39,12 +39,14 @@ public extension Disposable {
     }
 }
 
-final class _EmptyDisposable: Disposable {
+final class _EmptyDisposable: Disposable, Sendable {
+    static let shared = _EmptyDisposable()
+
     func dispose() {
     }
 }
 
-public let EmptyDisposable: Disposable = _EmptyDisposable()
+public var EmptyDisposable: Disposable { _EmptyDisposable.shared }
 
 public final class ActionDisposable : Disposable {
     private var lock = os_unfair_lock()

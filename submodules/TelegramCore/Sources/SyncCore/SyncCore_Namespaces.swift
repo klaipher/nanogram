@@ -179,11 +179,11 @@ public struct Namespaces {
     }
     
     public struct UnorderedItemList {
-        public static let synchronizedDeviceContacts: UnorderedItemListEntryTag = {
+        public static var synchronizedDeviceContacts: UnorderedItemListEntryTag {
             let key = ValueBoxKey(length: 1)
             key.setUInt8(0, value: 0)
             return UnorderedItemListEntryTag(value: key)
-        }()
+        }
     }
     
     public struct PeerGroup {
@@ -379,195 +379,50 @@ public func applicationSpecificSharedDataKey(_ value: Int32) -> ValueBoxKey {
     return key
 }
 
+private func preferenceKey(_ id: Int32) -> ValueBoxKey {
+    let key = ValueBoxKey(length: 4)
+    key.setInt32(0, value: id)
+    return key
+}
+
 public struct PreferencesKeys {
-    public static let globalNotifications: ValueBoxKey = {
-        let key = ValueBoxKey(length: 4)
-        key.setInt32(0, value: PreferencesKeyValues.globalNotifications.rawValue)
-        return key
-    }()
-    
-    public static let unreadCounterTagsState: ValueBoxKey = {
-        let key = ValueBoxKey(length: 4)
-        key.setInt32(0, value: PreferencesKeyValues.unreadCounterTagsState.rawValue)
-        return key
-    }()
-    
-    public static let suggestedLocalization: ValueBoxKey = {
-        let key = ValueBoxKey(length: 4)
-        key.setInt32(0, value: PreferencesKeyValues.suggestedLocalization.rawValue)
-        return key
-    }()
-    
-    public static let limitsConfiguration: ValueBoxKey = {
-        let key = ValueBoxKey(length: 4)
-        key.setInt32(0, value: PreferencesKeyValues.limitsConfiguration.rawValue)
-        return key
-    }()
-    
-    public static let contentPrivacySettings: ValueBoxKey = {
-        let key = ValueBoxKey(length: 4)
-        key.setInt32(0, value: PreferencesKeyValues.contentPrivacySettings.rawValue)
-        return key
-    }()
-    
-    public static let networkSettings: ValueBoxKey = {
-        let key = ValueBoxKey(length: 4)
-        key.setInt32(0, value: PreferencesKeyValues.networkSettings.rawValue)
-        return key
-    }()
-    
-    public static let remoteStorageConfiguration: ValueBoxKey = {
-        let key = ValueBoxKey(length: 4)
-        key.setInt32(0, value: PreferencesKeyValues.remoteStorageConfiguration.rawValue)
-        return key
-    }()
-    
-    public static let voipConfiguration: ValueBoxKey = {
-        let key = ValueBoxKey(length: 4)
-        key.setInt32(0, value: PreferencesKeyValues.voipConfiguration.rawValue)
-        return key
-    }()
-    
-    public static let appChangelogState: ValueBoxKey = {
-        let key = ValueBoxKey(length: 4)
-        key.setInt32(0, value: PreferencesKeyValues.appChangelogState.rawValue)
-        return key
-    }()
-    
-    public static let localizationListState: ValueBoxKey = {
-        let key = ValueBoxKey(length: 4)
-        key.setInt32(0, value: PreferencesKeyValues.localizationListState.rawValue)
-        return key
-    }()
-    
-    public static let appConfiguration: ValueBoxKey = {
-        let key = ValueBoxKey(length: 4)
-        key.setInt32(0, value: PreferencesKeyValues.appConfiguration.rawValue)
-        return key
-    }()
-    
-    public static let searchBotsConfiguration: ValueBoxKey = {
-        let key = ValueBoxKey(length: 4)
-        key.setInt32(0, value: PreferencesKeyValues.searchBotsConfiguration.rawValue)
-        return key
-    }()
-    
-    public static let contactsSettings: ValueBoxKey = {
-        let key = ValueBoxKey(length: 4)
-        key.setInt32(0, value: PreferencesKeyValues.contactsSettings.rawValue)
-        return key
-    }()
-    
-    public static let secretChatSettings: ValueBoxKey = {
-        let key = ValueBoxKey(length: 4)
-        key.setInt32(0, value: PreferencesKeyValues.secretChatSettings.rawValue)
-        return key
-    }()
-        
-    public static let contentSettings: ValueBoxKey = {
-        let key = ValueBoxKey(length: 4)
-        key.setInt32(0, value: PreferencesKeyValues.contentSettings.rawValue)
-        return key
-    }()
-    
-    public static let webBrowserSettings: ValueBoxKey = {
-        let key = ValueBoxKey(length: 4)
-        key.setInt32(0, value: PreferencesKeyValues.webBrowserSettings.rawValue)
-        return key
-    }()
-    
-    public static let communitiesState: ValueBoxKey = {
-        let key = ValueBoxKey(length: 4)
-        key.setInt32(0, value: PreferencesKeyValues.communitiesState.rawValue)
-        return key
-    }()
+    public static var globalNotifications: ValueBoxKey { preferenceKey(PreferencesKeyValues.globalNotifications.rawValue) }
+    public static var unreadCounterTagsState: ValueBoxKey { preferenceKey(PreferencesKeyValues.unreadCounterTagsState.rawValue) }
+    public static var suggestedLocalization: ValueBoxKey { preferenceKey(PreferencesKeyValues.suggestedLocalization.rawValue) }
+    public static var limitsConfiguration: ValueBoxKey { preferenceKey(PreferencesKeyValues.limitsConfiguration.rawValue) }
+    public static var contentPrivacySettings: ValueBoxKey { preferenceKey(PreferencesKeyValues.contentPrivacySettings.rawValue) }
+    public static var networkSettings: ValueBoxKey { preferenceKey(PreferencesKeyValues.networkSettings.rawValue) }
+    public static var remoteStorageConfiguration: ValueBoxKey { preferenceKey(PreferencesKeyValues.remoteStorageConfiguration.rawValue) }
+    public static var voipConfiguration: ValueBoxKey { preferenceKey(PreferencesKeyValues.voipConfiguration.rawValue) }
+    public static var appChangelogState: ValueBoxKey { preferenceKey(PreferencesKeyValues.appChangelogState.rawValue) }
+    public static var localizationListState: ValueBoxKey { preferenceKey(PreferencesKeyValues.localizationListState.rawValue) }
+    public static var appConfiguration: ValueBoxKey { preferenceKey(PreferencesKeyValues.appConfiguration.rawValue) }
+    public static var searchBotsConfiguration: ValueBoxKey { preferenceKey(PreferencesKeyValues.searchBotsConfiguration.rawValue) }
+    public static var contactsSettings: ValueBoxKey { preferenceKey(PreferencesKeyValues.contactsSettings.rawValue) }
+    public static var secretChatSettings: ValueBoxKey { preferenceKey(PreferencesKeyValues.secretChatSettings.rawValue) }
+    public static var contentSettings: ValueBoxKey { preferenceKey(PreferencesKeyValues.contentSettings.rawValue) }
+    public static var webBrowserSettings: ValueBoxKey { preferenceKey(PreferencesKeyValues.webBrowserSettings.rawValue) }
+    public static var communitiesState: ValueBoxKey { preferenceKey(PreferencesKeyValues.communitiesState.rawValue) }
 
     /// Forum threads whose info request failed, asked again in the background (`managedForumThreadInfoRetries`).
-    public static let pendingForumThreadInfos: ValueBoxKey = {
-        let key = ValueBoxKey(length: 4)
-        key.setInt32(0, value: PreferencesKeyValues.pendingForumThreadInfos.rawValue)
-        return key
-    }()
+    public static var pendingForumThreadInfos: ValueBoxKey { preferenceKey(PreferencesKeyValues.pendingForumThreadInfos.rawValue) }
 
     /// Thread, topic and saved-dialog reads still to reach the server (`managedThreadReadPushes`).
-    public static let pendingThreadReads: ValueBoxKey = {
-        let key = ValueBoxKey(length: 4)
-        key.setInt32(0, value: PreferencesKeyValues.pendingThreadReads.rawValue)
-        return key
-    }()
+    public static var pendingThreadReads: ValueBoxKey { preferenceKey(PreferencesKeyValues.pendingThreadReads.rawValue) }
     
     /// What messages stored first reference and the store lacks, still to be fetched (the core path's follow-ups, M7b).
-    public static let pendingSyncReferences: ValueBoxKey = {
-        let key = ValueBoxKey(length: 4)
-        key.setInt32(0, value: PreferencesKeyValues.pendingSyncReferences.rawValue)
-        return key
-    }()
-    
-    public static let chatListFilters: ValueBoxKey = {
-        let key = ValueBoxKey(length: 4)
-        key.setInt32(0, value: PreferencesKeyValues.chatListFilters.rawValue)
-        return key
-    }()
-    
-    public static let chatListFiltersFeaturedState: ValueBoxKey = {
-        let key = ValueBoxKey(length: 4)
-        key.setInt32(0, value: PreferencesKeyValues.chatListFiltersFeaturedState.rawValue)
-        return key
-    }()
-    
-    public static let reactionSettings: ValueBoxKey = {
-        let key = ValueBoxKey(length: 4)
-        key.setInt32(0, value: PreferencesKeyValues.reactionSettings.rawValue)
-        return key
-    }()
-    
-    public static let premiumPromo: ValueBoxKey = {
-        let key = ValueBoxKey(length: 4)
-        key.setInt32(0, value: PreferencesKeyValues.premiumPromo.rawValue)
-        return key
-    }()
-    
-    public static let globalMessageAutoremoveTimeoutSettings: ValueBoxKey = {
-        let key = ValueBoxKey(length: 4)
-        key.setInt32(0, value: PreferencesKeyValues.globalMessageAutoremoveTimeoutSettings.rawValue)
-        return key
-    }()
-    
-    public static let accountSpecificCacheStorageSettings: ValueBoxKey = {
-        let key = ValueBoxKey(length: 4)
-        key.setInt32(0, value: PreferencesKeyValues.accountSpecificCacheStorageSettings.rawValue)
-        return key
-    }()
-    
-    public static let linksConfiguration: ValueBoxKey = {
-        let key = ValueBoxKey(length: 4)
-        key.setInt32(0, value: PreferencesKeyValues.linksConfiguration.rawValue)
-        return key
-    }()
-    
-    public static let chatListFilterUpdates: ValueBoxKey = {
-        let key = ValueBoxKey(length: 4)
-        key.setInt32(0, value: PreferencesKeyValues.chatListFilterUpdates.rawValue)
-        return key
-    }()
-    
-    public static let globalPrivacySettings: ValueBoxKey = {
-        let key = ValueBoxKey(length: 4)
-        key.setInt32(0, value: PreferencesKeyValues.globalPrivacySettings.rawValue)
-        return key
-    }()
-    
-    public static let storiesConfiguration: ValueBoxKey = {
-        let key = ValueBoxKey(length: 4)
-        key.setInt32(0, value: PreferencesKeyValues.storiesConfiguration.rawValue)
-        return key
-    }()
-    
-    public static let audioTranscriptionTrialState: ValueBoxKey = {
-        let key = ValueBoxKey(length: 4)
-        key.setInt32(0, value: PreferencesKeyValues.audioTranscriptionTrialState.rawValue)
-        return key
-    }()
+    public static var pendingSyncReferences: ValueBoxKey { preferenceKey(PreferencesKeyValues.pendingSyncReferences.rawValue) }
+    public static var chatListFilters: ValueBoxKey { preferenceKey(PreferencesKeyValues.chatListFilters.rawValue) }
+    public static var chatListFiltersFeaturedState: ValueBoxKey { preferenceKey(PreferencesKeyValues.chatListFiltersFeaturedState.rawValue) }
+    public static var reactionSettings: ValueBoxKey { preferenceKey(PreferencesKeyValues.reactionSettings.rawValue) }
+    public static var premiumPromo: ValueBoxKey { preferenceKey(PreferencesKeyValues.premiumPromo.rawValue) }
+    public static var globalMessageAutoremoveTimeoutSettings: ValueBoxKey { preferenceKey(PreferencesKeyValues.globalMessageAutoremoveTimeoutSettings.rawValue) }
+    public static var accountSpecificCacheStorageSettings: ValueBoxKey { preferenceKey(PreferencesKeyValues.accountSpecificCacheStorageSettings.rawValue) }
+    public static var linksConfiguration: ValueBoxKey { preferenceKey(PreferencesKeyValues.linksConfiguration.rawValue) }
+    public static var chatListFilterUpdates: ValueBoxKey { preferenceKey(PreferencesKeyValues.chatListFilterUpdates.rawValue) }
+    public static var globalPrivacySettings: ValueBoxKey { preferenceKey(PreferencesKeyValues.globalPrivacySettings.rawValue) }
+    public static var storiesConfiguration: ValueBoxKey { preferenceKey(PreferencesKeyValues.storiesConfiguration.rawValue) }
+    public static var audioTranscriptionTrialState: ValueBoxKey { preferenceKey(PreferencesKeyValues.audioTranscriptionTrialState.rawValue) }
     
     public static func didCacheSavedMessageTags(threadId: Int64?) -> ValueBoxKey {
         let key = ValueBoxKey(length: 4 + 8)
@@ -674,18 +529,10 @@ public struct PreferencesKeys {
     }
     
     /// `StateSyncDebugSettings`: Debug Settings for state sync (the account's).
-    public static let stateSyncDebugSettings: ValueBoxKey = {
-        let key = ValueBoxKey(length: 4)
-        key.setInt32(0, value: PreferencesKeyValues.stateSyncDebugSettings.rawValue)
-        return key
-    }()
+    public static var stateSyncDebugSettings: ValueBoxKey { preferenceKey(PreferencesKeyValues.stateSyncDebugSettings.rawValue) }
     /// `PendingEphemeralSendPeers`: chats that may hold an ephemeral message still marked as sending, which the launch
     /// sweep (`_internal_failStaleEphemeralOutgoingMessages`) reads instead of scanning every chat.
-    public static let pendingEphemeralSendPeers: ValueBoxKey = {
-        let key = ValueBoxKey(length: 4)
-        key.setInt32(0, value: PreferencesKeyValues.pendingEphemeralSendPeers.rawValue)
-        return key
-    }()
+    public static var pendingEphemeralSendPeers: ValueBoxKey { preferenceKey(PreferencesKeyValues.pendingEphemeralSendPeers.rawValue) }
     /// `AiComposeChatStyle`: a chat's AI composer style, as the server last reported it (layer 234).
     public static func aiComposeChatStyle(peerId: PeerId) -> ValueBoxKey {
         let key = ValueBoxKey(length: 4 + 8)
@@ -713,91 +560,24 @@ private enum SharedDataKeyValues: Int32 {
 }
 
 public struct SharedDataKeys {
-    public static let loggingSettings: ValueBoxKey = {
-        let key = ValueBoxKey(length: 4)
-        key.setInt32(0, value: SharedDataKeyValues.loggingSettings.rawValue)
-        return key
-    }()
-    
-    public static let cacheStorageSettings: ValueBoxKey = {
-        let key = ValueBoxKey(length: 4)
-        key.setInt32(0, value: SharedDataKeyValues.cacheStorageSettings.rawValue)
-        return key
-    }()
-    
-    public static let localizationSettings: ValueBoxKey = {
-        let key = ValueBoxKey(length: 4)
-        key.setInt32(0, value: SharedDataKeyValues.localizationSettings.rawValue)
-        return key
-    }()
-    
-    public static let proxySettings: ValueBoxKey = {
-        let key = ValueBoxKey(length: 4)
-        key.setInt32(0, value: SharedDataKeyValues.proxySettings.rawValue)
-        return key
-    }()
-    
-    public static let autodownloadSettings: ValueBoxKey = {
-        let key = ValueBoxKey(length: 4)
-        key.setInt32(0, value: SharedDataKeyValues.autodownloadSettings.rawValue)
-        return key
-    }()
-    
-    public static let themeSettings: ValueBoxKey = {
-        let key = ValueBoxKey(length: 4)
-        key.setInt32(0, value: SharedDataKeyValues.themeSettings.rawValue)
-        return key
-    }()
-    
-    public static let countriesList: ValueBoxKey = {
-        let key = ValueBoxKey(length: 4)
-        key.setInt32(0, value: SharedDataKeyValues.countriesList.rawValue)
-        return key
-    }()
-
-    public static let wallapersState: ValueBoxKey = {
-        let key = ValueBoxKey(length: 4)
-        key.setInt32(0, value: SharedDataKeyValues.wallapersState.rawValue)
-        return key
-    }()
-    
-    public static let chatThemes: ValueBoxKey = {
-        let key = ValueBoxKey(length: 4)
-        key.setInt32(0, value: SharedDataKeyValues.chatThemes.rawValue)
-        return key
-    }()
-    
-    public static let deviceContacts: ValueBoxKey = {
-        let key = ValueBoxKey(length: 4)
-        key.setInt32(0, value: SharedDataKeyValues.deviceContacts.rawValue)
-        return key
-    }()
-    
-    public static let networkEngineSettings: ValueBoxKey = {
-        let key = ValueBoxKey(length: 4)
-        key.setInt32(0, value: SharedDataKeyValues.networkEngineSettings.rawValue)
-        return key
-    }()
-    
-    public static let networkEngineState: ValueBoxKey = {
-        let key = ValueBoxKey(length: 4)
-        key.setInt32(0, value: SharedDataKeyValues.networkEngineState.rawValue)
-        return key
-    }()
+    public static var loggingSettings: ValueBoxKey { preferenceKey(SharedDataKeyValues.loggingSettings.rawValue) }
+    public static var cacheStorageSettings: ValueBoxKey { preferenceKey(SharedDataKeyValues.cacheStorageSettings.rawValue) }
+    public static var localizationSettings: ValueBoxKey { preferenceKey(SharedDataKeyValues.localizationSettings.rawValue) }
+    public static var proxySettings: ValueBoxKey { preferenceKey(SharedDataKeyValues.proxySettings.rawValue) }
+    public static var autodownloadSettings: ValueBoxKey { preferenceKey(SharedDataKeyValues.autodownloadSettings.rawValue) }
+    public static var themeSettings: ValueBoxKey { preferenceKey(SharedDataKeyValues.themeSettings.rawValue) }
+    public static var countriesList: ValueBoxKey { preferenceKey(SharedDataKeyValues.countriesList.rawValue) }
+    public static var wallapersState: ValueBoxKey { preferenceKey(SharedDataKeyValues.wallapersState.rawValue) }
+    public static var chatThemes: ValueBoxKey { preferenceKey(SharedDataKeyValues.chatThemes.rawValue) }
+    public static var deviceContacts: ValueBoxKey { preferenceKey(SharedDataKeyValues.deviceContacts.rawValue) }
+    public static var networkEngineSettings: ValueBoxKey { preferenceKey(SharedDataKeyValues.networkEngineSettings.rawValue) }
+    public static var networkEngineState: ValueBoxKey { preferenceKey(SharedDataKeyValues.networkEngineState.rawValue) }
 
     /// `LeanSyncCoreSettings`: Debug Settings' Lean sync core override, the app's.
-    public static let leanSyncCoreSettings: ValueBoxKey = {
-        let key = ValueBoxKey(length: 4)
-        key.setInt32(0, value: SharedDataKeyValues.leanSyncCoreSettings.rawValue)
-        return key
-    }()
+    public static var leanSyncCoreSettings: ValueBoxKey { preferenceKey(SharedDataKeyValues.leanSyncCoreSettings.rawValue) }
 
     /// `LeanSyncCoreServerKeys`: `ios_lean_sync_core` as each account last got it, for a store without a configuration.
-    public static let leanSyncCoreServerKeys: ValueBoxKey = {
-        let key = ValueBoxKey(length: 4)
-        key.setInt32(0, value: SharedDataKeyValues.leanSyncCoreServerKeys.rawValue)
-        return key
-    }()
+    public static var leanSyncCoreServerKeys: ValueBoxKey { preferenceKey(SharedDataKeyValues.leanSyncCoreServerKeys.rawValue) }
 }
 
 public func applicationSpecificItemCacheCollectionId(_ value: Int8) -> Int8 {

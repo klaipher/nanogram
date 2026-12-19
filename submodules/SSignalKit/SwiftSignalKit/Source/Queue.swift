@@ -1,14 +1,16 @@
 import Foundation
 
-private let QueueSpecificKey = DispatchSpecificKey<NSObject>()
+private final class QueueIdentity: Sendable {}
+
+private let QueueSpecificKey = DispatchSpecificKey<QueueIdentity>()
 
 private let globalMainQueue = Queue(queue: DispatchQueue.main, specialIsMainQueue: true)
 private let globalDefaultQueue = Queue(queue: DispatchQueue.global(qos: .default), specialIsMainQueue: false)
 private let globalBackgroundQueue = Queue(queue: DispatchQueue.global(qos: .background), specialIsMainQueue: false)
 
-public final class Queue {
+public final class Queue: Sendable {
     private let nativeQueue: DispatchQueue
-    private var specific = NSObject()
+    private let specific = QueueIdentity()
     private let specialIsMainQueue: Bool
     
     public var queue: DispatchQueue {

@@ -1,7 +1,5 @@
 import Foundation
 
-let doNothing: () -> Void = { }
-
 public enum NoValue {
 }
 
