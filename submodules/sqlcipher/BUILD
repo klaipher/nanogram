@@ -46,11 +46,7 @@ objc_library(
         "-DSQLITE_ENABLE_QPSG",
         "-Wno-all",
         "-Wno-#warnings",
-        # sqlite3.c defines MIN/MAX itself; with modules on, Foundation pulls in
-        # <sys/param.h>'s textually different MIN/MAX, and clang warns at every
-        # use. The pristine amalgamation is kept unpatched (the 2021 copy had a
-        # hand edit normalising these macros); suppress the warning instead.
-        "-Wno-ambiguous-macro",
+        "-DSQLITE_CUSTOM_INCLUDE=sys/param.h",
     ],
     sdk_frameworks = [
       "Foundation",

@@ -22,8 +22,9 @@ Non-obvious points:
   recommends: its setup then runs under `sqlite3_initialize()`'s mutex, so a connection opened on another thread
   cannot reach the codec before the setup finishes. It `#error`s on `_MUTEXED` without `SQLITE_EXTRA_INIT`, so both
   stay. `BUILD` and `Package.swift` carry all of them; keep the two in sync.
-- **Keep the amalgamation pristine.** Don't hand-edit SQLite's `MIN`/`MAX` macros to quiet clang's
-  `-Wambiguous-macro` under `enable_modules`; `BUILD` passes `-Wno-ambiguous-macro` instead.
+- **Keep the amalgamation pristine.** In both Darwin targets, use SQLite's
+  `SQLITE_CUSTOM_INCLUDE=sys/param.h` to load MIN and MAX before the fallback
+  definitions. Keep ambiguity diagnostics enabled and recheck both module modes.
 - **Behaviour that touches `SqliteValueBox`:** `PRAGMA cipher_memory_security = OFF` is a no-op (memory security can
   only be turned on); `PRAGMA key` on a connection that has already decrypted a page is ignored with a log line, so
   re-keying means opening a new connection (which the value box already does); a keyless
