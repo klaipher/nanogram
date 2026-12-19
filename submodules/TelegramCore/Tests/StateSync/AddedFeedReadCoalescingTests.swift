@@ -203,6 +203,7 @@ final class AddedFeedReadCoalescingTests: StateSyncTestCase {
         XCTAssertEqual(self.sentReads.first, self.readPayload(self.position(5)))
         XCTAssertEqual(self.storedReadMark(), self.position(5))
         relaunchQueue.sync {
+            withExtendedLifetime(relaunched) {}
             relaunched = nil
         }
         queue.sync {

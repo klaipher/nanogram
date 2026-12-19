@@ -154,7 +154,7 @@ final class LeanSyncCoreHostTests: StateSyncTestCase {
         self.server.flush()
         XCTAssertEqual(self.server.heldNames, [Name.getDifference])
 
-        weak var weakManager = manager
+        weak let weakManager = manager
         manager = nil
         XCTAssertNil(weakManager)
         let deadline = Date().addingTimeInterval(5.0)
@@ -480,7 +480,7 @@ final class LeanSyncCoreHostTests: StateSyncTestCase {
         manager?.reset()
         XCTAssertTrue(self.server.waitForRequest(Name.getDialogs))
         self.server.flush()
-        weak var weakManager = manager
+        weak let weakManager = manager
         manager = nil
         XCTAssertNil(weakManager)
         XCTAssertNil(self.fixture.accountState()?.state)

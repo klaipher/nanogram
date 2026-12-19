@@ -63,7 +63,7 @@ final class ResetBackoffTeardownTests: StateSyncTestCase {
         XCTAssertEqual(self.server.requestNames.filter { $0 == Name.getDialogs }.count, 1, "precondition: the second reset is waiting out its backoff: \(self.server.requestNames)")
         XCTAssertEqual(self.fixture.accountState()?.state?.pts, 500, "precondition: the first reset wrote its pts")
 
-        weak var releasedManager = manager
+        weak let releasedManager = manager
         manager = nil
         XCTAssertNil(releasedManager, "precondition: the test held the only reference to the manager")
 

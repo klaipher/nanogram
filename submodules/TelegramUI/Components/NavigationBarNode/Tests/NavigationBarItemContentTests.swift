@@ -97,7 +97,7 @@ final class NavigationBarItemContentTests: XCTestCase {
 
     func test_emptyRightItem_isDropped() {
         let item = UINavigationItem(title: "Form")
-        item.rightBarButtonItems = [UIBarButtonItem(title: "", style: .plain, target: nil, action: nil), UIBarButtonItem(title: "Done", style: .done, target: nil, action: nil)]
+        item.rightBarButtonItems = [UIBarButtonItem(title: "", style: .plain, target: nil, action: nil), UIBarButtonItem(title: "Done", style: .prominent, target: nil, action: nil)]
         XCTAssertEqual(self.content(item).rightButtons.map(\.content), [.text(title: "Done", isBold: true)])
     }
 
@@ -152,7 +152,7 @@ final class NavigationBarItemContentTests: XCTestCase {
 
     // UIKit returns the title as the default label while an accessibility client runs; a sentinel is still no label.
     func test_sentinelAccessibilityLabel_isNoLabel() {
-        let done = UIBarButtonItem(title: "___done", style: .done, target: nil, action: nil)
+        let done = UIBarButtonItem(title: "___done", style: .prominent, target: nil, action: nil)
         done.accessibilityLabel = "___done"
         XCTAssertNil(navigationBarItemLabel(done))
         XCTAssertNil(navigationBarButton(for: done).overflow)

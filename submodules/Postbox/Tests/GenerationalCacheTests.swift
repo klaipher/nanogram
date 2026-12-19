@@ -69,7 +69,7 @@ final class GenerationalCacheTests: XCTestCase {
         }
         cache.age()
         cache.age()
-        XCTAssertNil(cache[1] as String??)
+        XCTAssertEqual(cache[1], .none)
     }
 
     func testRemoveAllEmptiesBothGenerations() {

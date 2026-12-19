@@ -279,7 +279,7 @@ final class LeanSyncCoreCountersTests: StateSyncTestCase {
         }
         self.server.on(getUnreadMentions, .result(Api.messages.Messages.channelMessages(.init(flags: 0, pts: 50, count: 2, offsetIdOffset: nil, messages: [self.channelMention(15), self.channelMention(12)], topics: [], chats: [], users: [StateSyncApi.user(id: 400, firstName: "Author")]))))
 
-        let ended = self.fixture.wait(self.stateManager.fillMessageCounter(key: key, range: 1 ... 20) |> take(1), timeout: 10.0)
+        let ended: Void? = self.fixture.wait(self.stateManager.fillMessageCounter(key: key, range: 1 ... 20) |> take(1), timeout: 10.0)
 
         XCTAssertNotNil(ended)
         XCTAssertEqual(self.stats(key), MessageCounterStats(count: 2, knownMembers: 2, lowest: 12, confirmed: true))
@@ -298,7 +298,7 @@ final class LeanSyncCoreCountersTests: StateSyncTestCase {
         }
         self.server.on(getUnreadMentions, .result(Api.messages.Messages.channelMessages(.init(flags: 0, pts: 50, count: 2, offsetIdOffset: nil, messages: [self.channelMention(15), self.channelMention(12)], topics: [], chats: [], users: [StateSyncApi.user(id: 400, firstName: "Author")]))))
 
-        let ended = self.fixture.wait(self.stateManager.fillMessageCounter(key: key, range: 1 ... 30) |> take(1), timeout: 10.0)
+        let ended: Void? = self.fixture.wait(self.stateManager.fillMessageCounter(key: key, range: 1 ... 30) |> take(1), timeout: 10.0)
 
         XCTAssertNotNil(ended)
         let sent = self.requests(getUnreadMentions)

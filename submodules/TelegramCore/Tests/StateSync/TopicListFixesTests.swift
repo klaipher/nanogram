@@ -36,7 +36,7 @@ final class TopicListFixesTests: StateSyncTestCase {
 
         let result = self.requestSavedDialogs()
 
-        XCTAssertNotNil(result, "the request never ended")
+        XCTAssertTrue(result != nil, "the request never ended")
         XCTAssertEqual((result ?? nil)?.items.count, 0)
         XCTAssertEqual((result ?? nil)?.combinedState.validIndexBoundary?.messageId, 1, "the list is not complete")
     }

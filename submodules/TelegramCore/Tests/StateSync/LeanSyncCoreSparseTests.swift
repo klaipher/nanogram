@@ -41,7 +41,7 @@ final class LeanSyncCoreSparseTests: StateSyncTestCase {
 
         let result = self.fixture.wait(self.stateManager.fillSparseHole(self.photoEntry(channel)), timeout: 10.0)
 
-        XCTAssertNotNil(result, "the wait never ended")
+        XCTAssertTrue(result != nil, "the wait never ended")
         XCTAssertNil(result ?? nil)
     }
 

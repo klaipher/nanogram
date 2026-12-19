@@ -219,7 +219,7 @@ final class OutboxFixesTests: StateSyncTestCase {
         |> `catch` { _ -> Signal<Never, NoError> in
             return .complete()
         }
-        let _ = self.fixture.wait(pin |> map { _ in true } |> then(.single(true)), timeout: 10.0)
+        let _ = self.fixture.wait(pin |> map { _ -> Bool in } |> then(.single(true)), timeout: 10.0)
 
         self.fixture.eventually(timeout: 15.0) { self.queued(OperationLogTags.SynchronizePinnedSavedChats) == 0 }
         XCTAssertEqual(Set(serverPinned.with { $0 }), Set([201, 203]), "the other device's pin was undone: \(self.server.requestNames)")
@@ -979,7 +979,7 @@ final class OutboxFixesTests: StateSyncTestCase {
         let user = self.user
         self.server.on("messages.getDialogs", .hold)
         self.server.on("messages.getPinnedDialogs", self.pinnedDialogsAnswer())
-        let reset = self.fixture.observe(_internal_resetAccountState(postbox: self.fixture.postbox, network: self.network, accountPeerId: StateSyncFixture.accountPeerId, pts: 100) |> map { _ in true } |> then(.single(true)))
+        let reset = self.fixture.observe(_internal_resetAccountState(postbox: self.fixture.postbox, network: self.network, accountPeerId: StateSyncFixture.accountPeerId, pts: 100) |> map { _ -> Bool in } |> then(.single(true)))
         XCTAssertTrue(self.server.waitForRequest("messages.getPinnedDialogs", count: 1, timeout: 10.0), "the reset never asked: \(self.server.requestNames)")
         let pinnedDialogs = self.pinnedDialogsAnswer()
         self.server.always("messages.getPinnedDialogs", { _ in pinnedDialogs })
@@ -1458,7 +1458,7 @@ final class OutboxFixesTests: StateSyncTestCase {
         self.server.on(name, .error(code: 500, text: "INTERNAL"))
         self.server.on(name, .result(Api.Bool.boolTrue))
         let events: [Api.InputAppEvent] = [.inputAppEvent(.init(time: 1.0, type: "test", peer: 0, data: .jsonNull))]
-        let ended = self.fixture.wait(sendAppLogEvents(network: self.network, events: events) |> then(Signal<Void, NoError>.single(Void())))
+        let ended: Void? = self.fixture.wait(sendAppLogEvents(network: self.network, events: events) |> then(Signal<Void, NoError>.single(Void())))
         XCTAssertNotNil(ended, "the batch never ended")
         XCTAssertEqual(self.count(name), 2, "the failed batch was not sent again: \(self.server.requestNames)")
     }

@@ -82,7 +82,7 @@ final class GifPlaybackTimelineTests: XCTestCase {
     }
     
     func testSixtyFpsContentOnAThirtyHertzLinkDropsFramesButKeepsSpeed() {
-        var simulation = Simulation(linkRate: 30.0, contentFps: 60.0)
+        let simulation = Simulation(linkRate: 30.0, contentFps: 60.0)
         let result = simulation.run()
         XCTAssertGreaterThan(result.dropped, 100)
         if let last = result.shown.last {

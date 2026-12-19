@@ -70,7 +70,7 @@ final class SyncCoreRecorderTests: StateSyncTestCase {
             }
             let recorded = recorder.entries.map { $0.effects.map(syncCoreRecordingValue) }
             return (starts, self.json(recorded), self.json(replayed.map { $0.map(syncCoreRecordingValue) }))
-        } ?? (0, nil, nil)
+        }
         XCTAssertEqual(result.starts, 2, "the account's two backoffs")
         XCTAssertNotNil(result.recorded)
         XCTAssertEqual(result.recorded, result.replayed, "the recording does not replay")

@@ -142,7 +142,6 @@ final class ChatListForumThreadsTests: StateSyncTestCase {
     }
 
     func testSuppliedTopicSkipsExtraForumFetch() {
-        let botId = StateSyncFixture.userPeerId(600)
         let peers = AccumulatedPeers(chats: [], users: [ChatListForumApi.bot(id: 600, hasForum: true)])
         guard let message = StoreMessage(apiMessage: ChatListForumApi.botTopicMessage(id: 20, botId: 600, topicId: 7, date: self.baseDate), accountPeerId: StateSyncFixture.accountPeerId, peerIsForum: true) else {
             XCTFail("the message does not parse")

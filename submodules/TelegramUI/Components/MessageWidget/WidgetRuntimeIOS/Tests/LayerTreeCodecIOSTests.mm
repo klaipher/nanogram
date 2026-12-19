@@ -9,6 +9,9 @@
 @end
 
 @implementation WRCodecTestDelegate
+- (void)session:(WRSession *)session diagnostic:(NSString *)kind detail:(NSString *)detail {}
+- (void)session:(WRSession *)session log:(NSInteger)level text:(NSString *)text {}
+- (void)session:(WRSession *)session bridge:(NSString *)method args:(NSString *)argsJson {}
 @end
 
 @interface LayerTreeCodecIOSTests : XCTestCase

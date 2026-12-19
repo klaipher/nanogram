@@ -159,7 +159,8 @@ std::array<uint8_t, 4> pixelAt(CGImageRef image, size_t x, size_t y) {
     std::vector<uint8_t> bytes(width * height * 4);
     CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
     CGContextRef context = CGBitmapContextCreate(bytes.data(), width, height, 8, width * 4, space,
-                                                 kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
+                                                 CGBitmapInfoMake(kCGImageAlphaPremultipliedFirst, kCGImageComponentInteger,
+                                                                  kCGImageByteOrder32Little, kCGImagePixelFormatPacked));
     CGColorSpaceRelease(space);
     CGContextDrawImage(context, CGRectMake(0, 0, CGFloat(width), CGFloat(height)), image);
     CGContextRelease(context);
@@ -169,10 +170,14 @@ std::array<uint8_t, 4> pixelAt(CGImageRef image, size_t x, size_t y) {
 
 } // namespace
 
-@interface HostileTreeTests : XCTestCase
+@interface HostileTreeTests : XCTestCase <WRSessionDelegate>
 @end
 
 @implementation HostileTreeTests
+
+- (void)session:(WRSession *)session diagnostic:(NSString *)kind detail:(NSString *)detail {}
+- (void)session:(WRSession *)session log:(NSInteger)level text:(NSString *)text {}
+- (void)session:(WRSession *)session bridge:(NSString *)method args:(NSString *)argsJson {}
 
 /// A repeating gradient whose rows draw nothing (a clip of no width) down a clip 3e38 tall: before the twidget edit the
 /// tile loop's guard counted only drawn tiles and the rows went on forever.
@@ -216,7 +221,7 @@ std::array<uint8_t, 4> pixelAt(CGImageRef image, size_t x, size_t y) {
 /// The same loop from CSS a widget can send in a chat today: a 1 px gradient tile across a box of no width, 3e38 tall
 /// (the recorder keeps the clip (0, 0, 0, 3e38); the painter culls nothing by an item's bounds).
 - (void)testTheCSSThatReachedTheLoopPaintsInTheApp {
-    WRSession* session = [[WRSession alloc] initWithWidth:360 dark:NO scale:3 delegate:nil];
+    WRSession* session = [[WRSession alloc] initWithWidth:360 dark:NO scale:3 delegate:self];
     XCTAssertTrue([session bootWithSource:@"<!doctype html><body style='margin:0'><div style='width:0;height:3e38px;"
                                            "background:linear-gradient(red,blue);background-size:1px 1px'></div></body>"]);
     WRTree* tree = [session tree];
@@ -366,7 +371,7 @@ std::array<uint8_t, 4> pixelAt(CGImageRef image, size_t x, size_t y) {
         [html appendString:@"</g>"];
     }
     [html appendString:@"</svg></body>"];
-    WRSession* session = [[WRSession alloc] initWithWidth:360 dark:NO scale:3 delegate:nil];
+    WRSession* session = [[WRSession alloc] initWithWidth:360 dark:NO scale:3 delegate:self];
     XCTAssertTrue([session bootWithSource:html]);
     WRTree* tree = [session tree];
     XCTAssertNotNil(tree);
@@ -398,7 +403,7 @@ std::array<uint8_t, 4> pixelAt(CGImageRef image, size_t x, size_t y) {
             [html appendString:@"</g>"];
         }
         [html appendString:@"</svg></body>"];
-        WRSession* session = [[WRSession alloc] initWithWidth:100 dark:NO scale:1 delegate:nil];
+        WRSession* session = [[WRSession alloc] initWithWidth:100 dark:NO scale:1 delegate:self];
         XCTAssertTrue([session bootWithSource:html]);
         CGImageRef image = [[session tree] copyImageOfRect:CGRectMake(0, 0, 100, 100) scale:1 effects:nil];
         XCTAssertTrue(image != nullptr);
@@ -462,7 +467,9 @@ std::array<uint8_t, 4> pixelAt(CGImageRef image, size_t x, size_t y) {
     // Read the bottom-right pixel in a known format.
     uint8_t pixel[4] = {0, 0, 0, 0};
     CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
-    CGContextRef context = CGBitmapContextCreate(pixel, 1, 1, 8, 4, space, kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
+    CGContextRef context = CGBitmapContextCreate(pixel, 1, 1, 8, 4, space,
+                                                 CGBitmapInfoMake(kCGImageAlphaPremultipliedFirst, kCGImageComponentInteger,
+                                                                  kCGImageByteOrder32Little, kCGImagePixelFormatPacked));
     CGColorSpaceRelease(space);
     const size_t width = CGImageGetWidth(painted), height = CGImageGetHeight(painted);
     // The image's top-left lands at y = 1 - height: its bottom-right pixel covers the context's only pixel.

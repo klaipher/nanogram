@@ -119,7 +119,7 @@ final class AccountManagerExtensionReadOnlyTests: XCTestCase {
         })
         wait(for: [done], timeout: 10.0)
         disposable.dispose()
-        _ = run(manager, { _ in })
+        run(manager, { _ in })
 
         XCTAssertFalse(FileManager.default.fileExists(atPath: atomicStateURL.path))
         XCTAssertEqual(legacyAccessChallenge(), .none)

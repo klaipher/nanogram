@@ -76,7 +76,7 @@ final class LeanSyncCoreOpenerTests: StateSyncTestCase {
         let signal = replyThreadCoreDiscussionMessage(network: self.network, inputPeer: .inputPeerChannel(.init(channelId: 301, accessHash: 1)), messageId: MessageId(peerId: StateSyncFixture.channelPeerId(301), namespace: Namespaces.Message.Cloud, id: 5))
         let result = self.fixture.wait(signal, timeout: 10.0)
 
-        XCTAssertNotNil(result, "the request never ended")
+        XCTAssertTrue(result != nil, "the request never ended")
         XCTAssertNil(result ?? nil)
         XCTAssertEqual(self.server.requestNames.filter { $0 == getDiscussionMessage }.count, 2, "a transient error was not asked again, or a definite one was")
     }

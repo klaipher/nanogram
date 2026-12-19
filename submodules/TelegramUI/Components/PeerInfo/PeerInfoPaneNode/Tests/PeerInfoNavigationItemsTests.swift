@@ -49,7 +49,7 @@ final class PeerInfoNavigationItemsTests: XCTestCase {
         XCTAssertEqual(navigationItem.leftBarButtonItem?.title, "___close")
         XCTAssertEqual(navigationItem.leftBarButtonItem?.accessibilityLabel, "Cancel")
         XCTAssertEqual(navigationItem.rightBarButtonItems?.first?.title, "___done")
-        XCTAssertEqual(navigationItem.rightBarButtonItems?.first?.style, .done)
+        XCTAssertEqual(navigationItem.rightBarButtonItems?.first?.style, .prominent)
         XCTAssertEqual(navigationItem.rightBarButtonItems?.first?.accessibilityLabel, "Done")
         items.apply(self.set([], [.edit]), resources: self.resources(), to: navigationItem, animated: true)
         XCTAssertNil(navigationItem.leftBarButtonItem)

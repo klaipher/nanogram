@@ -363,12 +363,12 @@ final class NewsTelemetryMockServerTests: XCTestCase {
             })
         }
         var reporter: FeedEventReporter? = makeReporter()
-        weak var original = reporter
+        let originalReleased = { [weak original = reporter] in original == nil }
         reporter?.enqueue(try self.event(1234))
         wait(for: [lost], timeout: 3)
         self.assertOutbox(file, ids: [1234])
         reporter = nil
-        self.waitUntil(timeout: 2) { original == nil }
+        self.waitUntil(timeout: 2, condition: originalReleased)
         server.trace("Reporter recreated from the same outbox")
         reporter = makeReporter()
         withExtendedLifetime(reporter) { self.assertOutbox(file, ids: []) }

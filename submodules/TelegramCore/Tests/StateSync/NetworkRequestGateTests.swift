@@ -48,7 +48,7 @@ final class NetworkRequestGateTests: StateSyncTestCase {
         self.network.closeForRemovedAccount()
         let ended = Atomic<MTRpcError?>(value: nil)
         var token: Token? = Token()
-        weak var weakToken = token
+        weak let weakToken = token
         let _ = self.startTest(ended, keeping: token)
         token = nil
 
@@ -61,7 +61,7 @@ final class NetworkRequestGateTests: StateSyncTestCase {
     /// sends again, is refused, and the work is let go instead of retrying for good.
     func testARetryingRequestIsLetGo() {
         var token: Token? = Token()
-        weak var weakToken = token
+        weak let weakToken = token
         let _ = (self.network.request(Api.functions.help.test()) |> retryRequest).startStandalone(next: { [token] _ in
             withExtendedLifetime(token) {
             }

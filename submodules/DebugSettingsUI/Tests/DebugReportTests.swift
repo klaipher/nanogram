@@ -322,11 +322,11 @@ final class DebugReportTests: XCTestCase {
         XCTAssertTrue(SSZipArchive.unzipFile(atPath: archive.path, toDestination: unzipped.path))
         let root = unzipped.appendingPathComponent("nanogram-report")
         XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent("README.txt").path))
-        XCTAssertEqual(try String(contentsOf: root.appendingPathComponent("info/device.txt")), "Device: iPhone15,2 owner [email]")
-        XCTAssertEqual(try String(contentsOf: root.appendingPathComponent("logs/app/log-1.txt")), "call from [phone] ok\n")
+        XCTAssertEqual(try String(contentsOf: root.appendingPathComponent("info/device.txt"), encoding: .utf8), "Device: iPhone15,2 owner [email]")
+        XCTAssertEqual(try String(contentsOf: root.appendingPathComponent("logs/app/log-1.txt"), encoding: .utf8), "call from [phone] ok\n")
         XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent("metrickit/metrics/metric-1.json")), jsonData)
         // Crash frames keep their offsets.
-        XCTAssertEqual(try String(contentsOf: root.appendingPathComponent("crashes/crash.txt")), crash)
+        XCTAssertEqual(try String(contentsOf: root.appendingPathComponent("crashes/crash.txt"), encoding: .utf8), crash)
         XCTAssertEqual(try Data(contentsOf: json), jsonData, "the source is untouched")
     }
 
@@ -358,7 +358,7 @@ final class DebugReportTests: XCTestCase {
         XCTAssertEqual(result.leftOut.last?.source.name, "critlog-5")
         let unzipped = directory.appendingPathComponent("unzipped", isDirectory: true)
         XCTAssertTrue(SSZipArchive.unzipFile(atPath: archive.path, toDestination: unzipped.path))
-        let readme = try String(contentsOf: unzipped.appendingPathComponent("r/README.txt"))
+        let readme = try String(contentsOf: unzipped.appendingPathComponent("r/README.txt"), encoding: .utf8)
         XCTAssertTrue(readme.contains("left out: critlog-5"))
         XCTAssertTrue(readme.contains("left out (archive full)"))
     }

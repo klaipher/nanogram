@@ -543,6 +543,10 @@ final class MediaBoxEncryptionTests: XCTestCase {
             }
         }
 
+        deinit {
+            self.close()
+        }
+
         func close() {
             self.queue.sync {
                 self.context = nil
@@ -604,22 +608,31 @@ final class MediaBoxEncryptionTests: XCTestCase {
         ]))
         XCTAssertTrue(self.hasHeader(harness.partialPath))
         XCTAssertFalse(FileManager.default.fileExists(atPath: harness.fullPath))
-        let partialRead = harness.data(range: 60_000 ..< 60_100)
-        XCTAssertEqual(partialRead?.complete, true)
-        if let partialRead = partialRead {
-            guard case let .reader(reader) = encryption.openReader(path: partialRead.path) else {
-                XCTFail()
+        func checkPartialRead(_ source: ContextHarness, _ range: Range<Int>) {
+            let offset = Int64(range.lowerBound)
+            guard let partialRead = source.data(range: offset ..< Int64(range.upperBound)) else {
+                XCTFail("No stored range \(range)")
                 return
             }
-            XCTAssertEqual(reader.readData(offset: partialRead.offset, count: Int(partialRead.size)), data.subdata(in: 60_000 ..< 60_100))
+            XCTAssertTrue(partialRead.complete)
+            XCTAssertEqual(partialRead.storagePath, source.partialPath)
+            XCTAssertEqual(partialRead.offset, offset)
+            XCTAssertEqual(partialRead.size, Int64(range.count))
+            guard case let .reader(reader) = encryption.openReader(path: partialRead.storagePath) else {
+                XCTFail("Could not open the stored partial file for \(range)")
+                return
+            }
+            XCTAssertTrue(reader.isEncrypted)
+            XCTAssertEqual(reader.readData(offset: partialRead.offset, count: range.count), data.subdata(in: range))
         }
+        checkPartialRead(harness, 60_000 ..< 60_100)
         let tempManager = MediaBoxFileManager(queue: nil)
         XCTAssertEqual(MediaBoxPartialFile.extractPartialContent(manager: tempManager, path: harness.partialPath, metaPath: harness.partialPath + ".meta", range: 69_990 ..< 70_010, encryption: encryption), data.subdata(in: 69_990 ..< 70_010))
         XCTAssertNil(MediaBoxPartialFile.internal_extractPartialData(manager: tempManager, path: harness.partialPath, metaPath: harness.partialPath + ".meta", range: 69_990 ..< 70_010, isEncryptionConfigured: true))
         harness.close()
 
         let reopened = ContextHarness(basePath: self.basePath, encryption: encryption)
-        XCTAssertEqual(reopened.data(range: 50_000 ..< 50_064)?.complete, true)
+        checkPartialRead(reopened, 50_000 ..< 50_064)
         XCTAssertTrue(reopened.fetch(range: 0 ..< 50_000, results: [
             .dataPart(resourceOffset: 1, data: data.subdata(in: 1 ..< 50_000), range: 0 ..< 49_999, complete: false),
             .replaceHeader(data: data.subdata(in: 0 ..< 1), range: 0 ..< 1)
@@ -979,7 +992,7 @@ final class MediaBoxEncryptionTests: XCTestCase {
             disposable.dispose()
             XCTAssertEqual(result?.size, Int64(data.count), name)
             if let result = result {
-                XCTAssertTrue(self.hasHeader(result.path), name)
+                XCTAssertTrue(self.hasHeader(result.storagePath), name)
                 XCTAssertEqual(mediaBox.readContent(result), data, name)
             }
             var cached: MediaResourceData?

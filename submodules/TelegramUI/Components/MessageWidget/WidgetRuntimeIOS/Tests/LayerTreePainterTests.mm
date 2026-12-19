@@ -114,9 +114,6 @@ std::string pngDataURL() {
     return std::string("data:image/png;base64,") + base64.UTF8String;
 }
 
-const char* const kHostCSS = "html { display: flow-root; position: relative; min-height: 0 } head { display: none } "
-                              "body { display: block; margin: 8px }";
-
 // How many pixels anything was painted into (alpha above 0): a parity of two blank images proves nothing.
 size_t paintedPixels(CGImageRef image) {
     const size_t w = CGImageGetWidth(image);

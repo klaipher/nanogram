@@ -1,4 +1,5 @@
 import Foundation
+import Postbox
 import XCTest
 import TelegramCore
 import TelegramUIPreferences

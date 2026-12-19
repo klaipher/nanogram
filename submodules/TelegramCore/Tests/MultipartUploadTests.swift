@@ -39,7 +39,7 @@ final class MultipartUploadTests: XCTestCase {
         data.set(.single(.resourceData(MediaResourceData(path: path, offset: 0, size: Int64(size), complete: true))))
 
         wait(for: [finished], timeout: 5.0)
-        XCTAssertNotNil(result.with { $0 })
+        XCTAssertTrue(result.with { $0 != nil }, "the upload must call completion even on failure")
         XCTAssertNil(result.with { $0 } ?? nil, "the upload fails")
         XCTAssertEqual(uploadedParts.with { $0 }, [1])
     }

@@ -391,7 +391,7 @@ final class NavigationBarNodeTests: XCTestCase {
         let _ = node.holdGlass(true, interrupted: {
             interruptions += 1
         })
-        node.item?.rightBarButtonItem = UIBarButtonItem(title: "Done", style: .done, target: nil, action: nil)
+        node.item?.rightBarButtonItem = UIBarButtonItem(title: "Done", style: .prominent, target: nil, action: nil)
         self.layout(node)
         XCTAssertEqual(interruptions, 2)
     }
@@ -541,7 +541,7 @@ final class NavigationBarNodeTests: XCTestCase {
     func test_doneBesideAnotherItem_isAPillOfItsOwn() {
         let node = self.makeNode()
         let item = UINavigationItem(title: "Info")
-        item.rightBarButtonItems = [UIBarButtonItem(title: "___done", style: .done, target: nil, action: nil), UIBarButtonItem(title: "Edit", style: .plain, target: nil, action: nil)]
+        item.rightBarButtonItems = [UIBarButtonItem(title: "___done", style: .prominent, target: nil, action: nil), UIBarButtonItem(title: "Edit", style: .plain, target: nil, action: nil)]
         node.item = item
         node.previousItem = .item(UINavigationItem())
         self.layout(node)
@@ -932,7 +932,7 @@ final class NavigationBarNodeTests: XCTestCase {
 
     // With two right platters already (an accent circle and a capsule) the pill has no slot: not reported, never hidden.
     func test_glassPillTitle_besideTwoRightPlatters_isNotReported() {
-        let (node, titleView) = self.makePillNode(rightItems: [UIBarButtonItem(title: "___done", style: .done, target: nil, action: nil), UIBarButtonItem(title: "Edit", style: .plain, target: nil, action: nil)])
+        let (node, titleView) = self.makePillNode(rightItems: [UIBarButtonItem(title: "___done", style: .prominent, target: nil, action: nil), UIBarButtonItem(title: "Edit", style: .plain, target: nil, action: nil)])
         XCTAssertNil(node.componentTransitionState?.titlePill)
         node.updateTransition(role: .top, fraction: 0.0, transition: .immediate)
         XCTAssertFalse(titleView.isGlassPillDetached)
@@ -1178,7 +1178,7 @@ final class NavigationBarNodeTests: XCTestCase {
         XCTAssertNil(node.rowViewForTesting?.inPlaceStateForTesting(isLeft: false))
         let capsule = node.rowViewForTesting?.rightPillBackgroundContainer(at: 0)
 
-        item.setRightBarButton(UIBarButtonItem(title: "Done", style: .done, target: nil, action: nil), animated: true)
+        item.setRightBarButton(UIBarButtonItem(title: "Done", style: .prominent, target: nil, action: nil), animated: true)
         node.layout()
         guard let rowView = node.rowViewForTesting, rowView.inPlaceStateForTesting(isLeft: false) != nil else {
             XCTFail("no in-place animation")
@@ -1256,7 +1256,7 @@ final class NavigationBarNodeTests: XCTestCase {
         node.item = item
         node.previousItem = .item(UINavigationItem())
         self.layout(node)
-        item.setRightBarButton(UIBarButtonItem(title: "Done", style: .done, target: nil, action: nil), animated: true)
+        item.setRightBarButton(UIBarButtonItem(title: "Done", style: .prominent, target: nil, action: nil), animated: true)
         node.layout()
         guard let rowView = node.rowViewForTesting, rowView.inPlaceStateForTesting(isLeft: false) != nil else {
             XCTFail("no in-place animation")
@@ -1364,7 +1364,7 @@ final class NavigationBarNodeTests: XCTestCase {
         let node = self.makeNode()
         node.item = item
         self.layout(node)
-        item.setRightBarButton(UIBarButtonItem(title: "Done", style: .done, target: nil, action: nil), animated: false)
+        item.setRightBarButton(UIBarButtonItem(title: "Done", style: .prominent, target: nil, action: nil), animated: false)
         node.layout()
         XCTAssertNil(node.rowViewForTesting?.inPlaceStateForTesting(isLeft: false))
         XCTAssertEqual(node.rowViewForTesting?.plattersDetached, false)

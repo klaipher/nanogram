@@ -507,7 +507,7 @@ final class StateSyncFixture {
             self.waitForStorage(accountManager.mediaBox)
         }
 
-        weak var weakPostbox: Postbox? = self.postbox
+        weak let weakPostbox: Postbox? = self.postbox
         self.postbox = nil
         let deadline = Date().addingTimeInterval(5.0)
         while weakPostbox != nil && Date() < deadline {
