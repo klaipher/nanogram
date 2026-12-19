@@ -47,9 +47,16 @@ private func renderLayer(_ layer: CALayer, size: CGSize) -> [UInt8] {
     return result
 }
 
-// One window for the whole run: in a logic test (no host app) a released window invalidates its
-// scene, which traps in BackBoardServices during a later run loop turn.
-private let sharedTestWindow = UIWindow(frame: CGRect(x: 0, y: 0, width: 200, height: 200))
+// One window per hosted run. Logic tests may have neither an app nor a connected scene.
+@MainActor private let sharedTestWindow: UIWindow? = {
+    guard Bundle.main.bundleURL.pathExtension == "app",
+          let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first(where: {
+              $0.session.role == .windowApplication && $0.activationState == .foregroundActive
+          }) else { return nil }
+    let window = UIWindow(windowScene: scene)
+    window.frame = CGRect(x: 0, y: 0, width: 200, height: 200)
+    return window
+}()
 
 final class SoftwareAnimationRendererTests: XCTestCase {
     private let queue = Queue(name: "SoftwareAnimationRendererTests")
@@ -149,6 +156,7 @@ final class SoftwareAnimationRendererTests: XCTestCase {
 
     // UIKit re-applies an image view's image on window moves, trait and tint changes; a frame put
     // into the layer directly must survive them (a paused sticker gets no new frame).
+    @MainActor
     func testFrameSurvivesWindowAndTraitChanges() throws {
         let bytesPerRow = DeviceGraphicsContextSettings.shared.bytesPerRow(forWidth: self.width)
         let source = makeStraightBgraFrame(width: self.width, height: self.height, bytesPerRow: bytesPerRow)
@@ -157,17 +165,26 @@ final class SoftwareAnimationRendererTests: XCTestCase {
         let cgImage = try XCTUnwrap(renderer.currentFrameImage?.cgImage)
 
         let window = sharedTestWindow
-        let container = UIView(frame: window.bounds)
-        window.addSubview(container)
+        let container = UIView(frame: window?.bounds ?? CGRect(x: 0, y: 0, width: 200, height: 200))
+        window?.addSubview(container)
         container.addSubview(renderer.view)
         renderer.view.layoutIfNeeded()
-        XCTAssertTrue((renderer.layer.contents as AnyObject?) === cgImage, "after moving to a window")
+        if let window {
+            XCTAssertTrue(renderer.view.window === window)
+        } else {
+            XCTAssertTrue(renderer.view.isDescendant(of: container))
+        }
+        XCTAssertTrue((renderer.layer.contents as AnyObject?) === cgImage, "after attaching the preview")
 
-        window.overrideUserInterfaceStyle = .dark
+        // Exercise a real change even when the test device started in Dark Mode.
+        let style: UIUserInterfaceStyle = renderer.view.traitCollection.userInterfaceStyle == .dark ? .light : .dark
+        let traitHost = window == nil ? renderer.view : container
+        traitHost.traitOverrides.userInterfaceStyle = style
+        traitHost.updateTraitsIfNeeded()
         container.setNeedsLayout()
         container.layoutIfNeeded()
-        renderer.view.traitCollectionDidChange(nil)
         RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        XCTAssertEqual(renderer.view.traitCollection.userInterfaceStyle, style)
         XCTAssertTrue((renderer.layer.contents as AnyObject?) === cgImage, "after a trait change")
 
         renderer.view.tintColor = .green

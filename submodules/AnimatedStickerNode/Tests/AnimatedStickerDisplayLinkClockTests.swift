@@ -271,12 +271,12 @@ final class AnimatedStickerDisplayLinkClockTests: XCTestCase {
         let playback = self.add(fixture, id: 1, framesPerSecond: 60)
         self.spin(0.05)
         XCTAssertEqual(fixture.links.snapshot.live, 60)
-        fixture.divisor.swap(2)
+        XCTAssertEqual(fixture.divisor.swap(2), 1)
         fixture.center.post(name: ProcessInfo.thermalStateDidChangeNotification, object: nil)
         fixture.queue.sync {}
         self.spin(0.05)
         XCTAssertEqual(fixture.links.snapshot.live, 30, "serious thermal state: the hint drops to the 15-30-30 range")
-        fixture.divisor.swap(1)
+        XCTAssertEqual(fixture.divisor.swap(1), 2)
         fixture.center.post(name: Notification.Name.NSProcessInfoPowerStateDidChange, object: nil)
         fixture.queue.sync {}
         self.spin(0.05)
@@ -403,7 +403,7 @@ final class AnimatedStickerDisplayLinkClockTests: XCTestCase {
         let playback = self.add(fixture, id: 1, framesPerSecond: 30)
         self.spin(0.05)
         XCTAssertEqual(fixture.links.snapshot.live, 30)
-        fixture.clock.swap(.timer)
+        XCTAssertEqual(fixture.clock.swap(.timer), .displayLink)
         // The next display-link tick notices and hands over to the timer: the link goes, frames keep coming.
         fixture.links.fire(target: DispatchTime.now().uptimeNanoseconds + 50_000_000)
         fixture.queue.sync {}
@@ -415,7 +415,7 @@ final class AnimatedStickerDisplayLinkClockTests: XCTestCase {
         let after = fixture.log.snapshot.frames[1] ?? 0
         XCTAssertGreaterThan(after - before, 8, "the timer clock takes over and the sticker keeps playing")
         // And back.
-        fixture.clock.swap(.displayLink)
+        XCTAssertEqual(fixture.clock.swap(.displayLink), .timer)
         self.spin(0.2)
         fixture.queue.sync {}
         self.spin(0.1)
@@ -479,7 +479,7 @@ final class AnimatedStickerDisplayLinkClockTests: XCTestCase {
         let playback = self.add(fixture, id: 1, framesPerSecond: 60)
         self.spin(0.05)
         XCTAssertEqual(fixture.links.snapshot.live, 30, "halved while the system asks and the slider is not Off")
-        fixture.divisor.swap(1)
+        XCTAssertEqual(fixture.divisor.swap(1), 2)
         fixture.center.post(name: AnimationFrameHalvingPolicy.didChangeNotification, object: nil)
         fixture.queue.sync {}
         self.spin(0.05)

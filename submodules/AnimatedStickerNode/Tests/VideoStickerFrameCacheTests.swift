@@ -230,6 +230,7 @@ final class VideoStickerFrameCacheTests: XCTestCase {
         makeVideoStickerHardwareStream = { _, _ in nil }
         let legacy = try XCTUnwrap(makeVideoStickerFrameCache(path: path, size: self.size, isCancelled: { false }))
         let current = try XCTUnwrap(makeVideoStickerFrameCache(path: path, size: self.size, isCancelled: { false }))
+        XCTAssertEqual(current, legacy, "Repeated encodes must yield identical cache bytes")
 
         // The raw XOR deltas, taken from the LZFSE file.
         let yuvaLength = 160 * 160 * 2 + 160 * 160 / 2
