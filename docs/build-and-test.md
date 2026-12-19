@@ -62,7 +62,7 @@ timed tests out and filled the disk. Tests tagged `exclusive` (timed checks that
 after the rest. `--target <label>` runs one test instead at bazel's default (a sharded test runs all its shards at
 once); a pattern (`//<package>:all`, `//<package>/...`) or a repeated `--target` runs several in one bazel run, four at
 a time like a suite (`tools/dev/tg test <label> <label> ...` passes each label as a `--target`; the pre-push hook runs
-all of its tests that way, in batches of 8 below the soft free-space floor). `--testFilter Class` or
+all of its tests that way, in batches of 8, 12 or 16 below the soft free-space floor, based on current space). `--testFilter Class` or
 `Class/testMethod` narrows an `ios_unit_test` (not a sharded one, see below). E.g.:
 
 ```sh
