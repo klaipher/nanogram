@@ -127,7 +127,7 @@
   },
   {
     "path": "tools/dev/lint/tglint.py",
-    "line": 913,
+    "line": 919,
     "rule": "ruff:S603",
     "reason": "Calls this repository’s quality checker via the running interpreter, without a shell and with git commit hashes.",
     "sha256": "ee6cf9d9cbfa2f218ce05a30ec2a8161e8b9c5dd39232b9c7b35d490a2eeeb24"

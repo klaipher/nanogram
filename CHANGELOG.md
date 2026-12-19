@@ -4,6 +4,10 @@ Newest first. Internal notes for each TestFlight build; testers see the What to 
 
 ## Unreleased
 
+- Hosted UI tests (3c902bbe9). Require a real scene for accessibility and navigation
+  lifecycle tests. Verify the immutable Photos stubs' inherited concurrency contract.
+  Keep a failed compiler gate blocking the push while cleaning successful test bundles.
+
 - Low disk (d24050ab9). Keep the local Bazel output base and skip the duplicate
   disk cache below the shared soft floor. Verify both modes and the hard guard.
 

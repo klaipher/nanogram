@@ -8,6 +8,10 @@ History of builds: [CHANGELOG.md](CHANGELOG.md). Last checked against `git diff 
 This file is a first version assembled from docs/local-development.md, CHANGELOG.md and the former CLAUDE.md. Entries
 marked (check) were not re-verified against the code; correct them on the next change in that area.
 
+### Hosted display tests
+- Run navigation put-back tests in DisplayAccessibilityTestHost with a real application
+  scene. A missing scene fails setup. Keep the hostless tests independent.
+
 ### Media access, clock failures and diagnostics
 - Preserve the existing lockState.json identity format and fail closed for invalid
   elapsed times with autolock enabled. Keep app and widget schedules consistent.
