@@ -24,6 +24,10 @@ Everything else is in `docs/`, indexed in [docs/README.md](docs/README.md). `CLA
 - Swift traps on overflow and bad casts: no force unwraps/`try!`/`as!` and no 32-bit timestamp arithmetic in new code (`docs/guardrails.md`).
 - Visual changes are judged from recorded frames, not from a green build (`docs/visual-verification.md`).
 
+## Compiler diagnostics
+
+The target is zero warnings in every module, submodule and build tool. Fix the cause first. Keep the build and test gates strict, remove a resolved exception immediately and never hide a rule for an entire package. A temporary exception needs a precise source location, diagnostic, rationale and revision or source fingerprint. Check full logs separately from incremental results (see docs/quality.md).
+
 ## Development pipeline (full text: [shared/development-pipeline.md](shared/development-pipeline.md))
 
 1. Research and review in parallel lenses, with evidence. 2. Adversarial verification of every finding.

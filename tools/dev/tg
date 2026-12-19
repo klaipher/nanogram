@@ -53,6 +53,12 @@ make_py() {
   python3 -u build-system/Make/Make.py --overrideXcodeVersion --cacheDir="$CACHE_DIR" "$@"
 }
 
+# pipefail preserves the original compilation failure. A successful compiler
+# with new warnings must also stop before archiving, installing or uploading.
+checked_make() {
+  make_py "$@" 2>&1 | python3 -u "$ROOT/tools/dev/lint/build_warnings.py"
+}
+
 cmd_setup() {
   say "Configuring git for a large repository"
   git config core.untrackedCache true
@@ -116,7 +122,12 @@ cmd_doctor() {
       ok=1
     fi
   fi
-  [ -f "$CONFIG" ] && say "Configuration: $CONFIG" || { warn "Missing $CONFIG (run: tools/dev/tg setup)"; ok=1; }
+  if [ -f "$CONFIG" ]; then
+    say "Configuration: $CONFIG"
+  else
+    warn "Missing $CONFIG (run: tools/dev/tg setup)"
+    ok=1
+  fi
   if git submodule status --recursive | grep '^-' >/dev/null; then
     warn "Some submodules are not checked out (run: tools/dev/tg setup)"; ok=1
   fi
@@ -210,7 +221,7 @@ cmd_build() {
     make_args+=("--bazelArguments=${bazel_args[*]}")
   fi
   # ${a[@]+"${a[@]}"}: empty arrays are "unbound" under set -u in macOS bash 3.2.
-  make_py ${make_args[@]+"${make_args[@]}"} build \
+  checked_make ${make_args[@]+"${make_args[@]}"} build \
     --configurationPath="$CONFIG" \
     --codesigningInformationPath="$CODESIGNING" \
     --buildNumber="${TG_BUILD_NUMBER:-1}" \
@@ -299,7 +310,7 @@ cmd_test() {
     --suite=*) args+=("$1") ;;
     *) for label in "$@"; do args+=(--target="$label"); done ;;
   esac
-  make_py test \
+  checked_make test \
     --configurationPath="$CONFIG" \
     --codesigningInformationPath="$CODESIGNING" \
     ${args[@]+"${args[@]}"}
@@ -645,7 +656,7 @@ cmd_device() {
   # TG_KEEP_GOING=1: Bazel --keep_going (Make.py --continueOnError), so one failing build lists every compile error.
   local keep_going=()
   [ "${TG_KEEP_GOING:-0}" = 1 ] && keep_going=(--continueOnError)
-  make_py ${make_args[@]+"${make_args[@]}"} build \
+  checked_make ${make_args[@]+"${make_args[@]}"} build \
     ${keep_going[@]+"${keep_going[@]}"} \
     --configurationPath="$config" \
     "${signing_args[@]}" \
@@ -731,7 +742,11 @@ prune_dsym_archive() {
       rm -rf "${DSYM_ARCHIVE:?}/$dir"
       say "Removed the dSYMs of build $dir (keeping $keep builds)"
     fi
-  done < <(ls -1 "$DSYM_ARCHIVE" | sort -t. -k1,1nr -k2,2nr -k3,3nr -k4,4nr)
+  done < <(for entry in "$DSYM_ARCHIVE"/[0-9]*; do
+    [ -d "$entry" ] && [ ! -L "$entry" ] || continue
+    [[ "${entry##*/}" =~ ^[0-9.]+$ ]] || continue
+    printf '%s\n' "${entry##*/}"
+  done | sort -t. -k1,1nr -k2,2nr -k3,3nr -k4,4nr)
 }
 
 # archive_dsyms <ipa> — zip the dSYMs built with <ipa> (Make.py's release_arm64 builds them next to
@@ -921,7 +936,7 @@ WATCH_CACHE="${TG_WATCH_CACHE_DIR:-$HOME/.cache/telegram-ios/watch}"
 watch_tlottie() {
   [ -f "$ROOT/submodules/tlottie/tlottie/Cargo.toml" ] \
     || die "tlottie sources missing: git submodule update --init --depth 1 submodules/tlottie/tlottie"
-  "$WATCH_DIR/tools/build-tlottie-xcframework.sh" "$@"
+  "$WATCH_DIR/tools/build-tlottie-xcframework.sh" "$@" 2>&1 | python3 -u "$ROOT/tools/dev/lint/build_warnings.py"
 }
 
 watch_generate() {
@@ -958,7 +973,7 @@ watch_xcodebuild() {
     -derivedDataPath "$WATCH_CACHE/DerivedData" \
     -clonedSourcePackagesDirPath "$WATCH_CACHE/SourcePackages" \
     -quiet \
-    TG_API_ID=0 TG_API_HASH=placeholder
+    TG_API_ID=0 TG_API_HASH=placeholder 2>&1 | python3 -u "$ROOT/tools/dev/lint/build_warnings.py"
 }
 
 cmd_watch() {
@@ -1016,7 +1031,14 @@ cmd_profile() {
   cp "$profile" "$dest"
   # Keep the newest $keep copies (cachegc's build_output_logs age covers anything older that is left behind).
   local old
-  while IFS= read -r old; do rm -f -- "$old" "${old%.gz}.txt"; done < <(ls -1t "$ROOT"/build-output/profile/*.gz | tail -n +$((keep + 1)))
+  # Sort generated timestamps only. A newline in an unrelated name cannot create a deletion candidate.
+  while IFS= read -r old; do
+    old="$ROOT/build-output/profile/$old"
+    rm -f -- "$old" "${old%.gz}.txt"
+  done < <(for entry in "$ROOT"/build-output/profile/*.gz; do
+    [[ "${entry##*/}" =~ ^[0-9]{8}-[0-9]{6}\.gz$ ]] || continue
+    printf '%s\n' "${entry##*/}"
+  done | LC_ALL=C sort -r | tail -n +$((keep + 1)))
   say "Profile: $dest ($(size_of "$dest"))"
   "$bazel" analyze-profile "$dest" | tee "${dest%.gz}.txt"
   say "Summary saved to ${dest%.gz}.txt. Open $dest in https://ui.perfetto.dev (Open trace file) for the timeline."

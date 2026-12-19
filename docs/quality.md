@@ -33,6 +33,10 @@ Homebrew LLVM provides clang-tidy separately.
 - `tools/dev/tg api-audit --log /absolute/path/to/build.log --json /tmp/apis.json` collects distinct
   compiler-reported sites and symbols. Pass `--compare /tmp/previous.json --strict` to reject increases
   per symbol and file. Use equivalent clean builds with the same SDK, scheme and compiler flags.
+  The report also lists Bazel external source diagnostics separately. Strict mode rejects every
+  unreviewed external warning or error, independently of the app JSON. Three Swift host tool warnings
+  require exact matches for severity, path, line, column, full message and current registry hashes in
+  `MODULE.bazel.lock`. Audit logs from the same checkout and dependency resolution that produced them.
   Missing warnings in a cached build do not demonstrate a successful migration.
 - `tools/dev/tg quality --apple-analyze` runs Xcode's static analyzer on the media and HTTP Objective-C
   files with the installed simulator SDK. A full native review also needs flags for each translation unit.
@@ -44,3 +48,29 @@ Homebrew LLVM provides clang-tidy separately.
 - `swift package migrate --target Example --to-feature ExistentialAny` is an example of an editing
   command for an isolated SwiftPM checkout. Inspect diffs and run tests. It migrates language features.
   Review SDK replacements individually and measure CPU, memory, latency, cancellation and output parity.
+
+
+## Zero compiler warnings
+
+The target is zero across all modules, including generated sources and build dependencies.
+The normal build, test, device and TestFlight paths, plus watchOS simulator and renderer builds, stream diagnostics through
+`tools/dev/lint/build_warnings.py`. The check preserves compiler output. It fails on a new
+diagnostic before installation or upload. Existing compiler failures still fail through
+Bash pipefail. An incremental run covers only emitted diagnostics. Confirm totals with a
+clean build, using the same toolchain and configuration. Keep raw logs private.
+
+Three exact host-tool messages are tied to registry hashes (see the API audit above).
+The two compatibility diagnostics in application code remain visible and are counted
+separately. A change to the message, position or surrounding code requires a fresh review.
+
+- Geocoding needs structured street, region and ocean fields. A localized address cannot
+  replace these reliably when choosing the precision of shared locations.
+  See [MKAddressRepresentations](https://developer.apple.com/documentation/mapkit/mkaddressrepresentations)
+  and [Apple DTS](https://developer.apple.com/forums/thread/795687).
+- The initial window serves background startup and AppLock before a window scene connects.
+  Remove this compatibility entry with a verified [scene lifecycle migration](https://developer.apple.com/documentation/uikit/transitioning-to-the-uikit-scene-based-life-cycle).
+  Test cold VoIP startup, AppLock and keyboard reconnection.
+
+When a warning disappears, remove its entry in the same change. Do not disable a whole
+warning class, file, package or language. Keep compiler diagnostics enabled in line with
+[Apple build settings](https://developer.apple.com/documentation/xcode/build-settings-reference).

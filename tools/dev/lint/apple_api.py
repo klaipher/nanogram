@@ -6,6 +6,7 @@ import re
 import subprocess
 import tempfile
 from pathlib import Path
+import swift_tool_warnings
 
 ANSI = re.compile(r"\x1b(?:\[[0-9;]*m|\]8;;.*?(?:\x07|\x1b\\))")
 DIAGNOSTIC = re.compile(
@@ -13,7 +14,6 @@ DIAGNOSTIC = re.compile(
 )
 DEPRECATED = re.compile(r"\b(?:is|was|has been) (?:deprecated|obsoleted)\b|\[-W(?:error,)?-?deprecated-declarations\]|#DeprecatedDeclaration\b")
 ROOT = re.compile(r"(?:^|/)(?=(?:submodules|third-party|packages|Telegram|Telegram-Mac|TelegramShare|NanogramDecoderService|Tests|Watch|WatchKitExtension|nanogram)/)")
-
 
 def collect(lines):
     result = {}
@@ -74,7 +74,7 @@ def main():
     parser.add_argument("--top", type=int, default=20)
     parser.add_argument("--json", type=Path, help="write locations for review or comparison")
     parser.add_argument("--compare", type=Path, help="previous JSON from an equivalent full build")
-    parser.add_argument("--strict", action="store_true", help="fail on additions to --compare")
+    parser.add_argument("--strict", action="store_true", help="fail on additions to --compare or unreviewed Bazel external diagnostics")
     args = parser.parse_args()
     if args.strict and not args.compare:
         parser.error("--strict requires --compare")
@@ -87,7 +87,9 @@ def main():
             return 0
         parser.error("--log is required for a diagnostic report")
     with args.log.open(errors="replace") as stream:
-        rows = collect(stream)
+        external = set()
+        rows = collect(record_external(stream, external))
+    pending = swift_tool_warnings.report(external)
     counts = collections.Counter()
     for symbols in rows.values():
         for symbol, locations in symbols.items():
@@ -104,7 +106,17 @@ def main():
         if args.json.resolve() in [p.resolve() for p in (args.log, args.compare) if p]:
             parser.error("output must differ from inputs")
         args.json.write_text(json.dumps(rows, default=sorted, indent=2, sort_keys=True) + "\n")
-    return 1 if args.strict and differences else 0
+    return 1 if args.strict and (differences or pending) else 0
+
+
+def record_external(lines, diagnostics):
+    """Keep the original stream and app baseline intact. Only canonical Bazel paths can match reviews."""
+    for line in lines:
+        if "external/" in line and ("warning:" in line or "error:" in line):
+            plain = ANSI.sub("", line).rstrip("\r\n")
+            if re.match(r"^(?:.*?/execroot/[^/]+/)?external/.+?:\d+:\d+: (?:warning|(?:fatal )?error): ", plain):
+                diagnostics.add(plain)
+        yield line
 
 
 if __name__ == "__main__":
