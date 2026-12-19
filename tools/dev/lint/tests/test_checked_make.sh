@@ -4,10 +4,30 @@ set -euo pipefail
 work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
 ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
+make_py() { printf '%s\n' "$1" >&2; return "$2"; }
+# A small volume keeps the local output base but skips duplicate CAS copies.
+sed -n '/^make_py() {$/,/^}$/p' "$ROOT/tools/dev/tg" > "$work/function.sh"
+(
+  # shellcheck source=/dev/null
+  source "$work/function.sh"
+  export CACHE_DIR="$work/cache path"
+  cat > "$work/python3" <<'SH'
+#!/bin/bash
+if [ "$1" = -B ]; then printf '%s\n' "$mock_capacity"; exit 0; fi
+printf '%s\n' "$@"
+SH
+  chmod +x "$work/python3"
+  export PATH="$work:$PATH" mock_capacity=False
+  make_py test --target=//one:Suite > "$work/low"
+  if grep -q -- '--cacheDir=' "$work/low"; then echo "unexpected second disk cache"; exit 1; fi
+  grep -qx -- '--target=//one:Suite' "$work/low"
+  mock_capacity=True
+  make_py test --target=//one:Suite > "$work/high"
+  grep -Fxq -- "--cacheDir=$CACHE_DIR" "$work/high"
+)
 sed -n '/^checked_make() {$/,/^}$/p' "$ROOT/tools/dev/tg" > "$work/function.sh"
 # shellcheck source=/dev/null
 source "$work/function.sh"
-make_py() { printf '%s\n' "$1" >&2; return "$2"; }
 checked_make 'build completed' 0
 if checked_make 'foo.mm:2:7: warning: unsafe' 0; then exit 1; fi
 if checked_make 'no diagnostics' 43; then exit 1; else [ "$?" = 43 ]; fi

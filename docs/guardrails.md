@@ -85,8 +85,9 @@ For each pushed ref the hook:
    12 GiB for other outputs. It uses groups of 8 below 30 GiB, 12 from 30 GiB, and 16 from 36 GiB.
    At the soft floor or above a larger batch can fit. Each invocation keeps the shared hard-floor check.
    Remove successful bundles between groups and after the last one when space remains low.
-   The hook also runs the Python
-   suites when `tools/dev/lint/` or `build-system/Make/` changed.
+   Below the shared soft floor, tg omits the optional second disk cache. The Bazel output
+   base, repository cache, and cached passing results remain available. The hard floor
+   still applies before every group. The hook also runs the Python suites when `tools/dev/lint/` or `build-system/Make/` changed.
 
 Tests run on the working tree. The hook warns when the working tree has uncommitted changes.
 `TG_PRE_PUSH_TESTS=0 git push` lints only, `TG_PRE_PUSH=0` turns the hook off, and

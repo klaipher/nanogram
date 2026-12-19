@@ -50,7 +50,15 @@ require_config() {
 # Make.py checks Xcode against versions.json; upstream's own dev command always
 # overrides it, so do the same and let `doctor` report a mismatch instead.
 make_py() {
-  python3 -u build-system/Make/Make.py --overrideXcodeVersion --cacheDir="$CACHE_DIR" "$@"
+  # Retain Bazel's local incremental state. Below the shared soft floor the
+  # optional disk cache would keep another copy of each deleted test bundle.
+  local enough cache_args=()
+  enough="$(python3 -B -c 'import sys
+sys.path.insert(0, "tools/dev/lint")
+import tglint
+print(tglint.free_disk_gb() >= tglint.soft_free_floor_gb())')"
+  if [ "$enough" = True ]; then cache_args+=("--cacheDir=$CACHE_DIR"); fi
+  python3 -u build-system/Make/Make.py --overrideXcodeVersion ${cache_args[@]+"${cache_args[@]}"} "$@"
 }
 
 # pipefail preserves the original compilation failure. A successful compiler
